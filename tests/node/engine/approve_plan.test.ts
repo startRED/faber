@@ -46,8 +46,6 @@ const ok = async (engine: Engine, command: string, args: object = {}): Promise<L
 const access = (engine: Engine, permissions: string): Promise<Loose> => ok(engine, 'save_settings', { patch: { permissions } });
 const open = (engine: Engine, id: string): Promise<Loose> => ok(engine, 'open', { id });
 const request = (vendor: Vendor, text: string, conversationId?: string) => ({ req: { ...(conversationId && { conversationId }), area: 'chat', text, images: [], files: [], choice: { vendor } } });
-/** The messages without the mark that is made at each open: after a restart it is not there yet (lane turn). */
-const messagesOf = (c: Loose): Loose[] => c.messages.map(({ needsYou: _, ...message }: Loose) => message);
 const send = (engine: Engine, vendor: Vendor, text: string, more: object = {}): Promise<string> => ok(engine, 'send', { req: { ...request(vendor, text).req, ...more } });
 /** The conversation with its plan on a card. Codex's comes when its turn is over. */
 const planned = async (engine: Engine, vendor: Vendor, more: object = {}) => {
@@ -185,7 +183,7 @@ test('a later choice of the default ends what an old plan card can approve, also
     for (let i = 0; i < 2; i += 1) {
       assert.equal((await click('dontAsk', null, again)).error, CHANGED);
       const now = await open(again, id);
-      assert.deepEqual([messagesOf(now), now.queued ?? [], now.access], [messagesOf(before), [], undefined]);
+      assert.deepEqual([now.messages, now.queued ?? [], now.access], [before.messages, [], undefined]);
     }
     assert.deepEqual(await click(null, null, again), { ok: null }, 'planning can go on');
     assert.equal((await open(again, id)).messages.at(-1).permissions?.length ?? 0, 0);
@@ -228,7 +226,7 @@ test('a plan whose AI is not connected any more stays on its card', async (t) =>
   const again = await started(t, world, []);
   assert.equal((await click('dontAsk', null, again)).error, 'error.noSubscription');
   const now = await open(again, id);
-  assert.deepEqual([messagesOf(now), now.access], [messagesOf(before), undefined], 'the person can click again');
+  assert.deepEqual([now.messages, now.access], [before.messages, undefined], 'the person can click again');
 });
 
 test('the levels an older Faber kept in a conversation are not read, and each start follows the default of now', async (t) => {
