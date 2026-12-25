@@ -79,11 +79,14 @@ const made = <T>(codec: Codec<T>, value: T, sorted = false): Ready => {
   return { value: codec.write(value, to), ordered: to.ordered };
 };
 
+/** The fields of a value made ready: a `Map` when one is named like an index, as a later Faber may name it. */
+const fieldsOf = (value: unknown): [string, unknown][] => (value instanceof Map ? [...(value as Map<string, unknown>)] : Object.entries(value as Json));
+
 /** The object's text around the list under `key`, which is left for the caller to fill: what comes before it and after. */
 const around = ({ value, ordered }: Ready, key: string): [string, string] => {
-  const fields = Object.entries(value as Json);
+  const fields = fieldsOf(value);
   const at = fields.findIndex(([name]) => name === key);
-  const text = (some: [string, unknown][]): string => encode(ready, { value: Object.fromEntries(some), ordered });
+  const text = (some: [string, unknown][]): string => encode(ready, { value: ordered ? new Map(some) : Object.fromEntries(some), ordered });
   const before = text(fields.slice(0, at)).slice(0, -1);
   const after = text(fields.slice(at + 1));
   const name = `${JSON.stringify(key)}:[`;
@@ -312,8 +315,8 @@ const mainText = (frozen: Frozen, parts: RecordPart[], newest: Pieces): Pieces =
     const [before, after] = around(frozen.head, 'messages');
     return [Buffer.from(before), ...newest, Buffer.from(after)];
   }
-  const { messages: _, ...fields } = frozen.sortedHead.value as Json;
-  const head = encodeSorted(ready, { value: fields, ordered: false });
+  const fields = fieldsOf(frozen.sortedHead.value).filter(([name]) => name !== 'messages');
+  const head = encodeSorted(ready, { value: new Map(fields), ordered: false });
   const before = `${MARK}${encode(recordEarlier, { newest: lengthOf(newest), parts })},${head.slice(1, -1)},${NEWEST}`;
   return [Buffer.from(before), ...newest, Buffer.from(']}')];
 };

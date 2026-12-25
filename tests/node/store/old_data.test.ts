@@ -43,6 +43,25 @@ test('a chat a later Faber wrote keeps every field this one does not know, at ev
   assert.equal(world.saved(), written.replace('"title":"Conversation 1"', '"title":"Renamed"'));
 });
 
+test('a later field named like a number stays too, and nothing beside it is lost', async () => {
+  const numbered = (text: string): string => text.replaceAll('"laterField"', '"7"');
+  for (const [name, more] of [['numbered', []], ['numbered-parts', [said('long', 'x'.repeat(SPLIT))]]] as const) {
+    const world = holding(name, more);
+    const file = join(base, name, 'conversations', `${id}.json`);
+    writeFileSync(file, numbered(world.saved()));
+    const c = await opened(world);
+    c.title = 'Renamed';
+    await world.store.saveChecked(c);
+    if (!more.length) assert.equal(world.saved(), numbered(written).replace('"title":"Conversation 1"', '"title":"Renamed"'));
+    else assert.ok(partFiles(join(base, name), id).length, 'the chat is in parts now');
+    const again = parseJson(encode(keepingUnknown(codec), await opened({ ...world, store: openArchive(join(base, name)) }))) as { title: string; messages: object[] };
+    const expected = parseJson(numbered(written)) as typeof again;
+    expected.title = 'Renamed';
+    expected.messages.unshift(...more);
+    assert.deepEqual(again, expected);
+  }
+});
+
 test('they stay in a chat in parts, and in an earlier message that changes', async () => {
   const [half, long] = [{ ...said('early', 'é'.repeat(200)), laterField: 1 }, { ...said('long', 'x'.repeat(SPLIT)), laterField: 2 }];
   const world = holding('parts', [half, long]);
