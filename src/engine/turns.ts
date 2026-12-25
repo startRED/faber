@@ -20,7 +20,7 @@ import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
+import type { Area, Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, RunsOn, Vendor, Wake } from '../shared/model.ts';
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { available as forks, validPoint } from './native_fork.ts';
@@ -408,6 +408,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const pick = await s.routing.route({ conversation, text: asked.text, attached: (asked.images?.length ?? 0) + (asked.attachments?.length ?? 0), fileBytes: asked.fileBytes ?? 0 }) ?? fallback;
     if (AUTO_REASONS.has(pick.reason)) change(turn, (m) => void (m.acts?.some((act) => act.kind === 'route') || (m.acts = [...(m.acts ?? []), routeAct(pick, { who: 'faber' })])));
     return pick;
+  };
+  /** What Auto falls back to at the level the turn runs at. Throws when no AI may run there: nothing is saved of such a message. */
+  const fallbackOf = (choice: Choice, area: Area, project: string | undefined, text: string, level: () => PermissionMode): ModelPick => {
+    const pick = s.routing.fallback(choice, area, project);
+    if (choice.vendor !== 'auto') return pick;
+    return router().offAntigravity?.(researchQuestion(text) === undefined ? level() : 'plan', pick) ?? pick;
   };
   /** Puts the message and its reply in the record, on the disk, and starts it. A save that fails leaves nothing behind. */
   const begin = async (id: string, asked: Asked, fallback: ModelPick, keepChoice = false): Promise<void> => {
@@ -1349,7 +1355,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       // What Faber queued by itself runs on the conversation's choice of today. An approved plan keeps the vendor it was approved for.
       const keepChoice = own && c.choice !== undefined && c.choice.vendor !== 'auto' && c.choice.vendor !== item.choice.vendor;
       const choice = item.wake && c.choice && !keepChoice ? c.choice : item.choice;
-      const pick = s.routing.fallback(choice, c.area, c.projectId);
+      const pick = fallbackOf(choice, c.area, c.projectId, item.text, () => s.approvals.mode(id));
       // From here on the turn itself is what holds the conversation.
       over();
       await begin(id, { ...item, choice }, pick, keepChoice).catch((e: unknown) => {
@@ -1554,9 +1560,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (s.projects.paused(projectId)) throw new Fail('reason.project.paused');
     }
     checkResearch(s, req.text);
-    const pick = s.routing.fallback(req.choice, area, projectId);
-    if (known && s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
     const waits = (): boolean => known !== undefined && (taken(known.id) || soft('checks.running', () => s.checks.running(known.id), false));
+    const mode = (): PermissionMode => (known ? s.approvals.mode(known.id) : (level ?? s.store.settings.now().permissions ?? 'dontAsk'));
+    // One that waits is looked at when its turn comes.
+    const pick = waits() ? s.routing.fallback(req.choice, area, projectId) : fallbackOf(req.choice, area, projectId, req.text, mode);
+    if (known && s.changes.blocked(known.id)) throw new Fail('error.rewind.busy');
     if (known && waits()) roomInQueue(known);
     const access = level && { level, epoch: newEpoch(), revision: newEpoch() };
     // Its session may be starting since the person began to type.
