@@ -2,6 +2,7 @@
 // seconds: a short one is judged at once, any other in a thread of its own, so that nothing else in Faber waits.
 import { type Workers, workers } from '../../lib/workers.ts';
 import { GIT_VARIABLES } from './git_places.ts';
+import { countMoves } from './moves.ts';
 import * as names from './names.ts';
 import { type Var, SIGN_IN_VARIABLES, environment } from './places.ts';
 import { type Permissions, type StoreRoots, connectStoreRoots, openRoots } from './ports.ts';
@@ -80,7 +81,8 @@ async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  if (long <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return inTurn(() => judged(question));
+  // A command is read again from each folder it moves to.
+  if (long * (1 + countMoves(input)) <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return inTurn(() => judged(question));
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }

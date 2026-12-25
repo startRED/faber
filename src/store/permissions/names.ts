@@ -5,6 +5,7 @@ import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
 import { isDevice, lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { gitPlaces } from './git_places.ts';
+import { moves } from './moves.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -27,10 +28,35 @@ const workedIn = (cwd: string | null): readonly (string | null)[] => {
   const written = unified(cwd);
   return !absolute(written) || normal(onDriveOf(written, '/')) === normal(onDriveOf(real, '/')) ? [real] : [real, written];
 };
-/** Whether a check says yes from where an AI works, or nobody can say where that is. */
-const fromThere = (cwd: string | null, check: (here: string | null) => boolean): boolean => {
+/** The folders a command line is followed to, and the characters read again from all of them: a long one is followed to fewer. */
+const MOST_MOVED = 256;
+const MOST_READ = 1_000_000;
+/** The folders the command of a request moves to. A move counts from where the one before it led and, as that one may have
+ * been undone or meant for one program, from where the command starts. */
+function movedTo(input: unknown, starts: readonly (string | null)[], read: Var): string[] {
+  const steps = moves(input);
+  if (steps.length === 0) return [];
+  const length = strings(input).reduce((sum, text) => sum + text.length, 0);
+  const most = Math.min(MOST_MOVED, Math.ceil(MOST_READ / (length + 1)));
+  const found = new Set<string>();
+  let at = new Set<string | null>();
+  for (const ways of steps) {
+    const next = new Set<string | null>();
+    for (const from of new Set([...at, ...starts])) {
+      for (const place of ways.flatMap((way) => placesOf(way, from, read)).map((to) => (to.endsWith(':') ? `${to}/` : to)).filter(absolute)) {
+        if (found.size >= most) return [...found];
+        for (const real of workedIn(place)) if (real !== null) found.add(real);
+        next.add(place);
+      }
+    }
+    at = next;
+  }
+  return [...found].filter((place) => !starts.includes(place));
+}
+/** Whether a check says yes from where an AI works or from a folder its command moves to, or nobody can say where it works. */
+const fromThere = (input: unknown, cwd: string | null, read: Var, check: (here: string | null) => boolean): boolean => {
   const folders = workedIn(cwd);
-  return folders.length === 0 || folders.some(check);
+  return folders.length === 0 || folders.some(check) || movedTo(input, folders, read).some(check);
 };
 
 /** A command line that only prints the folder or reads files (`pwd`, `cat`, `type`, `Get-Content`, `ls` without options). */
@@ -177,13 +203,15 @@ function pathFields(value: unknown): unknown[] {
   return Object.entries(value).flatMap(([name, inner]) => (isPathKey(name) ? [inner] : pathFields(inner)));
 }
 
+/** What a shell runs: no other tool moves anywhere. */
+const ofShell = (tool: string, input: unknown): unknown => (SHELLS.includes(tool) ? input : null);
 /** Item 10 (decided 2026-11-13): does this request write or run something naming a path of the person's "never touch" rules?
  * Reads and the plain reading commands pass. The engine refuses such a request wherever it sees one; the file tools are also
  * refused by the CLI's own deny rules, and guarded sandboxes keep the paths read-only. */
 export function namesProtected(tool: string, input: unknown, cwd: string | null, paths: readonly string[]): boolean {
   if (paths.length === 0 || READS.includes(tool) || plainRead(tool, input)) return false;
   const roots = paths.map((path) => normal(realOr(path)));
-  return fromThere(cwd, (here) => namesOne(tool, input, here, roots));
+  return fromThere(ofShell(tool, input), cwd, environment, (here) => namesOne(tool, input, here, roots));
 }
 function namesOne(tool: string, input: unknown, here: string | null, roots: readonly string[]): boolean {
   const shell = SHELLS.includes(tool);
@@ -212,7 +240,7 @@ export function deniesDataWrite(mode: Permissions, tool: string, input: unknown,
   if (mode === 'dontAsk') return false;
   const roots = writeRoots();
   if (roots.length === 0 || plainRead(tool, input)) return false;
-  return fromThere(cwd, (here) => {
+  return fromThere(ofShell(tool, input), cwd, environment, (here) => {
     if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
     if (tool === PATCH && asksAround(input, here, roots)) return true;
     // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
@@ -246,7 +274,7 @@ function strings(value: unknown): string[] {
  * Best effort, and only for a command line: a shell can build a name from pieces (`cat .co""dex/auth.json`, a variable, a
  * glob) that no text match can follow. The folders themselves are protected where the CLI can enforce it (deny rules); for
  * the rest this is a net, and nothing on screen claims more. */
-export const touchesCredentials = (input: unknown, cwd: string | null, read: Var): boolean => fromThere(cwd, (worked) => credentialIn(input, worked, read));
+export const touchesCredentials = (input: unknown, cwd: string | null, read: Var): boolean => fromThere(input, cwd, read, (worked) => credentialIn(input, worked, read));
 function credentialIn(input: unknown, worked: string | null, read: Var): boolean {
   const moved = relocatedCredentials(read).map(([path]) => normal(path));
   // A path is a credential when a piece of it is a credential name or it is inside a moved sign-in folder.
@@ -395,7 +423,7 @@ function plainPlaces(tool: string, input: unknown, here: string | null, moved: r
  * refusal Full access keeps (R564): a token a tool printed would be saved in the conversation and sent to the model's maker.
  * `auth.json` is a common name, so it counts only beside its folder (`.codex`, a moved sign-in folder) or in a command run
  * from inside one. Best effort for a command line, like `touchesCredentials`. */
-export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): boolean => fromThere(cwd, (worked) => signInFrom(input, worked, read, tool));
+export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): boolean => fromThere(input, cwd, read, (worked) => signInFrom(input, worked, read, tool));
 function signInFrom(input: unknown, worked: string | null, read: Var, tool: string): boolean {
   const here = worked === null ? null : full(normal(worked));
   const moved = relocatedSignIns(read).map(normal).filter(Boolean);
