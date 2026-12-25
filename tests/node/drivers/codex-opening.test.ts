@@ -7,6 +7,7 @@ import type { NativeGoalOpen, ThreadIdentity } from '../../../src/drivers/codex/
 import { threadOf } from './codex-rules.ts';
 import { bench, conversation, flush, greet, Heard, openAs, turnEnded, turnStarted, work } from './codex-wire.ts';
 import type { Bench, Message } from './codex-wire.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 
 const identified = (nativeGoal: NativeGoalOpen, id = 'test', token?: string): ThreadIdentity & { revoked: number } => {
   const one = { nativeGoal, revoked: 0, identity: { id, ...(token === undefined ? {} : { token }), revoke: () => void (one.revoked += 1) } };
@@ -52,6 +53,17 @@ test('a Codex that never greets lets go of everyone, each told its writers are g
   }
   assert.equal(b.server.isAlive, false);
   await b.wire.quiet();
+});
+
+test('a Codex start refused with a key says only the key', async () => {
+  const b = bench({
+    spawn: () => {
+      throw new Fail('error.notConnected');
+    },
+  });
+  const waiting = b.open(threadOf());
+  await b.server.ended;
+  assert.deepEqual(waiting.heard.fatal, ['error.notConnected']);
 });
 
 test('a Codex that cannot start is told to every waiting conversation, and the next one gets no silent wait', async () => {

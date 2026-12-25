@@ -4,7 +4,5 @@
   {"case":"^downloads/a-tool-kept-from-before$","where":"^/files/data/tools/\\.kits-lock$","reason":"an empty file Rust locks between processes; here one engine alone holds the data folder and the store is held in memory"},
   {"case":"^downloads/local-models$","where":"^/steps/\\d+/ok/\\d+/(fit|best)$","reason":"which version fits, and so which one is the best, is by the memory and the graphics card of the PC"},
   {"case":"^turns/claude-plan$","where":"^/says/<id 1>/(8|9|11|12)/","reason":"the level an approved plan brings, and the message that leaves the queue, are told once the save that holds them is on the disk; Rust tells them before it. The same four events with the same words, two pairs in another order"},
-  {"case":"^turns/compact$","where":"^/says/<id 1>/9$","reason":"Rust tells an empty queue a second time after a compaction; nothing changed in it"},
-  {"case":"^turns/closed-mid-turn$","where":"^/(says/<id 1>/\\d+/message/rewind/(sealed|cursor/entry)|files/data/conversations/<id 1>\\.json/messages/2/rewind/(sealed|cursor/entry)|files/data/rewind/<digest \\d+>/points/<id \\d+>\\.json)$","reason":"after the restart the other engine plays, so here the new one's closed point stands under Rust's name and the point Rust leaves open under ours: the accepted difference of openAsRust, the other way round"},
-  {"case":"^refusals/(names-nothing|from-an-ai)$","where":"^/steps/\\d+/ok/ready$","reason":"whether the first reading of the conversations for the search had ended when it was asked; old-data/read waits for it in both and compares what is found"}
+  {"case":"^turns/compact$","where":"^/says/<id 1>/9$","reason":"Rust tells an empty queue a second time after a compaction; nothing changed in it"}
 ]
