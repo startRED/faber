@@ -246,6 +246,19 @@ test('the account and the models are read from a server of their own, which then
   assert.equal(heard.fatal.length, 1, 'an open says that Codex is missing');
 });
 
+test('one server gives the models and, to who asks, the account too', async () => {
+  const { driver, wires } = bench();
+  const heard: string[] = [];
+  const models = driver.models?.((events) => void heard.push(...events.map(({ type }) => type)));
+  await flush();
+  const wire = at(wires, 0);
+  await greet(wire);
+  wire.refuse(await wire.expect('account/rateLimits/read'), 'no');
+  wire.reply(await wire.expect('account/read'), { account: { type: 'chatgpt', planType: 'plus' } });
+  wire.reply(await wire.expect('model/list'), { data: [{ id: 'a' }] });
+  assert.deepEqual([(await models)?.map(({ id }) => id), heard, wires.length], [['a'], ['signals'], 1]);
+});
+
 test('closing the driver ends every server, with what is open on it', async () => {
   const { driver, wires } = bench();
   const { heard } = open(driver);
