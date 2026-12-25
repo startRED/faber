@@ -75,7 +75,7 @@ async function proof() {
     const before = finished;
     await paneLoad({ view: 'main', url });
     for (const over = performance.now() + 30_000; finished === before; await wait(20)) assert.ok(performance.now() < over, 'the page loaded');
-    await wait(200);
+    await wait(600);
     await paneClose({ view: 'main' });
   };
   const folder = path.join(place, 'browser-developer-profile');
