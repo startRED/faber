@@ -25,6 +25,7 @@ import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
+import { TURN_START_FAILURE } from '../drivers/codex.ts';
 import { interrupted } from './agy.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
@@ -737,7 +738,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
-    finish(turn);
+    // A start that was refused says nothing about the account, whatever its words are.
+    const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    if (!limit) return finish(turn);
+    // What it was handed and never took in died with its process: it waits in the queue again.
+    if (unsend(conversation, turn)) showQueue(conversation);
+    limited(turn, words);
   };
 
   // ---- What the session says while the turn runs ----
