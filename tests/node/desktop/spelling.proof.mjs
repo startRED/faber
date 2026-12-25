@@ -46,7 +46,7 @@ async function typed(text, args = []) {
   return { ctx, app, page, mouse };
 }
 
-/** How many red points the message box has, as drawn. */
+/** How many points of the underline's red the message box has, as drawn. The edges of letters are never that red. */
 async function red({ ctx, app, page }, name) {
   await ctx.shot(app, name);
   const picture = readFileSync(path.join(ctx.shots, `${name}.png`)).toString('base64');
@@ -57,7 +57,7 @@ async function red({ ctx, app, page }, name) {
     pen.drawImage(image, 0, 0);
     const { data } = pen.getImageData(box.x * scale, box.y * scale, box.width * scale, box.height * scale);
     let n = 0;
-    for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) n++;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] < 30 && data[i + 2] < 30) n++;
     return n;
   })()`);
 }
@@ -73,7 +73,7 @@ const { page, mouse, ctx, app } = seen;
 try {
   const marked = await red(seen, 'spelling');
   console.log('red points', marked, 'memory', await ctx.memoryParts(app));
-  assert.ok(marked > 20, 'the misspelt words are underlined');
+  assert.ok(marked > 60, 'the misspelt words are underlined');
   const edit = await Promise.all(['menu.cut', 'menu.copy', 'menu.paste', 'menu.selectAll'].map((key) => page.textOf(key)));
 
   await mouse.do('right', ...(await page.eval(place('sentense'))));
@@ -96,7 +96,7 @@ try {
   await page.waitFor('the word corrected', `${FIELD}.value === 'this sentence is wrong today '`);
   await page.waitGone(css('.cmenu'));
   await wait(1000);
-  assert.ok(await red(seen, 'spelling-after') < marked / 4, 'no underline is left');
+  assert.ok(await red(seen, 'spelling-after') < 5, 'no underline is left');
 
   await mouse.do('right', ...(await page.eval(place('today'))));
   await page.waitVisible(css('.cmenu'));
