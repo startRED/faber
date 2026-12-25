@@ -11,7 +11,7 @@ import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
-import { draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
+import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
 import { isolatedData } from './pane/app-rules.ts';
@@ -19,7 +19,7 @@ import { createAppView } from './pane/app-view.ts';
 import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
-import { answerTo, dataFolder, frameColor, isScreen, PROFILE } from './rules.ts';
+import { answerTo, dataFolder, frameColor, isScreen, profileFolder } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
@@ -46,7 +46,7 @@ if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe', 'remote
 const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
 const localFolder = process.env.LOCALAPPDATA ?? path.join(app.getPath('appData'), '..', 'Local');
-const profile = path.join(dataDir, PROFILE);
+const profile = profileFolder(process.env, localFolder);
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate.
@@ -65,7 +65,7 @@ app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2');
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
 testmode.prepare();
 // Windows groups notices and the taskbar by this id, the one Faber 2.0 has.
-if (process.platform === 'win32') app.setAppUserModelId('io.github.startred.faber');
+if (process.platform === 'win32') app.setAppUserModelId(BUNDLE);
 Menu.setApplicationMenu(null);
 
 /** The settings as the file has them, until the engine tells: enough for the first colour and the language. */

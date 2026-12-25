@@ -7,7 +7,7 @@ import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/log.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, PROFILE, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, profileFolder, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
@@ -80,7 +80,23 @@ test('Faber says what it is without starting, and its data is never beside the p
   assert.equal(answerTo([], '3.0.0'), null);
   assert.equal(dataFolder({}, 'C:/config'), path.join('C:/config', 'Faber'));
   assert.equal(dataFolder({ FABER_DATA_DIR: 'F:/x' }, 'C:/config'), 'F:/x');
-  assert.ok(!['webview', 'webview-tauri2'].includes(PROFILE), 'Faber 2.0 reads those as its own');
+});
+
+test("the window's profile is what the uninstaller's box clears, and only that", () => {
+  const local = 'C:\\Users\\ana\\AppData\\Local';
+  const [profile, hidden] = [profileFolder({}, local), profileFolder({ FABER_HIDDEN: '1' }, local)];
+  // The folder as the installer writes it, with the id a real build gives it.
+  const id = /BUNDLEID: real \? '([^']+)'/.exec(readFileSync('scripts/dist.mjs', 'utf8'))?.[1] ?? '?';
+  const script = readFileSync('installer/windows/faber.nsi', 'utf8');
+  const [, cleared = ''] = /\$\{If\} \$DeleteData = 1\r?\n\s*\$\{AndIf\} \$Update <> 1\r?\n([\s\S]*?)\$\{EndIf\}/.exec(script) ?? [];
+  const folders = [...cleared.matchAll(/RMDir \/r "([^"]+)"/g)].map(([, folder = '']) => folder.replace('$LOCALAPPDATA', local).replace('${BUNDLEID}', id));
+  assert.ok(folders.includes(path.win32.dirname(profile)), `${profile} is not in ${folders.join(', ')}`);
+  assert.equal(path.dirname(hidden), path.dirname(profile));
+  assert.notEqual(hidden, profile, "a hidden run never opens the person's profile");
+  // Unticked, nothing of it goes: no other line of the script names the folder.
+  assert.equal(script.split('LOCALAPPDATA\\${BUNDLEID}').length, 2);
+  assert.notEqual(path.basename(profile), 'EBWebView', 'Faber 2.0 reads that as its own');
+  assert.equal(path.dirname(profileFolder({ FABER_DATA_DIR: 'F:/x', FABER_HIDDEN: '1' }, local)), path.normalize('F:/x'));
 });
 
 test('only the microphone and the clipboard, and only for the screen', () => {
