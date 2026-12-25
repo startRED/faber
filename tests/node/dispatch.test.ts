@@ -176,3 +176,11 @@ test('the table keeps what callers already know', () => {
     '{"properties":{"from":{"type":"integer"},"id":{"type":"string"},"limit":{"type":"integer"},"role":{"enum":["user","assistant"],"type":"string"}},"required":["id"],"type":"object"}',
   );
 });
+
+test('a commit answers with the commit, and a size past its type never reaches the handler', async () => {
+  const sizes: unknown[] = [];
+  const { send } = setup({ commit_local: () => ({ commit: 'abc123', files: 2 }), terminal_resize: (args) => { sizes.push(args); } });
+  assert.deepEqual(await send(SCREEN, 'commit_local', { id: 'root', paths: ['a'], message: 'm' }), { commit: 'abc123', files: 2 });
+  await fails(send(SCREEN, 'terminal_resize', { id: 't', cols: 70_000, rows: 20 }), 'error.host.badArgs');
+  assert.deepEqual(sizes, []);
+});

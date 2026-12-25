@@ -1,11 +1,11 @@
 // How the shapes of ../projects.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, f64, int, list, loose, map, nullable, oneOf, opt, req, set, some, str, struct, tagged, tuple, uint, word } from './codec.ts';
+import { type Codec, bool, def, f64, i64, list, loose, map, nullable, oneOf, opt, req, set, some, str, struct, tagged, tuple, u32, u64, u8, word } from './codec.ts';
 import type { AnswerChangePatch, AnswerChanges, ChangeList, ChangePatch, CommitSaved, CrashWatch, FileChange, FileView, Goal, GoalFailure, GoalRow, GoalState, Goals, GoalsAwayNote, GoalsDay, GoalsView, Handled, KitSelection, KitSnapshotState, McpServerList, McpServerRow, Mention, NpmPackage, PluginDefinition, PluginDeliveryConfig, PluginPart, PluginPartKind, PrBlocked, PrCheck, PrComment, PrView, ProjectSettingsState, ProjectSkill, ProjectSkillList, ProjectSkillState, ProofView, RecoveryFileState, RecoverySnapshot, Recurrence, ReplacementJournal, ReplacementPlan, RewindFile, RewindFileOperation, RewindImage, RewindJournal, RewindMode, RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindRunning, RewindSavedConversation, RewindSavedPoint, RewindSnapshot, RewindTemporaryFile, RuntimeInterpreterPins, Schedule, ScheduleBook, ScheduleEntry, ScheduleRun, ScheduleState, StorageLeftover, StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMoving, ToolInventoryIssue, ToolInventoryList, ToolInventoryRow, ToolItem, ToolRemoved, ToolRuntime, ToolRuntimeKind, ToolServer, ToolTier, UncleanExit, VerifyCheck, VerifyJournalEntry, VerifyLevel, VerifyOutcome, VerifyVerdict, VisualAnswer, VisualVersion, Workflow, WorkflowAttempt, WorkflowBook, WorkflowReceipt, WorkflowRun, WorkflowStatus, WorkflowStep } from '../projects.ts';
 import { choice, contextFill, message, nativeRewind, plan, queuedTurn, rewindCoverage, rewindPoint, savedValue, vendor, visualKind } from './model.ts';
 
 export const commitSaved: Codec<CommitSaved> = struct<CommitSaved>({
   commit: req(str),
-  files: req(uint),
+  files: req(u64),
 });
 
 export const recoveryFileState: Codec<RecoveryFileState> = oneOf<RecoveryFileState>('clean', 'changed', 'unknown');
@@ -24,8 +24,8 @@ export const recoverySnapshot: Codec<RecoverySnapshot> = struct<RecoverySnapshot
 
 export const fileChange: Codec<FileChange> = struct<FileChange>({
   path: req(str),
-  added: req(uint),
-  removed: req(uint),
+  added: req(u64),
+  removed: req(u64),
   binary: req(bool),
   countsKnown: loose(req(bool)),
   tooLarge: loose(req(bool)),
@@ -46,19 +46,19 @@ export const changePatch: Codec<ChangePatch> = struct<ChangePatch>({
 });
 
 export const uncleanExit: Codec<UncleanExit> = struct<UncleanExit>({
-  at: req(uint),
-  started: opt(uint),
+  at: req(u64),
+  started: opt(u64),
   panic: req(bool),
   panicOnly: loose(def(bool, () => false)),
 });
 
 export const fileView: Codec<FileView> = struct<FileView>({
   path: req(str),
-  line: opt(uint),
-  end: opt(uint),
-  first: req(uint),
+  line: opt(u64),
+  end: opt(u64),
+  first: req(u64),
   text: req(str),
-  total: req(uint),
+  total: req(u64),
   tooLarge: req(bool),
   binary: req(bool),
   error: opt(str),
@@ -106,7 +106,7 @@ export const handled: Codec<Handled> = struct<Handled>({
 });
 
 export const crashWatch: Codec<CrashWatch> = struct<CrashWatch>({
-  since: req(uint),
+  since: req(u64),
   fixed: some(list(handled)),
 });
 
@@ -124,17 +124,17 @@ export const goal: Codec<Goal> = struct<Goal>({
 }, { extra: true });
 
 export const goalsDay: Codec<GoalsDay> = struct<GoalsDay>({
-  n: req(int),
+  n: req(i64),
   usd: def(f64, () => 0),
-  started: def(uint, () => 0),
-  passed: def(uint, () => 0),
-  fixed: def(uint, () => 0),
-  reviewed: def(uint, () => 0),
+  started: def(u32, () => 0),
+  passed: def(u32, () => 0),
+  fixed: def(u32, () => 0),
+  reviewed: def(u32, () => 0),
 });
 
 export const goalsAwayNote: Codec<GoalsAwayNote> = struct<GoalsAwayNote>({
   key: req(str),
-  n: req(uint),
+  n: req(u32),
 });
 
 export const goals: Codec<Goals> = struct<Goals>({
@@ -169,14 +169,14 @@ export const goalsView: Codec<GoalsView> = struct<GoalsView>({
 export const prCheck: Codec<PrCheck> = struct<PrCheck>({
   name: req(str),
   state: req(word<'passing' | 'failing' | 'pending'>()),
-  seconds: opt(uint),
+  seconds: opt(u64),
   said: opt(str),
   link: opt(str),
 });
 
 export const prComment: Codec<PrComment> = struct<PrComment>({
   author: req(str),
-  at: opt(int),
+  at: opt(i64),
   body: req(str),
   review: req(bool),
 });
@@ -208,19 +208,19 @@ export const prBlocked: Codec<PrBlocked> = tagged<PrBlocked, 'why'>('why', {
 });
 
 export const prView: Codec<PrView> = struct<PrView>({
-  number: req(uint),
+  number: req(u64),
   title: req(str),
   state: req(word<'open' | 'merged' | 'closed'>()),
   draft: req(bool),
   head: req(str),
   headOid: req(str),
   base: req(str),
-  commits: req(uint),
-  files: req(uint),
-  additions: req(uint),
-  deletions: req(uint),
+  commits: req(u64),
+  files: req(u64),
+  additions: req(u64),
+  deletions: req(u64),
   checks: req(list(prCheck)),
-  failing: req(uint),
+  failing: req(u64),
   comments: req(list(prComment)),
   body: req(str),
   blocked: opt(prBlocked),
@@ -229,16 +229,16 @@ export const prView: Codec<PrView> = struct<PrView>({
 
 export const recurrence: Codec<Recurrence> = tagged<Recurrence, 'kind'>('kind', {
   once: {
-      at: req(int),
+      at: req(i64),
   },
   every: {
-      from: req(int),
-      minutes: req(uint),
+      from: req(i64),
+      minutes: req(u32),
   },
   localTime: {
-      hour: req(uint),
-      minute: req(uint),
-      weekdays: req(uint),
+      hour: req(u8),
+      minute: req(u8),
+      weekdays: req(u8),
   },
 });
 
@@ -248,7 +248,7 @@ export const schedule: Codec<Schedule> = struct<Schedule>({
   prompt: req(str),
   recurrence: req(recurrence),
   target: nullable(str),
-  graceMs: req(int),
+  graceMs: req(i64),
   paused: req(bool),
   enabledByPerson: def(bool, () => false),
 });
@@ -257,8 +257,8 @@ export const scheduleState: Codec<ScheduleState> = oneOf<ScheduleState>('claimed
 
 export const scheduleRun: Codec<ScheduleRun> = struct<ScheduleRun>({
   id: req(str),
-  due: nullable(int),
-  started: req(int),
+  due: nullable(i64),
+  started: req(i64),
   conversation: nullable(str),
   state: req(scheduleState),
   reason: nullable(str),
@@ -266,12 +266,12 @@ export const scheduleRun: Codec<ScheduleRun> = struct<ScheduleRun>({
 
 export const scheduleEntry: Codec<ScheduleEntry> = struct<ScheduleEntry>({
   schedule: req(schedule),
-  cursor: req(int),
+  cursor: req(i64),
   runs: req(list(scheduleRun)),
 });
 
 export const scheduleBook: Codec<ScheduleBook> = struct<ScheduleBook>({
-  version: req(uint),
+  version: req(u8),
   entries: req(list(scheduleEntry)),
 });
 
@@ -296,7 +296,7 @@ export const workflowStep: Codec<WorkflowStep> = tagged<WorkflowStep, 'kind'>('k
 export const workflow: Codec<Workflow> = struct<Workflow>({
   id: req(str),
   title: req(str),
-  revision: req(uint),
+  revision: req(u64),
   steps: req(list(workflowStep)),
 });
 
@@ -322,7 +322,7 @@ export const workflowRun: Codec<WorkflowRun> = struct<WorkflowRun>({
 });
 
 export const workflowBook: Codec<WorkflowBook> = struct<WorkflowBook>({
-  version: req(uint),
+  version: req(u8),
   workflows: req(list(workflow)),
   runs: req(list(workflowRun)),
 });
@@ -344,14 +344,14 @@ export const projectSkill: Codec<ProjectSkill> = struct<ProjectSkill>({
 
 export const projectSkillList: Codec<ProjectSkillList> = struct<ProjectSkillList>({
   skills: req(list(projectSkill)),
-  cost: req(uint),
-  target: req(uint),
+  cost: req(u64),
+  target: req(u64),
   limited: req(bool),
 });
 
 export const answerChanges: Codec<AnswerChanges> = struct<AnswerChanges>({
   files: req(list(fileChange)),
-  total: req(uint),
+  total: req(u64),
   coverage: req(rewindCoverage),
   sealed: req(bool),
   shared: req(bool),
@@ -359,7 +359,7 @@ export const answerChanges: Codec<AnswerChanges> = struct<AnswerChanges>({
 
 export const answerChangePatch: Codec<AnswerChangePatch> = struct<AnswerChangePatch>({
   lines: req(list(str)),
-  total: req(uint),
+  total: req(u64),
   binary: req(bool),
   tooLarge: req(bool),
   notice: opt(word<'answerChanges.properties' | 'answerChanges.emptyAdded' | 'answerChanges.emptyDeleted'>()),
@@ -384,7 +384,7 @@ export const rewindRedoInfo: Codec<RewindRedoInfo> = struct<RewindRedoInfo>({
   id: req(str),
   messageId: req(str),
   mode: req(rewindMode),
-  expiresAt: req(uint),
+  expiresAt: req(u64),
   recovery: loose(req(bool)),
 });
 
@@ -403,15 +403,15 @@ export const rewindFile: Codec<RewindFile> = struct<RewindFile>({
 
 export const rewindPreview: Codec<RewindPreview> = struct<RewindPreview>({
   files: req(list(rewindFile)),
-  replacements: req(uint),
-  recreations: req(uint),
-  removals: req(uint),
-  conflicts: req(uint),
-  messages: req(uint),
+  replacements: req(u64),
+  recreations: req(u64),
+  removals: req(u64),
+  conflicts: req(u64),
+  messages: req(u64),
   coverage: req(rewindCoverage),
   running: req(list(rewindRunning)),
   recovery: req(bool),
-  redoExpiresAt: nullable(uint),
+  redoExpiresAt: nullable(u64),
   notice: req(str),
 });
 
@@ -427,11 +427,11 @@ export const rewindResult: Codec<RewindResult> = struct<RewindResult>({
 
 export const rewindImage: Codec<RewindImage> = struct<RewindImage>({
   oid: req(str),
-  bytes: req(uint),
-  protection: req(list(uint)),
-  identity: req(list(uint)),
+  bytes: req(u64),
+  protection: req(list(u8)),
+  identity: req(list(u8)),
   pack: opt(str),
-  offset: some(uint),
+  offset: some(u64),
 });
 
 export const rewindSnapshot: Codec<RewindSnapshot> = struct<RewindSnapshot>({
@@ -459,10 +459,10 @@ export const rewindSavedPoint: Codec<RewindSavedPoint> = struct<RewindSavedPoint
   info: req(rewindPoint),
   folder: req(str),
   root: req(str),
-  root_identity: req(list(uint)),
+  root_identity: req(list(u8)),
   conversation: req(str),
   parent: nullable(str),
-  sequence: req(uint),
+  sequence: req(u64),
   before: req(rewindSnapshot),
   after: nullable(rewindSnapshot),
   saved: req(rewindSavedConversation),
@@ -473,7 +473,7 @@ export const rewindSavedPoint: Codec<RewindSavedPoint> = struct<RewindSavedPoint
 
 export const rewindTemporaryFile: Codec<RewindTemporaryFile> = struct<RewindTemporaryFile>({
   path: req(str),
-  identity: nullable(list(uint)),
+  identity: nullable(list(u8)),
 });
 
 export const rewindFileOperation: Codec<RewindFileOperation> = struct<RewindFileOperation>({
@@ -481,7 +481,7 @@ export const rewindFileOperation: Codec<RewindFileOperation> = struct<RewindFile
   before: nullable(rewindImage),
   after: nullable(rewindImage),
   applied: req(bool),
-  after_identity: nullable(list(uint)),
+  after_identity: nullable(list(u8)),
   temporary: nullable(rewindTemporaryFile),
   displaced: nullable(rewindTemporaryFile),
   installing: def(bool, () => false),
@@ -495,9 +495,9 @@ export const rewindJournal: Codec<RewindJournal> = struct<RewindJournal>({
   mode: nullable(rewindMode),
   folder: req(str),
   root: req(str),
-  root_identity: req(list(uint)),
-  at: req(uint),
-  expires: req(uint),
+  root_identity: req(list(u8)),
+  at: req(u64),
+  expires: req(u64),
   operations: req(list(rewindFileOperation)),
   before: req(rewindSavedConversation),
   after: req(rewindSavedConversation),
@@ -538,11 +538,11 @@ export const toolRuntime: Codec<ToolRuntime> = struct<ToolRuntime>({
   kind: req(toolRuntimeKind),
   source: req(str),
   sha256: req(str),
-  size: req(uint),
+  size: req(u64),
   weights_license: def(str, () => ''),
   capability: req(str),
   python: opt(str),
-  min_vram_mb: opt(uint),
+  min_vram_mb: opt(u64),
   command: req(str),
 }, { strict: true });
 
@@ -600,7 +600,7 @@ export const storageMoveLeft: Codec<StorageMoveLeft> = struct<StorageMoveLeft>({
 
 export const storageMoveOutcome: Codec<StorageMoveOutcome> = struct<StorageMoveOutcome>({
   moved: req(list(str)),
-  bytes: req(uint),
+  bytes: req(u64),
   left: req(list(storageMoveLeft)),
   stopped: nullable(str),
 });
@@ -634,7 +634,7 @@ export const replacementPlan: Codec<ReplacementPlan> = struct<ReplacementPlan>({
   enabled: req(bool),
   disabled_location: req(bool),
   old_digest: req(str),
-  selection: nullable(list(uint)),
+  selection: nullable(list(u8)),
   previous_receipt: nullable(str),
 }, { strict: true });
 
@@ -687,9 +687,9 @@ export const verifyJournalEntry: Codec<VerifyJournalEntry> = struct<VerifyJourna
   command: req(str),
   key: opt(str),
   ok: req(bool),
-  millis: req(uint),
-  at: req(uint),
-  peak: opt(uint),
+  millis: req(u64),
+  at: req(u64),
+  peak: opt(u64),
 });
 
 export const verifyLevel: Codec<VerifyLevel> = oneOf<VerifyLevel>('fast', 'full');
@@ -699,7 +699,7 @@ export const verifyVerdict: Codec<VerifyVerdict> = oneOf<VerifyVerdict>('passed'
 export const verifyCheck: Codec<VerifyCheck> = struct<VerifyCheck>({
   command: req(str),
   verdict: req(verifyVerdict),
-  millis: def(uint, () => 0),
+  millis: def(u64, () => 0),
   failures: some(list(str)),
   summary: some(str),
 });
@@ -707,16 +707,16 @@ export const verifyCheck: Codec<VerifyCheck> = struct<VerifyCheck>({
 export const verifyOutcome: Codec<VerifyOutcome> = struct<VerifyOutcome>({
   level: req(verifyLevel),
   checks: req(list(verifyCheck)),
-  millis: def(uint, () => 0),
+  millis: def(u64, () => 0),
   log: opt(str),
   reason: opt(str),
 });
 
 export const visualVersion: Codec<VisualVersion> = struct<VisualVersion>({
   messageId: req(str),
-  block: req(uint),
-  start: req(uint),
-  end: req(uint),
+  block: req(u64),
+  start: req(u64),
+  end: req(u64),
   kind: req(visualKind),
   source: req(str),
   file: opt(str),

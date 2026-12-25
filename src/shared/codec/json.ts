@@ -1,6 +1,6 @@
 // From a codec to text and back. The text is what serde_json wrote: `encode` for `to_string`, `encodePretty` for
 // `to_string_pretty` (two spaces, no newline at the end).
-import { type Codec, type Writing, json } from './codec.ts';
+import { type Codec, type Writing, byteOrder, json, parseJson } from './codec.ts';
 
 const orderedText = (v: unknown, pad: string, pretty: boolean): string => {
   const map = v instanceof Map;
@@ -23,8 +23,21 @@ const text = <T>(codec: Codec<T>, value: T, pretty: boolean): string => {
 export const encode = <T>(codec: Codec<T>, value: T): string => text(codec, value, false);
 export const encodePretty = <T>(codec: Codec<T>, value: T): string => text(codec, value, true);
 
+const isRaw = (v: unknown): boolean => (JSON as unknown as { isRawJSON(v: unknown): boolean }).isRawJSON(v);
+const sorted = (v: unknown): unknown => {
+  if (typeof v !== 'object' || v === null || isRaw(v)) return v;
+  if (Array.isArray(v)) return v.map(sorted);
+  const entries = [...(v instanceof Map ? (v as Map<string, unknown>) : Object.entries(v))].map(([key, inner]): [string, unknown] => [key, sorted(inner)]);
+  return new Map(entries.sort(([a], [b]) => byteOrder(a, b)));
+};
+/**
+ * The text of a value that Rust first turned into a `serde_json::Value` (`to_value`, then `to_string`): every key sorted,
+ * floats as floats. The head of a conversation too big for one file is written so.
+ */
+export const encodeSorted = <T>(codec: Codec<T>, value: T): string => orderedText(sorted(codec.write(value, { text: true, ordered: false, value: true })), '', false);
+
 /** Reads text; throws `DecodeError` or `SyntaxError`. A byte order mark is refused, as serde refuses it. */
-export const decode = <T>(codec: Codec<T>, source: string): T => codec.read(JSON.parse(source), '');
+export const decode = <T>(codec: Codec<T>, source: string): T => codec.read(parseJson(source), '');
 
 /** The value as it crosses to the screen or into `serde_json::Value`: fields omitted as in a file, numbers as they are. */
 export const toWire = <T>(codec: Codec<T>, value: T): unknown => codec.write(value, { text: false, ordered: false });
