@@ -670,6 +670,62 @@ test('what a cleanup set aside and could not finish goes with the next one, and 
   assert.equal(existsSync(join(copy.path, 'apps/web/.faber-clean-node_modules')), false);
 });
 
+test('a cleanup that Faber ended in at any step never blocks the next one', async () => {
+  const states: Record<string, (trash: string) => void> = {
+    'after making the place': (trash) => mkdirSync(trash),
+    'before moving the folder in': (trash) => put(join(trash, '.gitignore'), '*\n'),
+    'after moving it in': (trash) => {
+      put(join(trash, '.gitignore'), '*\n');
+      put(join(trash, 'target/debug/cache'));
+    },
+    'in the middle of the removal': (trash) => {
+      put(join(trash, '.gitignore'), '*\n');
+      mkdirSync(join(trash, 'target'));
+    },
+  };
+  for (const [name, killed] of Object.entries(states)) {
+    const { copy, clean } = stopped();
+    killed(join(copy.path, '.faber-clean-target'));
+    put(join(copy.path, 'target/debug/cache'));
+    assert.deepEqual(await clean(), ['target'], name);
+    assert.deepEqual(readdirSync(copy.path), [], name);
+  }
+});
+
+test('what stands in the place of a cleanup and is not its own stays', async () => {
+  const { copy, git, clean } = stopped();
+  put(join(copy.path, '.faber-clean-target/letter.txt'), 'mine');
+  put(join(copy.path, '.faber-clean-dist/.gitignore'), '*\n');
+  git.tracked = '.faber-clean-dist/.gitignore\0';
+  assert.deepEqual(await clean(), []);
+  assert.equal(readFileSync(join(copy.path, '.faber-clean-target/letter.txt'), 'utf8'), 'mine');
+  assert.ok(existsSync(join(copy.path, '.faber-clean-dist/.gitignore')));
+});
+
+test('what was set aside beside a manifest goes also once git keeps that no more, and a build folder there stays', async () => {
+  const { copy, git, clean } = stopped();
+  put(join(copy.path, 'apps/web/.faber-clean-node_modules/node_modules/cache'));
+  put(join(copy.path, 'apps/web/.faber-clean-node_modules/.gitignore'), '*\n');
+  mkdirSync(join(copy.path, 'apps/api/.faber-clean-dist'), { recursive: true });
+  put(join(copy.path, 'apps/web/node_modules/cache'));
+  git.tracked = 'apps/web/readme.md\0';
+  await clean();
+  assert.deepEqual([readdirSync(join(copy.path, 'apps/web')), readdirSync(join(copy.path, 'apps/api'))], [['node_modules'], []]);
+});
+
+test('what was set aside and became a link after git answered loses nothing outside the copy', { skip: !windows }, async () => {
+  const { copy, root, git, clean } = stopped();
+  const trash = join(copy.path, '.faber-clean-target');
+  put(join(trash, 'target/cache'));
+  put(join(root, 'outside/target/keep'), 'outside');
+  git.onIgnored = () => {
+    renameSync(trash, join(copy.path, 'moved'));
+    symlinkSync(join(root, 'outside'), trash, 'junction');
+  };
+  assert.deepEqual(await clean(), []);
+  assert.equal(readFileSync(join(root, 'outside/target/keep'), 'utf8'), 'outside');
+});
+
 test('nothing goes once the copy is no longer idle, and a new build is not touched', async () => {
   const { copy, clean } = stopped();
   put(join(copy.path, 'target/old'), 'old');

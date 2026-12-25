@@ -9,27 +9,37 @@ import { ancestors, fileName, join, parent, parts, relative, samePath } from '..
 import { ask, sameFolder, type Executor } from '../git.ts';
 import { leadsAway } from '../lease.ts';
 import { home, ownBranch, validConversation } from './names.ts';
-import { type Erase, removeTree } from './tree.ts';
+import { type EraseWithin, removeTreeWithin } from './tree.ts';
 import { BUILD_FOLDERS, CLEANED } from './unsaved.ts';
 
 /** How long a stopped copy keeps its build folders while nothing presses for room. */
 export const BUILD_KEEP: number = 7 * 24 * 60 * 60 * 1000;
 
-/** Whether a cleanup could find anything: a build folder's name, or what an earlier one set aside, at the copy's top or one or
- * two folders down. A few folder reads and no git, so a copy already cleaned costs a sweep nothing more. */
-export async function hasBuildFolder(path: string): Promise<boolean> {
-  let level = [path];
+interface Place {
+  /** Where it is in the copy, with `/`; empty for its top. */
+  readonly folder: string;
+  readonly name: string;
+}
+const insideOf = ({ folder, name }: Place): string => (folder === '' ? name : `${folder}/${name}`).replaceAll('\\', '/');
+/** What a cleanup could be about: a build folder's name, or what an earlier one set aside, at the copy's top or one or two
+ * folders down. A few folder reads and no git, so a copy already cleaned costs a sweep nothing more. */
+async function* buildFolders(path: string): AsyncGenerator<Place> {
+  let level = [''];
   for (let depth = 0; depth < 3; depth++) {
     const next: string[] = [];
-    for (const dir of level) {
-      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    for (const folder of level) {
+      for (const entry of await readdir(folder === '' ? path : join(path, folder), { withFileTypes: true }).catch(() => [])) {
+        const place = { folder, name: entry.name };
         // Windows and macOS find `Target` as `target`, and so does the cleanup: a name in any case counts.
-        if (entry.name.startsWith(CLEANED) || BUILD_FOLDERS.some((name) => equalsIgnoringAsciiCase(name, entry.name))) return true;
-        if (entry.name !== '.git' && entry.isDirectory()) next.push(join(dir, entry.name));
+        if (entry.name.startsWith(CLEANED) || BUILD_FOLDERS.some((name) => equalsIgnoringAsciiCase(name, entry.name))) yield place;
+        else if (entry.name !== '.git' && entry.isDirectory()) next.push(insideOf(place));
       }
     }
     level = next;
   }
+}
+export async function hasBuildFolder(path: string): Promise<boolean> {
+  for await (const _place of buildFolders(path)) return true;
   return false;
 }
 
@@ -129,16 +139,18 @@ export interface Cleaning {
   readonly running: boolean;
   /** Runs the act now when the copy is still idle, else not at all. */
   readonly whileIdle: (act: () => void) => void;
-  readonly erase?: Erase;
+  readonly erase?: EraseWithin;
 }
 
 /** Frees the ignored, untracked build folders of a copy stopped for long enough. Answers the ones that went. */
-export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle, erase = removeTree }: Cleaning): Promise<string[]> {
+export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUILD_KEEP, running, whileIdle, erase = removeTreeWithin }: Cleaning): Promise<string[]> {
   const freed: string[] = [];
   if (running || idle < wait) return freed;
   const path = join(home(data), id);
   if (!validConversation(id) || !sameFolder(copy.path, path) || !ownBranch(copy.branch) || !plainPath(path)) return freed;
-  if (!(await hasBuildFolder(path))) return freed;
+  const there: Place[] = [];
+  for await (const place of buildFolders(path)) there.push(place);
+  if (there.length === 0) return freed;
   const [top, source] = await Promise.all([canonicalizeLater(path), canonicalizeLater(copy.root ?? '')]);
   if (!top.ok || !source.ok || relative(source.value, top.value) !== null) return freed;
   const root = top.value;
@@ -153,30 +165,40 @@ export async function cleanup(git: Executor, { data, id, copy, idle, wait = BUIL
     if ((await ask(git, path, ['--no-literal-pathspecs', 'check-ignore', '--quiet', '--', `./${inside}/`])) === null) return false;
     return !(await holdsRepository(join(path, inside)));
   };
-  for (const project of projectsOf(tracked)) {
-    for (const name of BUILD_FOLDERS) {
-      const inside = (project === '' ? name : `${project}/${name}`).replaceAll('\\', '/');
-      const candidate = join(path, inside);
-      const trash = join(parent(candidate) ?? path, `${CLEANED}${name}`);
-      const aside = join(trash, name);
-      const empties = async (): Promise<boolean> => {
-        const gone = await erase(aside).then(() => true, () => false);
-        if (gone) dropScratch(trash, root);
-        return gone;
-      };
-      // What an earlier cleanup set aside and could not finish: it was in use, or Faber closed.
-      const left = `${inside.slice(0, -name.length)}${CLEANED}${name}/${name}`;
-      if (await lstat(aside).catch(() => null)) {
-        if (tracked.some((file) => file.startsWith(left)) || !(await rebuildable(left)) || !(await empties())) continue;
-      }
-      if (!(await lstat(candidate).catch(() => null)) || !(await rebuildable(inside))) continue;
-      let moved = false;
-      whileIdle(() => { moved = moveAway(candidate, trash, aside, root); });
-      if (!moved) continue;
-      // What would not go stays ignored: a partly cleaned build folder is never put back.
-      if (await empties()) freed.push(inside);
-      else console.error(`faber: copy ${id} cleanup retained ${inside}`);
+  const known = projectsOf(tracked).flatMap((folder) => BUILD_FOLDERS.map((name) => ({ folder, name })));
+  const asked = new Set(known.map(insideOf));
+  // What was set aside goes also where git keeps no manifest any more. A build folder there stays.
+  const orphans = there
+    .flatMap(({ folder, name }) => (name.startsWith(CLEANED) ? [{ folder, name: name.slice(CLEANED.length) }] : []))
+    .filter((place) => BUILD_FOLDERS.includes(place.name) && !asked.has(insideOf(place)));
+  for (const { folder, name } of [...known, ...orphans]) {
+    const inside = insideOf({ folder, name });
+    const candidate = join(path, inside);
+    const scratch = insideOf({ folder, name: `${CLEANED}${name}` });
+    const left = `${scratch}/${name}`;
+    const trash = join(path, scratch);
+    const aside = join(trash, name);
+    const empties = async (): Promise<boolean> => {
+      const gone = await erase(root, left).then(() => true, () => false);
+      if (gone) dropScratch(trash, root);
+      return gone;
+    };
+    const held = await readdir(trash).catch(() => null);
+    if (held && tracked.some((file) => file.startsWith(`${scratch}/`))) continue;
+    // What an earlier cleanup set aside and could not finish: it was in use, or Faber closed.
+    if (held?.includes(name)) {
+      if (!(await rebuildable(left)) || !(await empties())) continue;
+    } else if (held?.every((entry) => entry === '.gitignore')) {
+      // Faber ended right before the folder was moved in, or once it was deleted: the next one needs the place.
+      dropScratch(trash, root);
     }
+    if (!asked.has(inside) || !(await lstat(candidate).catch(() => null)) || !(await rebuildable(inside))) continue;
+    let moved = false;
+    whileIdle(() => { moved = moveAway(candidate, trash, aside, root); });
+    if (!moved) continue;
+    // What would not go stays ignored: a partly cleaned build folder is never put back.
+    if (await empties()) freed.push(inside);
+    else console.error(`faber: copy ${id} cleanup retained ${inside}`);
   }
   if (freed.length > 0) console.error(`faber: copy ${id} cleanup freed ${freed.join(', ')}`);
   return freed;
