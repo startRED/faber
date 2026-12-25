@@ -15,7 +15,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { StorageMove, StorageMoveProgress } from '../../shared/host.ts';
 import type { StorageMoveOutcome } from '../../shared/projects.ts';
 import { insideAProject, validate, type Choice } from '../storage_choice.ts';
-import { type Hold, holdLater } from './hold.ts';
+import type { Hold } from './hold.ts';
 export type { Hold } from './hold.ts';
 
 /** `moving::FOLDER`. */
@@ -113,7 +113,7 @@ export async function moveTarget(data: string, choice: Choice): Promise<string |
   return root === status.folder ? root : undefined;
 }
 
-async function runMove(data: string, root: string, shell: MoveShell, mover: Mover, quit: AbortSignal | undefined): Promise<StorageMoveOutcome> {
+async function runMove(data: string, root: string, shell: MoveShell, mover: Mover, quit: AbortSignal | undefined, journalled: () => Promise<void>): Promise<StorageMoveOutcome> {
   let progress: StorageMoveProgress = { number: 0, total: 0, copied: 0, bytes: 0, done: false };
   let shown = performance.now();
   const say = (): void => {
@@ -127,7 +127,10 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
       if (quit?.aborted) throw new Stopped('Faber is closing');
       if (step.at === 'item') {
         progress = { number: step.number, total: step.total, copied: 0, bytes: step.bytes, done: false };
-        return say();
+        say();
+        return journalled().catch(() => {
+          throw new Stopped('The request cannot be removed');
+        });
       }
       if (step.at === 'copied') progress.copied = step.bytes;
       // Copying and reading back alike keep the line coming, so a screen that starts listening late still shows it.
@@ -158,12 +161,6 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
   if (!shell || quit?.aborted) return;
   const text = await readSmall(request, LIMIT).catch(() => undefined);
   if (text === undefined) return;
-  // The request goes before anything moves, so a move that keeps failing the start is never tried again by itself.
-  try {
-    await remove(request);
-  } catch {
-    return;
-  }
   let asked: unknown;
   try {
     asked = (JSON.parse(text) as { target?: unknown }).target;
@@ -171,7 +168,12 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
     asked = undefined;
   }
   const root = await moveTarget(data, choice);
-  await saveResult(data, root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit) : stopped(TARGET));
+  // The request goes once the move's first journal is written, so another Faber finds one of the two; and it goes however
+  // the move ends, so one that keeps failing is never tried again by itself.
+  const forget = (): Promise<void> => remove(request);
+  const outcome = root !== undefined && asked === root ? await runMove(data, root, shell, mover, quit, forget) : stopped(TARGET);
+  await forget().catch(() => {});
+  await saveResult(data, outcome);
 }
 
 const moveWaits = async (data: string, names = PENDING): Promise<boolean> => (await Promise.all(names.map((name) => exists(join(folder(data), name))))).some(Boolean);
@@ -194,20 +196,25 @@ export async function claimData(data: string, quit?: AbortSignal, claim: (data: 
   }
 }
 
-/** Before the engine opens. Answers the lock the host keeps for its life. Without it at start nothing was recovered or moved,
- * and it is asked for again while the engine runs. */
+/** Another Faber holds the move's lock while this one has the folder: the first engine takes it before the folder itself,
+ * so it is in the middle of a move. Nothing opens beside it. */
+export class AnotherFaber extends Fail {
+  constructor() {
+    super('error.store.write');
+  }
+}
+
+/** Before the engine opens. Answers the lock the host keeps for its life. */
 export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover, quit?: AbortSignal): Promise<{ close(): void }> {
   await realPath(folder(data));
   await mkdir(folder(data), { recursive: true });
-  const pending = await moveWaits(data);
-  // Nothing to recover or move: no reason to make the start wait for another Faber.
   const lock = join(folder(data), LOCK);
-  let held = await hold(lock, 0).catch(() => undefined);
-  if (!held && pending) {
-    console.error('faber: waiting for another Faber to close before the storage move');
-    held = await hold(lock, WAIT_MS, quit).catch(() => undefined);
+  let held = await hold(lock, 0);
+  if (!held) {
+    console.error('faber: waiting for another Faber to close before this one opens');
+    held = await hold(lock, WAIT_MS, quit);
   }
-  if (!held) return holdLater(hold, lock);
+  if (!held) throw new AnotherFaber();
   await startMove(data, choice, shell, mover, quit).catch((e: unknown) => {
     held.close();
     throw e;

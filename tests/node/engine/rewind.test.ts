@@ -818,3 +818,34 @@ test('what was undone is told ahead of the next message', async () => {
   assert.ok(last?.startsWith(`${summary}\n\n`));
   assert.equal(desk.s.conversations.get(id)?.rewindSummary, undefined);
 });
+
+test('a cut restore of the messages alone is finished also when the project\'s folder is gone, and the conversation can go', async (t) => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const cut = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  const { id, message } = await worked(cut);
+  await cut.restore(id, message, 'conversation');
+  await cut.engine.stop();
+  // The start is over before the folder goes: what it could not finish is asked for again.
+  let starting = true;
+  const next = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'recover' && starting) throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  await until(() => next.logged.some((line) => line.includes('a restore that was cut is not finished')));
+  starting = false;
+  rmSync(next.project, { recursive: true });
+  t.mock.method(next.s.projects, 'folder', () => Promise.reject(new Fail('error.projectFolder')));
+  await next.call('rewind_recover', { id });
+  assert.deepEqual([next.port.blocked(id), next.s.conversations.get(id)?.messages], [false, []]);
+  await next.port.mayRemove(id);
+});

@@ -18,14 +18,24 @@ async function installed() {
   return { ...made, target, store, copy: join(target, 'tools', NOTES), original: join(made.root, NOTES) };
 }
 
-test('a list that is gone, with more than one tool on the shelves, deletes nothing', async () => {
-  const { data, root, item } = await installed();
-  const { item: other, sources } = await skill(join(data, 'two'), { id: 'other' });
-  const store = open(data, { items: [item, other] });
-  await store.installFrom(other, sources);
-  rmSync(join(root, 'installed.json'));
-  assert.equal(await store.prune(), undefined);
-  assert.deepEqual([existsSync(join(root, NOTES)), existsSync(join(root, 'plugin/skills/other'))], [true, true]);
+test('a list that is gone is written again from the tools, whichever change asks first, and nothing is deleted', async () => {
+  for (const first of ['prune', 'remove', 'install'] as const) {
+    const { data, root, item } = await installed();
+    const { item: other, sources } = await skill(join(data, 'two'), { id: 'other' });
+    const { item: third, sources: more } = await skill(join(data, 'three'), { id: 'third' });
+    const store = open(data, { items: [item, other, third] });
+    await store.installFrom(other, sources);
+    writeFileSync(join(root, NOTES, 'SKILL.md'), 'changed');
+    rmSync(join(root, 'installed.json'));
+    if (first === 'remove') await store.remove('other', 'person');
+    if (first === 'install') await store.installFrom(third, more);
+    await store.prune();
+    assert.equal(read(root, NOTES, 'SKILL.md'), 'changed', first);
+    const listed = JSON.parse(read(root, 'installed.json')) as Record<string, string>;
+    assert.equal(listed['careful'], 'unknown', 'one that does not match its pin is kept');
+    if (first !== 'remove') assert.equal(listed['other'], other.commit);
+    await store.replaceFrom(await store.capture('careful'), (await skill(join(data, 'again'))).sources);
+  }
 });
 
 test('a moved tool whose record was lost keeps its copy and gets the record back, and a wrong one stays too', async () => {
@@ -40,22 +50,6 @@ test('a moved tool whose record was lost keeps its copy and gets the record back
   assert.equal(read(f.copy, 'SKILL.md'), 'changed');
 });
 
-test('an original that cannot go back to its place costs no copy', async () => {
-  const f = await installed();
-  await assert.rejects(run(f.data, f.target, (step) => {
-    if (step.at === 'retired') throw new Error('crash');
-  }, disk), /crash/);
-  mkdirSync(f.original, { recursive: true });
-  const outcome = await recover(f.data, disk);
-  assert.equal(outcome?.stopped, 'error.storage.moveUnrecovered');
-  assert.ok(existsSync(join(f.copy, 'SKILL.md')), 'the copy on the drive stays');
-  assert.ok(existsSync(join(f.data, 'storage-move/journal.json')), 'and nothing may remove the original');
-  await assert.rejects(removeOld(f.data));
-  rmSync(f.original, { recursive: true });
-  await recover(f.data, disk);
-  assert.ok(existsSync(join(f.original, 'SKILL.md')));
-});
-
 test('a copy left off on the drive keeps the tool from being moved over it', async () => {
   const f = await installed();
   put(join(f.target, 'tools/disabled/careful/SKILL.md'), 'forgotten');
@@ -67,7 +61,8 @@ test('old copies stay while the drive of a moved tool is away', async () => {
   await run(f.data, f.target, undefined, disk);
   renameSync(dirname(f.target), `${dirname(f.target)}.away`);
   await assert.rejects(removeOld(f.data));
-  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  // Gone from the list, its record holds nothing back.
+  writeFileSync(join(f.root, 'installed.json'), '{}');
   await removeOld(f.data);
 });
 
@@ -101,4 +96,68 @@ test('a leftover settled on a drive leaves the staging another journal reads', a
   put(join(f.data, 'storage-move/journal.json'), JSON.stringify({ attempt: 'a'.repeat(32), target: join(f.target, 'tools'), items: [{ id: 'careful', folder: NOTES, published: false, publishing: true }] }));
   await recover(f.data, disk);
   assert.equal(read(f.copy, 'SKILL.md'), 'somebody else');
+});
+
+/** A move cut after the original was set aside, with something else where it was. */
+async function stranded() {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, disk), /crash/);
+  put(join(f.original, 'other.txt'), 'not the tool');
+  const held = join(f.data, 'storage-move/held', NOTES, 'SKILL.md');
+  return { ...f, held, drive: dirname(f.target), journal: join(f.data, 'storage-move/journal.json') };
+}
+
+for (const damaged of [false, true]) {
+  for (const away of [false, true]) {
+    test(`an original that cannot go back is held${damaged ? ', journal damaged' : ''}${away ? ', drive away' : ''}`, async () => {
+      const f = await stranded();
+      if (damaged) writeFileSync(f.journal, '{');
+      if (away) renameSync(f.drive, `${f.drive}.away`);
+      const outcome = await recover(f.data, disk);
+      assert.equal(outcome?.stopped, 'error.storage.moveUnrecovered');
+      assert.ok(existsSync(f.held) && !existsSync(f.journal));
+      if (away) renameSync(`${f.drive}.away`, f.drive);
+      await recover(f.data, disk);
+      await removeOld(f.data);
+      assert.ok(existsSync(f.held), 'removing old copies never takes it');
+      assert.ok(existsSync(join(f.copy, 'SKILL.md')), 'and the drive keeps its copy');
+      rmSync(f.original, { recursive: true });
+      await recover(f.data, disk);
+      assert.ok(existsSync(join(f.original, 'SKILL.md')) && !existsSync(f.held));
+    });
+  }
+}
+
+test('a held original ends with its tool, and nothing stays blocked meanwhile', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  assert.equal(await recover(f.data, disk), undefined);
+  writeFileSync(join(f.root, 'installed.json'), '{}');
+  await recover(f.data, disk);
+  assert.ok(!existsSync(f.held));
+  await removeOld(f.data);
+});
+
+test('at every step of a move, with its place then taken or free and the drive here or away, the tool is never lost', async () => {
+  for (const at of ['item', 'copied', 'staged', 'published', 'checking', 'retired', 'switched'] as const) {
+    for (const taken of [false, true]) {
+      for (const away of [false, true]) {
+        const f = await installed();
+        const bytes = read(f.original, 'SKILL.md');
+        await assert.rejects(run(f.data, f.target, (step) => {
+          if (step.at === at) throw new Error('crash');
+        }, disk)).catch(() => {});
+        if (taken && !existsSync(f.original)) put(join(f.original, 'other.txt'), 'not the tool');
+        if (away) renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+        await recover(f.data, disk);
+        if (away) renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+        await recover(f.data, disk);
+        await removeOld(f.data).catch(() => {});
+        const places = [f.original, join(f.data, 'storage-move/held', NOTES), f.copy];
+        assert.ok(places.some((place) => existsSync(join(place, 'SKILL.md')) && read(place, 'SKILL.md') === bytes), `${at} taken=${taken} away=${away}`);
+      }
+    }
+  }
 });
