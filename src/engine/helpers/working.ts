@@ -234,7 +234,8 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
   const comeBack = async (run: Run, text: string): Promise<void> => {
     const { conversation, call, sid, hsid } = run;
     const c = s.conversations.get(conversation);
-    if (!c) return;
+    // Nothing Faber sends brings a conversation back from the archive: the report is on its call.
+    if (!c || c.archivedAt !== undefined) return;
     const receipt = `helper-report-${call}-${hsid}`;
     if (crew.closing) {
       if (c.waitingOn || c.queued?.some((q) => q.id === receipt) || c.messages.some((m) => m.id === receipt)) return;

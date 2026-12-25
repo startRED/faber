@@ -140,7 +140,7 @@ const cut = (text: string, most: number): string => {
 /** The last line outside fenced blocks: a living view or a piece is the AI's code, never its words. */
 function lastWords(text: string): string | null {
   let open: { mark: string; size: number } | null = null;
-  let last: string | null = null;
+  const outside: string[] = [];
   for (const line of lines(text)) {
     const bare = line.replace(/^ +/, '');
     const mark = bare[0] === '`' || bare[0] === '~' ? bare[0] : null;
@@ -151,13 +151,17 @@ function lastWords(text: string): string | null {
       else if (open.mark === mark && size >= open.size && trim(bare.slice(size)) === '') open = null;
       continue;
     }
-    const chars = Array.from(line);
+    if (open === null) outside.push(line);
+  }
+  // From the end: a running reply is asked again at every change, and may be long.
+  for (let i = outside.length - 1; i >= 0; i--) {
+    const chars = Array.from(outside[i] as string);
     let from = 0;
     while (from < chars.length && (isSpace(chars[from] as string) || '#>*-`'.includes(chars[from] as string))) from++;
     const said = trimEnd(chars.slice(from).join(''));
-    if (open === null && said !== '') last = said;
+    if (said !== '') return said;
   }
-  return last;
+  return null;
 }
 
 /**
