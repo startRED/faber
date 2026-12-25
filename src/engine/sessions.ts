@@ -31,6 +31,7 @@ import type { WithWindow } from './tools.ts';
 import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
+import type { WithFreshRules } from './projects/card.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
@@ -290,7 +291,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       for (const [, held] of mine) held.looks = (held.looks ?? 0) + 1;
       await Promise.all(mine.map(async ([id, held]) => {
         // Rules that cannot be read may forbid anything.
-        const now = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
+        const now = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
         held.looks = (held.looks ?? 1) - 1;
         const more = now === undefined || now.some((path) => !held.tuning.protected?.includes(path));
         if (more && open.get(id) === held) narrow(id, held);
