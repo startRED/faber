@@ -2,6 +2,7 @@
 // here is who may start, when, and what the conversation shows of it.
 import type { Changes, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
+import { GitError } from '../projects/project/git.ts';
 import { gitNames } from '../projects/rewind/names.ts';
 import { newId } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
@@ -29,15 +30,21 @@ const wordsOf = (error: unknown): string => (error instanceof Fail ? error.key :
 export const unsavedPoint = (messageId: string, turnId: string, at: number): RewindPoint => ({
   id: newId(), messageId, turnId, at, coverage: { saved: 0, skipped: 0, unavailable: true, incomplete: true }, sealed: false, cursor: { entry: null, turn: null },
 });
+export interface Held {
+  readonly roots: readonly string[];
+  readonly why: Fail;
+}
 /** What the commands that restore need of the points and their history. */
 export interface Rewinding {
   readonly writers: Writers;
   /** Folders a restore has to itself. */
   readonly admission: Set<string>;
-  /** A restore was left half done: nothing may start before it is finished. */
+  /** A restore was left half done and nobody looked at it yet: nothing may start before that. */
   recovering: boolean;
-  /** A journal of this folder cannot be read, so a restore may be half done in it. Everything else goes on. */
-  broken(folder: string | null): boolean;
+  /** By conversation, the restores that could not be finished: only their folders wait. */
+  readonly held: Map<string, Held>;
+  /** Why this conversation, or anything else in this folder, waits for a restore to be finished. Null: it does not. */
+  waitsFor(conversation: string, folder: string | null): Fail | null;
   history(): Promise<HistoryThread | null>;
   /** The same, trying again after a failure, also what could not be read. Throws `error.rewind.recovery`. */
   reopened(): Promise<HistoryThread>;
@@ -45,8 +52,7 @@ export interface Rewinding {
   resume(): void;
 }
 export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
-  // contract-request: a session's `cursor` event reaches `Changes` too, with the thread it belongs to; until then no restore
-  // cuts the AI's own session.
+  /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;
@@ -81,8 +87,14 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const state = { recovering: pendingRecovery(s.dataDir) };
   let brokenRoots: readonly string[] = [];
   const broken = (folder: string | null): boolean => folder !== null && brokenRoots.some((root) => overlap(root, folder));
+  const held = new Map<string, Held>();
+  const waitsFor = (id: string, folder: string | null): Fail | null => {
+    if (state.recovering) return new Fail('error.rewind.recovery');
+    const over = held.get(id) ?? [...held.values()].find(({ roots }) => folder !== null && roots.some((root) => overlap(root, folder)));
+    return over?.why ?? (broken(folder) ? new Fail('error.rewind.recovery') : null);
+  };
   /** One that is not loaded may work there: nobody can tell yet. */
-  const stuck = (id: string): boolean => state.recovering || (brokenRoots.length > 0 && (!s.conversations.get(id) || broken(writers.about(id))));
+  const stuck = (id: string): boolean => ((brokenRoots.length > 0 || held.size > 0) && !s.conversations.get(id)) || waitsFor(id, writers.about(id)) !== null;
   /** Finishes what a cut left; known from the start on. */
   let recovery: (() => Promise<void>) | undefined;
   let recoveringNow = false;
@@ -105,11 +117,20 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const start = async (): Promise<HistoryThread> => {
     await leaving;
-    const names = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
+    const listed = gitNames({ executeWindow: (...args: Parameters<Services['git']['executeWindow']>) => {
       const git = gitOf(s);
       if (!git) throw new Fail('error.rewind.git');
       return git.executeWindow(...args);
     } } as Services['git']);
+    // Only the key crosses to the thread, and the log has to tell a git that ran out of time from a disk that failed.
+    const names: typeof listed = (asked, withinMs) => {
+      const from = performance.now();
+      return listed(asked, withinMs).catch((error: unknown) => {
+        const why = error instanceof GitError ? error.why : wordsOf(error);
+        s.log(`git did not list the files of a project: ${why}, after ${Math.round(performance.now() - from)} of ${Math.round(withinMs)} ms`);
+        throw error instanceof Fail ? error : new Fail('error.rewind.git');
+      });
+    };
     const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
     brokenRoots = await now.call('broken');
     if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
@@ -386,7 +407,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   return {
     port,
     rewinding: {
-      writers, admission, history, reopened, broken,
+      writers, admission, held, waitsFor, history, reopened,
       get recovering() {
         return state.recovering;
       },

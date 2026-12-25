@@ -4,6 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
+import { workers } from '../../../src/lib/workers.ts';
+import { CHOICE_FILE } from '../../../src/store/storage.ts';
 import { atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
 import { holdWith } from '../../../src/host/storage_choice/hold.ts';
 import { localFolder } from '../../../src/host/folder.ts';
@@ -111,6 +113,9 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   await requestMove(data, choice, true, fakeMover(moved));
   await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
   assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveUnrecovered']);
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved, { run: async () => Promise.reject(new Error('the disk is full')) }));
+  assert.equal((await lastOutcome(data))?.stopped, 'error.storage.moveStopped', 'nothing was interrupted, so nothing is said to be');
   const before = moved.length;
   await requestMove(data, choice, true, fakeMover(moved));
   (await atStart(data, choice, shell, async () => undefined, fakeMover(moved))).close();
@@ -146,4 +151,29 @@ test('closing Faber stops a move at its next step, and ends the wait for another
   (await atStart(data, choice, shell, async (file, within, stop) => (asked.push(within), busy(file, within, stop)), fakeMover(moved), quit.signal)).close();
   assert.ok(performance.now() - started < 5_000);
   assert.deepEqual(asked.slice(0, 2), [0, 120_000]);
+});
+
+test('"Don\'t move" pressed while the request is still measuring is not lost', async () => {
+  const { data, chosen } = profile();
+  const choice = await openChoice(data, false);
+  await choice.save(chosen);
+  const measured = Promise.withResolvers<void>();
+  const slow = fakeMover([], { plan: async () => (await measured.promise, [{ id: 'notes', folder: 'plugin/skills/notes', bytes: 5 }]) });
+  const asked = requestMove(data, choice, true, slow);
+  const cancelled = cancelMove(data);
+  setTimeout(measured.resolve, 20);
+  await Promise.all([asked, cancelled]);
+  assert.equal(existsSync(join(data, FOLDER, 'request.json')), false);
+});
+
+test('an unreadable choice has the conversations read off the loop, and finds the drive of a copy', async () => {
+  const { data, chosen } = profile();
+  const root = join(chosen, 'Faber-storage');
+  mkdirSync(join(data, 'conversations'), { recursive: true });
+  writeFileSync(join(data, 'conversations', 'abc.json'), JSON.stringify({ id: 'abc', copy: { path: join(root, 'copies', 'abc') } }));
+  writeFileSync(join(dirname(data), CHOICE_FILE), '{');
+  const ran: string[] = [];
+  const real = workers();
+  const choice = await openChoice(data, false, () => ({ run: (name, ...args) => (ran.push(name), real.run(name, ...args)), close: () => real.close() }));
+  assert.deepEqual([ran, choice.configuration().roots], [['copyRoots'], [root]]);
 });

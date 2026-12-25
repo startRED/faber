@@ -5,6 +5,7 @@ import type { Services, Shell } from '../contract/ports.ts';
 import { createLink } from '../desktop/link.ts';
 import { mediaOf } from '../engine/media.ts';
 import { NativeError } from '../native/index.ts';
+import { askedLanguages } from '../projects/guide.ts';
 import { network } from '../projects/visual.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
 import { IN_USE } from '../store/budget.ts';
@@ -65,6 +66,7 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
   const shell: Shell = (name, args) => link.call(name, args) as never;
 
   const begin = (start: EngineStart): void => {
+    askedLanguages(start.languages ?? []);
     host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, commit: start.commit, installedDataDir: start.installedDataDir, windowsPid: start.windowsPid }, parts, {
       shell,
       quit: quit.signal,

@@ -8,13 +8,14 @@ import { Fail, failureOnWire } from '../shared/failure.ts';
 import { awakePolicy, keepInStep } from './awake.ts';
 import type { Host, HostParts, HostStart } from './run.ts';
 import { startHost } from './run.ts';
-import { brief, createWatch, ENGLISH, shellTexts, spoken, stoppedText, tooltip } from './tray/decide.ts';
+import { brief, createWatch, shellTexts, spoken, stoppedText, tooltip } from './tray/decide.ts';
+import { loadTexts, saveTexts } from './tray/texts.ts';
 
 type Order = { readonly kind: 'tray' | 'notify' | 'awake' | 'pick' | 'relaunch' | 'autostart' | 'showConversation' | 'reveal' | 'openLink' } & Record<string, unknown>;
 
 /** Answers as a shell without a window would: it does nothing, and says what it was asked. */
-const shellOf = (order: (order: Order) => void): Shell => {
-  let texts = ENGLISH;
+const shellOf = (dataDir: string, order: (order: Order) => void): Shell => {
+  let texts = loadTexts(dataDir);
   let autostart = false;
   let shown = { running: 0, needsYou: 0 };
   const watch = createWatch();
@@ -48,7 +49,12 @@ const shellOf = (order: (order: Order) => void): Shell => {
     showConversation: ({ id }) => order({ kind: 'showConversation', id }),
     reveal: ({ path }) => order({ kind: 'reveal', path }),
     openLink: ({ url }) => order({ kind: 'openLink', url }),
-    setTexts: ({ texts: sent }) => void (texts = shellTexts(sent) ?? texts),
+    setTexts({ texts: sent }) {
+      const known = shellTexts(sent);
+      if (known === null) throw new Fail('error.host.badArgs');
+      saveTexts(dataDir, known);
+      texts = known;
+    },
     relaunch: () => order({ kind: 'relaunch' }),
     draftDirty: () => {},
     gameInFront: () => false,
@@ -83,7 +89,7 @@ export const serveLines = async (start: HostStart, parts: HostParts): Promise<vo
   const say = (line: unknown): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
   // A reader that went away takes no answer, and the input's end follows.
   process.stdout.on('error', () => {});
-  const host: Host = await startHost(start, windowless(parts), { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
+  const host: Host = await startHost(start, windowless(parts), { shell: shellOf(start.dataDir, (order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
   say({ ready: true });
   const answer = async (line: string): Promise<void> => {
     let request: { id?: unknown; command?: unknown; args?: unknown; by?: unknown };

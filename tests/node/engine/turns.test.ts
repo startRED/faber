@@ -162,6 +162,14 @@ test('each turn names the language the person writes in, also one that joins a r
   assert.equal(sent(desk).at(-1), 'Please check the menu too', 'decided by its own words');
 });
 
+test('a reply names the model it asked for only while another one answers', async (t) => {
+  const desk = await deskOf(t);
+  const id = await desk.s.turns.send(asks('Hello', { choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
+  assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
+  assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
+});
+
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {
   let at = 0;
   const say = (role: 'user' | 'assistant', text: string, vendor?: Vendor, more: Partial<Message> = {}): Message => ({ ...newMessage(`m${(at += 1)}`, role, text, at), ...(vendor && { vendor, status: 'done' }), ...more });
