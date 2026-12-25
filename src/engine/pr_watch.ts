@@ -195,6 +195,7 @@ export function watcher(s: Services, reader: PrReader, needs: () => PullNeeds): 
 
   // ---- Waits that a pull request answers ----
 
+  const goBack = (id: string, cause: string): void => void s.waits.goBack(id, cause).catch((e: unknown) => s.log(`a wait on a pull request did not go on: ${e instanceof Fail ? e.key : 'unknown'}`));
   /** No reading comes after a merge or close, so a wait declared later returns on it at once, once for each end. */
   const waitOnEnded = (id: string): void => {
     const c = get(id);
@@ -204,7 +205,7 @@ export function watcher(s: Services, reader: PrReader, needs: () => PullNeeds): 
     const key = `wait-end-${named(state)}-${head ?? ''}`;
     if (at.follow.woke === key) return;
     s.conversations.message(id, at.id, (m) => void (m.follow = { ...at.follow, woke: key, kept: true }));
-    needs().returnFromWait(id, `Pull request #${number} (${repo}) is already ${named(state)}. Read the actual result and continue your saved work.`);
+    goBack(id, `Pull request #${number} (${repo}) is already ${named(state)}. Read the actual result and continue your saved work.`);
   };
   const waitPr = (id: string): WaitPr | undefined => {
     const f = followedIn(get(id))?.follow;
@@ -220,7 +221,7 @@ export function watcher(s: Services, reader: PrReader, needs: () => PullNeeds): 
     if (f.woke === key) return;
     f.woke = key;
     f.kept = true;
-    needs().returnFromWait(id, `Pull request #${f.number} (${f.repo}) is now ${named(look.state)}, checks ${named(look.ci.state)}. Read the actual result and continue your saved work.`);
+    goBack(id, `Pull request #${f.number} (${f.repo}) is now ${named(look.state)}, checks ${named(look.ci.state)}. Read the actual result and continue your saved work.`);
   };
 
   // ---- Reading ----

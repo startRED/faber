@@ -12,7 +12,6 @@ import { type Installer, InstallRefused, isComputer, type Kits, type Refused } f
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
-import type { ApprovalsPlus } from './approvals.ts';
 import { stale } from './approvals/cards.ts';
 import type { decisionLog } from './approvals/decision_log.ts';
 import type { ComputerUse } from './kits.ts';
@@ -78,7 +77,6 @@ export interface Toolbox {
 
 /** The parts that need no catalog. */
 export function limitsAndOffers(s: Services): Toolbox['tools'] {
-  const approvals = s.approvals as ApprovalsPlus;
   /** At most once in a conversation: the code counts it, the agent's own judgment cannot. A refusal leaves it for later. */
   const bigger: CallAnswerer = (turn, { id: call, input }, reply) => {
     const { conversation } = turn;
@@ -91,7 +89,7 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
     if (message.permissions?.length) return reply(true, box.BIGGER_WAITING);
     const card = box.biggerCard(input);
     if (!card) return reply(false, box.BIGGER_INPUT);
-    const put = approvals.own(turn, {
+    const put = s.approvals.own(turn, {
       requestId: call,
       tool: 'AskUserQuestion',
       input: card,
@@ -110,7 +108,6 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
 export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
   const { kits, installer, computer, log, reader, search, outside } = parts;
   const { store } = kits;
-  const approvals = s.approvals as ApprovalsPlus;
   let running = 0;
   let restarting = false;
   s.news.on('held', ({ on }) => void (restarting = on));
@@ -132,9 +129,9 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       if (message.permissions?.some((card) => box.isSelfChange(card.tool))) return box.WAITING;
       return store.items.find((item) => item.id === id) ?? box.UNKNOWN;
     },
-    standing: (conversation, tool) => (faberTrust(s.store.settings.now()) ? 'trust' : approvals.granted(conversation, tool) ? 'always' : undefined),
+    standing: (conversation, tool) => (faberTrust(s.store.settings.now()) ? 'trust' : s.approvals.granted(conversation, tool) ? 'always' : undefined),
     ask(turn, { call, tool, item, input }, answer, decided) {
-      const put = approvals.own(turn, {
+      const put = s.approvals.own(turn, {
         requestId: call,
         tool,
         input,
@@ -145,7 +142,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
             throw stale();
           }
           const remember = allow && always;
-          if (remember) approvals.remember(turn.conversation, tool);
+          if (remember) s.approvals.remember(turn.conversation, tool);
           // The person's click is over; what it started tells the agent by itself.
           void decided(allow, remember ? 'always' : 'once').catch(() => {
             s.log('a change of the catalog broke off');
@@ -218,7 +215,6 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       if (!(await desk.record({ ...change, result: 'allowed' }))) return [false, removing ? 'Nothing was changed: Faber could not write its record of the removal.' : box.NO_RECORD] as const;
       const [done, said, result] = await act[kind](wanted);
       await desk.record({ ...change, result });
-      await kits.changed(kind === 'install').catch(() => s.log('the catalog could not be read again after a change'));
       if (kind !== 'install') computer?.revoke();
       return [done, said] as const;
     });

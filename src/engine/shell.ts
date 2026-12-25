@@ -5,9 +5,11 @@ import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
+import { localFolder } from '../host/folder.ts';
 import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation } from '../shared/model.ts';
+import type { Conversation, Project } from '../shared/model.ts';
+import { mediaOf } from './media.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
 import { recentsRules } from '../store/recents.ts';
 import { insideFolder } from '../store/workspace.ts';
@@ -116,9 +118,23 @@ async function noteFolder(s: Services, folder: string): Promise<void> {
 }
 
 export const shell: LeafFactory<'shell'> = (s) => ({
-  // Not here yet: `open_folders` (needs the opening of a project on the port `Projects`), `show_project` (src/host/folder.ts, lane
-  // leaves) and `media_*` (src/engine/media.ts, lane leaves).
   handlers: {
+    ...mediaOf(s).handlers,
+    async open_folders({ paths }) {
+      const opened: Project[] = [];
+      let why: unknown = new Fail('error.environment.folders');
+      // From the last to the first, so the first one ends up the most recent.
+      for (const path of paths.toReversed()) {
+        await s.projects.openFolder(path).then((project) => opened.unshift(project), (error: unknown) => (why = error));
+      }
+      if (opened.length === 0) throw why;
+      return opened;
+    },
+    async show_project({ id }) {
+      const project = s.projects.get(id);
+      if (!project) throw new Fail('error.project.notFound');
+      await s.shell('reveal', { path: await localFolder(project.path) });
+    },
     async open_log_folder() {
       const crashes = join(s.dataDir, CRASHES);
       // A test never opens the file manager.
@@ -131,6 +147,10 @@ export const shell: LeafFactory<'shell'> = (s) => ({
     },
     async chat_folder({ id, scratch, path }) {
       if (scratch) return setChatFolder(s, id ?? null, null);
+      // A hidden run never opens a native dialog.
+      if (path === undefined || path === null) {
+        if (process.env['FABER_HIDDEN'] === '1') throw new Fail('error.chatFolder');
+      }
       const folder = path ?? (await picked(s.shell('pickFolder', null), 'error.chatFolder'));
       return folder === null ? null : setChatFolder(s, id ?? null, folder);
     },

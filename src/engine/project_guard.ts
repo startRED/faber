@@ -1,11 +1,11 @@
 // The person's limits on a project (R615): a pause that lasts, how many work at once, proposals before a conversation starts
 // another, and publishing that waits for them. This is the engine's side; the rules themselves are core/project_guard.ts.
 import { admitWorker, applyPatch, type GuardRefusal, message, normalized, parseProjectRules, type WorkerKind } from '../core/project_guard.ts';
-import type { Services } from '../contract/ports.ts';
+import type { OwnCard, Services } from '../contract/ports.ts';
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Project, ProjectLimits } from '../shared/model.ts';
-import { type OwnCard, stale } from './approvals/cards.ts';
+import { stale } from './approvals/cards.ts';
 import { stopTurn } from './approvals/stop.ts';
 
 export { publicationMode } from './approvals/access.ts';

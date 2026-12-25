@@ -32,7 +32,7 @@ export const validateAttachments = (images: readonly Image[], files: readonly At
 };
 
 /** The bytes of exact base64; undefined for anything else, which Node would read as far as it can. */
-const decoded = (base64: string): Buffer | undefined => {
+export const decoded = (base64: string): Buffer | undefined => {
   const bytes = Buffer.from(base64, 'base64');
   return bytes.toString('base64') === base64 ? bytes : undefined;
 };

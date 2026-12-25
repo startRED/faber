@@ -11,7 +11,7 @@ import { downloadReplacement, held, install, installFrom } from './tools/install
 import type { Sources } from './tools/download.ts';
 import { type Installer, InstallRefused } from './tools/kits/installer.ts';
 import { type ToolStore } from './tools/kits/store.ts';
-import { checkRoot, fileRoots, locationUnavailable, sourceRoot } from './tools/location.ts';
+import { checkRoot, fileRoots, locationUnavailable, sourceRoot, usable } from './tools/location.ts';
 import { pluginParts } from './tools/plugin_delivery.ts';
 import { expand, itemOf as pluginItem, partSource } from './tools/plugins.ts';
 import { prune } from './tools/prune.ts';
@@ -28,8 +28,9 @@ export { InstallRefused } from './tools/kits/installer.ts';
 export interface StoreOptions {
   /** Faber's data folder. */
   readonly data: string;
-  /** The storage folder on the drive the person chose for what is installed from now on. */
-  readonly newStorage?: string | undefined;
+  /** The storage folder on the drive the person chose for what is installed from now on; a function when the choice may
+   * change while the store is open. */
+  readonly newStorage?: string | undefined | (() => Promise<string | undefined>);
   readonly reach: Reach;
   /** `FABER_SETUP_SOURCE`: a loopback server that answers for every download host, for the tests of the whole app. */
   readonly source?: string | undefined;
@@ -46,6 +47,8 @@ export interface Tools extends ToolStore, Installer {
   /** The kits hear of each change. Once, right after both are made. */
   listen(hooks: Hooks): void;
   enabled(id: string): Promise<boolean>;
+  /** `hasCopy` for the whole catalog in one look. An item whose drive cannot be seen now counts as having one. */
+  hasCopies(): Promise<ReadonlySet<string>>;
   /** `install` with files that were already brought. */
   installFrom(item: ToolItem, sources: Sources): Promise<void>;
   /** `download` and its `replace` with files that were already brought. */
@@ -67,7 +70,11 @@ const nodeOnPath = (): string | undefined => {
 };
 function stockOf({ data, newStorage, items = catalog(), plugins = pluginCatalog() }: StoreOptions): Stock {
   const all = [...items, ...plugins.map(pluginItem).filter(({ id }) => !items.some((item) => item.id === id))];
-  return { data, root: join(data, 'tools'), newRoot: newStorage === undefined ? undefined : join(newStorage, 'tools'), items: all, plugins, resources: expand(all, plugins) };
+  const newRoot = async (): Promise<string | undefined> => {
+    const storage = typeof newStorage === 'function' ? await newStorage() : newStorage;
+    return storage === undefined ? undefined : join(storage, 'tools');
+  };
+  return { data, root: join(data, 'tools'), newRoot, items: all, plugins, resources: expand(all, plugins) };
 }
 const failed = (e: unknown): InstallRefused => (e instanceof InstallRefused ? e : new InstallRefused('failed', e instanceof Error ? e.message : String(e)));
 
@@ -112,6 +119,18 @@ export function tools(options: StoreOptions): Tools {
         await checkRoot(depot, root);
         await checkRoot(depot, await rootOf(id));
         return hasFiles(depot, item);
+      }),
+    hasCopies: () =>
+      locked(depot, async () => {
+        await checkRoot(depot, root);
+        const seen = new Map<string, Promise<boolean>>([[root, Promise.resolve(true)]]);
+        const found = new Set<string>();
+        for (const item of items) {
+          const at = await rootOf(item.id);
+          if (!seen.has(at)) seen.set(at, usable(depot, at));
+          if (!(await seen.get(at)) || (await hasFiles(depot, item).catch(() => true))) found.add(item.id);
+        }
+        return found;
       }),
     removedEnabled: (id) => removedEnabled(depot, id),
     unreachable: (id) => locationUnavailable(depot, id),

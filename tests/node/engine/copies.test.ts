@@ -181,7 +181,7 @@ test('a branched conversation gets a copy from its source’s branch, and a refu
 test('the copy a guarded session may change is the conversation’s own, and only in a guarded mode', { skip: !WINDOWS }, async () => {
   const s = setup();
   const copy = await s.sent('one');
-  assert.deepEqual(s.port.guarded('one', 'ask'), { dataDir: s.data, conversation: 'one', path: copy.path, branch: copy.branch, copy });
+  assert.deepEqual(s.port.guarded('one', 'ask'), { dataDir: s.data, conversation: 'one', copy });
   assert.equal(s.port.guarded('one', 'dontAsk'), null);
   s.records.get('one')!.temporary = true;
   assert.equal(s.port.guarded('one', 'ask'), null);

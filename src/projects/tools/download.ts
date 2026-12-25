@@ -56,11 +56,12 @@ export async function downloadRoot(stock: Stock, item: ToolItem): Promise<string
   const now = await sourceRoot(stock, item.id);
   if (now !== stock.root && !(await external(stock, now))) throw new Fail(validId(item.id) ? 'error.storage.unreachable' : 'error.tools.install');
   if (Object.hasOwn(await ledger(stock), item.id) || (await occupied(stock, item))) return now;
-  if (stock.newRoot === undefined) return stock.root;
-  await checkRoot(stock, stock.newRoot).catch(() => {
+  const chosen = await stock.newRoot();
+  if (chosen === undefined) return stock.root;
+  await checkRoot(stock, chosen).catch(() => {
     throw new Fail('error.storage.unreachable');
   });
-  return stock.newRoot;
+  return chosen;
 }
 
 /** Brings a skill's, a server's or a plugin's archives. */

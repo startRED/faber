@@ -27,6 +27,7 @@ export interface Downloaded {
 /**
  * Every change follows the switches file of `kits.ts` (`editSelection`) and is made under the store's lock. For the `agent`
  * the checks are made again under it: it never repairs, brings back or discards a copy, nor touches the computer's control.
+ * The kits hear of a change before it answers.
  */
 export interface Installer {
   /** The goals of `tools.json`. */
@@ -57,8 +58,10 @@ export interface Installer {
   /** Keeps a copy for Undo. */
   remove(id: string, by: 'person' | 'agent'): Promise<void>;
   restore(id: string): Promise<void>;
-  /** Drops what Undo kept. */
+  /** Drops what Undo kept: for the start of Faber. */
   clearRemoved(): Promise<void>;
+  /** The same as Catalog opens: what an agent removed stays. */
+  clearRemovedForCatalog(): Promise<void>;
 
   /** The copy that is there now, exactly, for the person to confirm its replacement. Downloads nothing. */
   capture(id: string): Promise<ReplacementPlan>;
@@ -67,4 +70,6 @@ export interface Installer {
   check(plan: ReplacementPlan): Promise<void>;
   /** Rejects with `InstallRefused`. */
   download(plan: ReplacementPlan): Promise<Downloaded>;
+  /** The person's own replacement, from the check to the end. Rejects with `InstallRefused`. */
+  replace(plan: ReplacementPlan): Promise<void>;
 }

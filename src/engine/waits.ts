@@ -9,6 +9,7 @@ import { carryOnText, leftUndone } from './carry_on.ts';
 import { type ClosedReplies, closedReplies, LEADER_WAIT } from './closed.ts';
 import { commandWaits } from './command_wait.ts';
 import { keepGoing } from './keep_going.ts';
+import { type BroughtBack, resumeCut } from './resume_cut.ts';
 import { savedWaits } from './wait.ts';
 import { others as theirs } from './waits/others.ts';
 import { ACCOUNT, BILLED, QUOTA, room as rooms, UNKNOWN } from './waits/room.ts';
@@ -18,8 +19,6 @@ import { tools } from './waits/tools.ts';
 export interface WaitsPlus extends Waits {
   /** The wait is on the disk when it settles, or it is not there at all: it throws the save's failure. */
   wait(...on: Parameters<Waits['wait']>): Promise<{ readonly until: number; readonly stopped: boolean }>;
-  /** What an agent waited for happened (a report, its pull request): it goes back to work once, with this cause. */
-  goBack(conversation: string, cause: string): Promise<void>;
   /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
   commandsMoved(conversation: string, told: boolean): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
@@ -33,6 +32,8 @@ export interface WaitsPlus extends Waits {
   switched(conversation: string): void;
   /** Leaders the last close cut off, with the members that owe them nothing: they go on after a while. */
   resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
+  /** Once at start, after the update's own: what closing Faber cut is marked, and goes on after a while. */
+  resumeCut(back: BroughtBack): Promise<void>;
   readonly closed: ClosedReplies;
 }
 // contract-request: `startScan` on the store's conversations, which it already has.
@@ -98,8 +99,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     },
     carryOn,
     wait(id, on, note) {
-      const followed = on.pr === undefined ? null : s.pulls.followed(id);
-      return saved.declare(id, { ...(on.conversations ? { conversations: on.conversations } : {}), ...(on.until === undefined ? {} : { until: on.until }), ...(followed ? { pr: { number: followed.pr, state: followed.over ? 'closed' : 'pending' } } : {}) }, note);
+      return saved.declare(id, on, note);
     },
     whyNoRoom: room.whyNoRoom,
     goBack: saved.goBack,
@@ -114,6 +114,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
         for (const [id, members] of teams) await closed.leader(id, members, saved.resumeQueued).catch(t.lost);
       });
     },
+    resumeCut: resumeCut(s, t, closed, saved.resumeQueued),
     closed,
     resumeQueued: saved.resumeQueued,
   };
