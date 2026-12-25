@@ -13,7 +13,10 @@ if (process.isMainFrame) {
   // The port goes to the page itself, once per engine: what crosses it never passes through this process's bridge.
   ipcRenderer.on('faber:port', (event) => window.postMessage('faber:port', '*', event.ports));
 
+  const EDITION = '--faber-edition=';
   contextBridge.exposeInMainWorld('faberShell', {
+    /** The name of the test edition; nothing in the real Faber. */
+    edition: process.argv.find((arg) => arg.startsWith(EDITION))?.slice(EDITION.length),
     /** Asks for the port. The page listens for it first. */
     connect: () => ipcRenderer.send('faber:connect'),
     invoke: async (command, args) => {

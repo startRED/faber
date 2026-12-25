@@ -15,6 +15,8 @@ const REVEAL_FAILSAFE_MS = 3000;
 export type WindowHost = {
   root: string;
   dataDir: string;
+  /** The test edition's name, which its window has and its screen says. */
+  edition?: string;
   frame: () => string;
   /** The window shows, or came forward: the person looks at Faber. */
   seen: () => void;
@@ -44,7 +46,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   function build(): BrowserWindow {
     const { width, height } = testmode.hidden ? { width: 1280, height: 800 } : openingSize(screen.getPrimaryDisplay().workAreaSize);
     const window = new BrowserWindow({
-      title: 'Faber',
+      title: host.edition ?? 'Faber',
       width,
       height,
       // A screen smaller than the usual minimum still holds the whole window.
@@ -66,11 +68,14 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
         sandbox: true,
         nodeIntegration: false,
         webviewTag: false,
+        ...(host.edition && { additionalArguments: [`--faber-edition=${host.edition}`] }),
         spellcheck: true,
         v8CacheOptions: 'code',
       },
     });
     const { webContents } = window;
+    // The page calls itself Faber.
+    if (host.edition) window.on('page-title-updated', (event) => event.preventDefault());
     guardNavigation(webContents);
     webContents.on('dom-ready', () => void webContents.insertCSS(BAR_STYLE).catch(() => {}));
     hearBar(window);

@@ -782,6 +782,8 @@ export const ptBR: Messages = {
   'window.maximize': 'Maximizar',
   'window.restore': 'Restaurar',
   'window.close': 'Fechar',
+  'window.testEdition': 'Edição de teste',
+  'window.testEditionHint': 'Este Faber tem conversas e configurações só dele e nunca se atualiza sozinho.',
   'tray.open': 'Abrir o Faber',
   'tray.quit': 'Sair do Faber',
   'tray.running': { one: 'Faber: {n} em andamento', other: 'Faber: {n} em andamento' },

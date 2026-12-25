@@ -523,10 +523,20 @@ pub struct RawRemoval {
 
 #[napi]
 impl RawRemoval {
+    /// `quiet`: its thread, which ends with the try, is behind everything else for the processor and the disk.
     #[napi]
-    pub fn attempt<'env>(&self, env: &'env Env, limit_ms: u32) -> Result<Object<'env>> {
+    pub fn attempt<'env>(&self, env: &'env Env, limit_ms: u32, quiet: bool) -> Result<Object<'env>> {
         let tree = self.tree.get()?;
-        apart(env, move || tree.attempt(Duration::from_millis(limit_ms.into())))
+        apart(env, move || {
+            #[cfg(any(windows, target_os = "macos"))]
+            if quiet {
+                // Where the system refuses the mode the work is done all the same.
+                let _ = faber_winproc::background_thread();
+            }
+            #[cfg(not(any(windows, target_os = "macos")))]
+            let _ = quiet;
+            tree.attempt(Duration::from_millis(limit_ms.into()))
+        })
     }
     #[napi]
     pub fn close(&self) {
@@ -550,11 +560,6 @@ fn remove(path: &Path, keep_root: bool) -> io::Result<()> {
 #[napi]
 pub fn remove_tree(env: &Env, path: String, keep_root: bool) -> Result<Object<'_>> {
     apart(env, move || remove(Path::new(&path), keep_root))
-}
-/// On the calling thread, which may be one Windows runs in background mode: a thread made here is not.
-#[napi]
-pub fn remove_tree_now(path: String, keep_root: bool) -> Result<()> {
-    remove(Path::new(&path), keep_root).map_err(fail)
 }
 
 /// A lock file held by this process: closing the file, or the process ending, lets it go.
