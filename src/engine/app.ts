@@ -6,6 +6,7 @@ import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
+import type { RoutingPlus } from './routing.ts';
 import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
@@ -100,12 +101,12 @@ const quotaReadings = (s: Services, since: number): QuotaReading[] => {
 };
 
 /**
- * Still empty here, until the module that owns each has it on its port: `localStatus`
- * (`local`) and `antigravityModels` (the account check).
+ * Still empty here, until the module that owns it has it on its port: `localStatus` (`local`).
  */
 const appState = async (s: Services, since: number, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
+  const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
@@ -124,7 +125,8 @@ const appState = async (s: Services, since: number, unclean: UncleanExit | null)
     ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
     models: orWhenMissing(() => [...s.routing.codexModels()], []),
-    // contract-request: `antigravityModels`, from the account check (lane tools).
+    // contract-request: `antigravityModels` on the port.
+    ...(antigravity && { antigravityModels: [...antigravity] }),
     profiles: [...PROFILES],
     version: s.version,
   };

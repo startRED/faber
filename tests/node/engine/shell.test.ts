@@ -154,6 +154,7 @@ test('open_link opens web addresses only', async (t) => {
 
 test('update_status, update_check, update_restart, draft_dirty and game_in_front go to the window as they are', async (t) => {
   const world = await opened(t);
+  assert.deepEqual(await world.ask('update_status', {}), { phase: 'none' }, 'with no window Faber updates nothing');
   Object.assign(world.answers, { updateStatus: () => ({ phase: 'idle' }), updateCheck: () => ({ phase: 'checking' }), updateRestart: () => undefined, draftDirty: () => undefined, gameInFront: () => true });
   assert.deepEqual(await world.ask('update_status', {}), { phase: 'idle' });
   assert.deepEqual(await world.ask('update_check', {}), { phase: 'checking' });

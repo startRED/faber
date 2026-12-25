@@ -113,6 +113,11 @@ export const nestedRepository = (root: string, path: string, seen: Map<string, b
   seen.set(folder, nested);
   return nested;
 };
+/** A plain folder of this project, where git names a file it tracks: the files in it have names of their own. */
+export const folderInPlace = (root: string, path: string): boolean => {
+  const own = linkStat(join(root, path));
+  return own.ok && own.value.isDirectory() && !nestedRepository(root, `${path}/.`);
+};
 /** Not a plain file of this project, which is no gap in the history. */
 export const silentlyExcluded = (root: string, path: string): boolean => {
   if (nestedRepository(root, path)) return true;

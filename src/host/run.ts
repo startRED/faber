@@ -15,7 +15,6 @@ import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
-import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
 import { pluginsOff } from '../engine/tools/start_reports.ts';
@@ -33,7 +32,7 @@ import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -43,6 +42,7 @@ import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
+import { publicNet } from './net.ts';
 import { hostStore } from './store.ts';
 import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -99,6 +99,11 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
+  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+    held.close();
+    throw e;
+  });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
@@ -108,7 +113,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       return undefined;
     });
   const pool = workers();
-  const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+  const store = await hostStore(dataDir, pool, { claimed }).catch(async (e: unknown) => {
     moving?.close();
     held.close();
     await pool.close();
@@ -147,7 +152,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     programs,
     launcher: clis,
     git: gitService(),
-    net: notPorted('net'),
+    net: publicNet(),
     shell: outside.shell,
     workers: pool,
     tell,

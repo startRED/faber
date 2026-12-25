@@ -334,6 +334,23 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         });
       });
     },
+    restored: (id, saved) =>
+      change(id, ({ record: c }) => {
+        c.messages = saved.messages.map(freezeTools);
+        if (saved.piece_values.length > 0) c.pieceValues = saved.piece_values;
+        else delete c.pieceValues;
+        for (const name of ['tentative', 'nativeFork', 'rewindNative', 'rewindNotice', 'reported', 'keepGoing', 'compacting', 'choice', 'plan', 'context', 'rewindSummary', 'queued'] as const) delete c[name];
+        c.sessions = saved.native ? { codex: saved.native.thread } : {};
+        if (saved.native) c.rewindNative = saved.native;
+        else c.rewindNotice = 'note.rewind.savedMessages';
+        if (saved.choice) c.choice = saved.choice;
+        if (saved.plan) c.plan = saved.plan;
+        if (saved.context) c.context = saved.context;
+        if (saved.summary !== null) c.rewindSummary = saved.summary;
+        if (saved.queued.length > 0) c.queued = saved.queued.map(({ sending: _sending, ...queued }) => queued);
+        c.updatedAt = s.clock.now();
+        return true;
+      }),
     append: (id, messages) =>
       void change(id, ({ record }) => {
         record.messages.push(...messages.map(freezeTools));
