@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, strictness, vendorDriver, vendorNamed } from '../core/model.ts';
+import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
@@ -34,6 +34,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
+import { widerThanNow } from './sessions/level.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
@@ -1272,9 +1273,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A reply whose words are still on their way to this session streams too, and is not this one's.
     // While the chat moves or its files go back its session is about to be left, and with it the end of this turn.
     const leaving = moves.has(conversation) || s.changes.blocked(conversation);
-    // It would work at the wider level the session was opened with, while the screen shows the one the person chose since.
-    const wider = strictness(live.permissions) < strictness(s.approvals.mode(conversation));
-    const may = !leaving && !wider && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    const may = !leaving && !widerThanNow(s, conversation, live) && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
     if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return cut(conversation, live, c.compacting === true);
     const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
     const held = heldBy(c.messages, live);
