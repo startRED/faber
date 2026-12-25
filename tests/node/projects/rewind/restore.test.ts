@@ -139,8 +139,14 @@ test('the preview of an undo finds the conflicts the undo itself finds', async (
   assert.deepEqual((await s.history.previewRedo(request, s.conversation, 6)).files.map(({ path, conflict }) => [path, conflict]), [['remove', true], ['replace', true]], 'only what was kept is still offered');
   assert.deepEqual((await s.redo(id, 6, ['replace', 'remove'])).kept, []);
   await s.history.acknowledge(id);
-  assert.deepEqual(s.history.redos(s.conversation, 7), [], 'nothing is undone twice');
-  await assert.rejects(s.history.previewRedo(request, s.conversation, 7), key('unavailable'));
+  await assert.rejects(s.history.previewRedo(request, s.conversation, 7), key('unavailable'), 'nothing is undone twice');
+  // The Rust app offers nothing more here, and what the person had in the two files is out of reach.
+  const [theirs, ...others] = s.history.redos(s.conversation, 7);
+  assert.ok(theirs && theirs.id !== id && others.length === 0);
+  assert.deepEqual((await s.redo(theirs.id, 7)).kept, []);
+  assert.deepEqual([s.read('remove'), s.read('replace')], ['my edit', 'before']);
+  await s.history.acknowledge(theirs.id);
+  assert.deepEqual(s.history.redos(s.conversation, 8), [], 'nor is this one');
 });
 
 test('without a point of the files the messages still go back, and it says so', async () => {
@@ -678,4 +684,27 @@ test('what the person wrote in a file they chose to give back in a redo can be h
   await s.history.acknowledge(next);
   // Nobody wrote anything since, so there is nothing more to offer.
   assert.deepEqual(s.history.redos(s.conversation, 7), []);
+});
+
+test('what a redo left is offered before what the person had in the file it gave back, and a newer restore before both', async () => {
+  const s = await Desk.start();
+  s.git.names = ['a', 'b'];
+  for (const name of s.git.names) s.write(name, `${name} before`);
+  await s.capture('m1', 1);
+  for (const name of s.git.names) s.write(name, `${name} after`);
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  for (const name of s.git.names) s.write(name, `${name} of the person`);
+  assert.deepEqual((await s.redo(id, 4, ['a'])).kept, ['b']);
+  await s.history.acknowledge(id);
+  const offers = (at: number): string[] => s.history.redos(s.conversation, at).map((one) => one.id);
+  const [first, second, ...more] = offers(5);
+  assert.deepEqual([first, more], [id, []]);
+  assert.deepEqual((await s.history.previewRedo({ conversationId: CONVERSATION, id: second ?? '', savedVersions: [] }, s.conversation, 5)).files.map(({ path }) => path), ['a']);
+  await s.reopen(6);
+  assert.deepEqual(offers(6), [id, second], 'the same after a start');
+  const newer = await s.restore('m1', 'files', 7, ['a', 'b']);
+  await s.history.acknowledge(newer.id);
+  assert.deepEqual(offers(8), [newer.id, id, second]);
 });

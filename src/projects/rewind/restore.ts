@@ -386,7 +386,8 @@ export class Restorer extends Store {
   redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
     return [...this.journals.values()]
       .filter((journal) => journal.conversation === id && (!journal.conversation_done || (offered(journal, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
-      .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at)
+      // What a redo left comes before the offer the same redo made, which has its time.
+      .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at || Number(b.redo) - Number(a.redo) || b.expires - a.expires)
       .map((journal) => {
         const { before, after, operations } = journal;
         const guessed = sameMessages(before.messages, after.messages) ? 'files' : operations.length === 0 ? 'conversation' : 'both';
@@ -586,10 +587,11 @@ export class Restorer extends Store {
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
       await this.#commit(journal);
-      // What the person had written in the files they choose to give back can be had again, as after a restore.
+      // What the person had written in the files they choose to give back can be had again, as after a restore. It has the time
+      // of that one, so it never stands before the files this redo leaves, nor before a newer restore.
       const saved = taken(journal.before);
       const theirs: Journal = {
-        ...journal, id: newId(), mode: 'files', at, expires: at + RETENTION, operations: [], before: saved, after: saved, files_done: true, conversation_done: true, redo: false, retained: [], partial: false,
+        ...journal, id: newId(), mode: 'files', expires: at + RETENTION, operations: [], before: saved, after: saved, files_done: true, conversation_done: true, redo: false, retained: [], partial: false,
       };
       return this.#redoFiles(root, journal, request.savedVersions, theirs);
     };
@@ -691,6 +693,7 @@ export class Restorer extends Store {
         mixed ||= result.kept.length > 0 || result.failed.length > 0;
         if (!conversation) throw new Fail('error.rewind.recovery');
         changed = conversation;
+        await this.#dropUnmoved(journal).catch(() => {});
         continue;
       }
       if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
@@ -703,6 +706,22 @@ export class Restorer extends Store {
       await this.#commit(journal);
     }
     return { conversation: changed, mixed };
+  }
+  /** A cut came between the offer of the person's version and the step that was to replace it: nothing is to be had again of a
+   * file that is still that version. */
+  async #dropUnmoved(redone: Journal): Promise<void> {
+    for (const one of [...this.journals.values()]) {
+      if (one.id === redone.id || one.conversation !== redone.conversation || one.at !== redone.at || one.folder !== redone.folder || one.mode !== 'files' || one.redo) continue;
+      const offer = copyOf(one);
+      await this.#inFolder(offer, async (root) => {
+        for (const operation of offer.operations) if (operation.applied && operation.after_identity === null) operation.applied = this.#toUndo(operation, await this.#left(root, operation.path, operation.after));
+      });
+      const left = offer.operations.filter(({ applied }) => applied);
+      if (left.length === offer.operations.length) continue;
+      offer.operations = left;
+      if (left.length === 0) offer.expires = 0;
+      await this.#commit(offer);
+    }
   }
   async #classify(root: ProtectedRoot, journal: Journal): Promise<void> {
     for (const operation of journal.operations) {

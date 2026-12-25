@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { openRoot, swapPaths } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, FOLDER_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
-import { LATER, during, endsAt, filesOf, leftovers, quickly, wentBack } from './cuts.ts';
+import { LATER, during, endsAt, endsAtWrite, filesOf, leftovers, quickly, wentBack } from './cuts.ts';
 import { CONVERSATION, Desk, json, message } from './support.ts';
 
 const blob = (bytes: string): string => createHash('sha256').update(`blob ${bytes.length}\0${bytes}`).digest('hex');
@@ -442,4 +442,26 @@ test('a cut restore that is finished after a month can still be undone for a mon
   // Nobody noted which file it became, so it has to be chosen.
   assert.equal((await s.redo(id, last, ['a'])).recovery, false);
   assert.deepEqual([s.read('a'), s.read('b')], ['after', 'after']);
+});
+
+test('a redo cut at any write offers the version of the person only of a file it did replace, after what is left', async (t) => {
+  let [whole, replaced, untouched] = [false, 0, 0];
+  for (let at = 1; !whole; at++) await during(quickly, async () => {
+    t.signal.throwIfAborted();
+    const { s, id } = await wentBack();
+    s.write('b', 'b of the person');
+    whole = (await endsAtWrite(at, () => s.redo(id, 4, ['b']))).whole;
+    await s.reopen(5);
+    if (s.history.recoveryFor(CONVERSATION)) await s.recover();
+    await s.history.acknowledge(id);
+    const mine = s.read('b') === 'b of the person';
+    // Before its first word reached the disk the redo had not begun.
+    const offers = s.history.redos(s.conversation, 6).map((one) => s.history.journals.get(one.id));
+    assert.equal(offers[0]?.id === id, mine, `write ${at}`);
+    const theirs = offers.filter((offer) => offer?.id !== id).flatMap((offer) => offer?.operations.map(({ path, before }) => [path, before?.oid]));
+    assert.deepEqual(theirs, mine ? [] : [['b', blob('b of the person')]], `write ${at}`);
+    if (mine) untouched++;
+    else replaced++;
+  });
+  assert.ok(replaced > 1 && untouched > 3, `${replaced} ${untouched}`);
 });

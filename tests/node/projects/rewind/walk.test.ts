@@ -72,6 +72,10 @@ class Walk {
   #some(names: readonly string[], of: number): string[] {
     return names.filter(() => this.#chance(of));
   }
+  #makeRoom(name: string): void {
+    for (let above = dirname(name); above !== '.'; above = dirname(above)) if (lstatSync(this.#desk.path(above), { throwIfNoEntry: false })?.isFile()) rmSync(this.#desk.path(above));
+    if (lstatSync(this.#desk.path(name), { throwIfNoEntry: false })?.isDirectory()) rmSync(this.#desk.path(name), { recursive: true });
+  }
   /** One to three changes: a text, a removal, a file in the place of a folder or the other way round. */
   #change(who: string): void {
     for (let left = 1 + Math.floor(this.#next() * 3); left > 0; left--) {
@@ -90,8 +94,7 @@ class Walk {
         this.done.push(`${who} removes ${name}`);
         continue;
       }
-      for (let above = dirname(name); above !== '.'; above = dirname(above)) if (lstatSync(this.#desk.path(above), { throwIfNoEntry: false })?.isFile()) rmSync(this.#desk.path(above));
-      if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) rmSync(path, { recursive: true });
+      this.#makeRoom(name);
       this.#desk.write(name, `${who} ${++this.#texts}`);
       this.done.push(`${who} writes ${name} ${this.#texts}`);
     }
@@ -101,7 +104,11 @@ class Walk {
     if (this.#linked || !lstatSync(this.#desk.path('d'), { throwIfNoEntry: false })?.isDirectory()) return;
     const files = [...filesOf(this.#desk.folder)].filter(([name]) => name.startsWith('d/'));
     rmSync(this.#desk.path('d'), { recursive: true });
-    for (const [name, text] of files) this.#desk.write(`moved/${name.slice(2)}`, text);
+    for (const [name, text] of files) {
+      // An earlier move can have left a folder where now a file goes, or the other way round.
+      this.#makeRoom(`moved/${name.slice(2)}`);
+      this.#desk.write(`moved/${name.slice(2)}`, text);
+    }
     mkdirSync(this.#desk.path('moved'), { recursive: true });
     symlinkSync(this.#desk.path('moved'), this.#desk.path('d'), 'junction');
     this.#linked = true;
@@ -130,6 +137,10 @@ class Walk {
       assert.ok(there.has(text) || back.has(blob(text)), `on no offer: ${name} with "${text}"`);
     }
     for (const name of untouched) assert.equal(now.get(name), before.get(name), `${name} was to stay`);
+    // Each text is written once, so a file that is as an offer would make it never changed.
+    const offers = history.redos(conversation, this.#clock).map(({ id }) => history.journals.get(id));
+    for (const offer of offers) for (const one of offer?.operations ?? []) if (one.applied && one.before) assert.notEqual(blob(now.get(one.path) ?? ''), one.before.oid, `offered, and never changed: ${one.path}`);
+    assert.ok(!offers.some((offer) => offer?.redo) || offers[0]?.redo, 'the rest of a redo is behind another offer');
     assert.deepEqual([...now.keys()].filter((name) => name.includes('.faber-rewind-')), [], 'nothing is left beside the files');
     assert.equal(history.recoveryFor(CONVERSATION), false, 'nothing is left to finish');
   }
