@@ -1,7 +1,7 @@
 // Ported from testkit/src/screen/setup.rs: the account cards of the first run, end to end: connecting an installed CLI,
 // installing one from a loopback release, going on with none, memory with the first run open, and that closing it leaves no
 // process or file behind.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
 import { resize, saved, settingsFile } from '../driver/elements.ts';
@@ -78,7 +78,7 @@ async function installAndConnectCodex(ctx: Ctx, page: Page, release: Release): P
   await page.click(await actionOf(page, 'codex', 'setup.install'));
   const signIn = await actionOf(page, 'codex', 'setup.signIn');
   await page.waitVisible(signIn).catch(async (error: Error) => {
-    throw new Error(`${error.message}; card: ${String(await page.eval(`document.querySelector('.setup-card[data-vendor="codex"]')?.textContent`))}; asked: ${release.requests.join(', ')}; ran: ${lines(ctx).join(' | ')}`);
+    throw new Error(`${error.message}; card: ${String(await page.eval(`document.querySelector('.setup-card[data-vendor="codex"]')?.textContent`))}; asked: ${release.requests.join(', ')}; ran: ${lines(ctx).join(' | ')}; data: ${readdirSync(ctx.sandbox.data, { recursive: true }).map(String).filter((n) => /bin|tmp|download|codex|log/i.test(n)).join(', ')}; screen: ${String(await page.eval("document.querySelector('.fr-stage')?.innerText"))}`);
   });
   ensure(readFileSync(path.join(ctx.sandbox.data, 'bin/codex.exe')).equals(release.payload), 'the served executable must be the installed CLI');
   ensure(release.requests.includes('/codex.zip'), `the archive should have been downloaded: ${release.requests.join(', ')}`);
