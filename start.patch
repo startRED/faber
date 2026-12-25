@@ -1,0 +1,139 @@
+diff --git a/ui/App.tsx b/ui/App.tsx
+index 173bf99ed..3e05b9901 100644
+--- a/ui/App.tsx
++++ b/ui/App.tsx
+@@ -59,6 +59,7 @@ import { Palette } from './Palette.tsx';
+ import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
+ import { Projects } from './Projects.tsx';
+ import { forgetProject } from './projects.ts';
++import { drawn } from './frame.ts';
+ import { createOpening, upsert, whole } from './opening.ts';
+ import { attempt, onRefused } from './refused.ts';
+ import { Running } from './Running.tsx';
+@@ -1151,6 +1152,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: {
+   const planHeard: { plan?: { id: string; plan?: Plan } } = {};
+   // The conversation the user is in: opening it asks the engine for a snapshot and the answer takes a while.
+   const [closingPrivate, setClosingPrivate] = createSignal(false);
++  // The chat open when Faber closed opens again by itself: there is no click to answer, and the message box waits for it.
++  let starting = false;
+   const go = async (next: Place, messageIndex?: number, privateChat = false) => {
+     const generation = ++historyGeneration;
+     const leaving = place().id;
+@@ -1179,6 +1182,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: {
+     clearErrors();
+     stick = true;
+     lastScrollTop = 0;
++    // The click is answered in the next frame, however fast the engine is: drawing the conversation takes longer than asking for it.
++    const answered = next.id && next.id !== leaving && !starting ? drawn() : undefined;
+     let snapshot: Conversation | undefined;
+     try {
+       snapshot = (next.id ? await api.open(next.id) : undefined) ?? undefined;
+@@ -1194,6 +1199,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: {
+     } catch (err) {
+       if (generation === historyGeneration) failInThread(err);
+     }
++    await answered;
+     // Messages that came while the snapshot was on its way are already in it, merged by `opening`.
+     const done = opening.finish(token, snapshot);
+     if (done.stale) return;
+@@ -1336,7 +1342,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: {
+     void api.updateStatus().then(setUpdate, () => {});
+     const unlistenUpdate = api.onUpdate(setUpdate).catch(() => () => {});
+     onCleanup(() => void unlistenUpdate.then((stop) => stop()));
++    starting = true;
+     if (saved?.id && props.initial.conversations.some((c) => c.id === saved.id)) void go({ ...saved, area: saved.area ?? 'chat' });
++    starting = false;
+     // The Catalog is a place too: it was open when Faber closed, so it opens again over the conversation.
+     if ((saved as { catalog?: boolean } | undefined)?.catalog) setCatalogOpen(true);
+     const revision = asksRevision;
+diff --git a/ui/first-answers.ts b/ui/first-answers.ts
+new file mode 100644
+index 000000000..313a98bd3
+--- /dev/null
++++ b/ui/first-answers.ts
+@@ -0,0 +1,12 @@
++import type { api } from './api.ts';
++
++/** What the screen asks before it draws. The clock goes first, for the state counts days by it; the rest need not wait for each other. */
++export async function firstAnswers(ask: Pick<typeof api, 'setClock' | 'state' | 'updateStatus'>) {
++  await ask.setClock(-new Date().getTimezoneOffset() * 60);
++  const [state, update] = await Promise.all([
++    ask.state(),
++    // The current progress, for a window opened from the tray.
++    ask.updateStatus().catch(() => undefined),
++  ]);
++  return { state, update };
++}
+diff --git a/ui/frame.ts b/ui/frame.ts
+index 135907dfe..f5a27f876 100644
+--- a/ui/frame.ts
++++ b/ui/frame.ts
+@@ -58,3 +58,11 @@ export function createFrameFeed<T>(
+     flush,
+   };
+ }
++
++/** Settles once the page as it is now has been drawn, and at the latest after `limit`. */
++export const drawn = (limit = LATE_MS): Promise<void> => new Promise((done) => {
++  if (document.hidden) return done();
++  const late = setTimeout(done, limit);
++  // The frame's own callbacks run before its layout and paint; a timer set from one runs after them.
++  requestAnimationFrame(() => setTimeout(() => { clearTimeout(late); done(); }));
++});
+diff --git a/ui/main.tsx b/ui/main.tsx
+index 9cb7b2e71..37d5354d1 100644
+--- a/ui/main.tsx
++++ b/ui/main.tsx
+@@ -7,6 +7,7 @@ import { App } from './App.tsx';
+ import { ContextMenuHost } from './ContextMenu.tsx';
+ import { installContextMenu } from './contextmenu.ts';
+ import { applyLook } from './appearance.ts';
++import { firstAnswers } from './first-answers.ts';
+ import { createFrameFeed } from './frame.ts';
+ import { createInbox } from './inbox.ts';
+ import { MovingTools } from './MovingTools.tsx';
+@@ -63,20 +64,13 @@ window.addEventListener('blur', () => attention(false));
+ document.addEventListener('visibilitychange', () => attention(document.visibilityState === 'visible'));
+ // A host starting while the screen starts fails these calls; they are asked again until they answer. No timer gives up:
+ // a first start can be slow while tools settle.
+-async function boot() {
+-  await api.setClock(-new Date().getTimezoneOffset() * 60);
+-  const state = await api.state();
+-  // Read the current progress for a window opening from the tray.
+-  const update = await api.updateStatus().catch(() => undefined);
+-  return { state, update };
+-}
+-let booted: Awaited<ReturnType<typeof boot>> | undefined;
++let booted: Awaited<ReturnType<typeof firstAnswers>> | undefined;
+ // Over the first frame while a tool move holds the start; gone once the screen has its snapshot.
+ const movingRoot = document.body.appendChild(document.createElement('div'));
+ const stopMoving = render(() => <Show when={moving()}>{(progress) => <MovingTools progress={progress()} />}</Show>, movingRoot);
+ for (let tries = 1; !booted; tries++) {
+   try {
+-    booted = await boot();
++    booted = await firstAnswers(api);
+   } catch {
+     await new Promise((done) => setTimeout(done, tries < 40 ? 250 : 1000));
+   }
+diff --git a/ui/markdown.tsx b/ui/markdown.tsx
+index cf2017f51..df2fd1c59 100644
+--- a/ui/markdown.tsx
++++ b/ui/markdown.tsx
+@@ -24,7 +24,8 @@ const quiet = (h3: string, text: string) => {
+ // An answer is drawn in the window that also holds Faber's own warnings and buttons, so its HTML keeps what a text needs and
+ // loses what could restyle that window, stand over it, look like a sign-in box or pass for a piece of Faber: only the classes
+ // and data the renderer itself writes stay.
+-const safe = (markup: string) => DOMPurify.sanitize(markup, {
++// Set once: given with each text, the purifier builds its lists of what may stay again each time, for every paragraph of a chat.
++DOMPurify.setConfig({
+   FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'dialog', 'mpadded', 'bdo'],
+   FORBID_ATTR: ['style', 'id', 'name', 'for', 'role', 'overflow'],
+   ADD_ATTR: ['data-file', 'data-reply-media'],
+@@ -33,6 +34,7 @@ const safe = (markup: string) => DOMPurify.sanitize(markup, {
+   ALLOW_DATA_ATTR: false,
+   ALLOW_ARIA_ATTR: false,
+ });
++const safe = (markup: string) => DOMPurify.sanitize(markup);
+ const tidy = (markup: string) => safe(markup).replace(/<h3>([^<]*)<\/h3>/g, quiet);
+ 
+ DOMPurify.addHook('uponSanitizeElement', (node) => {

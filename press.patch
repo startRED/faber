@@ -1,0 +1,77 @@
+commit fa10cb48bff25ca3fc88878ae5537288118a4154
+Author: Erick <132414837+startRED@users.noreply.github.com>
+Date:   Fri Dec 25 07:52:24 2026 -0300
+
+    perf(ui): a press while a reply streams is drawn before the reply goes on
+    
+    Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/ui/frame.ts b/ui/frame.ts
+index f2bb86906..135907dfe 100644
+--- a/ui/frame.ts
++++ b/ui/frame.ts
+@@ -2,11 +2,16 @@ import { batch } from 'solid-js';
+ 
+ /** Past this long without a frame (a hidden window draws none), what waits goes anyway, so nothing is held for good. */
+ const LATE_MS = 100;
++/** News this recent before a press means a reply is streaming. */
++const STREAMING_MS = 250;
+ 
+ /**
+  * Hands events to `deliver` once per frame, in the order they came and in one batch, so a reply streaming 30 updates a
+  * second, beside the running list and the queue, repaints the screen once per frame and not once per event (W1,
+  * 2026-10-31). A window that draws no frames still gets them within `LATE_MS`.
++ *
++ * Drawing a long reply takes longer than a frame, and a click or a letter waited for it. What a person presses while one
++ * streams (`press`) has the next frame to itself, and the reply goes in the one after.
+  */
+ export function createFrameFeed<T>(
+   deliver: (event: T) => void,
+@@ -17,6 +22,8 @@ export function createFrameFeed<T>(
+   let timer: ReturnType<typeof setTimeout> | undefined;
+   // The frame asked for, cancelled when the timer goes first, so a hidden window never piles up callbacks.
+   let asked: number | undefined;
++  let delivered = -Infinity;
++  let pressed = false;
+   const flush = () => {
+     clearTimeout(timer);
+     timer = undefined;
+@@ -28,14 +35,25 @@ export function createFrameFeed<T>(
+     batch(() => {
+       for (const event of events) deliver(event);
+     });
++    delivered = performance.now();
++  };
++  const onFrame = () => {
++    const yields = pressed;
++    pressed = false;
++    if (yields) asked = frame(onFrame);
++    else flush();
+   };
+   return {
+     push(event: T) {
+       waiting.push(event);
+       if (asked !== undefined) return;
+-      asked = frame(flush);
++      asked = frame(onFrame);
+       timer = setTimeout(flush, LATE_MS);
+     },
++    /** The person pressed something. With no reply streaming nothing changes: what they sent is shown as soon as it is known. */
++    press() {
++      if (waiting.length || performance.now() - delivered < STREAMING_MS) pressed = true;
++    },
+     /** What waits goes now. */
+     flush,
+   };
+diff --git a/ui/main.tsx b/ui/main.tsx
+index c6e1646f4..9cb7b2e71 100644
+--- a/ui/main.tsx
++++ b/ui/main.tsx
+@@ -52,6 +52,7 @@ const frame = createFrameFeed<AppEvent>((e) => {
+   else if (e.type === 'running') store.offer({ revision: e.revision, items: e.items });
+   else inbox.push(e);
+ });
++for (const press of ['pointerdown', 'click', 'keydown']) window.addEventListener(press, frame.press, { capture: true, passive: true });
+ const hold = createHold(frame.push);
+ onQuiet(hold.hold);
+ await api.on(hold.push);
