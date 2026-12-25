@@ -72,7 +72,7 @@ export async function overTheBar(ctx: Ctx, press: (mouse: Mouse, x: number, y: n
     await page.press('Escape');
     await page.waitGone(css('.model-menu'));
     await page.click(css('.side-foot [data-restore=settings]'));
-    await page.click(await page.named('button', 'set.about'));
+    await page.click(await page.named('button', 'set.nav.about'));
     await page.click(await page.named('button', 'report.action'));
     await page.waitVisible(css('dialog'));
     await agrees(page, mouse, 'a dialog', 'dialog');
