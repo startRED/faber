@@ -29,6 +29,8 @@ const TARGET = 'error.storage.moveTarget';
 const INTERRUPTED = 'error.storage.moveInterrupted';
 /** Recovery itself could not finish: nothing may be said to be back in place. */
 const UNRECOVERED = 'error.storage.moveUnrecovered';
+/** The move failed and left nothing half done: nothing was interrupted, and nothing waits for a later start. */
+const STOPPED = 'error.storage.moveStopped';
 const LOCK = 'start.lock';
 const WAIT_MS = 120_000;
 
@@ -131,7 +133,7 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
     });
   } catch {
     // An error the move could not undo by itself: the same recovery as after a crash, now or at the next start.
-    outcome = (await mover.recover(data).catch(() => undefined)) ?? stopped(UNRECOVERED);
+    outcome = await mover.recover(data).then((cut) => cut ?? stopped(STOPPED), () => stopped(UNRECOVERED));
   }
   shell.storageMove({ ...progress, done: true });
   return outcome;

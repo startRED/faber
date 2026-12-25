@@ -111,6 +111,9 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   await requestMove(data, choice, true, fakeMover(moved));
   await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
   assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveUnrecovered']);
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved, { run: async () => Promise.reject(new Error('the disk is full')) }));
+  assert.equal((await lastOutcome(data))?.stopped, 'error.storage.moveStopped', 'nothing was interrupted, so nothing is said to be');
   const before = moved.length;
   await requestMove(data, choice, true, fakeMover(moved));
   (await atStart(data, choice, shell, async () => undefined, fakeMover(moved))).close();
