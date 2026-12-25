@@ -23,6 +23,7 @@ import { createViews } from './pane/views.ts';
 import * as refusal from './refusal.ts';
 import { answerTo, dataFolder, frameColor, isScreen, profileFolder } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
+import { hearSessionEnd } from './session-end.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -32,6 +33,8 @@ import { createFaberWindow } from './window.ts';
 
 /** How long quitting waits for the engine to save and stop before it is ended anyway. */
 const ENGINE_STOP_MS = 60_000;
+/** Windows ends a program that takes 5 seconds to answer the end of the session. */
+const SESSION_END_MS = 4_000;
 const COMMIT = process.env.FABER_COMMIT ?? 'unknown';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -276,6 +279,19 @@ function endNow(): void {
   app.exit(0);
 }
 
+/** Windows signs out, restarts, or an installer opened by hand needs the files: it ends this process as soon as it is answered,
+ * and nothing asks to quit first. So everything is saved before the answer, inside the time Windows gives. */
+function endWithWindows(): void {
+  if (quitting === 'done') return;
+  quitting = 'done';
+  session.defaultSession.flushStorageData();
+  awake.shutdown();
+  const from = performance.now();
+  const saved = engine?.stopNow(SESSION_END_MS) ?? true;
+  log(dataDir, 'session-end', `${saved ? 'saved' : 'the engine was still saving'} after ${Math.round(performance.now() - from)} ms`);
+  endNow();
+}
+
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
  * the message back, since it holds the steps to follow there. */
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
@@ -455,6 +471,7 @@ void app.whenReady().then(async () => {
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
+  hearSessionEnd(endWithWindows);
   if (sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) {
     try {
       place = await holdPlace({ id: BUNDLE, front: comeForward });
