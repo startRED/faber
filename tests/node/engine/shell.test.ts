@@ -61,6 +61,7 @@ test('chat_folder: the person picks where a chat works, before its first message
   const made = (await world.ask('chat_folder', { scratch: false, path: folder })) as Conversation;
   assert.equal(dropped, 1, 'what got ready while the person typed is in another folder');
   assert.equal(made.workingFolder, folder);
+  assert.equal((await world.s.store.conversations.read(made.id))?.conversation.workingFolder, folder, 'on the disk before its first message');
   assert.deepEqual(made.messages, []);
   assert.equal(world.s.store.recents.now().folders[0], folder);
   world.s.conversations.edit(made.id, 'sessions', (c) => void (c.sessions = { claude: 'old' }));
@@ -154,6 +155,7 @@ test('open_link opens web addresses only', async (t) => {
 
 test('update_status, update_check, update_restart, draft_dirty and game_in_front go to the window as they are', async (t) => {
   const world = await opened(t);
+  assert.deepEqual(await world.ask('update_status', {}), { phase: 'none' }, 'with no window Faber updates nothing');
   Object.assign(world.answers, { updateStatus: () => ({ phase: 'idle' }), updateCheck: () => ({ phase: 'checking' }), updateRestart: () => undefined, draftDirty: () => undefined, gameInFront: () => true });
   assert.deepEqual(await world.ask('update_status', {}), { phase: 'idle' });
   assert.deepEqual(await world.ask('update_check', {}), { phase: 'checking' });

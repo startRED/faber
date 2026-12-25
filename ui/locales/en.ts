@@ -3800,6 +3800,7 @@ export const en = {
   'error.storage.moveTarget': "The move did not run: the chosen folder changed or can no longer be used.",
   'error.storage.moveInterrupted': "The last move was interrupted. Tools it had not finished are back where they were.",
   'error.storage.moveUnrecovered': "Faber couldn't finish putting an interrupted move back. Nothing was deleted; tools it had set aside stay in the storage-move folder, and it tries again at the next start.",
+  'error.storage.moveStopped': "The move stopped on an error before it finished. Tools that had not moved stay where they were; you can try again.",
   'error.storage.moveNothing': "There are no tools left to move.",
   'error.storage.move': "Faber couldn’t read which tools can move.",
   'error.storage.moveRemove': "Faber couldn’t remove all the old copies. Try again.",

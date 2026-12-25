@@ -145,7 +145,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
 
   const handlers: HandlersOf<'waits'> = {
     async wait_turn({ id, turnId }) {
-      const last = (await s.conversations.open(id)).messages.at(-1);
+      const last = (await s.conversations.open(id).catch(() => undefined))?.messages.at(-1);
       const limited = last?.waitUntil !== undefined || last?.error === 'error.quotaOut' || last?.error === 'error.quotaWait';
       if (last?.id !== turnId || !limited || s.turns.current(id)) throw new Fail('error.permission.stale');
       const { waitForReset } = s.routing as Resetter;

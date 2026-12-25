@@ -162,6 +162,14 @@ test('each turn names the language the person writes in, also one that joins a r
   assert.equal(sent(desk).at(-1), 'Please check the menu too', 'decided by its own words');
 });
 
+test('a reply names the model it asked for only while another one answers', async (t) => {
+  const desk = await deskOf(t);
+  const id = await desk.s.turns.send(asks('Hello', { choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
+  assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
+  assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
+});
+
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {
   let at = 0;
   const say = (role: 'user' | 'assistant', text: string, vendor?: Vendor, more: Partial<Message> = {}): Message => ({ ...newMessage(`m${(at += 1)}`, role, text, at), ...(vendor && { vendor, status: 'done' }), ...more });
@@ -697,4 +705,16 @@ test('a chat whose agent waits for something does not move to a project', async 
   desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
   desk.s.news.say('work', { conversation: id });
   await assert.rejects(async () => move(), { key: 'error.projectGone' });
+});
+
+test('the point a CLI can go back to is kept with the reply: one it can really use, and never of a temporary chat', async (t) => {
+  const [session, entry] = ['0f0f0f0f-1111-4222-8333-444444444444', '1f0f0f0f-1111-4222-8333-444444444444'];
+  const desk = await deskOf(t);
+  for (const [temporary, said, kept] of [[false, entry, { session, cursor: { entry, turn: null } }], [false, 'not-an-id', undefined], [true, entry, undefined]] as const) {
+    const { id } = await desk.working('chat', { sessions: { claude: session }, ...(temporary ? { temporary } : {}) });
+    desk.says(id, { type: 'cursor', entry: said });
+    ends(desk, id);
+    await settled();
+    assert.deepEqual(desk.lastOf(id).nativePoint, kept);
+  }
 });

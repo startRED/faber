@@ -107,6 +107,16 @@ test('what Antigravity cannot do is refused before anything starts', async (t) =
   assert.equal(launcher.starts.length + waiting.launcher.starts.length, 1, 'only the folder the person trusts started');
 });
 
+test('the record of an Antigravity start has the words that go ahead of its first request', async (t) => {
+  const { driver } = antigravity(t, {});
+  const given = async (more: Partial<Launch>) => (await driver.given?.(launchOf({ groupInstructions: 'GROUP WORDS', progress: true, ...more }))) ?? [];
+  const [part, ...others] = await given({});
+  assert.deepEqual([part?.kind, others], ['instructions', []]);
+  for (const words of ['GROUP WORDS', 'registered under mcp_faber_']) assert.ok(part?.text?.includes(words), words);
+  assert.ok(!/User request:$/.test(part?.text ?? ''));
+  assert.match((await given({ resume: 's' }))[0]?.text ?? '', /^Faber's tools are now registered under mcp_faber_;/);
+});
+
 test('an Antigravity that is not installed says so in the reply', async (t) => {
   const { heard } = antigravity(t, {}, {}, { launcher: launcherOf(() => new FakeProcess(), []) });
   await heard.until('writerExit');

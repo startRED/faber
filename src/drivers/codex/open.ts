@@ -14,6 +14,7 @@ import * as persona from '../persona.ts';
 import * as progress from '../progress.ts';
 import { commandRunner } from './command.ts';
 import { type ControlOptions, listCodexModels, readCodexLimits } from './control.ts';
+import { givenAtStart } from './given.ts';
 import { CodexPool } from './pool.ts';
 import type { AccessRules, CodexDelivery, CodexRules, LaunchRules, ToolRules } from './rules.ts';
 import type { CommandRunner } from './runner.ts';
@@ -110,6 +111,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
         ...(fork && { nativeFork: fork }),
       });
     },
+    given: async (launch) => givenAtStart(launch, deliveryOf(launch.tools), rules.words),
     canFork: () => true,
     runs: (mode) => mode,
     probe: async () => {},

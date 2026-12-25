@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';
-import { contextMessages, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
+import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
@@ -21,6 +21,9 @@ import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/po
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
+import { heldBy } from './auto/held.ts';
+import { commandWakeText } from './command_wait.ts';
+import { validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
@@ -49,7 +52,6 @@ import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, mov
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
-import { commandWakeText } from './command_wait.ts';
 import { computerOf } from './computer.ts';
 import { hasOpenPermission } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
@@ -62,6 +64,14 @@ import { viewTools } from './turns/views.ts';
 import { TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
 import { childPages, type WithChildPages } from './turns/child_pages.ts';
+import { type LongInputs, longInputs } from './turns/inputs.ts';
+import { writtenFiles } from './turns/visuals.ts';
+import type { WithTemporary } from './conversations.ts';
+
+// contract-request: `Turns.shrink`: a conversation the person opened goes over its old steps.
+export interface WithInputs {
+  readonly shrink: LongInputs['shrink'];
+}
 
 interface Turn extends Stream {
   readonly conversation: string;
@@ -98,12 +108,12 @@ interface Asked {
   readonly choice: Choice;
   readonly wake?: Wake;
 }
+/** What stands in the conversation for a turn Codex began, and what goes out if that turn has to move to another AI. */
+const NATIVE_CONTINUATION = 'Continue the task from where you left off.';
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
 const AUTO_REASONS = new Set(['reason.autoDefault', 'reason.autoOnly', 'reason.autoImmediate', 'reason.autoSimple']);
 /** Before a message that goes out again: a process that ended may have read it, and even begun it. */
 export const MAYBE_READ = '[The next message may already have arrived right before you were cut off. Look at what is done already, so that nothing is done twice.]';
-/** What stands for the turn Codex began: it also goes out again if that turn has to move to another AI. */
-const GO_ON = 'Continue the task from where you left off.';
 const keyOf = (e: unknown): string => (e instanceof Fail ? e.key : 'error.driverStopped');
 const wordsOf = (e: unknown): string => (e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? (e.stack ?? e.message) : 'unknown');
 
@@ -127,6 +137,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Faber is closing: a reply under way stays as it is, and the next start offers to go on with it. */
   let closing = false;
   const installing = installHold(s);
+  const inputs = longInputs(s);
+  const written = writtenFiles(s);
   /** Messages of the queue that the person never timed: Faber says when they join. */
   const timedByFaber = new Map<string, string>();
   // contract-request: the calls of `RoutingPlus` belong in the port.
@@ -323,6 +335,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     turn.sid = live.sid;
     turn.resumed = !fresh;
+    written.hold(conversation, live.folder);
+    const mode = fallbackNote(live.permissions, live.runs);
+    change(turn, (m) => {
+      if (mode === null) delete m.mode;
+      else m.mode = live.vendor === 'local' ? 'mode.fallback.local' : mode;
+    });
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
     const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
@@ -357,6 +375,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     m.model = model;
     const asked = pick === undefined ? null : available(s, pick).model;
     if (asked !== null && !sameModel(asked, model)) m.askedModel = asked;
+    // Antigravity says its own model first and the one it was asked for right after.
+    else delete m.askedModel;
     delete m.openingSession;
   };
 
@@ -379,7 +399,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const question: Message = {
       ...newMessage(asked.id, 'user', asked.text, at),
       ...(asked.images?.length ? { images: asked.images } : {}),
-      attachments: asked.attachments ?? [],
+      // An empty list too: only a message that waited, or one of Faber's own, has none.
+      ...(asked.attachments ? { attachments: asked.attachments } : {}),
       ...(asked.wake ? { wake: asked.wake, acts: [wakeAct(asked.wake, asked.text)] } : {}),
       ...(point ? { rewind: point } : {}),
     };
@@ -470,6 +491,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     computerOf(s)?.endTurn(conversation);
     watch.over(conversation, reply);
+    written.letGo(conversation);
     contextOf(s)?.drop(conversation);
     s.conversations.message(conversation, reply, (m) => {
       m.status = 'error';
@@ -501,6 +523,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const finish = (turn: Turn): void => {
     const { conversation } = turn;
     turn.stopWaiting?.();
+    written.letGo(conversation);
     computerOf(s)?.endTurn(conversation);
     (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
     const reply = replyOf(turn);
@@ -669,8 +692,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       m.cacheWriteTokens = (m.cacheWriteTokens ?? 0) + cacheWriteTokens;
       m.cacheWrite1hTokens = (m.cacheWrite1hTokens ?? 0) + cacheWrite1hTokens;
       if (incomplete) m.incomplete = true;
-      const cards = ok ? (m.permissions ?? []).filter((p) => vendor === 'codex' && p.tool === 'ExitPlanMode') : [];
-      if (cards.length) m.permissions = cards;
+      // Codex answers a plan after its turn: that card stays, and a list all were answered from is kept empty, as Rust does.
+      if (ok && vendor === 'codex' && m.permissions) m.permissions = m.permissions.filter((p) => p.tool === 'ExitPlanMode');
       else delete m.permissions;
       delete m.openingSession;
       offers(m, c);
@@ -814,6 +837,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
+      if (event.ok) written.wrote(conversation, event.id);
     }
     if (turn) handOver(turn);
   };
@@ -879,57 +903,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (event.type !== 'break') show(turn, event.type === 'settled');
   };
 
-  /**
-   * A turn its CLI began: Claude Code answers a background command that ended, Codex goes on with a goal. It already runs, so it
-   * joins the conversation under a line that says why. What cannot take it now (after a Stop, during checks, with no money left
-   * for the goal) interrupts it, and nothing else goes to that session before it ended.
-   */
-  const ownTurn = (id: string, live: LiveSession): void => {
-    const under = open.get(id);
-    // The words that were sent already have their reply.
-    if (under && under.sid === live.sid) return;
-    const c = s.conversations.get(id);
-    if (!c) return live.session.interrupt();
-    const codex = live.vendor === 'codex';
-    const compacting = c.compacting ?? false;
-    const why = codex ? 'wake.nativeContinuation' : 'wake.commandDone';
-    // Codex may begin one before the compaction it was asked for: that one goes on holding the queue.
-    const held = compacting ? !codex : (contextOf(s)?.planned(id) ?? false);
-    const free = !under && !ending.has(id) && !starting.has(id) && !held && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
-    if (!free || outOfMoney(c, { why }) || soft('checks.running', () => s.checks.running(id), false)) {
-      // The end of a compaction is read by the compaction.
-      if (!compacting) {
-        const { promise, resolve } = Promise.withResolvers<void>();
-        cuts.get(id)?.end();
-        cuts.set(id, { sid: live.sid, over: promise, end: resolve });
-        s.news.say('work', { conversation: id });
-      }
-      return live.session.interrupt();
+  /** Interrupts it. Nothing else goes to that session until it ended: its end would be taken for the next reply's. */
+  const cut = (id: string, { sid, session }: LiveSession, compacting: boolean): void => {
+    // The end of a compaction is read by the compaction.
+    if (!compacting) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      cuts.get(id)?.end();
+      cuts.set(id, { sid, over: promise, end: resolve });
+      s.news.say('work', { conversation: id });
     }
-    const at = s.clock.now();
-    const text = codex ? GO_ON : commandWakeText(c);
-    const last = c.messages.findLast((m) => m.role === 'assistant');
-    const question: Message = { ...newMessage(s.newId(), 'user', text, at), wake: { why }, acts: [wakeAct({ why }, text)] };
-    const reply: Message = {
-      ...newMessage(s.newId(), 'assistant', '', at),
-      vendor: live.vendor,
-      ...(live.model === undefined ? {} : { model: live.model }),
-      ...(last?.reason === undefined ? {} : { reason: last.reason }),
-      tools: [],
-      status: 'streaming',
-    };
-    const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: live.sid, retried: false, resumed: false, admitted: false, steering: [] };
-    open.set(id, turn);
-    s.conversations.edit(id, 'turns', (r) => void (r.updatedAt = at));
-    s.conversations.append(id, [question, reply]);
-    reach.set(reply.id, true);
-    watch.listen(refOf(turn));
-    s.news.say('turnStarted', { ...refOf(turn), vendor: live.vendor });
-    s.news.say('listed', { conversation: id });
-    s.news.say('work', { conversation: id });
-    showQueue(id);
-    screen.show(id, question.id, true);
-    show(turn, true);
+    session.interrupt();
   };
   /** The interrupted one is over, or its process is: the conversation is free again. */
   const cutOver = (id: string, sid: number): void => {
@@ -997,6 +980,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return content(turn, event);
       case 'tool':
         content(turn, event);
+        inputs.keep(conversation, turn.reply, event.id);
         return event.parent === undefined ? undefined : pages.keep(conversation, event.parent, 'tool', '', event.id);
       case 'thinking':
       case 'break':
@@ -1010,9 +994,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return handOver(turn);
       case 'cursor': {
         const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
-        const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
+        const c = s.conversations.get(conversation);
+        // A temporary chat has nothing to go back to: its CLI keeps no session.
+        const session = c?.temporary ? undefined : c?.sessions[live?.vendor ?? 'claude'];
         history().cursor?.(refOf(turn), cursor, session);
-        if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
+        const point = session === undefined ? undefined : { session, cursor };
+        if (point && validPoint(point, live?.vendor ?? 'claude')) change(turn, (m) => void (m.nativePoint = point));
         return;
       }
       case 'cacheWarm':
@@ -1227,6 +1214,49 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     screen.show(conversation, before, true);
     show(turn, true);
   };
+  /**
+   * A turn the CLI began by itself: Claude Code when a command it left running ends, Codex when it goes on with its goal. It
+   * runs already, so it joins the conversation under a quiet line, and its words have a reply to land in. Where none may run it
+   * is stopped, so nothing works unseen.
+   */
+  const ownTurn = (conversation: string, live: LiveSession): void => {
+    const c = s.conversations.get(conversation);
+    const under = open.get(conversation);
+    if (!c || under?.sid === live.sid) return;
+    const { sid, vendor } = live;
+    // Codex may go on with its goal right before the compaction it was asked for: that one goes on holding the queue.
+    const compacting = c.compacting === true ? vendor !== 'codex' : (contextOf(s)?.planned(conversation) ?? false);
+    const wake: Wake = { why: vendor === 'codex' ? 'wake.nativeContinuation' : 'wake.commandDone' };
+    // A reply whose words are still on their way to this session is not this one's.
+    const may = !under && !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return cut(conversation, live, c.compacting === true);
+    const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
+    const held = heldBy(c.messages, live);
+    const pick: ModelPick = { vendor, model: live.model ?? null, effort: live.effort ?? held?.effort ?? 'medium', reason: held?.reason ?? 'reason.autoDefault', pace: null };
+    const at = s.clock.now();
+    const question: Message = { ...newMessage(s.newId(), 'user', text, at), wake, acts: [wakeAct(wake, text)] };
+    const model = c.messages.findLast((m) => m.role === 'assistant' && m.vendor === vendor)?.model ?? live.model;
+    const reply: Message = {
+      ...newMessage(s.newId(), 'assistant', '', at),
+      vendor,
+      ...(model === undefined ? {} : { model }),
+      ...(held ? { reason: held.reason } : {}),
+      tools: [],
+      status: 'streaming',
+    };
+    const work: Dispatch = { conversation, reply: reply.id, pick, text, images: [], byHand: false };
+    const turn: Turn = { ...newStream(reply), conversation, reply: reply.id, sid, retried: false, resumed: false, admitted: false, steering: [], work };
+    open.set(conversation, turn);
+    s.conversations.append(conversation, [question, reply]);
+    reach.set(reply.id, true);
+    s.conversations.edit(conversation, 'turns', (r) => void (r.updatedAt = at));
+    watch.listen(refOf(turn));
+    s.news.say('turnStarted', { ...refOf(turn), vendor });
+    s.news.say('listed', { conversation });
+    showQueue(conversation);
+    screen.show(conversation, question.id, true);
+    show(turn, true);
+  };
   /** The turn did not take it: it stays in the queue, and goes out as the next one. */
   const steerFailed = (conversation: string, tag: string): void => {
     history().forgetSteer?.(tag);
@@ -1258,6 +1288,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!c) throw new Fail('error.conversationGone');
       // The person may have changed it meanwhile, taken it back, or stopped everything.
       const item = c.queued?.find((q) => q.id === asked.id);
+      // The agent began a turn by itself meanwhile: this one goes out when that ends.
+      if (open.has(id)) return over();
       if (!item || waiting.cut) {
         over();
         if (!sendAsked(id)) drain(id);
@@ -1448,8 +1480,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
   };
 
+  /** What the person sends closes a temporary chat left open elsewhere. An agent never closes one the person has open. */
+  const others = (id: string): Promise<void> => (s.conversations as Partial<WithTemporary>).closeOtherTemporary?.(id) ?? Promise.resolve();
   /** `level`: what a new conversation starts with, in the same record as its first message. One under way keeps its own. */
-  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false }: { readonly wake?: Wake; readonly outside?: boolean } = {}): Promise<string> => {
+  const send = async (asking: Parameters<Turns['send']>[0], level?: PermissionMode, { wake, outside = false, screen: person = false }: { readonly wake?: Wake; readonly outside?: boolean; readonly screen?: boolean } = {}): Promise<string> => {
     nothingHeld();
     // What the person typed to a conversation that is gone starts a new one, so the words are never lost.
     const known = asking.conversationId
@@ -1477,6 +1511,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const draft = known ? undefined : (s.sessions as Partial<WithDraft>).takeDraft?.(area);
     if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
     const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
+    if (person) await others(id);
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
     const attachments = req.files.length === 0 ? [] : await saveAttachments(s, id, req.files).catch(async (e: unknown) => {
       if (!known) await s.conversations.remove(id).catch(() => {});
@@ -1490,7 +1525,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain & WithChildPages & WithInputs = {
+    shrink: inputs.shrink,
     needsYou: screen.needsYou,
     keepChild: pages.keep,
     startAgain(id) {
@@ -1573,6 +1609,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   s.news.on('listed', screen.refresh);
   s.news.on('work', screen.refresh);
+  s.news.on('projects', screen.refresh);
   s.news.on('sessionEnded', ({ conversation, sid }) => cutOver(conversation, sid));
   s.news.on('gone', ({ conversation, removed }) => {
     cuts.get(conversation)?.end();
@@ -1615,12 +1652,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (by != null && !(await startedBy(by, id))) throw new Fail('error.session.refused', 'that conversation was not started by you');
       if (await loaded(id).catch(() => undefined)) stoppedByPerson(id);
     },
-    send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside }),
+    send: ({ req, access }, { outside }) => send(req, access ?? undefined, { outside, screen: true }),
     // contract-request: `Plans.followUp`.
-    follow_up: ({ id, file, dismiss }) => (s.plans as PlansMore).followUp(id, file, dismiss),
+    async follow_up({ id, file, dismiss }) {
+      await (s.plans as PlansMore).followUp(id, file, dismiss);
+      if (!dismiss) await others(id);
+    },
     async branch({ req }, { outside }) {
       nothingHeld();
-      return branch(s, req, false, (request, wake) => send(request, undefined, { ...(wake ? { wake } : {}), outside }));
+      return branch(s, req, false, (request, wake) => send(request, undefined, { ...(wake ? { wake } : {}), outside, screen: true }));
     },
     async branch_here({ conversationId, messageId }) {
       nothingHeld();
@@ -1706,7 +1746,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       open.clear();
       ending.clear();
       for (const c of [...s.conversations.loaded()]) soft('the cut of a reply', () => cutByClosing(c), undefined);
-      await Promise.all([...recording, ...scratch.values(), pages.settled()]);
+      await Promise.all([...recording, ...scratch.values(), pages.settled(), inputs.settled(), written.settled()]);
     },
   };
 };

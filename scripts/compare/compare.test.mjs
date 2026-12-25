@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { alike } from './alike.mjs';
 import { differences, judge, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
@@ -20,6 +21,16 @@ test('ids and times of a run are forgiven, which id is which is not', () => {
   assert.ok(!same({ id: ID[0], replyTo: ID[0] }, { id: ID[0], replyTo: ID[1] }));
   assert.ok(!same({ at: 1700000000000 }, { at: 1700000000001 }), 'a time the case wrote has to stay');
   assert.ok(!same({ at: now }, { at: null }));
+});
+
+test("Faber's own program is one, whether it is Rust's file or Node on its script, and another script is another", () => {
+  const server = (command, ...args) => ({ name: 'faber', command, args });
+  const flag = '--faber-conversation-mcp';
+  const script = path.join(ROOT, 'src/cli/main.ts');
+  const rust = seen(1, { ...server('x', flag, '5000'), command: '<engine>' });
+  assert.deepEqual(seen(2, server(process.execPath, script, flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, path.join(ROOT, 'other.ts'), flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, script, 'status')), rust);
 });
 
 test('the folder of a run is forgiven however it is written, another folder is not', () => {
@@ -56,6 +67,14 @@ test('a reply sent in other pieces is the same reply, and other words are not', 
   assert.throws(() => say(words('One'), words(' two', 'streaming', 9)), /after the 3 characters/);
 });
 
+test('the last bits of a long number are forgiven, on their own and inside a file, and nothing before them', () => {
+  assert.ok(same({ costUsd: 0.0011591900000000005 }, { costUsd: 0.0011591900000000003 }));
+  assert.ok(same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":2}' }));
+  assert.ok(!same({ costUsd: 0.0011591905 }, { costUsd: 0.0011591903 }));
+  assert.ok(!same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":3}' }));
+  assert.ok(!same({ n: 1 }, { n: 2 }));
+});
+
 test('line ends are forgiven in guides and seeded conversations, never in a project', () => {
   const at = (name, text) => ({ files: { [name]: text } });
   const parted = (name, b = 'a\nb') => differences(at(name, 'a\r\nb'), at(name, b)).length;
@@ -63,6 +82,37 @@ test('line ends are forgiven in guides and seeded conversations, never in a proj
   assert.equal(parted('data/conversations/work.json'), 0);
   assert.equal(parted('data/conversations/work.json', 'a\nc'), 1);
   assert.equal(parted('repo/index.html'), 1);
+});
+
+test('what each engine writes in its own way is one form, and any other difference stays', () => {
+  const same = (name, a, b) => differences(...[a, b].map((text) => alike({ files: text === undefined ? {} : { [name]: typeof text === 'string' ? text : JSON.stringify(text) } }))).length === 0;
+  const record = { id: 'c', title: 'Bread', messages: [{ id: 'm', text: 'Hi', took: 5 }] };
+  const file = 'data/conversations/c.json';
+  assert.ok(same(file, '{"id":"c","title":"Bread","sessions":{},"messages":[{"id":"m","text":"Hi","took":<took>}]}', JSON.stringify({ ...record, fromTheFuture: [1] }, null, 2)));
+  assert.ok(!same(file, record, { ...record, sessions: { claude: 's' } }));
+  assert.ok(!same(file, record, { ...record, messages: [] }));
+  assert.ok(!same(file, record, undefined), 'a conversation with words has to be on the disk');
+  assert.ok(same(file, { id: 'c', title: '', messages: [] }, undefined));
+  assert.ok(same('data/budget.json', { claude: { spans: [], since: 0, plan: null } }, undefined));
+  assert.ok(!same('data/budget.json', { claude: { spans: [{ usd: 1 }], since: 0 } }, undefined));
+  assert.ok(!same('data/budget.json', '{"claude":', undefined), 'a damaged ledger is no empty one');
+  const row = (title, count) => ({ file: 'c.json', index: { message_count: count, row: { title } } });
+  assert.ok(same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1), row('', 0)] }, { build: 'b', rows: [row('Bread', 1)] }));
+  assert.ok(!same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1)] }, { build: 'a', rows: [] }));
+  assert.ok(!same('data/settings.json', { userName: 'Ana' }, { userName: 'Bia' }));
+});
+
+test('the settings are what the last event says, and only sizes that depend on the moment are forgiven', () => {
+  const settings = (...names) => alike({ says: { everywhere: names.map((userName) => ({ kind: 'settings', settings: { userName } })) } });
+  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia')).length, 0);
+  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia', 'Ana')).length, 1);
+  const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
+  assert.equal(differences(usage(3395), usage(3677)).length, 0);
+  assert.equal(differences(usage(3395), usage(0)).length, 1);
+  assert.equal(differences(usage(3395, 1), usage(3395)).length, 1);
+  const report = (system, shell) => alike({ steps: [{ command: 'problem_report', ok: { environment: `Operating system: windows ${system}\nShell: ${shell}`, url: `Operating+system%3A+windows+${system}%0AShell` } }] });
+  assert.equal(differences(report(1126200, 'a'), report(1126100, 'a')).length, 0);
+  assert.equal(differences(report(1126200, 'a'), report(1126200, 'b')).length, 1);
 });
 
 test('each command is told by the worst that became of it', () => {
@@ -101,6 +151,26 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('a preview that Rust alone fills because the AI waits is accepted, and any other is not', () => {
+  const file = (path, action, conflict = false) => ({ path, action, conflict, unavailable: false });
+  const preview = (files, running = []) => ({
+    files, running, coverage: { saved: 2 }, conflicts: files.filter((one) => one.conflict).length,
+    ...Object.fromEntries([['replace', 'replacements'], ['recreate', 'recreations'], ['remove', 'removals']].map(([action, count]) => [count, files.filter((one) => one.action === action).length])),
+  });
+  const waits = [{ conversationId: '<id 1>', unknown: true, writers: ['process-tree:<pid>'] }];
+  const [rust, ts] = [preview([file('a', 'replace', true), file('b', 'replace', true)], waits), preview([file('a', 'replace'), file('made', 'remove')])];
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  assert.equal(found(rust, ts), 0);
+  assert.equal(found(preview([], waits), preview([])), 0);
+  assert.notEqual(found(ts, rust), 0, 'never the other way round');
+  assert.notEqual(found({ ...rust, running: [{ ...waits[0], writers: ['turn', 'process-tree:<pid>'] }] }, ts), 0, 'something else runs');
+  assert.notEqual(found(rust, { ...ts, coverage: { saved: 1 } }), 0);
+  assert.notEqual(found(rust, { ...ts, removals: 0 }), 0, 'its own count is wrong');
+  assert.notEqual(found(rust, preview([file('a', 'recreate')])), 0);
+  assert.notEqual(found(rust, preview([file('a', 'replace'), file('c', 'replace')])), 0, 'a file Rust did not save');
+  assert.notEqual(found(preview([file('a', 'replace', true), file('gone', 'recreate', true)], waits), preview([file('a', 'replace')])), 0, 'a file that has to come back');
+});
+
 test('the place of the AI in a saved point moves no other id', () => {
   const [one, two, three] = [1, 2, 3].map((n) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111');
   const said = (sealed, entry) => {
@@ -111,6 +181,12 @@ test('the place of the AI in a saved point moves no other id', () => {
   assert.deepEqual(said(true, three)[2], said(false, null)[2]);
   assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
   assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
+});
+
+test('a saved point tells whether a CLI had started programs, not how many', () => {
+  const writers = (...names) => new Normal('F:/w/world', Date.now()).text(JSON.stringify({ writers: names }));
+  assert.equal(writers('process-tree:12', 'process-tree:345', 'turn:x'), writers('process-tree:6', 'turn:x'));
+  assert.notEqual(writers('process-tree:12', 'turn:x'), writers('turn:x'));
 });
 
 test('an accepted difference covers its place alone', () => {

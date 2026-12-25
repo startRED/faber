@@ -100,6 +100,8 @@ export class Normal {
     if (!(name in LISTS)) return this.text(raw);
     const [list, by] = LISTS[name];
     const held = this.value(JSON.parse(raw));
+    // Which program wrote it last: a case that ends in the other engine names the other one.
+    if ('build' in held) held.build = '<build>';
     held[list].sort((a, b) => a[by].localeCompare(b[by], 'en', { numeric: true }));
     return JSON.stringify(held);
   }
@@ -120,6 +122,8 @@ export class Normal {
       // A server a case starts takes any free port.
       .replace(/(127\.0\.0\.1|localhost):\d{4,5}(?!\d)/g, '$1:<port>')
       .replace(/process-tree:\d+/g, 'process-tree:<pid>')
+      // How many a CLI had started, its console among them, depends on when each one was seen: whether there was any is compared.
+      .replace(/(?:"process-tree:<pid>",\s*)+(?="process-tree:<pid>")/g, '')
       .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
       .replace(/Build commit: (?:[0-9a-f]{7,40}|unknown)/g, 'Build commit: <the program>')
@@ -156,7 +160,10 @@ export class Normal {
     if (Array.isArray(value)) return value.map((item) => this.value(item));
     // The loopback server an Antigravity session gets: its port and its secret, as a list of arguments and variables.
     if (value?.name === 'FABER_AGY_MCP_SECRET') return { name: value.name, value: '<random>' };
-    if (value?.args?.[0] === '--faber-conversation-mcp' && value.args[1] !== '<port>') return this.value({ ...value, args: [value.args[0], '<port>', ...value.args.slice(2)] });
+    // Faber's own program is one file in Rust; from the sources it is Node on the command line's script.
+    const flag = Array.isArray(value?.args) ? value.args.indexOf('--faber-conversation-mcp') : -1;
+    const ours = flag === 0 || (flag === 1 && /[\\/]src[\\/]cli[\\/]main\.ts$/.test(value.args[0]));
+    if (ours && value.args[flag + 1] !== '<port>') return this.value({ ...value, command: '<engine>', args: [value.args[flag], '<port>', ...value.args.slice(flag + 2)] });
     if (value && typeof value === 'object') {
       if (typeof value.sealed === 'boolean' && value.cursor) value = { ...value, cursor: Object.fromEntries(Object.entries(value.cursor).map(([name, id]) => [name, typeof id === 'string' ? id.replace(UUID, (one) => this.named('cursor', one)) : id])) };
       const marks = [value.grantsEpoch, value.permissionsRevision, value.modeRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];

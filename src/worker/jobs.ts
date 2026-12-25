@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { answer, scan } from '../core/map.ts';
 import { roomsOf } from '../engine/rooms.ts';
+import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
 import { seedCopy } from '../projects/project/seed.ts';
@@ -24,6 +25,8 @@ export const JOBS = {
   stringify: (value: unknown): string => JSON.stringify(value) ?? 'null',
   /** The usage counters of one saved conversation. */
   savedUsage,
+  /** The drives the saved conversations name copies on, for a storage choice that cannot be read. */
+  copyRoots,
   /** The words, matches and prompts of one saved conversation. */
   ...STORE_JOBS,
   /** The notes of a project, which come with its repository. */

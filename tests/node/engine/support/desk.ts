@@ -8,12 +8,13 @@ import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
 import type { GoalsPlus } from '../../../../src/engine/goals.ts';
+import type { LocalPlus } from '../../../../src/engine/local.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
-import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { Copies, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -26,6 +27,7 @@ import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
 import { summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
+import { stopBeforeRemoval } from '../../temp.ts';
 
 /** Lets everything that is due at once happen, writes of a small file included. */
 export const settled = async (): Promise<void> => {
@@ -197,8 +199,10 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false } as Copies }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),
+    // No local model at work; `install_gate` asks.
+    local: () => ({ port: { working: () => false, environment: () => [] } as unknown as LocalPlus }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
@@ -265,6 +269,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     if (!handler) throw new Error(`nobody answers ${name}`);
     return Promise.resolve().then(() => handler(args, { outside: false, checkRevoked: () => {} }));
   };
+  stopBeforeRemoval(realpathSync(folder), () => engine.stop());
   const lastOf = (id: string): Readonly<Message> => s.conversations.get(id)?.messages.at(-1) as Message;
   return {
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
