@@ -74,6 +74,12 @@ const world = (t: TestContext, over: Partial<UpdateHost> = {}): World => {
 };
 const windows = { skip: process.platform !== 'win32' };
 
+/** The updater resolves folders on the disk before it asks anything: how many turns that takes depends on the PC. */
+const reached = async (done: () => boolean): Promise<void> => {
+  for (const limit = performance.now() + 10_000; !done() && performance.now() < limit; ) await new Promise((next) => setImmediate(next));
+  assert.ok(done(), 'the updater never got there');
+};
+
 /** `spawn` answers as Windows would, and only writes down what it was asked to start. */
 const starting = (t: TestContext, started: string[], fails = false): void => {
   t.mock.method(childProcess, 'spawn', ((file: string, args: string[]) => {
@@ -219,7 +225,7 @@ test('a check asked while another runs is answered as failed', windows, async (t
   w.host.fetch = () => new Promise((resolve) => void (answer = resolve));
   const updater = createUpdater(w.host);
   const first = updater.checkNow();
-  for (let i = 0; i < 100 && !answer; i++) await new Promise((next) => setImmediate(next));
+  await reached(() => answer !== undefined);
   await assert.rejects(updater.checkNow(), /error\.update\.checkFailed/);
   answer(new Response(null, { status: 204 }));
   assert.equal((await first).phase, 'none');
@@ -235,7 +241,7 @@ test('a manifest that never answers is given up on at its deadline, with nothing
     signal.addEventListener('abort', () => reject(new Error('timed out')));
   });
   const check = createUpdater(w.host).checkNow();
-  for (let i = 0; i < 100 && w.asked.length === 0; i++) await new Promise((next) => setImmediate(next));
+  await reached(() => w.asked.length > 0);
   deadline.abort();
   await assert.rejects(check, /error\.update\.checkFailed/);
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);
