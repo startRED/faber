@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
-import { atStart, cancelMove, FOLDER, lastOutcome, type Mover, moveStatus, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
+import { atStart, cancelMove, FOLDER, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
 import { localFolder } from '../../../src/host/folder.ts';
 import type { StorageMoveProgress } from '../../../src/shared/host.ts';
 
@@ -120,5 +120,9 @@ test('without a mover nothing is offered, and nothing to move is refused', async
   await choice.save(chosen);
   await assert.rejects(requestMove(data, choice, fakeMover([], { plan: async () => [] })), { key: 'error.storage.moveNothing' });
   await cancelMove(data);
-  assert.deepEqual(await moveStatus(data, choice, undefined), { movable: 0, movableBytes: 0, pending: false, oldBytes: null, last: null });
+  assert.deepEqual(await moveStatus(data, choice, undefined), { movable: 0, movableBytes: 0, pending: false, oldBytes: 0, last: null });
+  await removeOld(data, undefined);
+  mkdirSync(join(data, FOLDER, 'old'), { recursive: true });
+  assert.equal((await moveStatus(data, choice, undefined)).oldBytes, null);
+  await assert.rejects(removeOld(data, undefined), { key: 'error.storage.moveRemove' });
 });

@@ -1,7 +1,7 @@
 // Settings > General > Storage, "Move tools here". The screen saves a request; the move itself runs at the next start, before
 // the engine exists, so nothing that uses a tool runs while it moves. The result stays for Storage to show, and the originals
 // stay until the person removes them.
-import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
 import { realPath } from '../../projects/project/lease.ts';
@@ -176,6 +176,13 @@ const targetNow = (data: string, choice: Choice): string | undefined => {
   return status.custom && !status.locked && status.folder !== data ? status.folder : undefined;
 };
 
+/** Originals a move of the first engine left, which only a mover can measure or remove. */
+const keptOriginals = async (data: string): Promise<boolean> =>
+  readdir(folder(data)).then(
+    (names) => names.some((name) => name === 'old' || name.startsWith('.removing-')),
+    (e: unknown) => (e as { code?: string }).code !== 'ENOENT',
+  );
+
 /** `mover` undefined: nothing can be moved, so nothing is offered. */
 export async function moveStatus(data: string, choice: Choice, mover: Mover | undefined): Promise<StorageMove> {
   const target = targetNow(data, choice);
@@ -184,7 +191,7 @@ export async function moveStatus(data: string, choice: Choice, mover: Mover | un
     movable: planned.length,
     movableBytes: planned.reduce((sum, item) => sum + item.bytes, 0),
     pending: await exists(join(folder(data), REQUEST)),
-    oldBytes: mover ? await mover.oldBytes(data).catch(() => null) : null,
+    oldBytes: mover ? await mover.oldBytes(data).catch(() => null) : (await keptOriginals(data)) ? null : 0,
     last: await lastOutcome(data),
   };
 }
@@ -217,8 +224,8 @@ export const cancelMove = (data: string): Promise<void> =>
 
 /** "Remove old copies": deletes the originals moves kept. No tool resolves to them. */
 export async function removeOld(data: string, mover: Mover | undefined): Promise<void> {
-  if (!mover) throw new Fail('error.storage.moveRemove');
-  await mover.removeOld(data).catch(() => {
+  if (!mover && (await keptOriginals(data))) throw new Fail('error.storage.moveRemove');
+  await mover?.removeOld(data).catch(() => {
     throw new Fail('error.storage.moveRemove');
   });
   await remove(join(folder(data), RESULT)).catch(() => {});
