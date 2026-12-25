@@ -4,6 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
+import { workers } from '../../../src/lib/workers.ts';
+import { CHOICE_FILE } from '../../../src/store/storage.ts';
 import { atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
 import { holdWith } from '../../../src/host/storage_choice/hold.ts';
 import { localFolder } from '../../../src/host/folder.ts';
@@ -162,4 +164,16 @@ test('"Don\'t move" pressed while the request is still measuring is not lost', a
   setTimeout(measured.resolve, 20);
   await Promise.all([asked, cancelled]);
   assert.equal(existsSync(join(data, FOLDER, 'request.json')), false);
+});
+
+test('an unreadable choice has the conversations read off the loop, and finds the drive of a copy', async () => {
+  const { data, chosen } = profile();
+  const root = join(chosen, 'Faber-storage');
+  mkdirSync(join(data, 'conversations'), { recursive: true });
+  writeFileSync(join(data, 'conversations', 'abc.json'), JSON.stringify({ id: 'abc', copy: { path: join(root, 'copies', 'abc') } }));
+  writeFileSync(join(dirname(data), CHOICE_FILE), '{');
+  const ran: string[] = [];
+  const real = workers();
+  const choice = await openChoice(data, false, () => ({ run: (name, ...args) => (ran.push(name), real.run(name, ...args)), close: () => real.close() }));
+  assert.deepEqual([ran, choice.configuration().roots], [['copyRoots'], [root]]);
 });
