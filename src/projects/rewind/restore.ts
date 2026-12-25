@@ -396,10 +396,10 @@ export class Restorer extends Store {
    * conversation is as the restore left it, and no later restore made it so: that one has the messages then. The clock may have
    * been set back since, so one that has them all and can be undone counts whatever its time; and one that nobody can read may
    * be that one. */
-  #owesMessages({ id, folder, conversation, at, redo, conversation_done, before, after }: Journal, { saved }: Conversing): boolean {
-    if (!redo || !conversation_done || this.keepsAll(folder) || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
+  #owesMessages({ id, folder, conversation, at, redo, conversation_done, messages_restored, before, after }: Journal, { saved }: Conversing): boolean {
+    if (!redo || !conversation_done || messages_restored || this.keepsAll(folder) || sameMessages(before.messages, after.messages) || !sameMessages(after.messages, saved.messages)) return false;
     return ![...this.journals.values()].some((other) =>
-      other.id !== id && other.conversation === conversation && (other.at >= at || !other.redo) && !sameMessages(other.before.messages, other.after.messages) &&
+      other.id !== id && other.conversation === conversation && !other.messages_restored && (other.at >= at || !other.redo) && !sameMessages(other.before.messages, other.after.messages) &&
       sameMessages(other.after.messages, saved.messages) && hasAll(other.before, before));
   }
   #offered(journal: Journal, conversation: Conversing, at: number): boolean {
@@ -416,7 +416,7 @@ export class Restorer extends Store {
         const { before, after, operations } = journal;
         const guessed = sameMessages(before.messages, after.messages) ? 'files' : operations.length === 0 ? 'conversation' : 'both';
         // The messages are back already, and only files are left.
-        const rest = journal.conversation_done && !sameMessages(after.messages, saved.messages);
+        const rest = journal.conversation_done && (journal.messages_restored || !sameMessages(after.messages, saved.messages));
         return {
           id: journal.id,
           // Journals of earlier versions named neither.
@@ -433,7 +433,7 @@ export class Restorer extends Store {
     if (!journal || journal.conversation !== conversationId) throw new Fail('error.rewind.unavailable');
     if (!journal.conversation_done) return emptyPreview({ recovery: true, coverage: wholeCoverage({ incomplete: true }), redoExpiresAt: journal.expires });
     if (!this.#offered(journal, conversation, at)) throw new Fail('error.rewind.unavailable');
-    const same = sameMessages(saved.messages, journal.after.messages);
+    const same = !journal.messages_restored && sameMessages(saved.messages, journal.after.messages);
     if (!same && !journal.redo) throw new Fail('error.rewind.conversationChanged');
     const preview = emptyPreview({
       messages: same ? Math.max(0, journal.before.messages.length - journal.after.messages.length) : 0,
@@ -595,7 +595,9 @@ export class Restorer extends Store {
     const journal = this.journals.get(id);
     if (!journal) throw new Fail('error.rewind.unavailable');
     if (!journal.files_done) throw new Fail('error.rewind.recovery');
-    await this.#commit({ ...journal, conversation_done: true });
+    // 2.0 can close a cut redo without returning its messages. Only acknowledgement proves they were saved.
+    const restored = journal.redo && !sameMessages(journal.before.messages, journal.after.messages);
+    await this.#commit({ ...journal, conversation_done: true, ...(restored && { messages_restored: true }) });
   }
 
   /** Never sends a turn or runs a command again. What could not go back this time can be asked for again. */
@@ -604,10 +606,11 @@ export class Restorer extends Store {
     if (!found || found.conversation !== request.conversationId || !this.#offered(found, conversation, at)) throw new Fail('error.rewind.unavailable');
     const journal = copyOf(found);
     const work = async (root: ProtectedRoot | null): Promise<Restored> => {
-      if (!sameMessages(conversation.saved.messages, journal.after.messages)) {
+      if (journal.messages_restored || !sameMessages(conversation.saved.messages, journal.after.messages)) {
         if (!journal.redo) throw new Fail('error.rewind.conversationChanged');
         // The messages went back the first time, and the conversation may have gone on: only files are left to undo.
         journal.before = journal.after = conversation.saved;
+        delete journal.messages_restored;
       } else if (sameMessages(journal.before.messages, journal.after.messages)) {
         // Only files: the model chosen since and the messages that wait stay as they are now.
         // The sessions are gone since the restore, and the record keeps those it had, as that of 2.0 does.

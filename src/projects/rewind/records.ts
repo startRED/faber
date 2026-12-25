@@ -81,6 +81,7 @@ export interface Journal {
   files_done: boolean;
   conversation_done: boolean;
   redo: boolean;
+  messages_restored?: boolean;
   retained: [string, Image][];
   partial: boolean;
 }
@@ -255,6 +256,7 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     files_done: req(bool),
     conversation_done: req(bool),
     redo: req(bool),
+    messages_restored: opt(bool) as Field<boolean>,
     retained: req(list(tuple<[string, Image]>(str, image))),
     partial: req(bool),
   };
@@ -262,9 +264,15 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
 };
 
 type Texts<T> = { readonly [K in keyof T]?: (value: T[K]) => string };
-/** An object of these fields, all of them there, with the text of some made by `own`. */
-const objectText = <T extends object>(fields: Fields<T>, value: T, own: Texts<T>): string =>
-  `{${(Object.entries(fields) as [keyof T & string, Field<unknown>][]).map(([name, field]) => `"${name}":${own[name]?.(value[name]) ?? JSON.stringify(field.write(value[name], PLAIN))}`).join(',')}}`;
+/** An object of these fields, with the text of some made by `own`. */
+const objectText = <T extends object>(fields: Fields<T>, value: T, own: Texts<T>): string => {
+  const parts: string[] = [];
+  for (const [name, field] of Object.entries(fields) as [keyof T & string, Field<unknown>][]) {
+    const text = own[name]?.(value[name]) ?? JSON.stringify(field.write(value[name], PLAIN));
+    if (text !== undefined) parts.push(`"${name}":${text}`);
+  }
+  return `{${parts.join(',')}}`;
+};
 /**
  * The text of a journal, as `encode` makes it. A restore writes its journal again at every step, and a step changes one
  * operation: the versions of the files and the conversation, which nobody changes in place, are made into text once.

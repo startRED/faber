@@ -702,25 +702,42 @@ test('no restore begins in a conversation that is on its way out, and one that s
   }
 });
 
-test('two deletions at once share one end, and no restore gets in between', async () => {
-  const answer = Promise.withResolvers<void>();
-  let [asked, looks] = [0, 0];
+test('a refused deletion lets no restore into the confirmed deletion waiting behind it', async () => {
+  const looks: boolean[] = [];
+  let asked = 0;
+  let answered = 0;
   const desk: Bench = await bench({
     open: around(async (name, run) => {
       const found = await run();
-      if (name === 'pending' && ++asked === 2) await answer.promise;
+      if (name === 'pending') {
+        const check = ++asked;
+        if (check === 2 || check === 4) await until(() => answered >= check);
+      }
       return found;
     }),
-    replaced: { copies: copied(() => desk.project, async () => ++looks === 1) },
+    replaced: {
+      copies: copied(() => desk.project, async (discard) => {
+        looks.push(discard);
+        return discard;
+      }),
+    },
   });
   const { id, message } = await worked(desk);
   desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
-  const goes = keyOf(desk.s.conversations.remove(id));
+  const first = desk.s.conversations.remove(id);
+  const refused = keyOf(first);
   await until(() => asked === 2);
-  const again = keyOf(desk.s.conversations.remove(id));
+  assert.equal(desk.s.conversations.remove(id), first);
+  const goes = keyOf(desk.call('remove', { id, discard: true }));
   assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
-  answer.resolve();
-  assert.deepEqual([await goes, await again, looks, desk.read('a.txt')], ['ok', 'ok', 1, 'after']);
+  assert.deepEqual(looks, [false]);
+  answered = 2;
+  assert.equal(await refused, 'error.copy.unsaved');
+  await until(() => asked === 4);
+  assert.deepEqual(looks, [false, true]);
+  assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
+  answered = 4;
+  assert.deepEqual([await goes, desk.read('a.txt')], ['ok', 'after']);
 });
 
 test('a restore whose end was not saved holds its folder until it is finished', async () => {

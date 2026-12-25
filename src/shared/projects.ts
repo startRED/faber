@@ -622,6 +622,7 @@ export interface RewindJournal {
   files_done: boolean;
   conversation_done: boolean;
   redo: boolean;
+  messages_restored?: boolean;
   retained: [string, RewindImage][];
   partial: boolean;
 }
