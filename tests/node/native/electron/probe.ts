@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
 import { connectUserPipe, listenUserPipe, openPty, openRoot, spawn } from '../../../../src/native/index.ts';
-import { all, alive, answerCursor, eventually, until } from '../helpers.ts';
+import { all, alive, answerCursor, eventually, kidOf, parent, until } from '../helpers.ts';
 
 // Electron runs as plain Node when asked to, so the children need no Node of their own.
 const env = { ELECTRON_RUN_AS_NODE: '1' };
@@ -20,11 +20,13 @@ async function streams(): Promise<void> {
   assert.equal(await child.exited, 0);
 }
 
-async function killed(): Promise<void> {
-  const child = await spawn({ file, args: ['-e', 'console.log("up"); setInterval(() => {}, 1000)'], env });
-  await until(child.stdout, 'up');
+async function killsTree(): Promise<void> {
+  const child = await spawn({ file, args: ['-e', parent('setInterval(() => {}, 1000);')], env });
+  const kid = kidOf(await until(child.stdout, /kid \d+\n/));
+  assert.ok(kid !== child.pid && alive(child.pid) && alive(kid));
+  assert.ok(child.tree.descendants().some((member) => member.pid === kid));
   child.tree.close();
-  await eventually(() => !alive(child.pid), 'closing the tree ends the child');
+  await eventually(() => !alive(child.pid) && !alive(kid), 'closing the tree ends the child and its grandchild');
 }
 
 async function channel(): Promise<void> {
@@ -50,7 +52,7 @@ async function files(): Promise<void> {
 
 try {
   assert.ok(process.versions.electron && 'parentPort' in process, 'this is not a utilityProcess');
-  for (const check of [streams, killed, channel, shell, files]) {
+  for (const check of [streams, killsTree, channel, shell, files]) {
     const started = performance.now();
     await check();
     console.log(`ok ${check.name} ${Math.round(performance.now() - started)} ms`);
