@@ -1,7 +1,7 @@
 // Whether a path leads into one of some folders once links and short names are resolved, asked for every word of a command
 // an AI wrote: a request of one megabyte may hold hundreds of thousands, so each place on the disk is asked once.
 import { readdirSync } from 'node:fs';
-import { MAX_PATH, canonicalize, fullPath, gone, literally, reached } from './disk.ts';
+import { MAX_PATH, NUL, canonicalize, fullPath, gone, literally, nulByFolder, reached } from './disk.ts';
 import { ancestors } from './path.ts';
 import { insideAny, normal } from './places.ts';
 import { bare, splitOnce } from './text.ts';
@@ -66,9 +66,12 @@ export function leadsInto(roots: readonly string[]): Leads {
     const names = tail.split('/').filter(Boolean);
     const upTo = reached(base, names, nothingAt);
     if (upTo === null) return false;
+    const place = (count: number): string => `${drive}\\${names.slice(0, count).join('\\')}`;
+    // Deeper than what is there, only the null device is more than absent.
+    if (names.some((name, i) => i >= upTo && NUL.test(name) && !nulByFolder(place(i + 1)))) return false;
     for (let count = upTo; count > 0; count--) {
-      const at = `${base}\\${names.slice(0, count).join('\\')}`;
-      if (absent.get(at) && ordinary(names[count - 1] ?? '')) continue;
+      const at = place(count);
+      if (absent.get(`${base}\\${names.slice(0, count).join('\\')}`) && ordinary(names[count - 1] ?? '')) continue;
       const now = answer(at);
       if (now !== null) return now;
     }

@@ -8,6 +8,9 @@ import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
 import { turns } from '../../../../src/engine/turns.ts';
+import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
+import type { Work } from '../../../../src/engine/waits/others.ts';
+import { snap, type Snap } from '../../../../src/core/budget.ts';
 import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
@@ -131,6 +134,16 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const retired: string[] = [];
   const stopped: string[] = [];
   const loose: string[] = [];
+  /** What the accounts say, the work left running, and what others were told: a test changes it between two steps. */
+  const around = {
+    vendors: [vendor] as Vendor[],
+    snaps: {} as Partial<Record<Vendor, Snap>>,
+    work: new Map<string, Work>(),
+    helpers: new Map<string, string[]>(),
+    automatic: new Set<string>(),
+    capped: false,
+    reports: [] as string[],
+  };
   const world = {
     dataDir, chatDir, test: true, version: '0', clock, store,
     newId: (() => {
@@ -141,14 +154,23 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     tell: (event: AppEvent) => void told.push(event),
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)),
     log: (line: string) => void logged.push(line),
-    switches: { automatic: () => false, off: () => false },
+    switches: { automatic: (name: string) => around.automatic.has(name), off: () => false },
   };
   const engine = buildModules(world as unknown as Partial<Services>, {
     ...standIns,
     tools: () => ({ port: { busy: () => false } as never }),
     conversations,
-    turns,
+    // `sendQueued` is inside `turns` already; its port does not have it yet.
+    turns: (s) => {
+      const built = turns(s);
+      const sendQueued = (id: string, turnId: string): Promise<unknown> => Promise.resolve(built.handlers?.send_queued?.({ id, turnId, cut: false }, { outside: false, checkRevoked: () => {} }));
+      return { ...built, port: Object.assign(built.port, { sendQueued }) };
+    },
     approvals,
+    waits,
+    siblings: () => ({ port: { report: (id) => void around.reports.push(id), start: async () => '', stop: async () => {}, working: () => [] } }),
+    goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
+    pulls: () => ({ port: { followed: () => null, look: () => {} } }),
     sessions: (s) => ({
       port: {
         live: (id) => live.get(id),
@@ -160,7 +182,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         compactAtBoundary: () => false,
         forget: () => {},
         ask: async () => null,
-        background: () => null,
+        background: (id) => around.work.get(id) ?? null,
         openApart: async () => Promise.reject(new Error('none')),
         room: async () => {},
       },
@@ -168,9 +190,10 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     // The stand-in knows only the CLIs an account can have.
     routing: (s) => {
       const { port } = (standIns.routing as ModuleFactory<'routing'>)(s);
-      return { port: { ...port, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
+      const free = snap({ billing: 'subscription' });
+      return { port: { ...port, vendors: () => around.vendors, snap: (v) => around.snaps[v] ?? free, fallback: () => ({ vendor, model: null, effort: 'medium', reason: 'reason.chosen', pace: null }) } };
     },
-    helpers: () => ({ port: { running: () => [], stop: (id) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } }),
+    helpers: () => ({ port: { running: (id) => around.helpers.get(id) ?? [], stop: (id) => void stopped.push(id), settle: () => {}, stopLooser: (web) => void loose.push(web), start: () => {} } }),
     projects: (s) => ({
       port: {
         get: (id) => s.store.projects.now().find((p) => p.id === id),
@@ -198,8 +221,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   const lastOf = (id: string): Readonly<Message> => s.conversations.get(id)?.messages.at(-1) as Message;
   return {
-    s, engine, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
+    s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
     approvals: s.approvals as ApprovalsPlus,
+    waits: s.waits as WaitsPlus,
     /** A conversation whose turn runs now. */
     async working(area: Area = 'chat', more: Partial<Conversation> = {}): Promise<{ id: string; turn: TurnRef }> {
       const { id } = s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor }, ...more });
