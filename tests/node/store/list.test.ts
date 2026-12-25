@@ -6,10 +6,10 @@ import { describe, test } from 'node:test';
 import { decode } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
-import { savedState } from '../../../src/store/core_pending.ts';
+import { savedState } from '../../../src/core/conversation_state.ts';
 import { isFault } from '../../../src/store/fault.ts';
 import { pageOf, said } from '../../../src/store/history.ts';
-import { type Store, openStore } from '../../../src/store/store.ts';
+import { type Archive, openArchive } from '../../../src/store/archive.ts';
 import { pagePositions } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
 import { long, recorded, step } from './support.ts';
@@ -24,13 +24,13 @@ const blank = (path: string): void => {
   writeFileSync(path, ' '.repeat(size));
   utimesSync(path, atime, mtime);
 };
-const titles = async (store: Store): Promise<string[]> => (await store.list()).map((r) => r.title);
+const titles = async (store: Archive): Promise<string[]> => (await store.list()).map((r) => r.title);
 const plain = (id: string, title: string): unknown => ({ ...recorded(), id, title });
 
 describe('the list', () => {
   test('reads a file again only when it changed', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     put(root, 'c1', plain('c1', 'First title'));
     utimesSync(fileOf(root, 'c1'), 1_000_000, 1_000_000);
     assert.deepEqual(await titles(store), ['First title']);
@@ -42,7 +42,7 @@ describe('the list', () => {
 
   test('shows a save and a removal', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     put(root, 'c1', plain('c1', 'Kept'));
     put(root, 'c2', plain('c2', 'Removed'));
     assert.equal((await store.list()).length, 2);
@@ -55,7 +55,7 @@ describe('the list', () => {
 
   test('names a file that fails twice, keeps its first copy and drops the mark once it reads', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     const file = fileOf(root, 'x');
     put(root, 'x', '{"id":');
     assert.deepEqual(await store.list(), [], 'one failure can be a passing lock');
@@ -72,7 +72,7 @@ describe('the list', () => {
 
   test('lets the person remove a damaged copy, never the file, and takes no path for an id', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     const file = fileOf(root, 'x');
     put(root, 'x', '{');
     await store.list();
@@ -94,7 +94,7 @@ describe('the list', () => {
   test('counts failures again after a good read or save', async () => {
     for (const save of [false, true]) {
       const root = temporaryFolder('store');
-      const store = openStore(root);
+      const store = openArchive(root);
       put(root, 'x', '{');
       assert.deepEqual(await store.list(), []);
       if (save) await store.saveChecked(recorded({ id: 'x' }));
@@ -112,49 +112,49 @@ describe('the list', () => {
   test('is kept on the disk for the next start, which reads only what changed', async () => {
     const root = temporaryFolder('store');
     const chat = (id: string, title: string, temporary = false): Conversation => from({ id, title, area: 'chat', projectId: undefined, temporary });
-    const store = openStore(root, { build: 'one' });
+    const store = openArchive(root, { build: 'one' });
     for (const c of [chat('kept', 'Kept'), chat('changed', 'Before'), chat('private', 'Private', true)]) await store.saveChecked(c);
     for (const id of ['kept', 'changed', 'private']) utimesSync(fileOf(root, id), 1_000_000, 1_000_000);
     assert.deepEqual((await titles(store)).sort(), ['Before', 'Kept'], 'a temporary one is not listed');
     await store.keepList(true);
     blank(fileOf(root, 'kept'));
-    await openStore(root, { build: 'one' }).saveChecked(chat('changed', 'After'));
-    assert.deepEqual((await titles(openStore(root, { build: 'one' }))).sort(), ['After', 'Kept']);
-    assert.ok(!(await titles(openStore(root, { build: 'two' }))).includes('Kept'), 'rows another build kept are not believed');
+    await openArchive(root, { build: 'one' }).saveChecked(chat('changed', 'After'));
+    assert.deepEqual((await titles(openArchive(root, { build: 'one' }))).sort(), ['After', 'Kept']);
+    assert.ok(!(await titles(openArchive(root, { build: 'two' }))).includes('Kept'), 'rows another build kept are not believed');
     const list = join(root, 'conversation-list.json');
     const written = JSON.parse(readFileSync(list, 'utf8')) as { rows: { modified: unknown }[] };
     for (const row of written.rows) row.modified = [Number.MAX_SAFE_INTEGER, 999_999_999];
     writeFileSync(list, JSON.stringify(written));
-    assert.ok(!(await titles(openStore(root, { build: 'one' }))).includes('Kept'), 'nor a time no file can have');
+    assert.ok(!(await titles(openArchive(root, { build: 'one' }))).includes('Kept'), 'nor a time no file can have');
     writeFileSync(list, '{');
-    assert.deepEqual(await titles(openStore(root, { build: 'one' })), ['After'], 'a damaged list only costs the reading');
+    assert.deepEqual(await titles(openArchive(root, { build: 'one' })), ['After'], 'a damaged list only costs the reading');
   });
 });
 
 describe('a start', () => {
   test('finds what to go on with in the kept rows and reads the files that changed', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root, { build: 'one' });
+    const store = openArchive(root, { build: 'one' });
     const passive = { id: 'passive', title: 'Passive', area: 'chat', createdAt: 0, updatedAt: 1, messages: [], extra: { keepGoing: {}, startedBy: 'another', waitingOn: {} } };
     put(root, 'passive', passive);
     put(root, 'active', { id: 'active', title: 'Active', area: 'project', createdAt: 0, updatedAt: 1, messages: [], keepGoing: { turns: 0, failed: 0 }, startedBy: 'parent', waitingOn: { since: 1, until: 2 } });
     await store.list();
     await store.keepList(true);
-    assert.deepEqual(await openStore(root, { build: 'one' }).startScan(), { keepGoing: ['active'], startedBy: ['active'], waitingOn: ['active'] });
+    assert.deepEqual(await openArchive(root, { build: 'one' }).startScan(), { keepGoing: ['active'], startedBy: ['active'], waitingOn: ['active'] });
     const { extra: _, ...rest } = passive;
     put(root, 'passive', { ...rest, waitingOn: { since: 1, until: 2, note: 'Check again after the conversation changes' } });
-    const scan = await openStore(root, { build: 'one' }).startScan();
+    const scan = await openArchive(root, { build: 'one' }).startScan();
     assert.deepEqual([scan.keepGoing, scan.startedBy, scan.waitingOn.sort()], [['active'], ['active'], ['active', 'passive']]);
   });
 
   test('reads a helper again when its record changed since the row', async () => {
     const root = temporaryFolder('store');
-    const first = openStore(root, { build: 'one' });
+    const first = openArchive(root, { build: 'one' });
     const record = { id: 'member', title: 'Worker', area: 'project', createdAt: 0, updatedAt: 1, messages: [], startedBy: 'lead', keepGoing: { turns: 0, failed: 0 } };
     put(root, 'member', record);
     await first.list();
     await first.keepList(true);
-    const store = openStore(root, { build: 'one' });
+    const store = openArchive(root, { build: 'one' });
     assert.deepEqual((await store.startScan()).startedBy, ['member']);
     assert.deepEqual(await store.childOnStart('member'), ['lead', 'active']);
     put(root, 'member', { ...record, startedBy: 'another-lead', pendingParentReport: true });
@@ -163,7 +163,7 @@ describe('a start', () => {
 
   test('knows the branches, the temporary ones and who mentions a word, past a damaged file', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     await store.saveChecked(from({ id: 'root', messages: [{ id: 'm', role: 'user', text: 'the needle', at: 1 }] }));
     await store.saveChecked(from({ id: 'branch', branchOf: { conversationId: 'root', messageId: 'm' } }));
     await store.saveChecked(from({ id: 'private', temporary: true }));
@@ -178,7 +178,7 @@ describe('a start', () => {
 
 test('only a temporary conversation goes through the removal for temporary ones', async () => {
   const root = temporaryFolder('store');
-  const store = openStore(root);
+  const store = openArchive(root);
   await store.saveChecked(from({ id: 'ordinary' }));
   const before = readFileSync(fileOf(root, 'ordinary'));
   await assert.rejects(store.removeTemporaryChecked('ordinary'), (e) => isFault(e, 'corrupt'));
@@ -204,14 +204,14 @@ describe('a saved conversation of a project', () => {
 
   test('tells its newest reply from the row, and all of itself when the row is not enough', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     const saved = replies();
     await store.saveChecked(saved);
     const { history, version } = (await store.projectHistoryRecord('saved', 'local'))!;
     assert.ok(await store.still('saved', version));
     assert.deepEqual(history, { latest: { title: 'Saved', id: 'two', words: said('Latest', saved.messages[1]!.wrapUp), state: savedState(saved) } });
     assert.equal(await store.projectHistoryRecord('saved', 'another'), undefined);
-    assert.ok('complete' in (await openStore(root).projectHistoryRecord('saved', 'local'))!.history, 'a store with no row reads it all');
+    assert.ok('complete' in (await openArchive(root).projectHistoryRecord('saved', 'local'))!.history, 'a store with no row reads it all');
     await store.transcripts.appendCall('saved', 'two', step('uncounted'));
     const recovered = (await store.projectHistoryRecord('saved', 'local'))!.history;
     assert.ok('complete' in recovered);
@@ -219,7 +219,7 @@ describe('a saved conversation of a project', () => {
   });
 
   test('with a plan that waits for an answer is read whole', async () => {
-    const store = openStore(temporaryFolder('store'));
+    const store = openArchive(temporaryFolder('store'));
     await store.saveChecked(
       from({ id: 'plan', messages: [{ id: 'reply', role: 'assistant', text: 'A pending plan', at: 2, status: 'done', permissions: [{ requestId: 'decision', tool: 'ExitPlanMode', input: {} }] }] }),
     );
@@ -229,7 +229,7 @@ describe('a saved conversation of a project', () => {
   });
 
   test('gives a page with the steps only its journal has, for the messages of that page', async () => {
-    const store = openStore(temporaryFolder('store'));
+    const store = openArchive(temporaryFolder('store'));
     const saved = replies();
     await store.saveChecked(saved);
     for (const [message, call] of [['one', 'helper-one'], ['two', 'helper-two']] as const) await store.transcripts.appendCall('saved', message, step(call));
@@ -248,7 +248,7 @@ describe('a saved conversation of a project', () => {
   });
 
   test('gives the same page from its files, however long, as from memory', async () => {
-    const store = openStore(temporaryFolder('store'));
+    const store = openArchive(temporaryFolder('store'));
     const c = long(11);
     c.messages.push({ id: 'end', role: 'assistant', text: 'Working', at: 20, status: 'streaming' });
     c.messages[3] = { id: 'closed', role: 'assistant', text: '', at: 3, status: 'done', wrapUp: { recap: 'Earlier answer', done: true } };
@@ -262,7 +262,7 @@ describe('a saved conversation of a project', () => {
 
   test('lists its messages without their bodies', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     put(root, 'saved', '{"messages":[{"id":"u","at":1,"role":"user","text":{"ignored":"body"}},{"id":"a","at":2,"role":"assistant","status":"streaming","tools":{"ignored":"journal"}}],"area":"project","title":"Saved","id":"saved","createdAt":1,"updatedAt":2}');
     const { headers } = (await store.historyHeaders('saved', 0, 1, 'assistant'))!;
     assert.deepEqual(headers, { id: 'saved', total: 2, matching: 1, headers: [{ number: 2, id: 'a', role: 'assistant', status: 'stopped', at: 2 }] });
@@ -271,7 +271,7 @@ describe('a saved conversation of a project', () => {
 
   test('says nothing when two values stand under one name or the file is cut', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     const start = '{"messages":[{"id":"one","role":"user","text":"Private","at":1}],"area":"project","id":"saved","title":"Old","createdAt":1,"updatedAt":1,"projectId":"local","temporary":false';
     for (const end of [', "projectId":"foreign"}', ', "temporary":true}', ',', '}[]']) {
       put(root, 'saved', start + end);
@@ -284,7 +284,7 @@ describe('a saved conversation of a project', () => {
 
   test('its row is checked again before its state is told, and edits its helpers made later count', async () => {
     const root = temporaryFolder('store');
-    const store = openStore(root);
+    const store = openArchive(root);
     const saved = from({
       id: 'saved',
       messages: [{ id: 'reply', role: 'assistant', text: 'Answer', at: 2, tools: [{ id: 'helper', name: 'Helper', input: null, transcript: { pages: 0, failed: false } }] }],
@@ -308,7 +308,7 @@ describe('a saved conversation of a project', () => {
     assert.equal(await store.listedProjectDetail(row!, 'local'), undefined);
     saved.temporary = false;
     saved.projectId = 'outside';
-    await openStore(root).saveChecked(saved);
+    await openArchive(root).saveChecked(saved);
     assert.equal(await store.listedProjectDetail(row!, 'local'), undefined, 'another program moved it');
   });
 });
