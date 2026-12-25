@@ -140,3 +140,11 @@ export const sharedFolder = (root: string, other: string): string | null => {
   if (own === theirs || own.startsWith(`${theirs}/`)) return '';
   return theirs.startsWith(`${own}/`) ? theirs.slice(own.length + 1) : null;
 };
+/** The file of the project that a name leads to through a link, as a path from `root` in lower case. Null when it is the file
+ * of that name, or none of the project. */
+export const linkedTo = (root: string, path: string): string | null => {
+  const [top, real] = [realOf(root), realOf(join(root, path))].map((found) => (found === null ? null : written(found)));
+  if (!top || !real?.startsWith(`${top}/`)) return null;
+  const leads = real.slice(top.length + 1);
+  return leads === path.toLowerCase() ? null : leads;
+};

@@ -621,12 +621,14 @@ test('a folder the turn moved, with a link in its place, stays where it is while
   renameSync(s.path('data'), s.path('real'));
   symlinkSync(s.path('real'), s.path('data'), 'junction');
   s.write('real/new', 'made by the turn');
+  // Moved and edited, so nothing but the link tells that it is the same file.
+  s.write('real/b', 'edited by the turn');
   s.git.names = [...names, 'real/a', 'real/b', 'real/new'];
   await s.seal(2);
   const { files } = await s.history.previewRestore(s.request('m1', 'files'));
   assert.deepEqual(files.map(({ path, conflict, unavailable }) => [path, conflict, unavailable]), [['data/a', true, true], ['data/b', true, true], ['real/a', true, false], ['real/b', true, false], ['real/new', false, false]]);
   const { restored, kept, partial } = await s.restore('m1', 'files', 3);
-  assert.deepEqual([restored, kept, partial, s.read('real/a'), s.read('real/b')], [['real/new'], ['real/a', 'real/b'], true, 'text data/a', 'text data/b']);
+  assert.deepEqual([restored, kept, partial, s.read('real/a'), s.read('real/b')], [['real/new'], ['real/a', 'real/b'], true, 'text data/a', 'edited by the turn']);
 });
 
 test('a file the turn moved goes back whole when nothing is in its way', async () => {

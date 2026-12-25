@@ -14,7 +14,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import { FILE_LIMIT, RETENTION, isKey } from './budget.ts';
-import { CapturePolicy, PathCheck, allowed, fileAbove, sharedFolder } from './policy.ts';
+import { CapturePolicy, PathCheck, allowed, fileAbove, linkedTo, sharedFolder } from './policy.ts';
 import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
 
@@ -327,11 +327,16 @@ export class Restorer extends Store {
     if (going.size === 0) return changes;
     const gone = new Set(changes.filter(({ target }) => target === null).map(({ path }) => path));
     const lost = new Set<string>();
+    // Where the names that have a version to bring back lead to now: the turn may have edited the file besides moving it.
+    const led = new Set<string>();
     for (const { path, target } of changes) {
-      if (!target || !going.has(target.oid) || lost.has(target.oid)) continue;
+      if (!target) continue;
+      const leads = linkedTo(first.root, path);
+      if (leads !== null) led.add(leads);
+      if (!going.has(target.oid) || lost.has(target.oid)) continue;
       if (!allowed(first.root, path) || (await this.#found(root, first.root, path, gone)) === undefined || !(await this.#readable(first.folder, target))) lost.add(target.oid);
     }
-    return changes.map((change) => (change.target === null && change.post && lost.has(change.post.oid) ? { ...change, unknown: true } : change));
+    return changes.map((change) => (change.target === null && change.post && (lost.has(change.post.oid) || led.has(change.path.toLowerCase())) ? { ...change, unknown: true } : change));
   }
   /** Is the file no longer what the turns left? */
   #differs(now: Current | null, post: Image | null): boolean {
