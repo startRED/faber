@@ -141,6 +141,8 @@ export const historyCalls = (history: History) => {
       return { conversation: conversation && back(before, conversation), mixed };
     },
     broken: () => history.brokenRoots(),
+    damagedFor: () => history.damagedFor(),
+    putDamagedApart: () => history.putDamagedApart(),
     readAgain: () => history.readAgain(),
     cleanupRoots: () => history.cleanupRoots(),
     cleanupProject: (root: string) => history.cleanupProject(root),
