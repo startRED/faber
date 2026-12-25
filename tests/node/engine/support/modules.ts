@@ -42,7 +42,7 @@ export const standIns: Replaced = {
       spent: () => s.tell({ type: 'usage', vendors: usageOf(s) }),
     },
   }),
-  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {} } }),
+  helpers: () => ({ port: { running: () => [], stop: () => {}, settle: () => {}, stopLooser: () => {}, start: () => {}, leave: () => {}, asking: () => false, workers: () => 0 } }),
   plans: (s) => ({
     port: {
       shown: () => null,

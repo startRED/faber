@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { reasonKey, type WorkerKind } from '../../../src/core/project_guard.ts';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
 import type { WithCommands } from '../../../src/engine/sessions.ts';
@@ -542,6 +543,24 @@ test('three helpers at a time', async (t) => {
   assert.match(d.replies()[0]?.[2] ?? '', /three helpers are already working/);
   assert.equal(d.opened.length, 3);
   assert.equal(d.tool(id, 'h3')?.ok, false);
+});
+
+test("a refused call takes nobody's place, in the project's limit as in the three of a conversation", async (t) => {
+  for (const [limit, calls, opens] of [[1, 2, 1], [2, 3, 2], [undefined, 5, 3]] as const) {
+    const d = await crewDesk(t);
+    const { id } = await d.crew(0);
+    const guard = projectLimits(d.s);
+    await guard.setLimits('p', limit === undefined ? {} : { maxConcurrent: limit });
+    Object.assign(d.s.projects, { whyRefused(project: string, kind: WorkerKind) {
+      const refusal = guard.admit(project, kind);
+      return refusal && reasonKey(refusal);
+    } });
+    // Memory answers at once: a refused call has not left yet when the first one is asked about again.
+    Object.assign(d.s.sessions, { room: async () => {} });
+    for (let n = 0; n < calls; n += 1) d.asks(id, `h${n}`, d.piece(n));
+    await until(() => d.opened.length + d.replies().length === calls);
+    assert.equal(d.opened.length, opens, `${calls} calls, limit ${limit}`);
+  }
 });
 
 test('a call without a brief, or outside a project, starts nobody', async (t) => {
