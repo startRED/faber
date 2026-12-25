@@ -667,11 +667,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     async stop() {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
+      // No clean-up begins while the rest is saved.
+      const cleaned = leftovers.stop();
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
       await saveAll();
       await closeOtherTemporary();
-      await leftovers.stop();
+      await cleaned;
     },
     async last() {
       await saveAll();
