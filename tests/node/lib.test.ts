@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { eventBus } from '../../src/lib/bus.ts';
 import { systemClock, testClock } from '../../src/lib/clock.ts';
 import { coalesced } from '../../src/lib/coalesce.ts';
@@ -276,6 +277,39 @@ test('a wait longer than Node’s timer does not fire at once', async () => {
   const cancel = systemClock.after(3_000_000_000, () => assert.fail('it fired'));
   await new Promise((go) => setTimeout(go, 20));
   cancel();
+});
+
+test('search and project startup run without loading specialist jobs', async (t) => {
+  const entry = new URL('../../src/worker/entry.ts', import.meta.url);
+  const source = `
+    import { registerHooks } from 'node:module';
+    registerHooks({ resolve(name, context, next) {
+      if (name === './jobs.ts' && context.parentURL === '${entry.href}') throw new Error('specialist jobs');
+      return next(name, context);
+    } });
+    await import('${entry.href}');`;
+  const pool = workers(new URL(`data:text/javascript,${encodeURIComponent(source)}`));
+  t.after(() => pool.close());
+  const root = temporaryFolder('ready');
+  assert.deepEqual(await pool.run('localAbout', []), {});
+  assert.equal(await pool.run('wordsOf', root, 'missing'), undefined);
+  assert.equal((await pool.run('searchNotes', root, [], {}, 'query')).total, 0);
+  assert.deepEqual(await pool.run('rooms', root, [], {}), []);
+  await pool.run('projectNotes', root, [], {});
+  await assert.rejects(pool.run('stringify', {}), /specialist jobs/);
+});
+
+test('a failed send releases a lone worker and spares pending jobs', async (t) => {
+  const { mock } = t.mock.method(Worker.prototype, 'terminate');
+  const pool = workers();
+  t.after(() => pool.close());
+  const pending = pool.run('stringify', 1);
+  await assert.rejects(pool.run('stringify', () => {}), { name: 'DataCloneError' });
+  assert.equal(mock.callCount(), 0);
+  assert.equal(await pending, '1');
+  await assert.rejects(pool.run('stringify', () => {}), { name: 'DataCloneError' });
+  assert.equal(mock.callCount(), 1);
+  assert.equal(await pool.run('stringify', 2), '2');
 });
 
 test('heavy work runs in a worker, which fails alone', async () => {
