@@ -17,7 +17,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { GOAL_CAP } from '../siblings/rules.ts';
 import { type Level, levelOf, looking } from '../sessions/level.ts';
 import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
-import { counted, type Crew, NoHelper, type Start } from './run.ts';
+import { counted, type Crew, keyOf, NoHelper, type Start } from './run.ts';
 
 /** What changes while the tools are made ready is asked again this often; a helper that never settles does not start. */
 const ROUNDS = 5;
@@ -59,8 +59,9 @@ export const opening = (crew: Crew) => {
     if (!record) throw new NoHelper('the conversation is gone');
     if (unlessMissing(() => s.goals.outOfMoney(conversation), false)) throw new NoHelper(GOAL_CAP);
     if (record.area !== 'project') throw new NoHelper('helpers work only in projects');
-    const mine = crew.starting.get(call);
-    crew.starting.delete(call);
+    const key = keyOf({ conversation, call });
+    const mine = crew.starting.get(key);
+    crew.starting.delete(key);
     try {
       const refused = record.projectId === undefined ? null : s.projects.whyRefused(record.projectId, review ? 'reviewHelper' : 'helper');
       if (refused !== null) throw wordsOf(new Fail(refused));
@@ -72,7 +73,7 @@ export const opening = (crew: Crew) => {
       }
       throw new NoHelper(local ? 'a helper is already working and this PC has memory for one; wait for it to finish' : 'three helpers are already working; wait for one to finish');
     } finally {
-      if (mine) crew.starting.set(call, mine);
+      if (mine) crew.starting.set(key, mine);
     }
   };
   /** The conversation still has the agent that asked, and nobody stopped it. */
@@ -178,7 +179,7 @@ export const opening = (crew: Crew) => {
       const lead = leads(start);
       admit(asking, lead);
       // The lead on this PC holds the memory this would wait for, and waits for the helper: one at a time goes ahead.
-      if (lead.vendor !== 'local') await unlessMissing(() => s.sessions.room(`helper:${call}`, conversation, start.stop.signal), undefined);
+      if (lead.vendor !== 'local') await unlessMissing(() => s.sessions.room(`helper:${keyOf({ conversation, call })}`, conversation, start.stop.signal), undefined);
       for (let round = 0; round < ROUNDS; round += 1) {
         if (await attempt(asking, start, sink, enter)) return;
       }

@@ -24,6 +24,7 @@ import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
 import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
+import { closeBackground } from '../lib/background.ts';
 import { systemClock } from '../lib/clock.ts';
 import { named, watchLoop } from '../lib/slow.ts';
 import { workers } from '../lib/workers.ts';
@@ -209,6 +210,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       await engine.stop();
     } finally {
       unwatch();
+      // What it does may be the removal of a large folder, which nothing cuts in the middle: the folder is let go meanwhile.
+      void closeBackground();
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };

@@ -1,10 +1,10 @@
 // The real module of the models on this PC over a folder of its own and an engine that is only pipes: no program, no home
 // folder, no card and no network outside this PC.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import type { EngineEvent } from '../../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
@@ -18,6 +18,18 @@ import { JOBS } from '../../../../src/worker/jobs.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import { SERVER } from '../../../../src/store/local_models/pc.ts';
 import { modelOf } from '../../../../src/store/local_models.ts';
+
+/** Beside the code, so the tests fill no other disk. */
+const TEMPORARY = fileURLToPath(new URL('../../../../node_modules/.tmp/desks/', import.meta.url));
+/** Folders not removed yet. A test that hangs or is ended for its time never reaches its own end, but its process does. */
+const left = new Set<string>();
+const remove = (dir: string): void => {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  left.delete(dir);
+};
+process.once('exit', () => {
+  for (const dir of left) try { remove(dir); } catch (e) { console.error(`${dir} stays: ${String(e)}`); }
+});
 
 const u32 = (n: number): Buffer => {
   const b = Buffer.alloc(4);
@@ -62,7 +74,9 @@ export interface DeskOptions {
   readonly starts?: (start: Start) => void | Promise<void>;
 }
 export const localDesk = async (options: DeskOptions = {}) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'local-desk-'));
+  mkdirSync(TEMPORARY, { recursive: true });
+  const dir = mkdtempSync(path.join(TEMPORARY, 'local-desk-'));
+  left.add(dir);
   const write = (name: string, content: string | Uint8Array = ''): string => {
     const at = path.join(dir, name);
     mkdirSync(path.dirname(at), { recursive: true });
@@ -160,7 +174,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
     free: async () => null,
     ...options.parts,
   };
-  const { port, handlers, stop } = localWith(() => parts)(services as unknown as Services);
+  const { port, handlers, start, stop } = localWith(() => parts)(services as unknown as Services);
   const call = { outside: false, checkRevoked: () => {} };
   const run = handlers as Required<NonNullable<typeof handlers>>;
   const program = write(SERVER);
@@ -182,10 +196,18 @@ export const localDesk = async (options: DeskOptions = {}) => {
       sessions.set(id, { sid: 1, vendor: 'local' });
       if (atWork) working.add(id);
     },
+    /** The module starts as the engine starts it, and what that began is over. */
+    async start(): Promise<void> {
+      await start?.();
+      await sleep(100);
+    },
     states: () => told.flatMap((e) => (e.type === 'localModel' ? [e.status.state] : [])),
     async over(): Promise<void> {
-      await stop?.();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      try {
+        await stop?.();
+      } finally {
+        remove(dir);
+      }
     },
   };
   desk.keep({ engine: program });

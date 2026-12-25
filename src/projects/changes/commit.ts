@@ -30,14 +30,16 @@ const printable = (text: string): string => text.replace(/\p{Cc}/gu, '');
 /** At most `limit` bytes as text, trimmed. */
 const said = (bytes: Buffer | null, limit: number): string => trim(bytes?.subarray(0, limit).toString() ?? '');
 
-/** The files the person has git ignore everywhere. Faber's own calls read no settings of theirs, and offered a file of these
- * that their `git add` then refused, and the whole save with it. */
-async function ignoredEverywhere({ git, deadline }: Request, root: string): Promise<string[]> {
-  const ask = ['config', '--type=path', '--default', '~/.config/git/ignore', '--get', 'core.excludesFile'];
+/** A list of the person's for every repository, which Faber's own calls do not read: the switch that names it to one of them. */
+async function personsList({ git, deadline }: Request, root: string, key: 'excludesFile' | 'attributesFile', usual: string): Promise<string[]> {
+  const ask = ['config', '--type=path', '--default', usual, '--get', `core.${key}`];
   const out = await git.executePerson(inWorkTree(root, personInvocation(root, ask, deadline))).catch(() => null);
   const file = out?.success ? trim(out.stdout.toString()) : '';
-  return isAbsolute(file) && !/\p{Cc}/u.test(file) ? ['-c', `core.excludesFile=${file}`] : [];
+  return isAbsolute(file) && !/\p{Cc}/u.test(file) ? ['-c', `core.${key}=${file}`] : [];
 }
+/** The files the person has git ignore everywhere: one of these on offer would be refused by their `git add`, and the whole
+ * save with it. */
+const ignoredEverywhere = (request: Request, root: string): Promise<string[]> => personsList(request, root, 'excludesFile', '~/.config/git/ignore');
 
 /** The paths that differ from `HEAD`, as git says it now, each with whether it is staged in part (staged changes and others
  * not staged). Null when git could not say in time or the list does not fit: a save is refused rather than guessed. */
@@ -129,8 +131,9 @@ async function unfiltered(request: Request, root: string, wanted: readonly strin
   // A deleted file has no content to pass.
   const files = wanted.filter((path) => exists(join(root, path)));
   if (files.length === 0) return [];
+  const everywhere = await personsList(request, root, 'attributesFile', '~/.config/git/attributes');
   const [attributes, settings] = await Promise.all([
-    whole(request, root, ['check-attr', '-z', 'filter', '--', ...files]),
+    whole(request, root, [...everywhere, 'check-attr', '-z', 'filter', '--', ...files]),
     whole(request, root, ['config', '--includes', '--name-only', '-z', '--list']),
   ]);
   if (!attributes || !settings) return null;

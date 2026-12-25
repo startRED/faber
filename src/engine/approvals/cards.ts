@@ -6,6 +6,7 @@ import type { OwnCard, Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Permission } from '../../shared/model.ts';
+import type { Landing } from '../../store/permissions.ts';
 
 export const STALE = 'error.permission.stale';
 export const stale = (): Fail => new Fail(STALE);
@@ -17,13 +18,15 @@ export interface Known {
   readonly card: Permission;
   readonly epoch: string | undefined;
   readonly own?: OwnCard;
+  /** Where the files it edits led when it was judged (`landingOf`); none for a card no process asked. */
+  readonly landing?: Landing;
   /** An answer is on its way to the CLI: no other one is taken meanwhile. */
   answering: boolean;
 }
 
 export interface Cards {
   /** Puts it on the reply and shows it. */
-  put(turn: TurnRef, card: Permission, epoch: string | undefined, own?: OwnCard): void;
+  put(turn: TurnRef, card: Permission, epoch: string | undefined, more?: { readonly own?: OwnCard; readonly landing?: Landing }): void;
   /** What is known of a card that is still on that reply, drawn as it was asked. */
   known(id: string, reply: string, request: string): Known | undefined;
   /** The card as the record shows it, known or not. */
@@ -74,12 +77,12 @@ export const cards = (s: Services): Cards => {
     return found;
   };
   return {
-    put({ conversation, reply, sid }, card, epoch, own) {
+    put({ conversation, reply, sid }, card, epoch, { own, landing } = {}) {
       const desk = desks.get(conversation) ?? new Map<string, Known>();
       desks.set(conversation, desk);
       // A copy: what the person answers is what was drawn, whatever becomes of the object that asked.
       const drawn = structuredClone(card);
-      desk.set(card.requestId, { reply, sid, card: drawn, epoch, answering: false, ...(own ? { own } : {}) });
+      desk.set(card.requestId, { reply, sid, card: drawn, epoch, answering: false, ...(landing ? { landing } : {}), ...(own ? { own } : {}) });
       add(conversation, reply, structuredClone(drawn));
     },
     known(id, reply, request) {
