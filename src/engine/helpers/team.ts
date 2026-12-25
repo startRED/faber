@@ -5,7 +5,7 @@ import type { LiveSession } from '../../contract/ports.ts';
 import { NO_ANSWER, TEAM_LENGTH, TEAM_LIMIT } from '../../drivers/helper.ts';
 import { asText, field, isRecord } from '../../lib/json.ts';
 import { byCodePoint, charCount, isBlank, trim } from '../../lib/text.ts';
-import { type Crew, later, type Run, runsIn } from './run.ts';
+import { type Crew, keyOf, later, type Run, runsIn } from './run.ts';
 
 /** A question lapses this long after the lead's own steps returned, and after this long whatever the lead does. */
 const ANSWER_WITHIN = 5 * 60_000;
@@ -31,7 +31,8 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
   /** A helper whose call the lead still waits for, and which has no session yet. */
   const queued = (conversation: string, launching?: string): string[] =>
     record.open(conversation).filter((id) => {
-      if (runs.has(id) || !(launching === id || starting.get(id)?.conversation === conversation)) return false;
+      const key = keyOf({ conversation, call: id });
+      if (runs.has(key) || !(launching === id || starting.has(key))) return false;
       const its = record.team(conversation, id);
       return its !== undefined && its.state !== 'ended';
     });
@@ -47,14 +48,14 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
     const pending = run.leadCall;
     if (pending === undefined) return;
     delete run.leadCall;
-    record.release(pending);
+    record.release(run.conversation, pending);
     leadOf(run)?.session.helperReply(pending, ok, text);
   };
   /** Gives back every call of the lead's batch. `call`: the helper this is for: one that asks, or one that joins while another asks. */
   const releaseCalls = (conversation: string, call: string): void => {
     const waiting = runsIn(crew, conversation).filter((run) => run.leadCall !== undefined);
-    const its = runs.get(call);
-    let asking = its?.conversation === conversation && its.question !== undefined && its.leadCall === undefined ? its : undefined;
+    const its = runs.get(keyOf({ conversation, call }));
+    let asking = its?.question !== undefined && its.leadCall === undefined ? its : undefined;
     /** A question whose own call was given back before goes with the first call there is. */
     const withQuestion = (text: string): string => {
       if (!asking) return text;
@@ -70,7 +71,7 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
     const live = s.sessions.live(conversation);
     for (const id of queued(conversation, call)) {
       const name = record.name(conversation, id);
-      record.release(id);
+      record.release(conversation, id);
       live?.session.helperReply(id, true, withQuestion(`${name} is still queued; use ${use(name)} to wait.`));
     }
   };

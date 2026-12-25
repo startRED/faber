@@ -330,6 +330,21 @@ test('the console Windows gives the CLI is no work of its own; another program u
   assert.deepEqual(process.descendants?.(), globalThis.process.platform === 'win32' ? [job, fake] : [console, job, fake]);
 });
 
+test("Claude Code's own search server is no work, what it starts is, and Codex under itself stays work", async () => {
+  const [root, server, below] = [{ pid: 1, created: 1n }, { pid: 2, created: 1n }, { pid: 3, created: 1n }];
+  const counted = async (name: string): Promise<readonly number[] | undefined> => {
+    const plain = child(new PassThrough(), () => true);
+    const native: Child = { ...plain, tree: { ...plain.tree, root, descendants: () => [server, below] } as Partial<ProcessTree> as ProcessTree };
+    const process = driverProcess(native, async () =>
+      [{ ...root, parent: 9 }, { ...server, parent: 1 }, { ...below, parent: 2 }].map((one) => ({ ...one, name, cpu: 0, privateBytes: 0 })));
+    process.descendants?.();
+    await settle();
+    return process.descendants?.()?.map(({ pid }) => pid);
+  };
+  assert.deepEqual(await counted('claude.exe'), globalThis.process.platform === 'win32' ? [3] : [2, 3]);
+  assert.deepEqual(await counted('codex.exe'), [2, 3]);
+});
+
 test('output that is no text ends the reading', async () => {
   const native = child(new PassThrough(), () => true);
   const process = driverProcess(native);

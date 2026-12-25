@@ -28,7 +28,11 @@ const NO_BYTECODE: (&str, &str) = ("faber-no-bytecode.pth", "import sys; sys.don
 
 /// What `run.py` holds: the audio entry point, or the computer control server's.
 fn launcher(item: &Item) -> &'static str {
-    if computer(item) { include_str!("../../../src/projects/tools/runtime/computer-launch.py") } else { include_str!("../../../src/projects/tools/runtime/audio-launch.py") }
+    if computer(item) {
+        include_str!("../../../src/projects/tools/runtime/computer-launch.py")
+    } else {
+        include_str!("../../../src/projects/tools/runtime/audio-launch.py")
+    }
 }
 
 /// Faber's limits around the server, installed beside `run.py`, which loads them.
@@ -134,7 +138,9 @@ struct Bundle {
 
 fn bundles() -> &'static BTreeMap<String, Bundle> {
     static BUNDLES: std::sync::OnceLock<BTreeMap<String, Bundle>> = std::sync::OnceLock::new();
-    BUNDLES.get_or_init(|| serde_json::from_str(include_str!("../../../src/projects/tools/runtime/bundles.json")).expect("checked runtime bundles"))
+    BUNDLES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../src/projects/tools/runtime/bundles.json")).expect("checked runtime bundles")
+    })
 }
 
 mod locks {
@@ -143,7 +149,9 @@ mod locks {
 
 fn wheel_index() -> &'static BTreeMap<&'static str, &'static serde_json::value::RawValue> {
     static FILES: std::sync::OnceLock<BTreeMap<&str, &serde_json::value::RawValue>> = std::sync::OnceLock::new();
-    FILES.get_or_init(|| serde_json::from_str(include_str!("../../../src/projects/tools/runtime/wheel-files.json")).expect("checked wheel file index"))
+    FILES.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../src/projects/tools/runtime/wheel-files.json")).expect("checked wheel file index")
+    })
 }
 
 fn wheel_files(hash: &str) -> Option<BTreeMap<&'static str, &'static str>> {

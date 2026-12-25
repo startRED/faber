@@ -39,8 +39,10 @@ interface Asked {
   touchesSignIn: [input: unknown, tool: string];
 }
 export type Check = keyof Asked;
-/** The characters judged at once, some ten milliseconds of work at worst. Three of the checks ask the disk about the paths. */
-const SHORT: Record<Check, number> = { namesProtected: 1_000, deniesDataWrite: 1_000, touchesCredentials: 4_000, touchesSignIn: 1_000 };
+/** The characters judged at once, some ten milliseconds of work at worst: every check asks the disk about the paths. */
+const SHORT = 1_000;
+/** The files looked up at once: the disk is asked about each folder on the way to one, about a millisecond in all. */
+const AT_ONCE = 5;
 export type Question = { [C in Check]: { check: C; asked: Asked[C]; place: Place } }[Check];
 
 function judged({ check, asked, place }: Question): boolean {
@@ -70,7 +72,7 @@ async function ask(input: unknown, question: Question): Promise<boolean> {
   // Only the check of credentials reads what a request writes.
   const long = size(input, LONGEST, question.check === 'touchesCredentials');
   if (long > LONGEST) return true;
-  if (long <= SHORT[question.check]) return judged(question);
+  if (long <= SHORT && names.pathTexts(input, false).length <= AT_ONCE) return judged(question);
   thread ??= workers();
   return thread.run('judgeRequest', question);
 }
@@ -96,3 +98,9 @@ export const touchesCredentials = (input: unknown, cwd: string | null, read: Var
 /** `names.touchesSignIn`, without holding the main loop. */
 export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, tool: string = ''): Promise<boolean> =>
   ask(input, { check: 'touchesSignIn', asked: [input, tool], place: placeOf(cwd, read) });
+/** `names.landing`, without holding the main loop. */
+export const landing = async (paths: readonly string[], cwd: string | null): Promise<names.Landing> => {
+  if (paths.length <= AT_ONCE && size(paths, SHORT, true) <= SHORT) return names.landing(paths, cwd);
+  thread ??= workers();
+  return thread.run('landing', paths, cwd);
+};

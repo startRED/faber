@@ -109,6 +109,18 @@ test('two reviewers only read, and their word goes back once both answered', asy
   assert.deepEqual(d.cameBack(id), [], "a reviewer's words are not a helper's report");
 });
 
+test('the same call id in two conversations is two reviews, each with its own answer', async (t) => {
+  const d = await crewDesk(t);
+  d.around.vendors = ['claude', 'codex'];
+  const [one, two] = [await d.crew(0), await d.crew(0)];
+  const reviewers = [...(await reviewed(d, one.id)), ...(await reviewed(d, two.id))];
+  assert.equal(new Set(reviewers).size, 4);
+  for (const reviewer of reviewers) reviewer?.report(verdict([5, 1, 1, 5, 5], ROWS));
+  await until(() => d.replies().length === 2);
+  assert.deepEqual(d.replies().map(([call, ok]) => [call, ok]), [['rev', true], ['rev', true]]);
+  for (const { id } of [one, two]) assert.equal(d.lastOf(id).review?.rounds.length, 1);
+});
+
 test('a review holds no place in the limit of the project', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.working('project', { startedBy: undefined });

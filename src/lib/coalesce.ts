@@ -5,7 +5,8 @@ import type { Clock } from './clock.ts';
  * whatever is current by then. A key saves one at a time: a mark that comes during its save makes one more after it.
  */
 export interface Coalesced {
-  mark(key: string): void;
+  /** `wait`: this one may wait longer than `ms`. The earliest hour of its marks is the one that counts. */
+  mark(key: string, wait?: number): void;
   /** Saves `key` now if it is marked, and waits for the save under way. Rejects with the save's own error. */
   flush(key: string): Promise<void>;
   /** The same for every key, at shutdown. All are tried; then the first error is thrown. */
@@ -18,6 +19,8 @@ export interface Coalesced {
 interface Entry {
   marked: boolean;
   cancel: (() => void) | undefined;
+  /** The hour of the wait, while there is a `cancel`. */
+  due: number;
   running: Promise<void> | undefined;
 }
 
@@ -48,11 +51,15 @@ export const coalesced = (clock: Clock, ms: number, save: (key: string) => Promi
     if (entry) await run(key, entry);
   };
   return {
-    mark(key) {
-      const entry = entries.get(key) ?? { marked: false, cancel: undefined, running: undefined };
+    mark(key, wait = ms) {
+      const entry = entries.get(key) ?? { marked: false, cancel: undefined, due: 0, running: undefined };
       entries.set(key, entry);
       entry.marked = true;
-      entry.cancel ??= clock.after(ms, () => {
+      const due = clock.steady() + wait;
+      if (entry.cancel && entry.due <= due) return;
+      entry.cancel?.();
+      entry.due = due;
+      entry.cancel = clock.after(wait, () => {
         entry.cancel = undefined;
         run(key, entry).catch((e: unknown) => failed(key, e));
       });

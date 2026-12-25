@@ -3,9 +3,9 @@
 // Faber that was killed left goes when the next one starts.
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { codeOf, missing } from '../../lib/files.ts';
-import { removeFolder } from '../../store/removal.ts';
+import { removeWithin } from '../../store/removal.ts';
 import { openFolder } from './paths.ts';
 
 const ROOT = 'antigravity';
@@ -20,11 +20,14 @@ const OLD = /^\d{1,10}-1\d{18}$/;
 /** Faber's own `antigravity` folder in its data. */
 export const agyFolder = (data: string): Promise<string> => openFolder(data, ROOT);
 
-const remove = (folder: string): Promise<void> =>
-  removeFolder(folder).catch((error: unknown) => {
+/** `folder` is one of `antigravity/<kind>` in Faber's data. */
+const remove = (folder: string): Promise<void> => {
+  const kind = dirname(folder);
+  return removeWithin(dirname(dirname(kind)), [ROOT, basename(kind), basename(folder)].join('/')).catch((error: unknown) => {
     // The path alone: it names no chat and holds no words of it.
     console.error(`faber: a folder of Antigravity could not be removed now, so the next start of Faber removes it: ${folder}`, codeOf(error));
   });
+};
 
 export interface OwnFolder {
   readonly path: string;

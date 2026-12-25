@@ -80,7 +80,7 @@ export class Replay {
     }
     if (this.any && isTurn(msg)) return this.anyTurn(msg);
     // The recording opens a thread; one more, or a conversation that takes its own up again, is answered the same.
-    if (this.any && opensThread(msg) && recorded && opensThread(recorded)) {
+    if (this.any && opensThread(msg) && (recorded?.method === 'thread/start' || recorded?.method === msg.method)) {
       this.at += 1;
       return this.outputs().map((out) => (out?.id === recorded.id && !out.method ? { ...out, id: msg.id } : out));
     }
