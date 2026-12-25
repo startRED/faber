@@ -43,6 +43,8 @@ export interface Accounts {
   offset(): number;
   ledger(): Ledger;
   account(vendor: Vendor): Account;
+  /** One of its turns runs now. */
+  running(vendor: Vendor): boolean;
   /** The account's quota as every decision and the screen see it: a floor while one of its turns runs. */
   snap(vendor: Vendor): Snap;
   /** The one door before a request reaches a CLI. Null lets it in. */
@@ -162,6 +164,7 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
     offset: () => offset(s.clock.now()),
     ledger: () => books().ledger,
     account,
+    running: turnRuns,
     snap,
     gate: allowed,
     whyNot(vendor, model, purpose, approved) {

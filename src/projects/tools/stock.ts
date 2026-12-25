@@ -1,0 +1,124 @@
+// Where each tool of the store is and which one counts as installed. The ledger (`installed.json`) and the files must both say
+// so: an install that was cut leaves nothing a session would load half.
+import { lstat, mkdir, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { missing, realDisk, replaceFile } from '../../lib/files.ts';
+import { openCatalogFile } from '../../native/index.ts';
+import { byteOrder, map, str } from '../../shared/codec/codec.ts';
+import { decode, encodePretty } from '../../shared/codec/json.ts';
+import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
+import { folderDigest, smallFile } from './kits/files.ts';
+import { sourceRoot } from './location.ts';
+import { validId } from './names.ts';
+import { mustBePlain } from './plain.ts';
+import { sameItem } from './same.ts';
+import { itemOf as pluginItem } from './plugins.ts';
+import { checkPlugin } from './plugins/check.ts';
+import { verify } from './runtime/integrity.ts';
+
+export interface Stock {
+  /** Faber's data folder; the store is its `tools`. */
+  readonly data: string;
+  readonly root: string;
+  /** The `tools` folder of the drive the person chose for what is installed from now on. */
+  readonly newRoot: string | undefined;
+  readonly items: readonly ToolItem[];
+  readonly resources: readonly ToolItem[];
+  readonly plugins: readonly PluginDefinition[];
+}
+export const itemOf = ({ items }: Stock, id: string): ToolItem | undefined => items.find((item) => item.id === id);
+export const pluginOf = ({ plugins }: Stock, id: string): PluginDefinition | undefined => plugins.find((plugin) => plugin.id === id);
+
+/** The kind's folder under a store. */
+export const shelfOf = (stock: Stock, item: ToolItem): string => (item.runtime ? 'runtimes' : pluginOf(stock, item.id) ? 'plugins' : item.server ? 'servers' : 'plugin/skills');
+export const folderAt = (stock: Stock, root: string, item: ToolItem): string => join(root, shelfOf(stock, item), item.id);
+export const folderOf = async (stock: Stock, item: ToolItem): Promise<string> => folderAt(stock, await sourceRoot(stock, item.id), item);
+export const disabledCopy = async (stock: Stock, id: string): Promise<string> => join(await sourceRoot(stock, id), 'disabled', id);
+export const removedCopy = async (stock: Stock, id: string): Promise<string> => join(await sourceRoot(stock, id), 'removed', id);
+
+/** Whether the name is taken, by a link too. Throws when that cannot be told. */
+export const taken = (path: string): Promise<boolean> =>
+  lstat(path).then(() => true, (e: unknown) => {
+    if (missing(e)) return false;
+    throw e;
+  });
+/** Whether something is there to use. */
+export const present = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
+
+/** The file or folder without which a tool's folder is no tool. */
+const hasMarker = (stock: Stock, item: ToolItem, folder: string): Promise<boolean> => {
+  const plugin = pluginOf(stock, item.id) !== undefined;
+  const marker = plugin ? 'source' : item.runtime ? 'instructions/SKILL.md' : (item.server?.entry ?? 'SKILL.md');
+  return stat(join(folder, marker)).then((own) => (plugin ? own.isDirectory() : own.isFile()), () => false);
+};
+const ledgerPath = (stock: Stock): string => join(stock.root, 'installed.json');
+const ledgerFile = map(str);
+/** Each installed tool of the catalog and the commit it came from. */
+export async function installed(stock: Stock): Promise<Map<string, string>> {
+  const bytes = await smallFile(ledgerPath(stock));
+  let said: Record<string, string> = {};
+  try {
+    if (bytes) said = decode(ledgerFile, strictText(bytes)) as Record<string, string>;
+  } catch {
+    // A damaged ledger lists nothing.
+  }
+  const found = new Map<string, string>();
+  for (const id of Object.keys(said).sort(byteOrder)) {
+    const item = itemOf(stock, id);
+    if (!item || !validId(id)) continue;
+    if ((await hasMarker(stock, item, await folderOf(stock, item))) || (await hasMarker(stock, item, await disabledCopy(stock, id)))) found.set(id, said[id]!);
+  }
+  return found;
+}
+/** Whether an installed copy stands where sessions are given it from, by its files alone. */
+export const standsOn = async (stock: Stock, id: string): Promise<boolean> => {
+  const item = itemOf(stock, id);
+  return item !== undefined && validId(id) && !(await present(await disabledCopy(stock, id))) && hasMarker(stock, item, await folderOf(stock, item));
+};
+
+const METADATA = 1024 * 1024;
+/** The bytes of one of the store's own files, held so its name cannot be swapped meanwhile; nothing when it is not there. */
+export async function ownBytes(path: string): Promise<Buffer | undefined> {
+  if (!(await taken(path))) return undefined;
+  await mustBePlain(path, 'file');
+  using file = await openCatalogFile(dirname(path), basename(path));
+  const bytes = await file.read(0, METADATA + 1);
+  if (bytes.length > METADATA) throw new Error('Catalog metadata is too large');
+  return bytes;
+}
+/** JSON bytes must be real UTF-8 without a byte order mark. */
+export const strictText = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+export type Ledger = Record<string, string>;
+/** The ledger as a change starts from it: empty when there is none, and never guessed when it cannot be read. */
+export async function ledger(stock: Stock): Promise<Ledger> {
+  const bytes = await ownBytes(ledgerPath(stock));
+  if (!bytes) return {};
+  let said: Ledger;
+  try {
+    said = decode(ledgerFile, strictText(bytes)) as Ledger;
+  } catch {
+    throw new Error('Could not read the catalog ledger');
+  }
+  if (Object.entries(said).some(([id, commit]) => !validId(id) || commit === '')) throw new Error('Invalid catalog ledger');
+  return said;
+}
+/** The ledger of a store that must have one. */
+export async function savedLedger(stock: Stock): Promise<Ledger> {
+  if (!(await taken(ledgerPath(stock)))) throw new Error('The tool is not installed');
+  return ledger(stock);
+}
+export async function writeLedger(stock: Stock, said: Ledger): Promise<void> {
+  await mkdir(stock.root, { recursive: true });
+  await replaceFile(realDisk, ledgerPath(stock), encodePretty(ledgerFile, said));
+}
+
+/** Whether a folder holds exactly what the catalog pins for the item. Anything unreadable is not. */
+export async function verifyItem(stock: Stock, folder: string, item: ToolItem): Promise<boolean> {
+  if (item.runtime) return verify(folder, item);
+  const plugin = pluginOf(stock, item.id);
+  if (plugin) return sameItem(pluginItem(plugin), item) && checkPlugin(plugin, folder).then(() => true, () => false);
+  if ((await folderDigest(folder).catch(() => undefined)) !== item.digest) return false;
+  return item.server === undefined || stat(join(folder, item.server.entry)).then((own) => own.isFile(), () => false);
+}
+/** Whether a copy of the item's files is in the store, on or off. Throws when its place cannot be used. */
+export const hasFiles = async (stock: Stock, item: ToolItem): Promise<boolean> => (await taken(await folderOf(stock, item))) || taken(await disabledCopy(stock, item.id));

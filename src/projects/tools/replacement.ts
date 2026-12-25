@@ -1,0 +1,211 @@
+// Puts the catalog's pin in the place of a copy the store holds, for exactly the copy the person confirmed. The old bytes stay
+// beside a journal: a replacement cut at any step is finished as "not done" by the next change, from those bytes.
+import { mkdir, readdir, rename } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
+import { decode, encode } from '../../shared/codec/json.ts';
+import { kitSelection, pluginDefinition, replacementJournal, replacementPlan } from '../../shared/codec/projects.ts';
+import type { ReplacementJournal, ReplacementPlan } from '../../shared/projects.ts';
+import { type Depot, locked, otherRoots, tell } from './depot.ts';
+import type { Sources } from './download.ts';
+import { temporaryCopy } from './kits/files.ts';
+import { checkRoot, sourceRoot } from './location.ts';
+import { isPin, validId } from './names.ts';
+import { discard, move, mustBePlain } from './plain.ts';
+import { boundsOf, copyOriginal, fingerprint, receiptBounds } from './replacement/fingerprint.ts';
+import { sameItem } from './same.ts';
+import { stage } from './stage.ts';
+import { disabledCopy, folderOf, itemOf, ownBytes, pluginOf, removedCopy, savedLedger, type Stock, strictText, taken, writeLedger } from './stock.ts';
+import { switches, switchesPath } from './switches.ts';
+
+const placeOf = (stock: Stock, { disabled_location, item }: ReplacementPlan): Promise<string> => (disabled_location ? disabledCopy(stock, item.id) : folderOf(stock, item));
+/** The item's own switches in the bytes of a switches file, which holds the choices about every item. */
+function ownSwitches(selection: Uint8Array | readonly number[] | null | undefined, id: string): string {
+  try {
+    const { disabled, always } = selection ? decode(kitSelection, strictText(Uint8Array.from(selection))) : { disabled: [], always: [] };
+    return JSON.stringify([disabled.includes(id), always.includes(id)]);
+  } catch {
+    throw new Error('Could not read the catalog switches of the replacement');
+  }
+}
+const writeJournal = (folder: string, journal: ReplacementJournal): Promise<void> => replaceFile(realDisk, join(folder, 'state.json'), encode(replacementJournal, journal));
+
+/** The copy that is there now; the store is held. */
+async function snapshot(depot: Depot, id: string): Promise<ReplacementPlan> {
+  await checkRoot(depot, depot.root);
+  const item = validId(id) ? itemOf(depot, id) : undefined;
+  if (!item) throw new Error('Unknown tool');
+  const root = await sourceRoot(depot, id);
+  await checkRoot(depot, root);
+  if (await taken(await removedCopy(depot, id))) throw new Error('A removed copy needs attention in Catalog');
+  const commit = (await savedLedger(depot))[id];
+  if (commit === undefined) throw new Error('The tool is not installed');
+  const selection = await ownBytes(switchesPath(depot));
+  const { disabled } = await switches(depot);
+  const active = await taken(await folderOf(depot, item));
+  const aside = await taken(await disabledCopy(depot, id));
+  if (active === aside) throw new Error('The stored copy needs attention in Catalog');
+  const receipt = join(root, 'replacements', id);
+  return {
+    item,
+    plugin: pluginOf(depot, id) ?? null,
+    old_commit: commit,
+    enabled: active && !disabled.includes(id),
+    disabled_location: aside,
+    old_digest: await fingerprint(aside ? await disabledCopy(depot, id) : await folderOf(depot, item)),
+    selection: selection ? [...selection] : null,
+    previous_receipt: (await taken(receipt)) ? await fingerprint(receipt, receiptBounds(item.runtime !== undefined)) : null,
+  };
+}
+/** The confirmed plan with the switches file of this moment. Only the item's own switches must be the confirmed ones: the person
+ * may switch any other item during a download of minutes. */
+async function confirmed(depot: Depot, plan: ReplacementPlan): Promise<ReplacementPlan> {
+  await recoverFor(depot, plan.item.id);
+  const now = await snapshot(depot, plan.item.id);
+  const same = encode(replacementPlan, { ...plan, selection: null }) === encode(replacementPlan, { ...now, selection: null });
+  if (!same || ownSwitches(now.selection, plan.item.id) !== ownSwitches(plan.selection, plan.item.id)) throw new Error('The catalog copy changed; request confirmation again');
+  return now;
+}
+/** The exact copy a person is asked about. Downloads nothing. */
+export const capture = (depot: Depot, id: string): Promise<ReplacementPlan> =>
+  locked(depot, async () => {
+    await recoverFor(depot, id);
+    return snapshot(depot, id);
+  });
+/** Throws when the copy is no longer the confirmed one. */
+export const check = (depot: Depot, plan: ReplacementPlan): Promise<void> => locked(depot, async () => void (await confirmed(depot, plan)));
+
+/** Moves the old copy beside its journal and the new one in its place. */
+async function swap(depot: Depot, plan: ReplacementPlan, made: string, journal: string): Promise<void> {
+  const [dest, old] = [await placeOf(depot, plan), join(journal, 'old')];
+  await move(dest, old);
+  if ((await fingerprint(old)) !== plan.old_digest) throw new Error('The original copy changed during replacement');
+  await move(made, dest);
+  await depot.fault?.('published');
+  await writeLedger(depot, { ...(await savedLedger(depot)), [plan.item.id]: plan.item.commit });
+  await writeJournal(journal, { plan, finished: true, rolled_back: false });
+}
+async function publish(depot: Depot, asked: ReplacementPlan, made: string, storage: string, authorized: () => boolean): Promise<void> {
+  // The journal keeps the switches this publication starts from: recovery compares the whole file with them.
+  const plan = await confirmed(depot, asked);
+  const { id } = plan.item;
+  if (!authorized()) throw new Error('The catalog request is no longer active');
+  if ((await sourceRoot(depot, id)) !== storage) throw new Error('The catalog location changed; request confirmation again');
+  const journal = join(storage, 'replacements', id);
+  await mkdir(join(storage, 'replacements'), { recursive: true });
+  const pending = await temporaryCopy(storage, '.staging-');
+  try {
+    await mkdir(pending.path);
+    await depot.fault?.('journal');
+    await writeJournal(pending.path, { plan, finished: false, rolled_back: false });
+    await discard(storage, journal);
+    await move(pending.path, journal);
+  } finally {
+    await pending.done();
+  }
+  try {
+    await swap(depot, plan, made, journal);
+  } catch (error) {
+    await recoverFor(depot, id).catch((recovery: unknown) => {
+      throw new Error(`${String(error)}; catalog recovery needs attention: ${String(recovery)}`, { cause: error });
+    });
+    throw error;
+  }
+  await tell(depot, true);
+}
+/** Replaces the confirmed copy. `authorized` is asked last, before the first file moves. */
+export async function replaceFrom(depot: Depot, plan: ReplacementPlan, sources: Sources, authorized: () => boolean = () => true): Promise<void> {
+  await check(depot, plan);
+  const storage = await sourceRoot(depot, plan.item.id);
+  const made = await stage(depot, storage, plan.item, sources);
+  try {
+    await locked(depot, () => publish(depot, plan, made.path, storage, authorized));
+  } finally {
+    await made.done();
+  }
+}
+
+// ---- After a cut. The caller holds the store, before it prunes or changes anything. ----
+
+async function readJournal(folder: string): Promise<ReplacementJournal> {
+  const bytes = await ownBytes(join(folder, 'state.json'));
+  if (!bytes) throw new Error('Missing replacement journal');
+  let journal: ReplacementJournal;
+  try {
+    journal = decode(replacementJournal, strictText(bytes));
+  } catch {
+    throw new Error('Invalid replacement journal');
+  }
+  const { plan, finished, rolled_back } = journal;
+  if (!validId(plan.item.id) || basename(folder) !== plan.item.id || (finished && rolled_back) || plan.old_commit === '' || !isPin(plan.old_digest)) throw new Error('Invalid replacement journal');
+  return journal;
+}
+/** Throws unless the catalog, the switches and the ledger still say what the interrupted replacement started from. */
+async function checkUnchanged(depot: Depot, plan: ReplacementPlan, storage: string): Promise<void> {
+  const { item, plugin, selection, old_commit } = plan;
+  const [now, own] = [itemOf(depot, item.id), pluginOf(depot, item.id)];
+  const text = (definition: typeof plugin | undefined): string => (definition ? encode(pluginDefinition, definition) : '');
+  if (!now || !sameItem(now, item) || text(own) !== text(plugin)) throw new Error('The interrupted replacement needs attention in Catalog');
+  const saved = await ownBytes(switchesPath(depot));
+  const whole = saved ? selection !== null && saved.equals(Uint8Array.from(selection)) : selection === null;
+  const same = storage === depot.root ? whole : ownSwitches(saved, item.id) === ownSwitches(selection, item.id);
+  if (!same || (await taken(await removedCopy(depot, item.id)))) throw new Error('The interrupted catalog state changed');
+  const commit = (await savedLedger(depot))[item.id];
+  if (commit !== old_commit && commit !== item.commit) throw new Error('The interrupted catalog ledger changed');
+}
+/** Puts the kept copy back in its place; the kept bytes stay. */
+async function bringBack(depot: Depot, { item, old_digest }: ReplacementPlan, storage: string, folder: string, dest: string): Promise<void> {
+  const old = join(folder, 'old');
+  const isOld = (path: string): Promise<boolean> => fingerprint(path).then((now) => now === old_digest);
+  if (!(await isOld(old))) throw new Error('The retained copy changed');
+  if ((await taken(dest)) && !(await isOld(dest).catch(() => false))) {
+    await mustBePlain(dest, 'folder');
+    if (await taken(join(folder, 'rejected'))) throw new Error('Interrupted catalog recovery needs attention');
+    await move(dest, join(folder, 'rejected'));
+  }
+  if (!(await taken(dest))) {
+    const copy = await temporaryCopy(storage, '.staging-');
+    try {
+      await copyOriginal(old, copy.path, boundsOf(item.runtime !== undefined), () => depot.fault?.('recovery'));
+      if (!(await isOld(copy.path))) throw new Error('The retained copy changed during recovery');
+      await retryBusy(() => rename(copy.path, dest));
+    } finally {
+      await copy.done();
+    }
+  }
+  if (!(await isOld(dest))) throw new Error('Could not restore the retained catalog copy');
+}
+async function recoverOne(depot: Depot, storage: string, folder: string): Promise<void> {
+  await mustBePlain(folder, 'folder');
+  const journal = await readJournal(folder);
+  const { plan, finished, rolled_back } = journal;
+  if ((await sourceRoot(depot, plan.item.id)) !== storage) return;
+  const old = join(folder, 'old');
+  if (finished || rolled_back) {
+    if ((finished || (await taken(old))) && (await fingerprint(old)) !== plan.old_digest) throw new Error('The retained catalog copy needs attention');
+    return;
+  }
+  await checkUnchanged(depot, plan, storage);
+  const dest = await placeOf(depot, plan);
+  if (await taken(old)) await bringBack(depot, plan, storage, folder, dest);
+  else if ((await fingerprint(dest)) !== plan.old_digest) throw new Error('The original catalog copy is missing');
+  await writeLedger(depot, { ...(await savedLedger(depot)), [plan.item.id]: plan.old_commit });
+  await writeJournal(folder, { plan, finished: false, rolled_back: true });
+}
+/** Undoes every replacement of one store that was cut short, and checks what the others kept. */
+export async function recoverAt(depot: Depot, storage: string): Promise<void> {
+  await checkRoot(depot, storage);
+  const root = join(storage, 'replacements');
+  if (!(await taken(root))) return;
+  for (const name of await readdir(root)) await recoverOne(depot, storage, join(root, name));
+}
+export async function recoverFor(depot: Depot, id: string): Promise<void> {
+  await recoverAt(depot, depot.root);
+  const storage = await sourceRoot(depot, id);
+  if (storage !== depot.root) await recoverAt(depot, storage);
+}
+/** Every store. Another drive's trouble does not stop Faber's own tools. */
+export async function recoverAll(depot: Depot): Promise<void> {
+  await recoverAt(depot, depot.root);
+  for (const storage of await otherRoots(depot)) await recoverAt(depot, storage).catch(() => {});
+}

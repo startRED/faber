@@ -345,6 +345,7 @@ export const ptBR: Messages = {
   "error.channel.agentTurns": "Há respostas de IA demais em andamento ou iniciadas recentemente.",
   "error.channel.agentDepth": "Esta IA não pode iniciar outra resposta.",
   "error.host.noWindow": "Esta ação precisa da janela do Faber.",
+  "error.native.missing": "Uma parte do Faber está faltando ou não pôde ser carregada. Instale o Faber de novo.",
   "act.faber": "Faber",
   "act.choosing": "escolhendo o modelo para esta tarefa…",
   "act.route.chose": "escolheu {model}, esforço {effort}",
