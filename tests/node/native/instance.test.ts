@@ -100,7 +100,7 @@ test('the place stays when nobody keeps the answer', only, async (t) => {
 
 test('while a 2.0 has the place this Faber gets none, and gets it when 2.0 closes in time', only, async (t) => {
   assert.equal(await tell('take'), 'True');
-  const place = { id: ID, front: () => {} };
+  const place = { id: ID, front: () => {}, hears: Promise.resolve() };
   assert.equal(await holdPlace({ ...place, patienceMs: 0 }), null);
   // A refused one leaves no window behind, or a third start would hand over to nobody.
   assert.equal(await tell('launch'), 'opens beside it');
@@ -112,6 +112,28 @@ test('while a 2.0 has the place this Faber gets none, and gets it when 2.0 close
   assert.ok(got);
   assert.equal(await holdInstance(ID, () => {}), null, 'and nobody else does');
   assert.equal(await tell('launch --autostart'), `handed ${process.pid}`);
+});
+
+test('a start that hears nothing for longer than its patience still waits for a 2.0 that is closing', async () => {
+  const ready = Promise.withResolvers<void>();
+  let [asked, taken] = [0, true];
+  // As Electron does: the first answer comes when Chromium is ready.
+  const hold = async (): Promise<Closable | null> => {
+    asked += 1;
+    await ready.promise;
+    return taken ? null : { close: () => {}, [Symbol.dispose]: () => {} };
+  };
+  const place = { id: ID, front: () => {}, hears: ready.promise, hold, patienceMs: 400 };
+  const waiting = holdPlace(place);
+  await pause(600);
+  assert.equal(asked, 1);
+  ready.resolve();
+  await pause(50);
+  taken = false;
+  assert.ok(await waiting, 'the 2.0 closed after the first answer');
+  assert.ok(asked > 1);
+  taken = true;
+  assert.equal(await holdPlace(place), null, 'and one that stays open is not waited for without end');
 });
 
 test('a 2.0 that gave its place back and is still saving is waited for, and told of', only, async (t) => {
