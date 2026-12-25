@@ -2,14 +2,14 @@
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { named } from '../lib/slow.ts';
 import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
-import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
+import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './process.ts';
 
 /** The part of a native child this file uses. */
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
 
 const LF = 10;
-const STDERR_KEPT = 2_000;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
 /** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
@@ -33,7 +33,7 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
     over = true;
     onEnd();
   };
-  stdout.on('data', (chunk: Buffer) => {
+  const hear = (chunk: Buffer): void => {
     if (over) return;
     try {
       // One line at a time, so those before one that is no text are still heard.
@@ -44,7 +44,8 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
     } catch {
       end();
     }
-  });
+  };
+  stdout.on('data', (chunk: Buffer) => named("output of an AI's CLI", () => hear(chunk)));
   stdout.on('end', () => {
     if (over) return;
     try {

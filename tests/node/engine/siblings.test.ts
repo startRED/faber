@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { siblings, type SiblingsPlus } from '../../../src/engine/siblings.ts';
 import { plans } from '../../../src/engine/plans.ts';
+import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { parkedCommand } from './support/siblings.ts';
 import { BARREN } from '../../../src/engine/quiet_child.ts';
 import { SETTLE } from '../../../src/engine/report_hold.ts';
@@ -133,6 +134,43 @@ test('three may work at once and five may be open, one that waits for the person
   assert.match(await start(), /^five conversations[\s\S]*faber-wrap-up/);
   busy(false);
   assert.match(await start(), /^three conversations/);
+});
+
+test("the person's limit holds for starts and resumes asked together, and a place that came to nothing is free again", async (t) => {
+  const desk = await open(t);
+  desk.around.vendors = ['claude'];
+  const { id: by } = await desk.working('project');
+  await projectLimits(desk.s).setLimits('p', { maxConcurrent: 1 });
+  const FULL = /limit of simultaneous/;
+  // The folder of a project is asked of the disk before a turn stands: slow enough for the other calls to arrive meanwhile.
+  const { folder } = desk.s.projects;
+  t.mock.method(desk.s.projects, 'folder', async (id: string) => {
+    await new Promise((done) => setTimeout(done, 100));
+    return folder(id);
+  });
+  const together = (ask: (i: number) => Promise<unknown>) => Promise.all([0, 1, 2].map((i) => words(ask(i))));
+  const atWork = () => childrenOf(desk, by).filter((c) => desk.s.turns.current(c.id));
+
+  const start = (i: number) => desk.call('start_conversation', { by, title: `Part ${i}`, brief: 'Do it', ai: 'claude' } as never);
+  desk.failing.saves = true;
+  for (const said of await together(start)) assert.match(said, /could not start|limit of simultaneous/);
+  desk.failing.saves = false;
+  assert.equal(atWork().length, 0);
+  const started = await together(start);
+  assert.equal(started.filter((said) => FULL.test(said)).length, 2, started.join('\n'));
+  assert.equal(atWork().length, 1);
+  desk.done(atWork()[0]?.id ?? '');
+  await settled();
+
+  const rest = [0, 1, 2].map(() => resting(desk, { startedBy: by }));
+  const resume = (i: number) => desk.call('resume_conversation', { by, id: rest[i] } as never);
+  desk.failing.saves = true;
+  for (const said of await together(resume)) assert.match(said, /could not take the message|limit of simultaneous/);
+  desk.failing.saves = false;
+  assert.equal(atWork().length, 0);
+  const resumed = await together(resume);
+  assert.equal(resumed.filter((said) => FULL.test(said)).length, 2, resumed.join('\n'));
+  assert.equal(atWork().length, 1);
 });
 
 test('a plan step is taken when its conversation starts, and freed when that one cannot start', async (t) => {
@@ -291,6 +329,25 @@ test('reports that end close together reach an idle lead as one turn', async (t)
   assert.ok(desk.s.turns.current(last));
 });
 
+test('reports that waited while the lead worked go out as one turn, and a message of the person keeps two apart', async (t) => {
+  const desk = await open(t);
+  const { id: lead } = await desk.working('project');
+  const report = (n: number, ids?: string[]) => ({ id: `report-${n}`, text: `Report ${n}.`, at: n, choice: { vendor: 'claude' as const }, after: true, wake: { why: 'wake.childDone', ...(ids ? { ids } : {}) } });
+  const own = { id: 'mine', text: 'And the docs.', at: 4, choice: { vendor: 'claude' as const }, after: true };
+  desk.s.conversations.edit(lead, 'turns', (c) => void (c.queued = [report(1), report(2, ['report-2b']), report(3), own, report(5)]));
+  const last = () => desk.s.conversations.get(lead)?.messages.findLast((m) => m.role === 'user');
+  desk.done(lead);
+  await settled();
+  assert.equal(last()?.text, 'Several conversations you started stopped working. Read every report below before you act.\n\n---\n\nReport 1.\n\n---\n\nReport 2.\n\n---\n\nReport 3.');
+  assert.deepEqual([last()?.id, last()?.wake?.ids], ['report-1', ['report-2', 'report-2b', 'report-3']]);
+  assert.deepEqual(desk.s.conversations.get(lead)?.queued?.map((q) => q.id), ['mine', 'report-5']);
+  for (const text of ['And the docs.', 'Report 5.']) {
+    desk.done(lead);
+    await settled();
+    assert.equal(last()?.text, text);
+  }
+});
+
 test('a full queue keeps a report owed, and it goes in once there is room', async (t) => {
   const desk = await open(t);
   const { id: lead } = await desk.working('project');
@@ -314,15 +371,37 @@ test('what a close cut off reports at the next start, and a quiet team leaves it
   const disk = new Map([
     saved('quiet-lead', undefined, 'done'), saved('quiet', 'quiet-lead', 'done'),
     saved('cut-lead', undefined, 'done'), saved('cut', 'cut-lead', 'streaming'),
-    saved('owed-lead', undefined, 'done'), saved('owed', 'owed-lead', 'done', { pendingParentReport: true }),
+    saved('owed-lead', undefined, 'done', { waitingOn: { ids: ['owed'], note: 'Its member', since: 1, until: 9e12 } }), saved('owed', 'owed-lead', 'done', { pendingParentReport: true }),
   ]);
   const desk = await open(t, { disk });
   assert.deepEqual([...port(desk).quietTeams()], [['quiet-lead', ['quiet']]]);
+  // The person sees it as Faber opens; what is paid waits for the accounts.
+  for (const lead of ['cut-lead', 'owed-lead']) assert.deepEqual([desk.s.conversations.get(lead)?.queued?.length, desk.s.turns.current(lead)], [1, undefined], lead);
+  assert.deepEqual([desk.s.conversations.get('owed-lead')?.waitingOn, desk.s.conversations.get('owed')?.pendingParentReport], [undefined, undefined]);
   desk.clock.tick(20_000);
-  await until(() => reportsTo(desk, 'cut-lead').length > 0 && reportsTo(desk, 'owed-lead').length > 0);
+  await until(() => desk.s.turns.current('cut-lead') && desk.s.turns.current('owed-lead'));
   assert.match(reportsTo(desk, 'cut-lead')[0] ?? '', /was cut off when Faber closed/);
   assert.equal(reportsTo(desk, 'owed-lead').length, 1);
   assert.equal(reportsTo(desk, 'quiet-lead').length, 0);
+});
+
+test('a report whose start was refused goes out once a CLI is found or an install lets go, and the message of the person stays', async (t) => {
+  const desk = await open(t);
+  desk.clock.tick(20_000);
+  const wake = (id: string) => ({ id, text: 'Done.', at: 1, choice: { vendor: 'claude' as const }, wake: { why: 'wake.childDone' } });
+  const { wake: _, ...mine } = wake('mine');
+  const [first, second, own] = [[wake('a')], [wake('b')], [mine, wake('c')]].map((queued) => resting(desk, { queued })) as [string, string, string];
+  desk.s.conversations.edit(second, 'turns', (c) => void (c.stopped = true));
+  desk.s.news.say('held', { on: true });
+  await settled();
+  assert.equal(desk.s.turns.current(first), undefined);
+  desk.s.news.say('held', { on: false });
+  await until(() => desk.s.turns.current(first));
+  assert.equal(desk.s.turns.current(second), undefined, 'a Stop holds it');
+  desk.s.conversations.edit(second, 'turns', (c) => delete c.stopped);
+  desk.s.news.say('clis', { vendors: ['claude'] } as never);
+  await until(() => desk.s.turns.current(second));
+  assert.deepEqual([desk.s.turns.current(own), desk.s.conversations.get(own)?.queued?.length], [undefined, 2]);
 });
 
 test('a conversation that works when Faber closes is saved as owing its report', async (t) => {

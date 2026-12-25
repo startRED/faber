@@ -13,6 +13,7 @@ import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, KeepGoing, KeepWait, Message, Wake } from '../shared/model.ts';
 import type { WithGoal } from './sessions.ts';
+import { DELIVERY_UNKNOWN } from './silence.ts';
 import { needsSend, permissionHoldsReturn } from './wait/rules.ts';
 import { awayOf, BUSY_RETRY, COMMAND_GRACE, COMMAND_OWN, failure, MAX_MOVES, next, type Next, QUICK_MS, RETRY, START_WAIT } from './waits/next.ts';
 import type { Others } from './waits/others.ts';
@@ -29,7 +30,6 @@ export const CONTINUE_ON_THIS_PC = CONTINUE.replace(
 );
 const CLOSE_AGAIN = 'Faber sends this, not the person: your previous done conclusion was rejected. Write your whole closing message to the person again, since only the last one stays open, and end it with the <|faber-wrap-up|> JSON block.';
 /** The shared service died with a message in it: whether it arrived is not known, so only the person sends it again. */
-const DELIVERY_UNKNOWN = 'reason.sharedServiceDeliveryUnknown';
 const HALT_DELIVERY_UNKNOWN = 'reason.keepGoing.deliveryUnknown';
 
 const planCard = (m: Readonly<Message> | undefined): boolean => m?.permissions?.some((p) => p.tool === 'ExitPlanMode') ?? false;
@@ -202,6 +202,8 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
         return waitForRoom(id, reply, BILLED);
       case 'reason.goal.cap':
         return halt(id, reply, error);
+      case DELIVERY_UNKNOWN:
+        return halt(id, reply, HALT_DELIVERY_UNKNOWN);
       default:
         return failWait(id, reply, error);
     }
@@ -252,7 +254,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     if (!c) return;
     let [text, why] = [repairOf(c, reply), 'wake.conclusion'];
     if (text === undefined) {
-      const gate = others.dryGate(id);
+      const gate = others.dry.gate(id);
       if (gate === 'halt') return halt(id, reply, 'reason.keepGoing.stuck');
       if (gate === 'go') [text, why] = [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, 'wake.keepGoing'];
       else [text, why] = [gate.ask, 'wake.stuck'];
@@ -264,7 +266,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     moves.delete(id);
     const [said, wakes]: [string, Wake] = [text, { why }];
     // An ask that never went out has not been made: the next end of a turn asks again.
-    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.unask(id)));
+    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.dry.unask(id)));
   };
   /** After the queue went out. A message still waiting after a failure is the next turn once the rest ends. */
   const after = (id: string, reply: string): void => {

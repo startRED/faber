@@ -2,7 +2,7 @@
 // `edit`, `message`, `tool` and `append`, which also save it. What a change means belongs to the module that asked for it.
 //
 // A conversation is written from its first message on: one still being typed is only in memory, and goes with its session.
-import { mkdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
 import { cleanName, endedCurrent } from '../core/model.ts';
@@ -11,6 +11,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
+import type { WithClose } from './helpers.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
@@ -22,6 +23,7 @@ import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
+import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
@@ -37,6 +39,8 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
+/** How long the folder of a deleted conversation is tried for: what the AI started there may take a moment to end. */
+const FOLDER_LIMIT = 10_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -227,7 +231,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     };
   };
   const clean = (folder: string): void => {
-    const done = rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => s.log('a folder of a deleted conversation stayed'));
+    const done = removeFolder(folder, FOLDER_LIMIT).catch(() => s.log('a folder of a deleted conversation stayed'));
     cleaning.add(done);
     void done.then(() => cleaning.delete(done));
   };
@@ -238,6 +242,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
     const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
     await unlessMissing(() => changes.mayRemove?.(id), undefined);
+    // What still writes in its folder ends before that folder is judged.
+    (s.helpers as unknown as WithClose).leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};

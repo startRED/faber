@@ -37,7 +37,7 @@ export interface RoutingDeskOptions {
   readonly codexAccount?: () => Promise<readonly EngineEvent[]>;
   /** What `claude auth status` prints. */
   readonly status?: string;
-  readonly codexModels?: readonly ModelInfo[];
+  readonly codexModels?: readonly ModelInfo[] | (() => Promise<readonly ModelInfo[]>);
 }
 const SUBSCRIBED = JSON.stringify({ loggedIn: true, subscriptionType: 'max', authMethod: 'claude.ai', email: 'somebody@example.com' });
 
@@ -115,7 +115,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
         return { code: 0, stdout: new TextEncoder().encode(out), stderr: new Uint8Array(), cut: false };
       },
     },
-    drivers: { codex: { models: async (account?: (events: readonly EngineEvent[]) => void) => (account?.(options.codexSays ?? []), codexModels), ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
+    drivers: { codex: { models: async (account?: (events: readonly EngineEvent[]) => void) => (account?.(options.codexSays ?? []), typeof codexModels === 'function' ? codexModels() : codexModels), ...(options.codexAccount ? { readAccount: options.codexAccount } : {}) } },
     switches: { automatic: () => true, off: (part: string) => off.has(part) },
     git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
     tools: { busy: () => false, computer: { unattended: (id: string) => void unattended.push(id) } },

@@ -18,11 +18,17 @@ export interface Unbounded {
   settled(vendor: Vendor, conversation: string): number | undefined;
   /** An answer is paid for from now on: a turn began, or goes on after a rest. */
   begin(conversation: string, vendor: Vendor): void;
+  /** The same for what is no turn: what is given back ends it, once. */
+  aside(vendor: Vendor): () => void;
 }
 
 export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendor, at: number, model: string, conversation: string) => void): Unbounded => {
   const running = new Map<string, Running>();
   const finish = (vendor: Vendor): void => accounts.closeOnDamage(() => finishUnbounded(accounts.ledger(), vendor));
+  const count = (vendor: Vendor): void => {
+    accounts.closeOnDamage(() => startUnbounded(accounts.ledger(), vendor, accounts.now()));
+    accounts.save(true);
+  };
   const settled = (vendor: Vendor, conversation: string): number | undefined => {
     const was = running.get(conversation);
     if (was?.vendor !== vendor) return undefined;
@@ -40,11 +46,20 @@ export const unbounded = (s: Services, accounts: Accounts, spent: (vendor: Vendo
   const begin = (conversation: string, vendor: Vendor): void => {
     lost(conversation);
     running.set(conversation, { vendor, at: s.clock.now() });
-    accounts.closeOnDamage(() => startUnbounded(accounts.ledger(), vendor, accounts.now()));
-    accounts.save(true);
+    count(vendor);
+  };
+  const aside = (vendor: Vendor): (() => void) => {
+    let open = true;
+    count(vendor);
+    return () => {
+      if (!open) return;
+      open = false;
+      finish(vendor);
+      accounts.save(true);
+    };
   };
   s.news.on('turnStarted', ({ conversation, vendor }) => begin(conversation, vendor));
   s.news.on('turnEnded', ({ conversation }) => lost(conversation));
   s.news.on('gone', ({ conversation }) => lost(conversation));
-  return { settled, begin };
+  return { settled, begin, aside };
 };

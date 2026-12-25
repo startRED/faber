@@ -4,6 +4,7 @@ import type { AllHandlers } from '../../src/contract/handlers.ts';
 import { argumentType, commandList, exportedCommands, specOf } from '../../src/contract/info.ts';
 import { askBook } from '../../src/host/asks.ts';
 import { type Access, type DispatchOptions, dispatcher } from '../../src/host/dispatch.ts';
+import { LOST } from '../../src/host/lost.ts';
 import { type Caller, familyRoot, followsMode, PERSON_SETTINGS, refusalOf } from '../../src/host/reach.ts';
 import { Fail, failureOnWire } from '../../src/shared/failure.ts';
 
@@ -61,6 +62,21 @@ test('arguments are checked before the handler runs, and answers take the shape 
   await fails(send(SCREEN, 'toString', {}), 'error.host.unknownCommand');
   await fails(send(SCREEN, 'projects', null), 'error.host.notPorted');
   await fails(send(SCREEN, 'visual_policy', {}), 'error.host.unknownCommand');
+});
+
+test('a command that broke says what it did not do, in words the screen has', async () => {
+  const { en } = await import('../../ui/locales/en.ts');
+  // Two keys the first app had no words for either: the player and the list of hooks say it their own way.
+  const wordless = ['error.media.gone', 'error.settings.loadFailed'];
+  for (const [command, key] of LOST) assert.ok(specOf(command) && (key in en || wordless.includes(key)), `${command}: ${key}`);
+  const broke = () => { throw new Error('EPERM'); };
+  const { send, crashes } = setup({ pr_view: broke, project_settings: broke, trust_project_rules: broke, show_damaged_conversation: broke, project_skills: broke });
+  await fails(send(SCREEN, 'pr_view', { id: 'root', fresh: true }), 'error.pr.read');
+  await fails(send(SCREEN, 'project_settings', { projectId: 'p' }), 'error.projectSettings.read');
+  await fails(send(SCREEN, 'trust_project_rules', { projectId: 'p', revision: 'r' }), 'error.projectSettings.write');
+  await fails(send(SCREEN, 'show_damaged_conversation', { id: 'root' }), 'error.file.show');
+  await fails(send(SCREEN, 'project_skills', { projectId: 'p' }), 'error.skills.read');
+  assert.equal(crashes.length, 5, 'the reason goes to the log');
 });
 
 test('a wrong answer or a crash is told apart from a refusal', async () => {

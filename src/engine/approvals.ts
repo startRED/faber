@@ -92,10 +92,13 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
     cards.clearOlder(id, reply);
     plans.clearOlder(id, reply);
   };
-  // A message was taken in: what an earlier reply asked waits no more, though no AI may be able to answer the message.
+  // A message was taken in: what an earlier reply asked waits no more, though no AI may be able to answer the message. Only
+  // the process that goes on with the turn still waits for its own requests.
   s.news.on('listed', ({ conversation: id }) => {
-    const reply = id === undefined ? undefined : s.turns.current(id)?.reply;
-    if (id !== undefined && reply !== undefined) clearOlder(id, reply);
+    const turn = id === undefined ? undefined : s.turns.current(id);
+    if (id === undefined || turn === undefined) return;
+    cards.follow(turn);
+    clearOlder(id, turn.reply);
   });
   s.news.on('turnStarted', ({ conversation: id, reply, vendor }) => {
     clearOlder(id, reply);

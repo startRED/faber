@@ -6,7 +6,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
 import { PROFILES, type Profile } from '../../../src/core/route.ts';
-import { DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
+import { CODEX, DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
 const verdict = (kind: string, difficulty: string): string => JSON.stringify({ kind, difficulty, check: 'glance', scope: 'tight', confidence: 0.9 });
@@ -56,6 +56,16 @@ test('a row of the table is priced on what its account and its model cost now', 
   const late = d.port.factor(row);
   assert.ok(late.m > early.m, 'a week nearly spent costs more');
   assert.equal(late.stepOk, false);
+});
+
+test('a reading of an earlier run is shown from the start, until its window is over', async () => {
+  const ledger = newLedger();
+  const reading = { used: 0.4, read_at: NOW - 600 };
+  of(newBooks(ledger), 'codex').saved.readings = { seven_day: { ...reading, resets_at: NOW + DAY }, five_hour: { ...reading, resets_at: NOW - 1 } } as never;
+  const d = await routingDesk({ ledger });
+  assert.deepEqual(d.port.quotas(), [{ vendor: 'codex', window: 'seven_day', used: 0.4, resetsAt: NOW + DAY }]);
+  d.port.quota('claude', { window: 'five_hour', used: 0.1, resetsAt: NOW + DAY });
+  assert.deepEqual(d.port.quotas().map((one) => one.vendor), ['claude', 'codex']);
 });
 
 test('Antigravity stays out of Auto where publishing waits for the person', async () => {
@@ -109,6 +119,43 @@ test('Auto and background questions never run a Codex model the account does not
   const unread = await routingDesk({ codexModels: [] });
   unread.subscribe('codex');
   assert.equal(unread.port.whyNot('codex', known?.id, false, 'background'), 'error.noSubscription', 'a list nobody read lists nothing');
+});
+
+test('Codex installed and signed in while Faber runs starts three servers of its own, and checking again starts none', async () => {
+  const installed: ('claude' | 'codex')[] = ['claude'];
+  let [servers, signedIn] = [0, false];
+  let answer = (): void => {};
+  const d = await routingDesk({
+    installed,
+    codexAccount: async () => ((servers += 1), []),
+    async codexModels() {
+      servers += 1;
+      const list = signedIn ? CODEX : [];
+      await new Promise<void>((done) => (answer = done));
+      return list;
+    },
+  });
+  const answered = async (): Promise<void> => (answer(), settle());
+  installed.push('codex');
+  d.s.news.say('clis', { vendors: ['codex'] });
+  await settle();
+  assert.equal(servers, 1, 'the server of the models tells the account too');
+  await answered();
+  signedIn = true;
+  await d.port.checkPlans();
+  d.port.renewModels();
+  d.port.renewModels();
+  assert.equal(servers, 3, 'one asking under way answers for the next');
+  await answered();
+  d.clock.tick(600_000);
+  const before = servers;
+  d.port.renewModels();
+  assert.deepEqual([servers - before, d.port.codexModels().length], [0, CODEX.length]);
+  d.clock.tick(1000);
+  const old = servers;
+  d.port.renewModels();
+  assert.equal(servers - old, 1, 'a list read long ago is asked for again');
+  await answered();
 });
 
 test('a reading that cannot be real is neither shown nor learned', async () => {
@@ -180,6 +227,34 @@ test('a question on the side does not settle the answer that still runs', async 
   d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 3, costUsd: 0.01, incomplete: false });
   await settle();
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+});
+
+test('what is asked on the side is in flight until its cost is counted, whatever turns do', async () => {
+  const d = await routingDesk();
+  d.sent('c', 'Fix it.');
+  d.turn('c', 'claude');
+  const [one, two] = [d.port.paying?.('claude'), d.port.paying?.('claude')];
+  await settle();
+  const inFlight = () => load(d.disk.ledger).unbounded.claude;
+  assert.equal(inFlight(), 3, 'a Faber that dies now knows at its next start that they may have cost something');
+  one?.();
+  one?.();
+  await settle();
+  assert.equal(inFlight(), 2, 'each ends once');
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'm', startedAt: 2, costUsd: 0.1, incomplete: false });
+  two?.();
+  await settle();
+  assert.equal(inFlight(), 0);
+});
+
+test('a price that comes after its call was cut adds the money, and no second call', async () => {
+  const d = await routingDesk();
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, incomplete: true });
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, costUsd: 0.5, incomplete: false, late: true });
+  await settle();
+  const { saved } = of(newBooks(d.disk.ledger), 'claude');
+  assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
+  assert.deepEqual([saved.spans.length, saved.unmetered], [1, { [Math.floor(NOW / DAY)]: 1 }]);
 });
 
 test('a turn that ends without a price counts as one of unknown cost', async () => {

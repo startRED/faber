@@ -229,10 +229,11 @@ test('the reply says which tools it got, not again while they stay, and offers a
   started('r');
   await until(() => shown.length > 0);
   assert.deepEqual([messages[1]!.toolKit?.ids, messages[1]!.toolKit?.suggested, shown], [['systematic-debugging'], 'context7', ['r']]);
+  assert.deepEqual(messages[1]!.acts, [{ kind: 'kit', actor: { who: 'faber' }, what: 'act.kit.chose', params: { ids: 'systematic-debugging' }, change: 'toolKit' }]);
   messages.push(user('more'), reply('r2'));
   started('r2');
   await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
-  assert.equal(messages[3]!.toolKit, undefined);
+  assert.deepEqual([messages[3]!.toolKit, messages[3]!.acts], [undefined, undefined]);
 });
 
 test('a conversation keeps to the skills it was handed, and one on this PC to none', async () => {

@@ -169,6 +169,12 @@ test('a reply names the model it asked for only while another one answers', asyn
   const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
   assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
   assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
+  says('claude-opus-5-6');
+  ends(desk, id);
+  await settled();
+  Object.assign(desk.s.sessions.live(id) ?? {}, { model: 'claude-opus-5-6' });
+  await desk.s.turns.send(asks('And now?', { conversationId: id, choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  assert.deepEqual([desk.lastOf(id).model, desk.lastOf(id).askedModel], ['claude-opus-5-6', undefined], 'a session at work says its model once');
 });
 
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {
@@ -430,6 +436,38 @@ test('a chat that could not be deleted ends its reply as a stopped one, since it
 /** The desk's routing with more of what the real one offers. */
 const withRouting = (more: (s: Services) => object): ModuleFactory<'routing'> => (s) => ({ port: { ...(standIns.routing as ModuleFactory<'routing'>)(s).port, whyNot: () => null, ...more(s) } });
 
+test('a Codex thread that could not be taken up again was sent nothing: the reply starts once on a new one, and only while it is blank', async (t) => {
+  const forgotten: string[] = [];
+  const cannot = { type: 'error', message: 'reason.codexIdleResumeUnconfirmed', fatal: true } as never;
+  const desk = await deskOf(t, { vendor: 'codex' });
+  desk.s.sessions.forget = (id, vendor) => void forgotten.push(`${id} ${vendor}`);
+  const broke = (id: string): void => {
+    const { sid } = desk.live.get(id) as { sid: number };
+    desk.live.delete(id);
+    desk.says(id, cannot, sid);
+  };
+  const { id } = await desk.working();
+  const before = sent(desk).length;
+  broke(id);
+  await settled();
+  assert.deepEqual([sent(desk).length, desk.lastOf(id).status, forgotten], [before + 1, 'streaming', [`${id} codex`]]);
+  broke(id);
+  await settled();
+  assert.deepEqual([sent(desk).length, desk.lastOf(id).status, desk.lastOf(id).error], [before + 1, 'error', 'reason.codexThreadOpenTimeout'], 'once');
+
+  for (const why of ['work', 'a turn of its own', 'a stop'] as const) {
+    const { id: other } = await desk.working();
+    if (why === 'work') desk.says(other, { type: 'text', text: 'Half' } as never);
+    if (why === 'a turn of its own') desk.s.conversations.edit(other, 'sessions', (c) => void (c.tentative = { codex: 'thread' }));
+    if (why === 'a stop') desk.s.conversations.edit(other, 'turns', (c) => void (c.stopped = true));
+    const count = sent(desk).length;
+    broke(other);
+    await settled();
+    assert.deepEqual([sent(desk).length, desk.lastOf(other).error], [count, 'reason.codexThreadOpenTimeout'], why);
+  }
+  assert.equal(forgotten.length, 1);
+});
+
 test('a busy service rests the reply, which goes on in the same session; a Stop meanwhile ends it', async (t) => {
   const routing = withRouting((s) => {
     const { again, stop } = overloadOf(s, { accounts: { whyNot: () => null } as never, approved: () => false, paying: () => {} });
@@ -479,7 +517,18 @@ test('what Auto read of a waiting message decides when it joins and whether it i
   apart = false;
   desk.s.turns.showQueue(id);
   assert.equal(desk.s.conversations.get(id)?.queued?.[0]?.after, true, 'what the person chose stays');
+  const edit = () => desk.call('edit_queued', { id, turnId: item?.id as string, text: 'Harder' });
+  const waits = () => desk.s.conversations.get(id)?.queued?.[0]?.after ?? false;
+  await edit();
+  assert.equal(waits(), true, 'told to wait, it waits with other words too');
   await desk.call('time_queued', { id, turnId: item?.id as string, after: false });
+  apart = true;
+  desk.s.turns.showQueue(id);
+  assert.equal(waits(), false, 'the person let it join');
+  await edit();
+  assert.equal(waits(), true, 'its new words are read again');
+  apart = false;
+  desk.s.turns.showQueue(id);
   desk.says(id, { type: 'tool', id: 'step', name: 'Read', input: {} } as never);
   desk.says(id, { type: 'toolResult', id: 'step', ok: true, text: '', parts: [] } as never);
   desk.says(id, { type: 'injected', tag: item?.id } as never);
@@ -706,6 +755,41 @@ test('a chat whose agent waits for something does not move to a project', async 
   desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
   desk.s.news.say('work', { conversation: id });
   await assert.rejects(async () => move(), { key: 'error.projectGone' });
+});
+
+test('a new session hears why it gets the history: another AI answered, or Faber left the session it had', async (t) => {
+  for (const [more, temporary, intro] of [
+    [{}, false, 'Earlier in this conversation, with another assistant:'],
+    [{ reset: true }, false, "Earlier in this conversation, before this session's project context or catalog tool servers changed:"],
+    [{ reset: true }, true, 'Earlier in this temporary conversation:'],
+  ] as const) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat', temporary ? { temporary } : {});
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true, ...more }) });
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const words = sent(desk).at(-1) ?? '';
+    assert.ok(words.startsWith(`${intro}\n\n`) && words.includes('It is open.') && words.endsWith('And tomorrow?'), words);
+  }
+});
+
+test('a turn that moved to another AI with the conversation in its text is told it once', async (t) => {
+  for (const whole of [false, true]) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat');
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
+    await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
+    const words = sent(desk).at(-1) ?? '';
+    assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
+  }
 });
 
 test('what is sent while a chat moves to a project waits for it, and its file is saved where a project keeps them', async (t) => {

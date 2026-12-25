@@ -1,6 +1,8 @@
 // Claude Code and Antigravity behind the engine's one driver shape: what a launch becomes, and the conversation's token, which
 // goes to its own process alone and never shows.
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { antigravityDriver, type AntigravityParts, toolsOf } from '../../../src/drivers/agy/open.ts';
 import { claudeDriver } from '../../../src/drivers/claude/open.ts';
@@ -229,6 +231,37 @@ test('a CLI whose parts are not here yet opens nothing and says why', () => {
   }
 });
 
+test('a Claude Code that refuses a flag gets none of the newer ones at once, and its help is read again', async () => {
+  const help = 'Options:\n  --plugin-dir <path>                    Load a plugin from a folder\n  --fork-session                         Fork\n';
+  const reads: ((help: string) => void)[] = [];
+  let process = new FakeProcess();
+  const parts: DriverParts = {
+    ...claudeParts(process),
+    launcher: launcherOf(() => process),
+    programs: { run: () => new Promise((read) => reads.push((said) => read({ code: 0, stdout: new TextEncoder().encode(said), stderr: new Uint8Array(), cut: false }))) },
+  };
+  const driver = claudeDriver('claude', parts);
+  const first = driver.probe();
+  reads[0]?.(help);
+  await first;
+  const dies = async (stderr: string): Promise<void> => {
+    process = new FakeProcess();
+    process.ending = { code: '1', stderr };
+    const heard = new Heard();
+    driver.open({ launch: launchOf(), sink: heard.sink });
+    await settle();
+    process.exit();
+    await heard.until('error');
+  };
+  await dies('error: something else');
+  assert.deepEqual([driver.takesPlugins(), driver.canFork(), reads.length], [true, true, 1], 'any other failure keeps them');
+  await dies("error: unknown option '--plugin-dir'");
+  assert.deepEqual([driver.takesPlugins(), driver.canFork(), reads.length], [undefined, false, 2]);
+  reads[1]?.(help);
+  await settle();
+  assert.deepEqual([driver.takesPlugins(), driver.canFork()], [true, true]);
+});
+
 test('Claude Code takes a plugin folder only when its own help says so, and nothing is known before it was read', async () => {
   let help = '';
   let broken = false;
@@ -252,4 +285,38 @@ test('Claude Code takes a plugin folder only when its own help says so, and noth
   broken = true;
   assert.equal(await passed(), 0, 'a version that did not load the guide gets none');
   assert.equal(driver.takesPlugins(), true, 'its help still says so');
+});
+
+test('a temporary chat of Antigravity is kept in a profile of its own, gone when the chat is left', async (t) => {
+  const data = folder(t);
+  const profileOf = ({ launcher }: ReturnType<typeof antigravity>): string => {
+    const args = launcher.starts[0]?.args ?? [];
+    return args[args.indexOf('--gemini-dir') + 1] ?? assert.fail('no profile');
+  };
+  /** As the CLI does: it writes the conversation in the profile it was given. */
+  const keeps = (profile: string): string => {
+    const file = join(profile, 'antigravity-cli', 'conversations', 'chat.db');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'the words of the chat');
+    return file;
+  };
+  // What a Faber that was killed left.
+  const old = keeps(join(data, 'antigravity', 'temporary', '7-00000000-0000-4000-8000-000000000000'));
+  const normal = antigravity(t, { area: 'chat', helper: 'off' }, {}, { dataDir: data });
+  await prompted(normal);
+  assert.ok(!existsSync(old), 'the start of Faber removed it');
+  const shared = keeps(profileOf(normal));
+  assert.equal(profileOf(normal), join(data, 'antigravity', 'profile'));
+
+  normal.session.close();
+  await normal.driver.close();
+
+  const temporary = antigravity(t, { area: 'chat', helper: 'off', temporary: true }, {}, { dataDir: data });
+  await prompted(temporary);
+  const chat = keeps(profileOf(temporary));
+  temporary.session.close();
+  await temporary.driver.close();
+  assert.ok(!existsSync(chat), 'closing Faber waits for it');
+  assert.deepEqual(readdirSync(join(data, 'antigravity', 'temporary')), []);
+  assert.ok(existsSync(shared), 'another conversation stays');
 });

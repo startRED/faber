@@ -8,9 +8,9 @@ import { byteOrder, map, str } from '../../shared/codec/codec.ts';
 import { decode, encodePretty } from '../../shared/codec/json.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
 import { folderDigest, smallFile } from './kits/files.ts';
-import { sourceRoot } from './location.ts';
+import { fileRoots, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
-import { mustBePlain } from './plain.ts';
+import { listed, mustBePlain } from './plain.ts';
 import { sameItem } from './same.ts';
 import { itemOf as pluginItem } from './plugins.ts';
 import { checkPlugin } from './plugins/check.ts';
@@ -103,14 +103,37 @@ export async function writtenLedger(stock: Pick<Stock, 'root'>): Promise<Ledger>
     throw new Error('Could not read the catalog ledger');
   }
 }
+const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
+/** Listed with no pin's name: kept, given to no session, until the person replaces it. */
+const UNKNOWN = 'unknown';
+/** A list that is gone while more than one tool is on the shelves is written again from them, before anything else writes
+ * one: each that matches its pin as that pin, the others as `UNKNOWN`. One alone is an install that was cut. */
+export async function relist(stock: Stock): Promise<void> {
+  if (await taken(ledgerPath(stock))) return;
+  const found = new Map<string, { item: ToolItem; folder: string }>();
+  for (const root of await fileRoots(stock)) {
+    for (const shelf of SHELVES) {
+      for (const name of (await listed(join(root, shelf))) ?? []) {
+        const item = validId(name) ? itemOf(stock, name) : undefined;
+        if (item) found.set(name, { item, folder: join(root, shelf, name) });
+      }
+    }
+  }
+  if (found.size < 2) return;
+  const said: Record<string, string> = {};
+  for (const [id, { item, folder }] of [...found].sort(([a], [b]) => byteOrder(a, b))) said[id] = (await verifyItem(stock, folder, item).catch(() => false)) ? item.commit : UNKNOWN;
+  await writeLedger(stock, said);
+}
 /** The ledger as a change starts from it: empty when there is none, and never guessed when it cannot be read. */
 export async function ledger(stock: Stock): Promise<Ledger> {
+  await relist(stock);
   const said = await writtenLedger(stock);
   if (Object.entries(said).some(([id, commit]) => !validId(id) || commit === '')) throw new Error('Invalid catalog ledger');
   return said;
 }
 /** The ledger of a store that must have one. */
 export async function savedLedger(stock: Stock): Promise<Ledger> {
+  await relist(stock);
   if (!(await taken(ledgerPath(stock)))) throw new Error('The tool is not installed');
   return ledger(stock);
 }

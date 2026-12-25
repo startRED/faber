@@ -8,6 +8,7 @@ import type { Read } from '../contract/state.ts';
 import type { WaitCheck } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
 import type { WaitingOn } from '../shared/model.ts';
+import { DELIVERY_UNKNOWN } from './silence.ts';
 import { hasOpenPermission, hasReceipt, heldAfter, needsSend, permissionHoldsReturn, receiptOf } from './wait/rules.ts';
 import type { Others } from './waits/others.ts';
 import type { Room } from './waits/room.ts';
@@ -290,7 +291,7 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
       if (c.queued?.some((q) => permissionHoldsReturn(c, q) || (last !== undefined && heldAfter(q) === last.id))) return false;
       const head = c.queued?.find((q) => !q.held && !needsSend(q));
       if (head?.wake?.why !== 'wake.wait') return null;
-      const unsure = last?.error === 'reason.sharedServiceDeliveryUnknown' || (last?.status === 'stopped' && !last.closed);
+      const unsure = last?.error === DELIVERY_UNKNOWN || (last?.status === 'stopped' && !last.closed);
       if (!active(id) || c.compacting || head.sending || unsure || t.goalOut(id) || room.spendBlocker(id) !== null) return false;
       others.markResumed(id, head.id, true);
       const sent = await others.sendQueued(id, head.id).then(() => true, () => false);

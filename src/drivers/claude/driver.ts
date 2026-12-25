@@ -83,6 +83,9 @@ export class ClaudeDriver implements Machine<Later> {
   #queued: UserTurn[] = [];
   /** In the order they were written. An echo is matched by its words, so an older recording reads the same. */
   #unread: Unread[] = [];
+  /** The person stopped the reply to a line the CLI had not begun with. It begins with it all the same, and is stopped again:
+   * nothing of it is anybody's. */
+  #unwanted = false;
   readonly #replays: boolean;
   #asked: DriverParts['asked'] | undefined;
   #usageRequest: string | undefined;
@@ -268,7 +271,8 @@ export class ClaudeDriver implements Machine<Later> {
     yield* this.#output.observe(msg);
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
-    const finished = this.#background.endsReply(msg, this.#watch.stopping);
+    if (this.#unwanted && messageStarts(msg)) yield* this.#control({ subtype: 'interrupt' });
+    const finished = this.#background.endsReply(msg, this.#watch.stopping) && (this.#watch.stopping || !this.#crossed(msg));
     if (finished) this.#endTurn(msg);
     if (this.#replays && type === 'user' && at(msg, 'isReplay') === true) return this.#echoed(wordsOf(at(msg, 'message', 'content')));
     if (type === 'control_request' && (yield* this.#request(msg))) return;
@@ -326,6 +330,15 @@ export class ClaudeDriver implements Machine<Later> {
     this.#turnSent = this.#clock.unix();
     this.#emit({ type: 'ownTurn' });
   }
+  /** The turn's own line was not taken in yet. */
+  get #ahead(): boolean {
+    return this.#unread.some((line) => line.tag === undefined);
+  }
+  /** The end of what the CLI said of a command that had ended, while the turn's own line was on its way: the answer to that line
+   * comes after it, in the same reply. */
+  #crossed(msg: unknown): boolean {
+    return at(msg, 'type') === 'result' && str(at(msg, 'origin', 'kind')) === 'task-notification' && this.#ahead;
+  }
   #endTurn(result: unknown): void {
     this.#search.finished(result);
     // A command may be announced as left running after the reply that started it ended.
@@ -356,7 +369,7 @@ export class ClaudeDriver implements Machine<Later> {
     return true;
   }
   *#mcp(id: unknown, request: unknown): Steps {
-    const step = this.#mcpStep(at(request, 'message'), at(request, 'server_name') === 'faber');
+    const step = this.#unwanted ? noSuchServer(at(request, 'message')) : this.#mcpStep(at(request, 'message'), at(request, 'server_name') === 'faber');
     if ('answer' in step) {
       yield* this.#wire.write(controlSuccess(id, { mcp_response: step.answer }));
       return;
@@ -388,10 +401,15 @@ export class ClaudeDriver implements Machine<Later> {
   // -------------------------------------------------------------------------------------------------------- events for the engine
 
   *#event(event: EngineEvent, finished: boolean): Steps {
+    if (this.#unwanted) {
+      if (event.type === 'permission') yield* this.#decide(event.requestId, deny('The person stopped this.'));
+      if (event.type === 'done') this.#background.hold(event);
+      return;
+    }
     this.#search.event(event);
     switch (event.type) {
       case 'settled':
-        return this.#emit(this.#background.owes ? { type: 'mainIdle' } : event);
+        return this.#emit(this.#background.owes || this.#ahead ? { type: 'mainIdle' } : event);
       case 'done':
         return this.#done(event, finished);
       case 'parked':
@@ -440,6 +458,14 @@ export class ClaudeDriver implements Machine<Later> {
     if (type === 'result') this.#tellWriters();
     if (this.#closed && !this.#watch.active && !this.#writers.busy) return yield* this.#leave();
     if (!finished) return;
+    if (this.#crossed(msg)) {
+      // What was stopped is over, and the CLI begins with the line now. What is sent meanwhile waits for the end of that.
+      this.#unwanted = true;
+      this.#unread = this.#unread.filter((line) => line.tag !== undefined);
+      this.#watch.begin();
+      return this.#watch.interrupt(this.#clock.now());
+    }
+    this.#unwanted = false;
     // A turn's own line is echoed before its result. A line the person wrote that is still unread is a turn of its own, and
     // it starts now, after a stop too (fixtures `steer*`, `helper-told-later`).
     this.#unread = this.#unread.filter((line) => line.tag !== undefined);

@@ -45,6 +45,8 @@ interface Question {
   readonly session: Session;
   readonly release: () => void;
   readonly startedAt: number;
+  /** Its cost was counted. */
+  readonly paid: () => void;
   model: string;
   newBlock: boolean;
   /** When the screen last got the thread, and whether it owes words. */
@@ -59,8 +61,10 @@ export const asides = (s: Services) => {
   const store = s.store as unknown as SideStore;
   const threads = new Map<string, Aside[]>();
   const asking = new Map<string, Question>();
-  /** Being opened: one question at a time in a conversation. */
-  const opening = new Set<string>();
+  /** Being opened: one question at a time in a conversation. `dropped`: closed or cleared before it had a process. */
+  const opening = new Map<string, { dropped: boolean }>();
+  /** Faber closes. */
+  let over = false;
 
   const thread = async (conversation: string): Promise<Aside[]> => {
     const kept = threads.get(conversation) ?? (await store.sideChat(conversation, codec));
@@ -78,12 +82,13 @@ export const asides = (s: Services) => {
     const question = asking.get(id);
     if (!question) return;
     asking.delete(id);
-    const { conversation, vendor, model, startedAt, session, release } = question;
+    const { conversation, vendor, model, startedAt, session, release, paid } = question;
     const its = found(id, question);
     if (its) Object.assign(its, { state, error });
     save(conversation);
     const { cost, incomplete } = done ? freshPrice(done, model) : { cost: null, incomplete: true };
     s.routing.spent({ part: 'aside', vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
+    paid();
     // It is part of what the job costs, though it is no reply.
     if (cost !== null && s.conversations.get(conversation)) s.plans.spend(conversation, cost);
     session.close();
@@ -145,7 +150,7 @@ export const asides = (s: Services) => {
     }
   };
 
-  const open = async (conversation: string, words: string, wanted: string | undefined): Promise<string> => {
+  const open = async (conversation: string, words: string, wanted: string | undefined, mine: { readonly dropped: boolean }): Promise<string> => {
     const before = await s.conversations.open(conversation);
     const earlier = carried(await thread(conversation));
     const live = s.sessions.live(conversation);
@@ -182,12 +187,14 @@ export const asides = (s: Services) => {
         temporary: false, userHooks: false, browse: false, conversations: false, leads: false, verify: false, progress: false, faber: false,
       };
       const id = s.newId();
+      // As one that was closed right after it opened. Nothing waits between this look and the start.
+      if (over || mine.dropped) return id;
       const early: EngineEvent[] = [];
       let ready = false;
       const session = s.drivers[vendor].open({ launch, sink: (event) => void (ready ? hear(id, event) : early.push(event)) });
       given = true;
       const disown = counted(s, session);
-      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
+      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), paid: s.routing.paying?.(vendor) ?? (() => {}), model, newBlock: false, unsent: false });
       const turns = threads.get(conversation) ?? [];
       turns.push({ id, question: words, answer: '', vendor, model, state: 'running', error: null });
       threads.set(conversation, turns.slice(-KEPT));
@@ -201,7 +208,10 @@ export const asides = (s: Services) => {
       if (!given) tools.release();
     }
   };
+  /** Without a conversation: Faber closes. */
   const close = (conversation?: string): void => {
+    if (conversation === undefined) over = true;
+    for (const [id, one] of opening) if (conversation === undefined || id === conversation) one.dropped = true;
     for (const [id, question] of asking) if (conversation === undefined || question.conversation === conversation) end(id, 'stopped');
   };
   s.news.on('quota', recheck);
@@ -215,9 +225,10 @@ export const asides = (s: Services) => {
       const words = trim(question);
       if (words === '') throw new Fail('error.aside.empty');
       if (busy(id)) throw new Fail('error.aside.busy');
-      opening.add(id);
+      const mine = { dropped: false };
+      opening.set(id, mine);
       try {
-        return await open(id, words, model ?? undefined);
+        return await open(id, words, model ?? undefined, mine);
       } finally {
         opening.delete(id);
       }

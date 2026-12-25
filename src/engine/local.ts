@@ -119,8 +119,8 @@ export const localWith =
         const status = server.status();
         return {
           models: saved.models,
-          about: list.about(saved),
-          found: list.off(saved),
+          about: await list.about(saved),
+          found: await list.off(saved),
           chosen: saved.engine ?? null,
           engine: engine ?? null,
           ownEngine: await list.ownEngine(engine),

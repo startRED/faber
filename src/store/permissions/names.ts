@@ -47,8 +47,8 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
   const path = onThisPc(!absolute(token) ? resolve(cwd ?? '', token) : token.startsWith('//') ? `/${folded(token)}` : folded(token));
   return [path, ...found];
 }
-/** A device that is no drive: another name of a disk, which nobody can compare. */
-const isDevice = (path: string): boolean => WINDOWS && /^[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])/i.test(path);
+/** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
+const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 
 /** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)?
  * `field` says the value itself is a path. */
@@ -83,7 +83,9 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
       return readings(at).some((text) => whole(text, isPath) || written(normal(text)) || text.split(CUT).some(matches) || text.split(QUOTES).some(matches));
     }
     if (Array.isArray(at)) return at.some((inner) => walk(inner, isPath));
-    return isObject(at) && Object.entries(at).some(([key, inner]) => !CONTENTS.includes(key) && walk(inner, isPath || isPathKey(key)));
+    // One request shape keys its changes by path, and what a grant opens for writing is a path too.
+    const opens = (key: string, inner: unknown): boolean => (/[\\/]/.test(key) && whole(key, true)) || walk(inner, isPath || isPathKey(key) || key === 'write' || key === 'grantRoot');
+    return isObject(at) && Object.entries(at).some(([key, inner]) => !CONTENTS.includes(key) && opens(key, inner));
   };
   return walk(value, field);
 }
@@ -356,7 +358,8 @@ export function editsOwnCopy(root: string, cwd: string, tool: string, input: unk
   const key = FILE_EDITS.get(tool);
   const path = key === undefined ? null : textField(input, key);
   const copy = canonicalize(root);
-  if (path === null || !copy.ok) return false;
+  // Without its prefix a device reads as a folder of the copy.
+  if (path === null || isDevice(unspaced(path)) || !copy.ok) return false;
   const real = normal(copy.value);
   const text = unified(path);
   // The CLI may read it as the home folder.

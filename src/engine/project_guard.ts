@@ -7,6 +7,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Project, ProjectLimits } from '../shared/model.ts';
 import { stale } from './approvals/cards.ts';
 import { stopTurn } from './approvals/stop.ts';
+import type { WithClose } from './helpers.ts';
 
 export { publicationMode } from './approvals/access.ts';
 
@@ -61,12 +62,24 @@ export const childProposals = (s: Services, own: (turn: TurnRef, card: OwnCard) 
   };
 };
 
+const taken = new WeakMap<Services, Set<string>>();
+/**
+ * Conversations let in whose turn is still being made: `admit` counts them from the same tick, so calls that come together
+ * never share a place. Whoever adds one takes it out once its turn stands or could not start.
+ */
+export const comingIn = (s: Services): Set<string> => {
+  const set = taken.get(s) ?? new Set<string>();
+  taken.set(s, set);
+  return set;
+};
+
 const PROTECTED = 'the person enabled publication approval for this project';
 /**
  * The person's pause and limits, for the module that answers their commands. The disk comes first: what runs is stopped only
  * once a restart would find the project paused too.
  */
 export const projectLimits = (s: Services) => {
+  const coming = comingIn(s);
   const inProject = (project: string): Read[] => [...s.conversations.loaded()].filter((c) => c.projectId === project);
   const edit = (project: string, change: (project: Project) => Project): Promise<Project> => {
     if (!s.projects.get(project)) throw new Fail('error.project.notFound');
@@ -81,7 +94,8 @@ export const projectLimits = (s: Services) => {
         // Work is held as with Stop. A turn whose effect outside may already have happened is never played again.
         if (s.turns.busy(id)) {
           s.turns.interrupt(id, true);
-          s.helpers.stop(id, PROTECTED);
+          // At once: one that outlived its lead's reply still has the rights it was opened with.
+          (s.helpers as unknown as WithClose).close(id, PROTECTED);
         }
         stopTurn(s, id);
         s.sessions.retire(id, true);
@@ -111,7 +125,7 @@ export const projectLimits = (s: Services) => {
       const record = s.projects.get(project);
       if (!record) return null;
       const here = inProject(project).filter((c) => c.archivedAt === undefined);
-      const works = (c: Read): boolean => s.turns.current(c.id) !== undefined;
+      const works = (c: Read): boolean => s.turns.current(c.id) !== undefined || coming.has(c.id);
       // contract-request: `helpers.running` should leave reviewers out, or say which ones they are.
       const helpers = inProject(project).reduce((sum, c) => sum + s.helpers.running(c.id).length, 0);
       const children = here.filter((c) => (c.startedBy !== undefined || c.goalFix !== undefined) && works(c)).length;

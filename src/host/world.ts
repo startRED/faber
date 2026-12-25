@@ -1,4 +1,5 @@
 // What the engine takes from this computer: the installed CLIs, the programs it runs and the folders it works in.
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
@@ -6,6 +7,7 @@ import { processes, spawn, type NativeChild } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
 import { findCliSoon } from '../store/cli.ts';
+import { putBackCut } from '../store/install/place.ts';
 import type { Cli } from '../shared/store.ts';
 
 /** The Chat's folders stand beside the data folder, never in it: an agent works in one, and the data is closed to agents. */
@@ -19,7 +21,8 @@ const named = (vendor: Vendor): Cli | null | undefined => {
 };
 
 export interface LauncherOptions {
-  /** `FABER_CLI_*` is read only when Faber runs without its window: nothing the person's PC sets changes what the app starts. */
+  /** `FABER_CLI_*` is read only in a test run, and never reaches the engine of an installed Faber (desktop/testmode.ts): nothing the
+   * person's PC sets changes what the app starts. */
   readonly standIns: boolean;
   readonly changed: (vendors: readonly Vendor[]) => void;
 }
@@ -31,7 +34,13 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
     const given = standIns ? named(vendor) : undefined;
     return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
   };
-  const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+  // Where Faber puts Codex (engine/tools/setup.ts). A test run looks at the person's own folder in nothing but its search.
+  const placed = bin ?? (standIns || process.platform !== 'win32' ? undefined : join(process.env['USERPROFILE'] || homedir(), '.local', 'bin'));
+  const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
+    // One an install was killed over is found again.
+    if (placed !== undefined) await putBackCut(placed);
+    return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+  };
   let found = await lookAll();
   let [asked, shown] = [0, 0];
   return {
