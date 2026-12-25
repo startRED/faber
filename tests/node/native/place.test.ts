@@ -157,6 +157,26 @@ test('a note that cannot be read is waited for, and while it cannot no install s
   assert.deepEqual(cut.now(), OLD);
 });
 
+test('an install whose note is held at the end is done, and the next look only takes the note away', { skip: !windows }, async () => {
+  for (const ms of [300, 3000]) {
+    const { root, files, now } = installed();
+    const note = path.join(root, '.faber-swap.json');
+    let steps = 0;
+    let letGo: Promise<void> | undefined;
+    // Three copies and five renames: the last one is made.
+    const step = (): void => {
+      if (++steps !== 8) return;
+      const held = openSync(note, ALONE);
+      letGo = pause(ms).then(() => closeSync(held));
+    };
+    await place(files, { root, replace: true, step });
+    await letGo;
+    if (ms > 2500) assert.deepEqual(now(), { ...WHOLE, '.faber-swap.json': readFileSync(note, 'utf8') });
+    await putBackCut(root);
+    assert.deepEqual(now(), WHOLE);
+  }
+});
+
 test('a note with nothing to say still gives the program back, and does not stop the next install', { skip: !windows }, async () => {
   for (const text of ['', '\0'.repeat(40), '{}', '{"id":"0123456789ab","files":[{"name":"../x","had":true}]}']) {
     const cut = installed();

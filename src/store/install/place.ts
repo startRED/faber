@@ -59,6 +59,8 @@ async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | u
   }
 }
 
+const forget = (root: string, waits?: number): Promise<void> => patiently(() => rm(join(root, NOTE), { force: true }), waits);
+
 /** Whether the very file an install made stands there, and not one of the same name. */
 async function isMade(to: string, sha256: string, waits?: number): Promise<boolean> {
   const own = await lstat(to).catch(() => null);
@@ -91,7 +93,7 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   // The note goes last: a copy that is held is still found by it.
   for (const { fresh } of seen) await patiently(() => rm(fresh, { force: true }), waits);
   if (settled) for (const { aside } of seen) await drop(aside);
-  await rm(join(root, NOTE), { force: true });
+  await forget(root, waits);
 }
 
 /** Undoes a swap whose note says nothing: every program put aside goes back to its place where that is empty. */
@@ -103,7 +105,7 @@ async function undoDamaged(root: string, waits?: number): Promise<void> {
     if (kind === 'new') await drop(from);
     else if (!(await there(to))) await move(from, to, waits);
   }
-  await rm(join(root, NOTE), { force: true });
+  await forget(root, waits);
 }
 /** Puts right what a cut install left, if there was one. */
 async function undoCut(root: string, waits?: number): Promise<void> {
@@ -191,11 +193,12 @@ async function placeAlone(files: readonly Placed[], { root, replace, step }: Pla
       await move(freshOf(to, id), to);
       step?.();
     }
-    await rm(join(root, NOTE), { force: true });
   } catch (error) {
     await undo(root, swap).catch(() => {});
     throw error;
   }
   // One still running stays under its other name until the next install.
+  // Every file is in its place: one that keeps the note open does not change that, and the next look finds the install finished.
+  await forget(root).catch(() => {});
   for (const { to } of files) await sweep(to);
 }
