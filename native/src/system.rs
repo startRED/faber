@@ -131,6 +131,22 @@ mod windows {
         faber_winproc::user_language()
     }
 
+    #[napi(object)]
+    pub struct RawUserPath {
+        pub text: String,
+        pub expand: bool,
+    }
+
+    #[napi]
+    pub fn read_user_path(key: String) -> Later<Option<RawUserPath>> {
+        later(move || Ok(faber_winproc::read_user_path(&key)?.map(|found| RawUserPath { text: found.text, expand: found.expand })))
+    }
+
+    #[napi]
+    pub fn write_user_path(key: String, text: String, expand: bool) -> Later<()> {
+        later(move || faber_winproc::write_user_path(&key, &faber_winproc::UserPath { text, expand }))
+    }
+
     #[napi]
     pub fn notification_state() -> Result<i32> {
         front::notification_state().map_err(|code| fail(std::io::Error::from_raw_os_error(code)))
