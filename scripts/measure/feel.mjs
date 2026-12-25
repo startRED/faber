@@ -148,12 +148,18 @@ const BOX = `document.querySelector('.composer textarea')`;
 
 function hands(page) {
   const place = async (target) => {
-    const at = await page.run(`(() => { const it = ${target}; if (!it) return null; it.scrollIntoView({ block: 'nearest' }); const r = it.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    if (!at) throw new Error(`not on the screen: ${target}`);
-    await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    // The hover is drawn before the press, as with a hand.
-    await sleep(60);
-    return at;
+    const where = () => page.run(`(() => { const it = ${target}; if (!it) return null; it.scrollIntoView({ block: 'nearest' }); const r = it.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    let at = await where();
+    // The hover is drawn before the press, as with a hand. A list that still moved in that time would take the press on another row.
+    for (let tries = 0; tries < 20; tries += 1) {
+      if (!at) throw new Error(`not on the screen: ${target}`);
+      await page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      await sleep(60);
+      const now = await where();
+      if (now && Math.abs(now.x - at.x) < 2 && Math.abs(now.y - at.y) < 2) return at;
+      at = now;
+    }
+    throw new Error(`never stood still: ${target}`);
   };
   const press = async (at, button = 'left') => {
     for (const type of ['mousePressed', 'mouseReleased']) await page.call('Input.dispatchMouseEvent', { type, ...at, button, clickCount: 1 });

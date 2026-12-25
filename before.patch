@@ -1,0 +1,400 @@
+diff --git a/src/desktop/main.ts b/src/desktop/main.ts
+index cf7187135..0dd06167a 100644
+--- a/src/desktop/main.ts
++++ b/src/desktop/main.ts
+@@ -57,9 +57,6 @@ app.enableSandbox();
+ registerSchemes();
+ // Features Faber does not use stay off: each one costs memory in every page.
+ app.commandLine.appendSwitch('disable-features', ['SpareRendererForSitePerProcess', 'MediaRouter', 'Translate', ...testmode.disabledFeatures].join(','));
+-// The screen drops a whole conversation each time another is opened: collected early, it does not pile up (src/host/heap.ts does
+-// the same for the engine, which these do not reach).
+-app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=2 --initial-old-space-size=32 --heap-growing-percent=50');
+ app.commandLine.appendSwitch('disable-spell-checking');
+ app.commandLine.appendSwitch('dns-prefetch-disable');
+ app.commandLine.appendSwitch('disable-preconnect');
+diff --git a/src/host/heap.ts b/src/host/heap.ts
+deleted file mode 100644
+index 2da177a25..000000000
+--- a/src/host/heap.ts
++++ /dev/null
+@@ -1,12 +0,0 @@
+-// How the engine's memory is collected. Imported before anything else of the engine, so that nothing is made under other rules.
+-//
+-// Left alone, V8 lets the space for new objects grow to 64 MB while the engine starts and gives it back only after half a
+-// minute in which nothing is made, and lets what is dropped pile up until it is several times what is held. The engine reads
+-// whole conversations and lets them go, so it weighed 210 MB with 27 in use. A small space for what is new and an earlier
+-// collection of the rest cost some processor time, in many short pauses instead of a few long ones.
+-//
+-// A utility process takes neither `execArgv` nor the `js-flags` of the app for its own heap, which exists before the first
+-// line runs. V8 reads the first and the last each time it decides, and `--max-semi-space-size` when a worker thread is made.
+-import { setFlagsFromString } from 'node:v8';
+-
+-for (const flag of ['--semi-space-growth-factor=1', '--max-semi-space-size=2', '--heap-growing-percent=50']) setFlagsFromString(flag);
+diff --git a/src/host/main.ts b/src/host/main.ts
+index f76084b2d..23bb9356a 100644
+--- a/src/host/main.ts
++++ b/src/host/main.ts
+@@ -1,5 +1,4 @@
+ // The engine's entry, for the desktop's utility process and for `node src/host/main.ts` alike.
+-import './heap.ts';
+ import { serve } from './serve.ts';
+ import { definitions } from './tools.ts';
+ 
+diff --git a/src/lib/files.ts b/src/lib/files.ts
+index 4064dbe6e..37f17654b 100644
+--- a/src/lib/files.ts
++++ b/src/lib/files.ts
+@@ -1,7 +1,7 @@
+ // Files that must survive a crash, as the first engine wrote them: a neighbour written and flushed, then moved over the
+ // target. Every operation is asynchronous: nothing here blocks the engine's loop.
+ import { constants } from 'node:fs';
+-import { appendFile, type FileHandle, open, readFile, rename, rm, stat } from 'node:fs/promises';
++import { appendFile, open, readFile, rename, rm, stat } from 'node:fs/promises';
+ import { basename, dirname, join } from 'node:path';
+ import { type Codec, DecodeError } from '../shared/codec/codec.ts';
+ import { decode, valueText } from '../shared/codec/json.ts';
+@@ -18,13 +18,10 @@ export const missing = (error: unknown): boolean => codeOf(error) === 'ENOENT' |
+ /** The fault of a failed write or folder creation. */
+ export const writeFault = (error: unknown): Fail => new Fail(['ENOSPC', 'EDQUOT', 'StorageFull'].includes(codeOf(error) ?? '') ? 'error.store.full' : 'error.store.write');
+ 
+-/** What a file will hold: whole, or the pieces of it in their order. */
+-export type FileBytes = string | Uint8Array | readonly Uint8Array[];
+-
+ /** The operations a safe replacement needs. Tests pass one that fails like a full disk. */
+ export interface Disk {
+   /** Creates or truncates `path`, writes everything and flushes it to the disk. */
+-  write(path: string, bytes: FileBytes): Promise<void>;
++  write(path: string, bytes: string | Uint8Array): Promise<void>;
+   /** Moves `from` over `to`, replacing it. */
+   rename(from: string, to: string): Promise<void>;
+   /** Flushes a folder's entries after a rename. Windows cannot, and needs not: each file is flushed before its rename. */
+@@ -33,28 +30,10 @@ export interface Disk {
+   remove(path: string): Promise<void>;
+ }
+ 
+-/** Pieces go to the disk through a buffer of this size, never joined: a long conversation is thousands of small ones. */
+-const CHUNK = 256 * 1024;
+-const writePieces = async (file: FileHandle, pieces: readonly Uint8Array[]): Promise<void> => {
+-  const chunk = Buffer.allocUnsafeSlow(Math.min(CHUNK, pieces.reduce((sum, piece) => sum + piece.length, 0)));
+-  let used = 0;
+-  for (const piece of pieces) {
+-    for (let at = 0; at < piece.length; ) {
+-      const some = piece.subarray(at, at + chunk.length - used);
+-      chunk.set(some, used);
+-      used += some.length;
+-      at += some.length;
+-      if (used < chunk.length) continue;
+-      await file.writeFile(chunk);
+-      used = 0;
+-    }
+-  }
+-  if (used) await file.writeFile(chunk.subarray(0, used));
+-};
+-const writeFlushed = async (path: string, flags: string | number, bytes: FileBytes): Promise<void> => {
++const writeFlushed = async (path: string, flags: string | number, bytes: string | Uint8Array): Promise<void> => {
+   const file = await open(path, flags);
+   try {
+-    await (typeof bytes === 'string' || bytes instanceof Uint8Array ? file.writeFile(bytes) : writePieces(file, bytes));
++    await file.writeFile(bytes);
+     await file.sync();
+   } finally {
+     await file.close();
+@@ -108,7 +87,7 @@ export const isTemporary = (name: string): boolean => /\.[0-9a-f]{12}\.tmp$/.tes
+  * leaves the file that was there. Two replacements of one path must not run at once: the caller holds its key
+  * (`keyedMutex`). `patient` false does not wait for a busy rename. Throws `Fail` with a store key.
+  */
+-export const replaceFile = async (disk: Disk, path: string, bytes: FileBytes, patient = true): Promise<void> => {
++export const replaceFile = async (disk: Disk, path: string, bytes: string | Uint8Array, patient = true): Promise<void> => {
+   const temporary = temporaryBeside(path);
+   const move = (): Promise<void> => disk.rename(temporary, path);
+   try {
+diff --git a/src/store/records.ts b/src/store/records.ts
+index 2b6e18b87..c0f3e4a8c 100644
+--- a/src/store/records.ts
++++ b/src/store/records.ts
+@@ -15,9 +15,9 @@ import { join } from 'node:path';
+ import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
+ import { type Codec, type Writing, parseJson } from '../shared/codec/codec.ts';
+ import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
+-import { conversation as conversationCodec, message as messageCodec, toolUse } from '../shared/codec/model.ts';
++import { conversation as conversationCodec, message as messageCodec } from '../shared/codec/model.ts';
+ import { recordEarlier } from '../shared/codec/store.ts';
+-import type { Conversation, Message, ToolUse } from '../shared/model.ts';
++import type { Conversation, Message } from '../shared/model.ts';
+ import type { RecordPart } from '../shared/store.ts';
+ import { fault, readFault, utf8 } from './fault.ts';
+ import { KEPT, settle, settled } from './messages.ts';
+@@ -84,76 +84,18 @@ const around = ({ value, ordered }: Ready, key: string): [string, string] => {
+   return [before + (before === '{' ? '' : ',') + name, after === '{}' ? ']}' : `],${after.slice(1)}`];
+ };
+ 
+-type Pieces = readonly Buffer[];
+-const [OPEN, COMMA, CLOSE] = ['[', ',', ']'].map((c) => Buffer.from(c)) as [Buffer, Buffer, Buffer];
+-const lengthOf = (pieces: Pieces): number => pieces.reduce((sum, piece) => sum + piece.length, 0);
+-const listed = (all: readonly Pieces[]): Buffer[] => all.flatMap((pieces, i) => (i ? [COMMA, ...pieces] : pieces));
+-
+-/**
+- * The bytes of what can no longer change: a settled message, a finished step (`freezeTools`). A reply at work is saved ten
+- * times a second, and each save would make the text of every step before the new one again. Forgotten when the saves stop.
+- */
+-let texts: { messages: WeakMap<Message, Pieces>; steps: WeakMap<ToolUse, Buffer> } | undefined;
+-let forgetting: NodeJS.Timeout | undefined;
+-const KEPT_FOR = 5_000;
+-const kept = (): NonNullable<typeof texts> => {
+-  if (forgetting) forgetting.refresh();
+-  else {
+-    forgetting = setTimeout(() => (texts = forgetting = undefined), KEPT_FOR);
+-    forgetting.unref();
+-  }
+-  return (texts ??= { messages: new WeakMap(), steps: new WeakMap() });
+-};
+-
+-/**
+- * A finished step is frozen, but what it holds is not: changed in there after a save, it would go on being saved as it was, and
+- * nobody would be told. Under the test runner its kept bytes are compared with what it says now, and a difference ends the test.
+- */
+-export const guard = { steps: process.env.NODE_TEST_CONTEXT !== undefined };
+-const unchanged = (step: ToolUse, bytes: Buffer): void => {
+-  if (bytes.equals(Buffer.from(encode(toolUse, step)))) return;
+-  const error = new Error(`the step ${step.id} changed in place after it was saved: put a new one in its place`);
+-  // Apart from the save, whose failures the engine tells the person and goes on from.
+-  setImmediate(() => {
+-    throw error;
+-  });
+-};
+-
+-/** A message ready for text. A reply with many steps has them apart: they are written a step at a time. */
+-interface Written {
+-  readonly message: Ready;
+-  /** A step that can still change was made ready at once; a frozen one is itself. */
+-  readonly steps?: readonly { readonly step: ToolUse; readonly now?: Ready }[];
+-}
+-const written = (m: Message): Written => {
+-  const { tools } = m;
+-  if (!tools || tools.length < 8) return { message: made(messageCodec, m) };
+-  // One step stays, so that the message still has its list and the place of it.
+-  return { message: made(messageCodec, { ...m, tools: tools.slice(0, 1) }), steps: tools.map((step) => (Object.isFrozen(step) ? { step } : { step, now: made(toolUse, step) })) };
+-};
+-const messagePieces = async ({ message, steps }: Written, rest: Rest): Promise<Pieces> => {
+-  if (!steps) return [Buffer.from(encode(ready, message))];
+-  const [before, after] = around(message, 'tools');
+-  const pieces: Buffer[] = [Buffer.from(before)];
+-  for (const [i, { step, now }] of steps.entries()) {
+-    const known = kept().steps;
+-    const saved = now ? undefined : known.get(step);
+-    const bytes = saved ?? Buffer.from(now ? encode(ready, now) : encode(toolUse, step));
+-    if (guard.steps && saved) unchanged(step, saved);
+-    if (!now) known.set(step, bytes);
+-    if (i) pieces.push(COMMA);
+-    pieces.push(bytes);
++/** A message's JSON. A reply with many steps is written a step at a time. */
++const messageText = async (written: Ready, rest: Rest): Promise<string> => {
++  const { tools } = written.value as { tools?: unknown[] };
++  if (!tools || tools.length < 8) return encode(ready, written);
++  const [before, after] = around(written, 'tools');
++  const texts: string[] = [];
++  for (const tool of tools) {
++    texts.push(encode(ready, { value: tool, ordered: written.ordered }));
+     const wait = rest();
+     if (wait) await wait;
+   }
+-  pieces.push(Buffer.from(after));
+-  return pieces;
+-};
+-const settledPieces = async (m: Message, rest: Rest): Promise<Pieces> => {
+-  const known = kept().messages;
+-  const pieces = known.get(m) ?? (await messagePieces(written(m), rest));
+-  known.set(m, pieces);
+-  return pieces;
++  return before + texts.join(',') + after;
+ };
+ 
+ // ---- Saving ----
+@@ -168,19 +110,19 @@ export interface Frozen {
+   /** The fields of a main file with parts, which has them in the order of their names. */
+   readonly sortedHead: Ready;
+   readonly messages: readonly Message[];
+-  readonly changing: ReadonlyMap<Message, Written>;
++  readonly changing: ReadonlyMap<Message, Ready>;
+ }
+ export const freezeRecord = (c: Conversation): Frozen => {
+   settle(c.messages);
+-  const changing = new Map<Message, Written>();
+-  for (const m of c.messages) if (!settled(m)) changing.set(m, written(m));
++  const changing = new Map<Message, Ready>();
++  for (const m of c.messages) if (!settled(m)) changing.set(m, made(messageCodec, m));
+   const head = { ...c, messages: [] };
+   return { id: c.id, head: made(conversationCodec, head), sortedHead: made(conversationCodec, head, true), messages: [...c.messages], changing };
+ };
+ 
+ /** A save about to happen: its main file, and what is known once that file is on the disk. */
+ export interface Prepared {
+-  readonly main: readonly Uint8Array[];
++  readonly main: Uint8Array;
+   /** The main file is on the disk: the parts it names are the ones known now. */
+   done(): void;
+   /** The save did not happen: what it wrote goes, so tries that fail never pile up. */
+@@ -192,7 +134,7 @@ class PartWriter {
+   readonly written: { file: string; messages: Message[] }[] = [];
+   readonly #disk: Disk;
+   readonly #folder: string;
+-  #waiting: { message: Message; text: Pieces; bytes: number }[] = [];
++  #waiting: { message: Message; text: string; bytes: number }[] = [];
+   #size = 0;
+   /** Whether part of the messages after the last part kept already went to a part: then all of them do but the newest. */
+   #sealing = false;
+@@ -202,8 +144,8 @@ class PartWriter {
+     this.#folder = folder;
+   }
+ 
+-  async add(message: Message, text: Pieces, mayGo: boolean): Promise<void> {
+-    const bytes = lengthOf(text);
++  async add(message: Message, text: string, mayGo: boolean): Promise<void> {
++    const bytes = Buffer.byteLength(text);
+     this.#size += bytes + (this.#waiting.length ? 1 : 0);
+     this.#waiting.push({ message, text, bytes });
+     if (mayGo && this.#size >= PART) await this.#seal(this.#waiting.length);
+@@ -217,23 +159,23 @@ class PartWriter {
+   }
+ 
+   /** The messages that stay in the main file, as the inside of a list. */
+-  async finish(): Promise<Pieces> {
++  async finish(): Promise<Buffer> {
+     if (this.#waiting.length > KEPT && (this.#sealing || this.#size > SPLIT)) await this.#seal(this.#waiting.length - KEPT);
+-    return listed(this.#waiting.map((w) => w.text));
++    return Buffer.from(this.#waiting.map((w) => w.text).join(','));
+   }
+ 
+   async #seal(count: number): Promise<void> {
+     const going = this.#waiting.splice(0, count);
+     this.#size = this.#waiting.reduce((sum, w) => sum + w.bytes + 1, -1) + (this.#waiting.length ? 0 : 1);
+     this.#sealing = true;
+-    const bytes = [OPEN, ...listed(going.map((w) => w.text)), CLOSE];
++    const bytes = Buffer.from(`[${going.map((w) => w.text).join(',')}]`);
+     const file = `${randomUUID().replaceAll('-', '')}.json`;
+     await mkdir(this.#folder, { recursive: true }).catch((e: unknown) => {
+       throw writeFault(e);
+     });
+     this.written.push({ file, messages: going.map((w) => w.message) });
+     await replaceFile(this.#disk, join(this.#folder, file), bytes);
+-    this.parts.push({ file, count: going.length, bytes: lengthOf(bytes) });
++    this.parts.push({ file, count: going.length, bytes: bytes.length });
+   }
+ }
+ 
+@@ -269,8 +211,7 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
+         continue;
+       }
+       const m = frozen.messages[at]!;
+-      const changing = frozen.changing.get(m);
+-      await writer.add(m, await (changing ? messagePieces(changing, rest) : settledPieces(m, rest)), at < last);
++      await writer.add(m, await messageText(frozen.changing.get(m) ?? made(messageCodec, m), rest), at < last);
+       at++;
+       const wait = rest();
+       if (wait) await wait;
+@@ -291,15 +232,15 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
+   }
+ };
+ 
+-const mainText = (frozen: Frozen, parts: RecordPart[], newest: Pieces): Pieces => {
++const mainText = (frozen: Frozen, parts: RecordPart[], newest: Buffer): Uint8Array => {
+   if (!parts.length) {
+     const [before, after] = around(frozen.head, 'messages');
+-    return [Buffer.from(before), ...newest, Buffer.from(after)];
++    return Buffer.concat([Buffer.from(before), newest, Buffer.from(after)]);
+   }
+   const { messages: _, ...fields } = frozen.sortedHead.value as Json;
+   const head = encodeSorted(ready, { value: fields, ordered: false });
+-  const before = `${MARK}${encode(recordEarlier, { newest: lengthOf(newest), parts })},${head.slice(1, -1)},${NEWEST}`;
+-  return [Buffer.from(before), ...newest, Buffer.from(']}')];
++  const before = `${MARK}${encode(recordEarlier, { newest: newest.length, parts })},${head.slice(1, -1)},${NEWEST}`;
++  return Buffer.concat([Buffer.from(before), newest, Buffer.from(']}')]);
+ };
+ 
+ /**
+diff --git a/src/store/search.ts b/src/store/search.ts
+index a2bb9d2c7..34e4cd496 100644
+--- a/src/store/search.ts
++++ b/src/store/search.ts
+@@ -44,17 +44,9 @@ interface Document extends Words {
+   revision: number;
+ }
+ 
+-/**
+- * How long a conversation goes without a save before its words are read. One at work is saved ten times a second, and each
+- * reading takes the whole file in a thread of its own; until then a search looks in the file, as it does for any without words.
+- */
+-const QUIET = 5_000;
+-
+-export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Search => {
++export const searchOf = (directory: string, jobs: StoreJobs): Search => {
+   const documents = new Map<string, Document>();
+-  /** The ones whose words are to be read, and when each was last saved. */
+-  const pending = new Map<string, number>();
+-  let waking: NodeJS.Timeout | undefined;
++  const pending = new Set<string>();
+   /** What was saved or removed while the first reading runs: it knows better than the older record that was read. */
+   let touched: Set<string> | undefined = new Set();
+   let failed = false;
+@@ -90,10 +82,8 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
+     }
+     touched = undefined;
+   };
+-  const catchUp = async (now: boolean): Promise<void> => {
+-    while (!stopped) {
+-      const id = [...pending].find(([, at]) => now || performance.now() - at >= quiet)?.[0];
+-      if (id === undefined) break;
++  const catchUp = async (): Promise<void> => {
++    for (let [id] = pending; id !== undefined && !stopped; [id] = pending) {
+       pending.delete(id);
+       const at = documents.get(id)?.revision;
+       // One that could not be read stays without words, and is looked for in its file.
+@@ -101,20 +91,9 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
+       if (words && at !== undefined && documents.get(id)?.revision === at) insert(id, words, at);
+     }
+   };
+-  const work = (now = false): void => {
++  const work = (): void => {
+     if (touched || failed) return;
+-    working ??= catchUp(now).finally(() => {
+-      working = undefined;
+-      later();
+-    });
+-  };
+-  const later = (): void => {
+-    if (stopped || waking || !pending.size) return;
+-    waking = setTimeout(() => {
+-      waking = undefined;
+-      work();
+-    }, quiet);
+-    waking.unref();
++    working ??= catchUp().finally(() => (working = undefined));
+   };
+ 
+   const removed = (id: string): void => {
+@@ -151,22 +130,18 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
+       work();
+     },
+     async settled() {
+-      do {
+-        await working;
+-        if (pending.size && !stopped) work(true);
+-      } while (working);
++      while (working) await working;
+     },
+     stop() {
+       stopped = true;
+-      clearTimeout(waking);
+     },
+     saved({ id, area, projectId, updatedAt }, temporary) {
+       if (temporary) return removed(id);
+       if (!plainId(id)) return;
+       touched?.add(id);
+       insert(id, { area, ...(projectId === undefined ? {} : { projectId }), updated: updatedAt, words: '', complete: false }, ++revision);
+-      pending.set(id, performance.now());
+-      later();
++      pending.add(id);
++      work();
+     },
+     removed,
+     query: (text, area, signal) => query(text, { area }, HIT_LIMIT, signal),
