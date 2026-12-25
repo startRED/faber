@@ -41,9 +41,11 @@ import { ownCli } from './pick_up.ts';
 import type { RewindPort } from './rewind.ts';
 import type { PlansMore } from './plans.ts';
 import type { SiblingsPlus } from './siblings.ts';
+import type { WaitsPlus } from './waits.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
+import { cacheHealth } from './cache_health.ts';
 import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
@@ -231,7 +233,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
     const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
-    return inTheirLanguage(whole, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
+    const told = (s.waits as Partial<WaitsPlus>).withLost?.(c.id, whole) ?? whole;
+    return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
   const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));
   /** An update of Faber or of a tool is being put in: the restart would cut what starts now. */
@@ -669,6 +672,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const look = lookOf(m);
     if (look) m.look = look;
   };
+  const cacheUse = cacheHealth(s);
   /** What a turn cost goes to the account that paid, whether or not a reply shows it. */
   const counted = (conversation: string, vendor: Vendor, model: string, startedAt: number, event: DoneEvent): number | undefined => {
     const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, incomplete, costTotalUsd: native } = event;
@@ -694,8 +698,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     watch.over(conversation, turn.reply);
     const vendor = reply.vendor ?? live?.vendor ?? 'claude';
     const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, incomplete } = event;
+    const model = live?.model ?? reply.model ?? '';
+    cacheUse(conversation, vendor, model, live, event);
     const now = s.clock.now();
-    const cost = counted(conversation, vendor, live?.model ?? reply.model ?? '', reply.at, event);
+    const cost = counted(conversation, vendor, model, reply.at, event);
     change(turn, (m) => {
       m.status = ok ? 'done' : 'stopped';
       if (why !== undefined) m.error = why;
