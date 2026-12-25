@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -226,11 +226,27 @@ test('a note with nothing to say still gives the program back, and does not stop
     await killed(4, cut);
     writeFileSync(path.join(cut.root, '.faber-swap.json'), text);
     await putBackCut(cut.root);
-    const { 'tool.exe': tool, ...rest } = cut.now();
-    assert.equal(tool, 'old');
-    assert.deepEqual(Object.keys(rest).filter((name) => /new$|json$/.test(name)), []);
+    // The helper was swapped already; that nothing was where the library is, only the note knew.
+    assert.deepEqual(cut.now(), { ...OLD, 'added.dll': NEW });
     await place(cut.files, { root: cut.root, replace: true });
     assert.deepEqual(cut.now(), WHOLE);
+  }
+});
+
+test('with no note to read, the program put aside last comes back, whatever its name', { skip: !windows }, async () => {
+  for (const ids of [['000000000000', 'ffffffffffff'], ['ffffffffffff', '000000000000']]) {
+    const { root, now } = installed({ 'helper.exe': 'whole' });
+    for (const [i, id] of ids.entries()) {
+      for (const name of ['helper.exe', 'tool.exe']) {
+        writeFileSync(path.join(root, name + i), `${name} ${i}`);
+        renameSync(path.join(root, name + i), path.join(root, `${name}.${id}.faber-old`));
+      }
+      await pause(50);
+    }
+    writeFileSync(path.join(root, '.faber-swap.json'), '');
+    await putBackCut(root);
+    const left = ['helper.exe', 'tool.exe'].map((name) => [`${name}.${ids[0]}.faber-old`, `${name} 0`]);
+    assert.deepEqual(now(), { 'helper.exe': 'helper.exe 1', 'tool.exe': 'tool.exe 1', ...Object.fromEntries(left) });
   }
 });
 

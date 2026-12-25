@@ -113,15 +113,32 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   await forget(root, waits);
 }
 
-/** Undoes a swap whose note says nothing: every program put aside goes back to its place where that is empty. */
+/** Undoes a swap whose note says nothing. An empty place tells that one was cut: the newest program put aside from an empty place
+ * is of that swap, and all it put aside goes back, so no old program is left with new helpers. Any other empty place takes the
+ * newest of its own. What the swap added where nothing was is not known, and stays. */
 async function undoDamaged(root: string, waits?: number): Promise<void> {
+  const olds: { from: string; to: string; id: string; at: number; empty: boolean; folder: boolean }[] = [];
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-    const [, name, kind] = /^(.+)\.[0-9a-f]{12}\.faber-(new|old)$/.exec(entry.name) ?? [];
-    if (name === undefined) continue;
+    const [, name, id, kind] = /^(.+)\.([0-9a-f]{12})\.faber-(new|old)$/.exec(entry.name) ?? [];
+    if (name === undefined || id === undefined) continue;
     const [from, to] = [join(entry.parentPath, entry.name), join(entry.parentPath, name)];
     if (kind === 'new') await drop(from);
-    else if (!(await there(to))) await move(from, to, waits);
+    else {
+      const own = await lstat(to).catch(() => null);
+      // A rename changes `ctime` and nothing else: it is when the file was put aside.
+      olds.push({ from, to, id, at: (await lstat(from)).ctimeMs, empty: own === null, folder: own?.isDirectory() ?? false });
+    }
   }
+  olds.sort((a, b) => b.at - a.at);
+  const cut = olds.find(({ empty }) => empty)?.id;
+  // The empty places last: while one is, the next look still sees the cut.
+  for (const { from, to, id, empty, folder } of olds) {
+    if (id !== cut || empty || folder) continue;
+    await move(to, freshOf(to, id), waits);
+    await move(from, to, waits);
+    await drop(freshOf(to, id));
+  }
+  for (const { from, to, empty } of olds) if (empty && !(await there(to))) await move(from, to, waits);
   await forget(root, waits);
 }
 /** Puts right what a cut install left, if there was one. */
