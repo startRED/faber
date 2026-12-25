@@ -52,7 +52,10 @@ pub fn read_user_path(key: &str) -> io::Result<Option<UserPath>> {
         return Ok(None);
     }
     done(opened)?;
-    let key = Key(handle);
+    value_of(&Key(handle))
+}
+
+fn value_of(key: &Key) -> io::Result<Option<UserPath>> {
     let mut bytes = vec![0u8; 4096];
     let kind = loop {
         let (mut kind, mut size) = (0, bytes.len() as u32);
@@ -77,8 +80,10 @@ pub fn read_user_path(key: &str) -> io::Result<Option<UserPath>> {
     Ok(Some(UserPath { text: text.trim_end_matches('\0').to_string(), expand: kind == REG_EXPAND_SZ }))
 }
 
-/// Writes the value `Path` of `key`, which is made when it is not there.
-pub fn write_user_path(key: &str, value: &UserPath) -> io::Result<()> {
+/// Writes the value `Path` of `key`, which is made when it is not there, only while it is still `seen` (None: no value). False
+/// when another program changed it: nothing is written then. The registry has no compare-and-write, so the look and the write are
+/// neighbours here, with all the work done before them.
+pub fn change_user_path(key: &str, seen: Option<&UserPath>, value: &UserPath) -> io::Result<bool> {
     let name = wide(key)?;
     let bytes: Vec<u8> = value.text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
     let size = u32::try_from(bytes.len()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -91,7 +96,7 @@ pub fn write_user_path(key: &str, value: &UserPath) -> io::Result<()> {
             0,
             std::ptr::null(),
             REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
             std::ptr::null(),
             &mut handle,
             std::ptr::null_mut(),
@@ -99,6 +104,10 @@ pub fn write_user_path(key: &str, value: &UserPath) -> io::Result<()> {
     })?;
     let key = Key(handle);
     let kind = if value.expand { REG_EXPAND_SZ } else { REG_SZ };
+    if value_of(&key)?.as_ref() != seen {
+        return Ok(false);
+    }
     // SAFETY: the bytes and their count go together and outlive the call.
-    done(unsafe { RegSetValueExW(key.0, w!("Path"), 0, kind, bytes.as_ptr(), size) })
+    done(unsafe { RegSetValueExW(key.0, w!("Path"), 0, kind, bytes.as_ptr(), size) })?;
+    Ok(true)
 }

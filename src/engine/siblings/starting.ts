@@ -17,7 +17,7 @@ import type { ApprovalsPlus } from '../approvals.ts';
 import { narrowDelegatedSkills } from '../kits.ts';
 import { batchHolds, batchOf, type Ground, groundOf } from '../plans/batch.ts';
 import { editWorkerStep, freeDeadWorkers, liveState, tellPlan, waitsForCommand } from '../plans/members.ts';
-import { childKind, projectLimits } from '../project_guard.ts';
+import { childKind, comingIn, projectLimits } from '../project_guard.ts';
 import { available } from '../turns/pick.ts';
 import { allowed, onlyHelpers, withMoney } from './rules.ts';
 
@@ -44,6 +44,7 @@ const AUTO: Choice = { vendor: 'auto' };
 export const starting = (s: Services) => {
   /** Conversations whose first turn is being made: whoever asked for them hears how that goes, not a report. */
   const launching = new Set<string>();
+  const coming = comingIn(s);
   const limits = projectLimits(s);
   const defaultModel = (vendor: Vendor): string | undefined => available(s, { vendor, model: null, effort: 'medium', reason: '', pace: null }).model ?? undefined;
 
@@ -196,6 +197,7 @@ export const starting = (s: Services) => {
    */
   const launch = async ({ id, project, choice }: ReturnType<typeof make>, { title, brief }: NewConversation): Promise<void> => {
     launching.add(id);
+    coming.add(id);
     const early = underWay(id);
     try {
       const sent = s.turns.send({ conversationId: id, area: 'project', projectId: project, text: prompt(title, brief), images: [], files: [], choice });
@@ -205,6 +207,7 @@ export const starting = (s: Services) => {
     } finally {
       early.cancel();
       launching.delete(id);
+      coming.delete(id);
     }
   };
 

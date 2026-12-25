@@ -46,6 +46,19 @@ test('the header says what the settings need and stops before the words', () => 
   assert.equal(read(sample([['general.type', 'adapter']])).silent, true);
 });
 
+test('a list of empty words, which costs no bytes to announce, is given up early', () => {
+  const asked: number[] = [];
+  const start = Buffer.concat([head(0n, 1n), text('a.strings'), u32(9), u32(8), u64(1_000_000_000n)]);
+  const source: ByteSource = (into, position) => {
+    asked.push(position);
+    into.fill(0);
+    if (position < start.length) start.copy(into, 0, position);
+    return into.length;
+  };
+  assert.throws(() => read(source), /invalid data/);
+  assert.ok((asked.at(-1) ?? 0) < 1024 * 1024, `${asked.at(-1)}`);
+});
+
 test('lists are passed over, and a length of more than 32 bits is no context', () => {
   const list = (of: number, count: bigint, body: Buffer) => Buffer.concat([u32(9), u32(of), u64(count), body]);
   const bytes = Buffer.concat([

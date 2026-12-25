@@ -11,12 +11,11 @@ import type { DownloadAction, DownloadState, LocalDownload } from '../../shared/
 import { Fail } from '../../shared/failure.ts';
 import type { LocalModel, LocalOffer, RemoteFile, SavedDownload } from '../../shared/store.ts';
 import { continueDownload, defaultFetch, digestOf, extractZip, fetchHead, isWriteFailure, type Reach } from '../../store/install.ts';
-import { of as headerOf } from '../../store/local_models/gguf.ts';
 import { type Network, repository, search, type Version, versions } from '../../store/local_models/hub.ts';
 import { engineFiles, installEngine, ownEngine } from '../../store/local_models/pc.ts';
 import { arrived, isEngine, partOf, placeOf, sizeOf } from '../../store/local_models.ts';
-import { modelFiles } from './found.ts';
-import { joined, type LocalList, type PcParts, real, valid } from './list.ts';
+import { joined, type LocalList, type PcParts, valid } from './list.ts';
+import { real } from './look.ts';
 
 const TELL_EVERY_MS = 500;
 /** What stays free on the disk: the system and the person's own work need it. */
@@ -158,7 +157,7 @@ export const localFetches = (s: Services, parts: FetchParts, list: LocalList) =>
         throw new Fail('error.localModel.exists');
       }
       if (!download.engine && !existsSync(part)) {
-        for (const twin of modelFiles(roots).filter((at) => lengthOf(at) === file.size).slice(0, 3)) {
+        for (const twin of await s.workers.run('localTwins', roots, file.size)) {
           if (!(await same(twin, file, stop))) continue;
           await room(part);
           if (await link(real(twin), part).then(() => true, () => false)) break;
@@ -175,7 +174,7 @@ export const localFetches = (s: Services, parts: FetchParts, list: LocalList) =>
     while (!existsSync(place)) {
       await room(part);
       const had = lengthOf(part);
-      const heard = (have: number, growing: boolean): void => say(before + (growing ? have : had), growing ? 'running' : 'checking');
+      const heard = (have: number, growing: boolean): void => say(before + have, growing ? 'running' : 'checking');
       try {
         const sum = await continueDownload(url, part, file.size, { ...parts.reach, signal: stop }, heard);
         if (sum === file.sha256) return;
@@ -204,13 +203,9 @@ export const localFetches = (s: Services, parts: FetchParts, list: LocalList) =>
     // The first part is the one the engine opens.
     const first = places[0]?.place;
     if (first === undefined) throw new Fail(DISK);
-    let header;
-    try {
-      header = headerOf(first);
-    } catch {
-      throw new Fail('error.localModel.file');
-    }
-    return valid((await list.made(first, header)).model);
+    const seen = await list.look(first);
+    if (!seen.header) throw new Fail('error.localModel.file');
+    return valid((await list.made(seen)).model);
   };
 
   /** Brings every file, checks each against its source's own digest, and only then gives them their names. */

@@ -1,5 +1,5 @@
 // Puts the catalog's pin in the place of a copy the store holds, for exactly the copy the person confirmed. The old bytes stay
-// beside a journal: a replacement cut at any step is finished as "not done" by the next change, from those bytes.
+// beside a journal: a replacement cut at any step is finished as "not done" by the next change, from that copy.
 import { mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
@@ -151,18 +151,21 @@ async function checkUnchanged(depot: Depot, plan: ReplacementPlan, now: ToolItem
   const commit = (await savedLedger(depot))[item.id];
   if (commit !== old_commit && commit !== item.commit) throw new Error('The interrupted catalog ledger changed');
 }
-/** Puts the kept copy back in its place. It is moved, not copied: a full disk has no room for a third one. */
-async function bringBack(depot: Depot, { old_digest }: ReplacementPlan, folder: string, dest: string): Promise<void> {
+/** Puts the tool's copy back in its place, moved and not copied: a full disk has no room for a third one. Which copy is
+ * which is read from the disk alone, never from its bytes, which a tool may change by writing in its own folder: the new copy
+ * enters the place only after the old one left it. So with no kept copy what stands there is the original, and with one the
+ * kept copy is the original and whatever stands there is set beside it. */
+async function bringBack(depot: Depot, folder: string, dest: string): Promise<void> {
   const old = join(folder, 'old');
-  const isOld = (path: string): Promise<boolean> => fingerprint(path).then((now) => now === old_digest);
-  // With nothing in its place the kept copy goes back as it is, changed or not: it is the only one, and a tool may write in
-  // its own folder while it is read. The check of its bytes is there to stop the new copy.
+  if (!(await taken(old))) {
+    if (await taken(dest)) return;
+    throw new Error('The original catalog copy is missing');
+  }
   if (await taken(dest)) {
-    if (await isOld(dest).catch(() => false)) return;
-    if (!(await isOld(old))) throw new Error('The retained copy changed');
     await mustBePlain(dest, 'folder');
-    if (await taken(join(folder, 'rejected'))) throw new Error('Interrupted catalog recovery needs attention');
-    await move(dest, join(folder, 'rejected'));
+    let aside = join(folder, 'rejected');
+    for (let next = 2; await taken(aside); next++) aside = join(folder, `rejected-${next}`);
+    await move(dest, aside);
   }
   await depot.fault?.('recovery');
   await mkdir(dirname(dest), { recursive: true });
@@ -178,10 +181,7 @@ async function recoverOne(depot: Depot, storage: string, folder: string): Promis
   // Not in this Faber's catalog: its bytes wait for one that has it.
   if (!now) return;
   await checkUnchanged(depot, plan, now);
-  const dest = await placeOf(depot, plan);
-  if (await taken(join(folder, 'old'))) await bringBack(depot, plan, folder, dest);
-  // Moved back by a recovery that was cut, or never moved away.
-  else if ((await fingerprint(dest)) !== plan.old_digest) throw new Error('The original catalog copy is missing');
+  await bringBack(depot, folder, await placeOf(depot, plan));
   await writeLedger(depot, { ...(await savedLedger(depot)), [plan.item.id]: plan.old_commit });
   await writeJournal(folder, { plan, finished: false, rolled_back: true });
 }

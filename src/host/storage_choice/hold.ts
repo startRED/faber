@@ -18,30 +18,3 @@ export const holdWith = (lock: Lock): Hold => async (file, withinMs, stop) => {
   }
 };
 export const storageHold: Hold = holdWith(lockFile);
-
-/** How often an engine that started without the lock asks for it again. */
-const LATER = 1_000;
-/**
- * For a start that found the lock held: it goes on, and takes the lock once the other lets go, so that no later start moves
- * while this engine lives. The answer lets it go, or stops asking.
- */
-export const holdLater = (hold: Hold, file: string, every = LATER): { close(): void } => {
-  let held: { close(): void } | undefined;
-  let closed = false;
-  let timer: NodeJS.Timeout | undefined;
-  const ask = async (): Promise<void> => {
-    const got = await hold(file, 0).catch(() => undefined);
-    if (got && closed) got.close();
-    else if (got) held = got;
-    else if (!closed) timer = setTimeout(() => void ask(), every).unref();
-  };
-  timer = setTimeout(() => void ask(), every).unref();
-  return {
-    close() {
-      closed = true;
-      clearTimeout(timer);
-      held?.close();
-      held = undefined;
-    },
-  };
-};

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFil
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
-import { budgetTokens, wantsBudget } from '../../../src/projects/verify/budget.ts';
+import { budgetTokens, onBudget, wantsBudget } from '../../../src/projects/verify/budget.ts';
 import { KEEP, KEEP_FOR, ledger, proofKey } from '../../../src/projects/verify/ledger.ts';
 import { createLog, KEPT_LOGS, logKind, noLog, openLog } from '../../../src/projects/verify/log.ts';
 import { Capture, check, confirmTree, programFor, type Runner, type Started } from '../../../src/projects/verify/run.ts';
@@ -279,4 +279,20 @@ test('the build budget is about half the processor, never none, and never where 
   assert.deepEqual(['3', '9999', '0', '-2', 'many', ''].map((set) => budgetTokens(16, set)), [3, 256, 6, 6, 6, 6]);
   assert.ok(wantsBudget({}) && wantsBudget({ CI: 'false' }));
   for (const env of [{ CARGO_MAKEFLAGS: '-j' }, { MAKEFLAGS: '-j4' }, { CI: 'true' }]) assert.ok(!wantsBudget(env), JSON.stringify(env));
+});
+
+test('an agent holds the budget from its start to its end, and what one start sets itself wins', async () => {
+  let held = 0;
+  const hold = () => (held++, { env: { CARGO_MAKEFLAGS: 'shared' }, release: () => void held-- });
+  const ended = Promise.withResolvers<number>();
+  const seen: unknown[] = [];
+  const spawn = onBudget(async ({ env }) => (seen.push(env), { exited: ended.promise }) as never, hold);
+  await spawn({ file: 'x', env: { MINE: '1' } });
+  await spawn({ file: 'x', env: { CARGO_MAKEFLAGS: null } });
+  assert.deepEqual([seen, held], [[{ CARGO_MAKEFLAGS: 'shared', MINE: '1' }, { CARGO_MAKEFLAGS: null }], 2]);
+  ended.resolve(0);
+  await new Promise(setImmediate);
+  assert.equal(held, 0);
+  await assert.rejects(onBudget(() => Promise.reject(new Error('no')), hold)({ file: 'x' }));
+  assert.equal(held, 0);
 });
