@@ -92,7 +92,7 @@ export const known = (snapshot: Snapshot, path: string): Image | null | undefine
   return snapshot.files.get(path) ?? (snapshot.complete || snapshot.absent.has(path) ? null : undefined);
 };
 /** The path itself or a folder above it. */
-const excludes = (excluded: ReadonlySet<string>, path: string): boolean => {
+export const excludes = (excluded: ReadonlySet<string>, path: string): boolean => {
   if (excluded.size === 0) return false;
   for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) if (excluded.has(path.slice(0, end))) return true;
   return false;

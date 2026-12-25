@@ -36,8 +36,10 @@ export interface Rewinding {
   readonly admission: Set<string>;
   /** A restore was left half done: nothing may start before it is finished. */
   recovering: boolean;
+  /** A journal of this folder cannot be read, so a restore may be half done in it. Everything else goes on. */
+  broken(folder: string | null): boolean;
   history(): Promise<HistoryThread | null>;
-  /** The same, trying again after a failure. Throws `error.rewind.recovery`. */
+  /** The same, trying again after a failure, also what could not be read. Throws `error.rewind.recovery`. */
   reopened(): Promise<HistoryThread>;
   /** Tries the points again that a restore kept from being closed. */
   resume(): void;
@@ -77,6 +79,13 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   let leaving: Promise<void> = Promise.resolve();
   let letGo: (() => void) | undefined;
   const state = { recovering: pendingRecovery(s.dataDir) };
+  let brokenRoots: readonly string[] = [];
+  const broken = (folder: string | null): boolean => folder !== null && brokenRoots.some((root) => overlap(root, folder));
+  /** One that is not loaded may work there: nobody can tell yet. */
+  const stuck = (id: string): boolean => state.recovering || (brokenRoots.length > 0 && (!s.conversations.get(id) || broken(writers.about(id))));
+  /** Finishes what a cut left; known from the start on. */
+  let recovery: (() => Promise<void>) | undefined;
+  let recoveringNow = false;
 
   // ---- The thread ----
 
@@ -84,6 +93,15 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     thread = undefined;
     s.log('the history of changes stopped');
     state.recovering ||= pendingRecovery(s.dataDir);
+    // A journal is there, finished or not: only reading it tells, and until then nothing may start.
+    if (state.recovering && !closing) void recoverOnce();
+  };
+  /** By itself, and never again because of a thread that ended meanwhile: after that the person is asked. */
+  const recoverOnce = async (): Promise<void> => {
+    if (!recovery || recoveringNow) return;
+    recoveringNow = true;
+    await recovery().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
+    recoveringNow = false;
   };
   const start = async (): Promise<HistoryThread> => {
     await leaving;
@@ -92,7 +110,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       if (!git) throw new Fail('error.rewind.git');
       return git.executeWindow(...args);
     } } as Services['git']);
-    return open({ data: s.dataDir, at: s.clock.now(), names, lost });
+    const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
+    brokenRoots = await now.call('broken');
+    if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
+    return now;
   };
   /** Null: it cannot be read. It is not tried again by itself. */
   const history = (): Promise<HistoryThread | null> => {
@@ -106,6 +127,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const reopened = async (): Promise<HistoryThread> => {
     const now = await history();
+    if (now && brokenRoots.length > 0) brokenRoots = await now.call('readAgain');
     if (now) return now;
     thread = undefined;
     const again = await history();
@@ -308,11 +330,11 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       writers.observe(id);
       seal(id);
     },
-    blocked: (id) => state.recovering || admitted(id),
+    blocked: (id) => stuck(id) || admitted(id),
     async mayRemove(id) {
       if (admitted(id)) throw new Fail('error.rewind.busy');
       const now = historyThere(s.dataDir) ? await history() : null;
-      if (now ? await now.call('pending', id) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
+      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) || (await now.call('pending', id)) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
     },
     writers(conversation, sid, active, unknown) {
       writers.reported(conversation, sid, active, unknown);
@@ -364,7 +386,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   return {
     port,
     rewinding: {
-      writers, admission, history, reopened,
+      writers, admission, history, reopened, broken,
       get recovering() {
         return state.recovering;
       },
@@ -377,7 +399,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     } satisfies Rewinding,
     /** `recover`: finishes what a cut left. It runs before any turn, queue or watch goes on. */
     async start(recover: () => Promise<void>): Promise<void> {
-      if (state.recovering) return recover().catch((error: unknown) => s.log(`a restore that was cut is not finished: ${wordsOf(error)}`));
+      recovery = recover;
+      if (state.recovering) return recoverOnce();
       // What is too old goes at every start, and nobody waits for it.
       if (historyThere(s.dataDir)) void history();
     },

@@ -77,6 +77,8 @@ interface Held {
   pin?: boolean;
   /** The note that carries them into the running turn, until it is known to be read. */
   recall?: string;
+  /** Both, as they were before the last message took them along. */
+  took?: Pick<Held, 'pin' | 'recall'>;
 }
 export interface Answer {
   readonly ok: boolean;
@@ -433,8 +435,14 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
     handed(id: string, text: string): void {
       const h = held.get(id);
       if (!h || text.startsWith('/')) return;
+      h.took = { ...(h.pin && { pin: true }), ...(h.recall !== undefined && { recall: h.recall }) };
       delete h.pin;
       delete h.recall;
+    },
+    /** That message never left: the words go with the next one. */
+    returned(id: string): void {
+      const h = held.get(id);
+      if (h?.took) Object.assign(h, h.took);
     },
     /** Asks what fills the context, part by part, with no turn. False when no open process can say. */
     parts(id: string): boolean {

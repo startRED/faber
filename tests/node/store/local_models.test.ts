@@ -88,6 +88,20 @@ test("flags and reports the person's own environment names never reach the two p
   assert.ok(!('TEMP' in agent));
 });
 
+test("the person's accounts, profiles and models reach neither program", () => {
+  const model = modelOf('m.gguf', 'one');
+  const theirs = ['ANTHROPIC_PROFILE', 'ANTHROPIC_CONFIG_DIR', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_MODEL', 'anthropic_workspace_id'];
+  const agent = agentEnvironment(model, 4000, 'secret', undefined, [...theirs, 'anthropic_auth_token', 'ANTHROPIC_BASE_URL']);
+  for (const name of [...theirs, 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']) assert.equal(agent[name], null, name);
+  assert.equal(agent['ANTHROPIC_BASE_URL'], 'http://127.0.0.1:4000');
+  const names = Object.keys(agent);
+  assert.ok(names.indexOf('anthropic_auth_token') < names.indexOf('ANTHROPIC_AUTH_TOKEN'), 'the last of two spellings of a name counts');
+  for (const name of ['ANTHROPIC_DEFAULT_FABLE_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL']) assert.equal(agent[name], 'one', name);
+  const keys = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'HF_TOKEN'];
+  const server = environment({ program: SERVER, libraries: [] }, 'secret', undefined, [...keys, 'CUDA_VISIBLE_DEVICES']);
+  assert.deepEqual(Object.keys(server).filter((name) => server[name] === null), keys);
+});
+
 test('what an agent of a model on this PC was given is known when it starts a Faber of its own', () => {
   const given = agentEnvironment(modelOf('m.gguf', 'one'), 4000, 'secret', 'intranet');
   const env = { FABER_AGENT_DEPTH: '1', TEMP: 'x', ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null)) } as Record<string, string>;
@@ -170,7 +184,7 @@ test('a value the engine would refuse is named before it starts', () =>
     const args = argumentsOf(good({ ...model, extra: '--moe-cache 4 --chat-template-file "C:/my files/t.jinja" --prefix ""' }), 4000);
     assert.deepEqual(args.slice(-6), ['--moe-cache', '4', '--chat-template-file', 'C:/my files/t.jinja', '--prefix', '']);
     // Its address, its key and its files stay Faber's, however they are written.
-    for (const extra of ['--host 0.0.0.0', '--threads 4 --host=0.0.0.0', '"--port" 80', '--api_key x', '-m other.gguf', '--mcp-servers-config x.json', '--tools all'])
+    for (const extra of ['--host 0.0.0.0', '--threads 4 --host=0.0.0.0', '"--port" 80', '--api_key x', '-m other.gguf', '--mcp-servers-config x.json', '--tools all', '--rpc 10.0.0.2:50052', '-hf a/b', '--hf-repo=a/b', '--model_url https://x/m.gguf', '-dr a/b', '--models-dir C:/', '--log-file C:/all.txt'])
       assert.equal(errorOf({ extra }), 'error.localModel.extra', extra);
     assert.equal(errorOf({ file: path.join(home, 'gone.gguf') }), 'error.localModel.file');
   }));

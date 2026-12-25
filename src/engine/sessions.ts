@@ -23,7 +23,7 @@ import { compaction, type CompactHooks, type WithContext, type WithHooks } from 
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
-import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
+import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
@@ -64,6 +64,10 @@ interface Held extends LiveSession {
   unsaved?: string;
   /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
   untold: boolean;
+  /** Puts back what the message on its way took along: it never left the driver. */
+  giveBack?: () => void;
+  /** That happened, and no message went out since: the end of its turn shows nothing of the session. */
+  unsent?: boolean;
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
   used: number;
@@ -313,7 +317,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     if (forkLost(conversation, held, event)) return;
-    saveSession(conversation, held, event);
+    if (event.type === 'unsent') {
+      held.giveBack?.();
+      held.unsent = true;
+      return s.turns.heard(conversation, sid, event);
+    }
+    if (event.type !== 'done' || !held.unsent) saveSession(conversation, held, event);
     if (held.kit.unread && READ_IT.has(event.type)) {
       held.kit.unread = false;
       s.conversations.edit(conversation, 'sessions', (c) => saveDigests(c, held.kit));
@@ -546,9 +555,17 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     first(conversation, text, images) {
       const held = open.get(conversation);
       if (!held) return { ahead: '', body: text, images };
+      const { files, untold } = held;
+      const kit = beforeFirst(held.kit);
+      held.giveBack = () => {
+        kit();
+        held.untold = untold;
+        if (files) held.files = files;
+        delete held.giveBack;
+      };
+      delete held.unsent;
       held.untold = false;
       held.prepared = false;
-      const { files } = held;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };

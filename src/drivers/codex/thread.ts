@@ -161,6 +161,11 @@ export const shut = ({ end }: Thread): boolean => end.blocked || end.closing;
 const NOTHING_USED = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 };
 /** The end of a reply that never reached a turn. */
 export const nothingDone = (reason: string): EngineEvent => ({ type: 'done', ok: false, reason, costTotalUsd: 0, ...NOTHING_USED, incomplete: false });
+/** This conversation cannot go on. A message still waiting here never reached Codex. */
+export const failed = ({ turn, sink }: Thread, message: string): void => {
+  if (turn.queued.length > 0) sink({ type: 'unsent' });
+  sink({ type: 'error', message, fatal: true });
+};
 export const compactFinished = (outcome: CompactOutcome): EngineEvent => ({ type: 'compactFinished', outcome });
 
 /** A turn that began by itself while a compaction was asked for turned out to be an ordinary one. */

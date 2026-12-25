@@ -3,7 +3,7 @@
 import http from 'node:http';
 
 /** The longest answer that is read. */
-const LIMIT = 32 * 1024 * 1024;
+const LIMIT = 4 * 1024 * 1024;
 
 export interface Asked {
   readonly port: number;
