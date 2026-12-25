@@ -9,7 +9,7 @@ import type { AllHandlers } from '../../../../src/contract/handlers.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { VendorUsage } from '../../../../src/shared/model.ts';
 import look from './look.json' with { type: 'json' };
-import { quietHelpers, quietPlans, quietReads, quietWaits } from './quiet.ts';
+import { quietChanges, quietHelpers, quietPlans, quietReads, quietWaits } from './quiet.ts';
 
 const vendorsOf = (s: Services) => VENDOR_ORDER.filter((vendor) => vendor !== 'local' && s.launcher.cli(vendor) !== undefined);
 const usageOf = (s: Services): VendorUsage[] =>
@@ -65,7 +65,7 @@ export const standIns: Replaced = {
   helpers: () => ({ port: { ...quietHelpers } }),
   plans: (s) => ({ port: { ...quietPlans, spend: (id, usd) => void s.conversations.edit(id, 'plans', (c) => void (c.spentUsd = (c.spentUsd ?? 0) + (usd ?? 0))) } }),
   checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier: null } }),
-  changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null, mayRemove: async () => {} } as never }),
+  changes: () => ({ port: { ...quietChanges } as never }),
 };
 
 /** The commands of modules that nothing calls, which `replaced` cannot reach. */

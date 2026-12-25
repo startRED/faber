@@ -18,7 +18,7 @@ import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { JOBS } from '../../../../src/worker/jobs.ts';
 import { openStore, type Store } from '../../../../src/store/store.ts';
 import { temporaryFolder } from '../../temp.ts';
-import { quietSessions } from './quiet.ts';
+import { quietChanges, quietSessions } from './quiet.ts';
 
 export interface ProjectsBench {
   readonly base: string;
@@ -85,7 +85,7 @@ export async function projectsBench({ seed, more = {}, leaves = [], around = {},
       }),
       sessions: fixed({ ...quietSessions, retire: (id: string, now: boolean) => void asked.push(`retire ${id} ${now}`), live: () => undefined }),
       helpers: fixed({ running: () => [], stop: (id: string) => void asked.push(`helpers ${id}`), leave: () => {}, asking: () => false, workers: () => 0 }),
-      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
+      changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }),
       ...more,
     },
     leaves,

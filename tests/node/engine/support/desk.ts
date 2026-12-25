@@ -3,16 +3,14 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Delivery, type EngineEvent, type Permissions, sessionFrom, type SessionCommand } from '../../../../src/contract/driver.ts';
-import type { ApprovalsPlus } from '../../../../src/engine/approvals.ts';
 import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
-import type { LocalPlus } from '../../../../src/engine/local.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { backgroundWork } from '../../../../src/engine/waits/background.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
-import type { BackgroundWork, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { BackgroundWork, LiveSession, Local, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -204,7 +202,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     copies: () => ({ port: { ...quietCopies } }),
     goals: () => ({ port: { ...quietGoals, outOfMoney: () => around.capped, goalRunning: () => around.checkingGoal } }),
     // No local model at work; `install_gate` asks.
-    local: () => ({ port: { working: () => false, environment: () => [] } as unknown as LocalPlus }),
+    local: () => ({ port: { working: () => false, environment: () => [], status: () => undefined } as unknown as Local }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
@@ -269,7 +267,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const lastOf = (id: string): Readonly<Message> => s.conversations.get(id)?.messages.at(-1) as Message;
   return {
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
-    approvals: s.approvals as ApprovalsPlus,
+    approvals: s.approvals,
     waits: s.waits as WaitsPlus,
     /** What the live sessions leave running, as `sessions` hears it. */
     background,

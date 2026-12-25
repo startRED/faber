@@ -9,7 +9,6 @@ import { ARCHIVED, asked, askPrompt } from '../../drivers/sibling.ts';
 import { isBlank } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation } from '../../shared/model.ts';
-import type { ApprovalsPlus } from '../approvals.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { liveState } from '../plans/members.ts';
 import { childKind, comingIn, projectLimits } from '../project_guard.ts';
@@ -89,7 +88,7 @@ export const messaging = (s: Services, report: (id: string) => void) => {
     if (isBlank(text)) refuse('the message was empty');
     const project = target.projectId;
     if (!approved && proposesFirst(project)) {
-      return refuse((s.approvals as ApprovalsPlus).proposals.propose(by, { title: target.title, brief: text, start: () => resume(by, id, text, true) }));
+      return refuse(s.approvals.proposals.propose(by, { title: target.title, brief: text, start: () => resume(by, id, text, true) }));
     }
     const full = project === undefined ? null : limits.admit(project, childKind(approved));
     if (full) refuse(message(full));

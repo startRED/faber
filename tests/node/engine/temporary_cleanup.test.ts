@@ -19,7 +19,7 @@ import type { Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
-import { quietSessions } from './support/quiet.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('temporary-cleanup');
 let worlds = 0;
@@ -35,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${(worlds += 1)}`),
       tell: (event) => void told.push(event),
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
   );
   let open = true;
   const stop = async (): Promise<void> => {

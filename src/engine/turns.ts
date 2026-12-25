@@ -39,8 +39,6 @@ import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
-import type { ApprovalsPlus } from './approvals.ts';
-import type { RewindPort } from './rewind.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
@@ -63,16 +61,9 @@ import { turnScreen } from './turns/screen.ts';
 import { viewTools } from './turns/views.ts';
 import { movesReply, TOOL_OUTPUT_CHARS } from '../contract/driver.ts';
 import { takeChars } from '../lib/text.ts';
-import { childPages, type WithChildPages } from './turns/child_pages.ts';
-import { type LongInputs, longInputs } from './turns/inputs.ts';
+import { childPages } from './turns/child_pages.ts';
+import { longInputs } from './turns/inputs.ts';
 import { writtenFiles } from './turns/visuals.ts';
-import type { WithTemporary } from './conversations.ts';
-import type { WithMoves } from './move_chat.ts';
-
-// contract-request: `Turns.shrink`: a conversation the person opened goes over its old steps.
-export interface WithInputs {
-  readonly shrink: LongInputs['shrink'];
-}
 
 interface Turn extends Stream {
   readonly conversation: string;
@@ -285,8 +276,6 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     throw new Fail(why);
   };
-  // contract-request: the calls of `RewindPort` belong in the port.
-  const history = (): Partial<RewindPort> => s.changes as Partial<RewindPort>;
   /** Whoever waits only to hear that the message of a conversation was taken. */
   const accepted = new Map<string, () => void>();
   const dispatch = async (work: Dispatch): Promise<void> => {
@@ -433,7 +422,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const auto = asked.choice.vendor === 'auto';
     const before = { choice: c.choice, updatedAt: c.updatedAt, stopped: c.stopped, waitingOn: c.waitingOn, title: c.title, count: c.messages.length };
     // The files were saved for it already when it was to join a turn that ended first.
-    const point = history().steered?.(asked.id);
+    const point = s.changes.steered(asked.id);
     const question: Message = {
       ...newMessage(asked.id, 'user', asked.text, at),
       ...(asked.images?.length ? { images: asked.images } : {}),
@@ -484,7 +473,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       throw e;
     }
     if (title !== undefined && before.count === 0) names.watch(id, title);
-    history().forgetSteer?.(asked.id);
+    s.changes.forgetSteer(asked.id);
     s.news.say('listed', { conversation: id });
     // A start that was only getting ready lets go of the place.
     s.news.say('work', { conversation: id });
@@ -1065,7 +1054,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (inProject(turn)) atBoundary(turn, event);
     switch (event.type) {
       case 'turnStarted':
-        return soft('approvals.accepted', () => (s.approvals as Partial<ApprovalsPlus>).accepted?.(conversation), undefined);
+        return soft('approvals.accepted', () => s.approvals.accepted(conversation), undefined);
       case 'started':
         change(turn, (m) => named(m, turn.work?.pick, event.model));
         return show(turn, true);
@@ -1093,7 +1082,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         const c = s.conversations.get(conversation);
         // A temporary chat has nothing to go back to: its CLI keeps no session.
         const session = c?.temporary ? undefined : c?.sessions[live?.vendor ?? 'claude'];
-        history().cursor?.(refOf(turn), cursor, session);
+        s.changes.cursor(refOf(turn), cursor, session);
         const point = session === undefined ? undefined : { session, cursor };
         if (point && validPoint(point, live?.vendor ?? 'claude')) change(turn, (m) => void (m.nativePoint = point));
         return;
@@ -1250,13 +1239,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const { conversation } = turn;
     if (!s.conversations.get(conversation)?.queued?.some((q) => q.id === item.id && !q.sending)) return;
     inQueue(conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
-    const saving = history().steer?.(conversation, item.id);
-    if (!saving) return hand(turn, live, item);
-    saving.then(
+    s.changes.steer(conversation, item.id).then(
       () => {
         // The turn may have ended while its files were saved: the line is in the queue again then, or went out by itself.
         const queued = s.conversations.get(conversation)?.queued?.find((q) => q.id === item.id);
-        if (!queued) return history().forgetSteer?.(item.id);
+        if (!queued) return s.changes.forgetSteer(item.id);
         if (open.get(conversation) !== turn || !queued.sending) return;
         if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !hasTakenBack(live) && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
         else notTaken(conversation, item.id);
@@ -1292,8 +1279,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const held = turn.held !== undefined;
     delete turn.held;
     if (inProject(turn)) flush(turn, true);
-    const point = history().steered?.(item.id);
-    history().forgetSteer?.(item.id);
+    const point = s.changes.steered(item.id);
+    s.changes.forgetSteer(item.id);
     const before = turn.reply;
     const last = replyOf(turn);
     if (last?.status === 'streaming') change(turn, (m) => void (m.status = 'done'));
@@ -1389,7 +1376,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The turn did not take it: it stays in the queue, and goes out as the next one. */
   const steerFailed = (conversation: string, tag: string): void => {
-    history().forgetSteer?.(tag);
+    s.changes.forgetSteer(tag);
     inQueue(conversation, (queued) => queued.map(({ sending, ...q }) => (q.id === tag || !sending ? q : { ...q, sending })));
     const turn = open.get(conversation);
     if (turn?.steering.includes(tag)) turn.steering.splice(turn.steering.indexOf(tag), 1);
@@ -1625,7 +1612,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
 
   /** What the person sends closes a temporary chat left open elsewhere. An agent never closes one the person has open. */
-  const others = (id: string): Promise<void> => (s.conversations as Partial<WithTemporary>).closeOtherTemporary?.(id) ?? Promise.resolve();
+  const others = (id: string): Promise<void> => s.conversations.closeOtherTemporary(id);
   /** A first message that was not saved leaves no conversation behind: the words are back with the person, who may try again. */
   const unbegun = async (id: string): Promise<void> => {
     if (s.conversations.get(id)?.messages.length !== 0) return;
@@ -1691,9 +1678,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     return id;
   };
-  // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
-  // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithChildPages & WithInputs & WithMoves = {
+  const port: Turns = {
     shrink: inputs.shrink,
     moving(id) {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -1715,7 +1700,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     },
     send: (req) => send(req),
     sendQueued,
-    // contract-request: `later`: it waits in the queue, on the screen, until `drain`: nothing starts for it now.
+    // `later`: it waits in the queue, on the screen, until `drain`: nothing starts for it now.
     async sendByItself(conversation: string, text: string, wake: Wake, id = s.newId(), later = false) {
       // At once when it is in memory: whoever hears that the last turn ended must already see this one.
       const c = s.conversations.get(conversation) ?? (await s.conversations.open(conversation));

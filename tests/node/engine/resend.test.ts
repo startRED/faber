@@ -13,7 +13,7 @@ import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { libraryWorld } from './library/world.ts';
 import { keyOf, openDesk } from './support/desk.ts';
-import { quietSessions } from './support/quiet.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const said = (id: string, role: Message['role'], more: Partial<Message> = {}): Message => ({ id, role, text: id, at: 1, ...more });
 const image = { mediaType: 'image/png', base64: 'cGljdHVyZQ==' };
@@ -27,7 +27,7 @@ const world = async () => {
   Object.assign(s, {
     turns: { busy: () => now.busy, running: () => ({ items: now.running }), current: () => (now.current ? {} : undefined), moving: () => () => {}, send: async (request: SendRequest) => (sent.push(request), request.conversationId) },
     sessions: { ...quietSessions, retire: () => {} },
-    changes: { blocked: () => false, writing: () => now.writing },
+    changes: { ...quietChanges, blocked: () => false, writing: () => now.writing },
     copies: { folder: () => null, branched: async (_source: string, _of: unknown, create: (copy: null) => Promise<void>) => create(null) },
   } as unknown as Partial<Services>);
   return { w, s, sent, now };

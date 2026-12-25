@@ -13,7 +13,6 @@ import { canStart } from '../../drivers/progress.ts';
 import { type Ai, askedOf, failed, MAX_OPEN, MAX_RUNNING, prompt, type Work } from '../../drivers/sibling.ts';
 import { isBlank } from '../../lib/text.ts';
 import type { Choice, Effort, Vendor } from '../../shared/model.ts';
-import type { ApprovalsPlus } from '../approvals.ts';
 import { narrowDelegatedSkills } from '../kits.ts';
 import { batchHolds, batchOf, type Ground, groundOf } from '../plans/batch.ts';
 import { editWorkerStep, freeDeadWorkers, liveState, tellPlan, waitsForCommand } from '../plans/members.ts';
@@ -256,7 +255,7 @@ export const starting = (s: Services) => {
       const first = c.projectId !== undefined && s.projects.get(c.projectId)?.limits?.proposeBeforeStart === true;
       if (!first || c.startedBy !== undefined) return start(by, wanted, false);
       const { title, brief } = wanted;
-      return refuse((s.approvals as ApprovalsPlus).proposals.propose(by, { title, brief, start: async () => `Started the approved conversation: ${await start(by, wanted, true)}.` }));
+      return refuse(s.approvals.proposals.propose(by, { title, brief, start: async () => `Started the approved conversation: ${await start(by, wanted, true)}.` }));
     },
   };
 };

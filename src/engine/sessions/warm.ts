@@ -96,8 +96,8 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     if (where === 'project') {
       if (project === undefined) return;
       await s.projects.folder(project);
-      // The history of changes opens now, not after the message is sent. contract-request: `Changes.ready`.
-      (s.changes as Partial<{ ready(): void }>).ready?.();
+      // The history of changes opens now, not after the message is sent.
+      s.changes.ready();
     }
     if (closing || held()) return;
     if (auto && !c?.messages.length) return readyRouter();

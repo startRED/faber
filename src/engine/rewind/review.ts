@@ -1,11 +1,10 @@
 // What one answer changed, for its card and the Changes tab: read from the point of the message that asked for it.
-import type { Services } from '../../contract/ports.ts';
+import type { Changes, Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
-import type { AnswerReads } from '../commits.ts';
 import type { HistoryThread } from './history.ts';
 import { historyThere } from './places.ts';
 
-export const answerReads = (s: Services, history: () => Promise<HistoryThread | null>): Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> => {
+export const answerReads = (s: Services, history: () => Promise<HistoryThread | null>): Pick<Changes, 'answerChanges' | 'answerChangePatch'> => {
   const pointOf = async (conversation: string, message: string): Promise<{ readonly now: HistoryThread; readonly point: string }> => {
     const asked = (await s.conversations.open(conversation)).messages.find((m) => m.id === message && m.role === 'user');
     if (!asked) throw new Fail('error.rewind.message');

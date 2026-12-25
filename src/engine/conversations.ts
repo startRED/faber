@@ -13,11 +13,9 @@ import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { installHold } from './install_gate.ts';
-import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
-import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
-import type { ConversationFiles } from '../contract/store.ts';
+import type { Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { ConversationRow } from '../shared/host.ts';
@@ -27,7 +25,7 @@ import type { Newest } from '../store/records.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { removeOwned } from './conversations/attachments.ts';
-import { LATER, type WithLater } from './conversations/later.ts';
+import { LATER } from './conversations/later.ts';
 import { type Leaving, leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
@@ -60,33 +58,6 @@ const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.co
 const KEPT_WHY = new Set(['error.copy.unsaved', 'error.rewind.deleteRecovery', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
-// contract-request: `Conversations.closeOtherTemporary`.
-export interface WithTemporary {
-  /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
-  closeOtherTemporary(keep?: string): Promise<void>;
-}
-// contract-request: `Conversations.savedBy`.
-export interface WithSavedBy {
-  /**
-   * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
-   * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
-   * tried again by itself, and the screen hears of the first one.
-   */
-  savedBy<T>(work: () => Promise<T>): Promise<T>;
-}
-
-// contract-request: `patient` in `write` of the store's conversations.
-interface WithPatience {
-  /** `patient` false does not wait for a file another program holds. */
-  write(conversation: Conversation, patient?: boolean): Promise<void>;
-}
-
-// contract-request: `Conversations.leaving`.
-export interface WithLeaving {
-  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
-  leaving(id: string): boolean;
-}
-
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
   const reading = new Map<string, Promise<Read>>();
@@ -113,7 +84,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
-    await (s.store.conversations as WithPatience).write(entry.record, patient);
+    await s.store.conversations.write(entry.record, patient);
     refused.delete(id);
     failing.delete(id);
     stopRetry(id);
@@ -160,7 +131,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const savedBy: WithSavedBy['savedBy'] = async (work) => {
+  const savedBy: Conversations['savedBy'] = async (work) => {
     const mine = new Set<string>();
     const answer = await changedBy.run(mine, work);
     await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
@@ -179,10 +150,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   });
 
-  // contract-request: `ConversationFiles.read` with `newest`.
-  const files: { read(id: string, newest?: Newest): ReturnType<ConversationFiles['read']> } = s.store.conversations;
   const read = async (id: string, newest?: Newest): Promise<Read> => {
-    const found = validId(id) ? await files.read(id, newest) : null;
+    const found = validId(id) ? await s.store.conversations.read(id, newest) : null;
     if (removed.has(id)) throw gone();
     // Made or read by someone else while the disk answered: there is only ever one record.
     const made = memory.get(id);
@@ -292,9 +261,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
-    // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
-    const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
-    const mayRemove = async (): Promise<void> => void (await unlessMissing(() => changes.mayRemove?.(id), undefined));
+    // A restore of it that was cut has to be finished first: only its record says how.
+    const mayRemove = async (): Promise<void> => unlessMissing(() => s.changes.mayRemove(id), undefined);
     await mayRemove();
     // What still writes in its folder ends before that folder is judged.
     s.helpers.leave(id);
@@ -345,7 +313,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     if (saved && !saved.temporary) throw new Fail('error.chat.deleteFailed');
     await remove(id);
   };
-  const closeOtherTemporary: WithTemporary['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
+  const closeOtherTemporary: Conversations['closeOtherTemporary'] = async (keep?: string): Promise<void> => {
     const others = [...memory.values()].filter((e) => e.record.temporary && e.record.id !== keep);
     for (const { record } of others) await closeSaying(record.id);
   };
@@ -380,7 +348,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary & WithLater & WithSavedBy & WithLeaving = {
+  const port: Conversations = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -527,7 +495,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       () => {
         s.news.say('work', { conversation: id });
         void letGo();
-        (s.turns as Partial<WithInputs>).shrink?.(id);
+        s.turns.shrink(id);
       },
       () => {
         if (removed.has(id)) return;
@@ -554,7 +522,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // One that was closed may wait for the person since before: the running list takes it now.
     s.news.say('work', { conversation: id });
     void letGo();
-    (s.turns as Partial<WithInputs>).shrink?.(id);
+    s.turns.shrink(id);
     // Nothing waits between this copy and its answer, so no update of the reply can come in between.
     return memory.get(id)?.record === record ? shownConversation(record, PAGE, needsYou(id)) : null;
   };

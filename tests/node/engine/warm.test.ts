@@ -126,7 +126,7 @@ test('a blank chat given up while its process starts opens none, and one already
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
   await until('it closes', () => open(w) === 0);
-  assert.deepEqual(blanks(w), []);
+  await until('it is gone too', () => blanks(w).length === 0);
 }, CLAUDE));
 
 const SID = '0f0f0f0f-1111-4222-8333-444444444444';

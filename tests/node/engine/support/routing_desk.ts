@@ -14,7 +14,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import { newLedger } from '../../../../src/store/ledger.ts';
 import { fakeProcess } from './fake_process.ts';
 import { routingWith } from '../../../../src/engine/routing.ts';
-import { quietWaits } from './quiet.ts';
+import { quietChanges, quietWaits } from './quiet.ts';
 
 export const DAY = 86_400;
 /** Unix seconds. */
@@ -196,7 +196,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     },
     approvals: { mode: () => settings.permissions ?? 'dontAsk' },
     helpers: { running: () => [], stop: () => {} },
-    changes: { writing: () => false },
+    changes: { ...quietChanges, writing: () => false },
     local: { whyMissing: () => 'error.localModel.gone' },
   };
   const s = services as unknown as Services & Record<string, unknown>;

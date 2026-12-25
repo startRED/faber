@@ -15,7 +15,7 @@ import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
-import { quietWaits } from './support/quiet.ts';
+import { quietChanges, quietWaits } from './support/quiet.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
   const record = { sessions: { claude: 'a', codex: 'b' }, tentative: { claude: 'c', codex: 'd' } };
@@ -70,7 +70,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       helpers: port({ running: () => [] }),
       projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
       waits: port({ ...quietWaits, waitingCommand: () => null, ceiled: () => ceiled }),
-      changes: port({ writers: () => {}, blocked: () => false }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => false }),
     },
   );
   const start = () => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
@@ -618,7 +618,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
       turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
-      changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
+      changes: port({ ...quietChanges, writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
   const start = (mode: 'turn' | 'prepare' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));

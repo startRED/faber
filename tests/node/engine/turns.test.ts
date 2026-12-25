@@ -10,7 +10,6 @@ import { notPorted } from '../../../src/engine/not_ported.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { mayRunOf } from '../../../src/engine/routing/may_run.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
-import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
@@ -19,7 +18,7 @@ import type { Message, Vendor } from '../../../src/shared/model.ts';
 import { repository } from '../projects/repo.ts';
 import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
-import { quietCopies, quietGoals } from './support/quiet.ts';
+import { quietChanges, quietCopies, quietGoals } from './support/quiet.ts';
 
 const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
   const folder = await mkdtemp(join(process.env['FABER_TEST_TMP'] ?? tmpdir(), 'turns-'));
@@ -475,7 +474,7 @@ test('a project’s own copy is made before anything runs or is looked at there'
   const desk = await deskOf(t, {
     replaced: {
       copies: (s) => ({ port: { ...quietCopies, ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null) } }),
-      changes: () => ({ port: { capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
+      changes: () => ({ port: { ...quietChanges, capture: async () => void steps.push('capture'), notice: () => null, blocked: () => false, seal: () => {}, writers: () => [] } as never }),
     },
   });
   await desk.working('project');
@@ -883,7 +882,7 @@ test('what is sent while a chat moves to a project waits for it, and its file is
   const { id } = await desk.working('chat');
   ends(desk, id);
   await settled();
-  const over = (desk.s.turns as unknown as WithMoves).moving(id);
+  const over = desk.s.turns.moving(id);
   assert.equal(desk.s.turns.busy(id), true);
   const sending = desk.s.turns.send(asks('And this?', { conversationId: id, files: [{ name: 'a.txt', base64: 'YQ==' }] }));
   await settled();

@@ -118,8 +118,16 @@ export interface Conversations {
   restored(id: string, saved: RewindSavedConversation): boolean;
   /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
   saved(id: string): Promise<void>;
+  /**
+   * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
+   * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
+   * tried again by itself, and the screen hears of the first one.
+   */
+  savedBy<T>(work: () => Promise<T>): Promise<T>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
   remove(id: string): Promise<void>;
+  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
+  leaving(id: string): boolean;
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
   archive(id: string, on: boolean): Promise<void>;
@@ -685,6 +693,8 @@ export interface Changes {
   steered(queued: string): RewindPoint | undefined;
   /** The line was sent, refused or taken back. */
   forgetSteer(queued: string): void;
+  /** The person types in a project: the history of changes opens now, not after the message is sent. */
+  ready(): void;
   /** A point is being closed in this folder, which therefore stays. */
   sealingIn(folder: string): boolean;
   /**

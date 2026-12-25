@@ -67,13 +67,7 @@ const inCopy = ({ dataDir, conversation, copy }: NonNullable<SessionOpen['copy']
   folder: async (cwd) => (await sandboxFolder(dataDir, conversation, copy, cwd)) ?? undefined,
 });
 
-/** contract-request: belongs in `Driver`. Only Claude Code has it. */
-export interface TakesPlugins {
-  /** Whether the installed CLI takes a plugin folder (`--plugin-dir`); undefined until its help was read. */
-  takesPlugins(): boolean | undefined;
-}
-
-export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & TakesPlugins => {
+export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts: ClaudeParts): Driver & Required<Pick<Driver, 'takesPlugins'>> => {
   const { launcher } = parts;
   let flags = flagsFromHelp('');
   let forks = false;

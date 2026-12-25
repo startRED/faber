@@ -1,5 +1,5 @@
 // Ports that hold nothing and do nothing, whole, so that a test writes only the part it is about: `{ ...quietGoals, outOfMoney: () => true }`.
-import type { BackgroundCommands, ContextPlans, Copies, Goals, Helpers, Plans, Projects, QueuedReads, Sessions, Siblings, Waits } from '../../../../src/contract/ports.ts';
+import type { BackgroundCommands, Changes, ContextPlans, Copies, Goals, Helpers, Plans, Projects, QueuedReads, Sessions, Siblings, Waits } from '../../../../src/contract/ports.ts';
 
 export const quietGoals: Goals = {
   outOfMoney: () => false,
@@ -111,6 +111,22 @@ export const quietContext: ContextPlans = {
   pinned: (_conversation, text) => text,
   handed: () => {},
   returned: () => {},
+};
+/** A changes port without the reads of what an answer changed: no history, nobody writes. */
+export const quietChanges: Omit<Changes, 'answerChanges' | 'answerChangePatch'> = {
+  capture: async () => {},
+  seal: () => {},
+  blocked: () => false,
+  writers: () => {},
+  writing: () => false,
+  notice: () => null,
+  cursor: () => {},
+  steer: async () => null,
+  steered: () => undefined,
+  forgetSteer: () => {},
+  ready: () => {},
+  sealingIn: () => false,
+  mayRemove: async () => {},
 };
 /** What a sessions port has besides the sessions themselves. */
 export const quietSessions: Omit<Sessions, 'live' | 'start' | 'retire'> = {

@@ -17,7 +17,7 @@ import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
-import { quietSessions } from './support/quiet.ts';
+import { quietChanges, quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('conversations-loss');
 let worlds = 0;
@@ -36,7 +36,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
       ...world,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ ...quietChanges, mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -169,7 +169,7 @@ test('a chat deleted after its save failed does not hide the next failure', asyn
 });
 
 test('a temporary chat goes when another conversation comes on screen or Faber closes, and ordinary files are left as they were', async (t) => {
-  const { port, engine, dataDir } = await opened(t, undefined, { turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false }) });
+  const { port, engine, dataDir } = await opened(t, undefined, { turns: fixed({ shrink: () => {}, busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false }) });
   const file = (id: string) => join(dataDir, 'conversations', `${id}.json`);
   const ordinary = port.create({ area: 'chat', title: 'Ordinary' }).id;
   await port.appendSaved(ordinary, [says('one')]);
@@ -223,7 +223,7 @@ for (const vendor of ['claude', 'codex', 'gemini'] as const) {
 test('a reply is on the disk before closing waits for a temporary chat to be deleted', async (t) => {
   const held = Promise.withResolvers<void>();
   let asked = false;
-  const w = await closing(t, { changes: fixed({ mayRemove: () => ((asked = true), held.promise), blocked: () => false }) });
+  const w = await closing(t, { changes: fixed({ ...quietChanges, mayRemove: () => ((asked = true), held.promise), blocked: () => false }) });
   w.port.create({ area: 'chat', temporary: true, title: 'Temporary' });
   const stopped = w.engine.stop();
   await until(() => asked);

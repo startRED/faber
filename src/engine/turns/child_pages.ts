@@ -16,10 +16,6 @@ export interface ChildPages {
   settled(): Promise<void>;
 }
 
-export interface WithChildPages {
-  readonly keepChild: ChildPages['keep'];
-}
-
 const holding = (c: Read | undefined, call: string) => c?.messages.findLast((m) => toolIn(m, call));
 
 export const childPages = (s: Services): ChildPages => {

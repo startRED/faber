@@ -24,10 +24,8 @@ import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
 import { compaction } from './compact.ts';
-import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
-import type { WithWindow } from './tools.ts';
 import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
@@ -552,7 +550,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // Where publishing waits for the person, its subagents stay on the CLI's own choice.
     const subagents = helper === 'offers' && !local && !toPublish ? subagentModels(s, conversation, pick.vendor, pick.model) : undefined;
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
-    const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
+    const delivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
     if (delivery.projectSkills?.uncovered && !['claude', 'local'].includes(pick.vendor)) {
       delivery.release();
       throw new Fail('error.skills.uncovered');
@@ -576,7 +574,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
+      browse: !local && fullTools && !s.tools.windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
       verify: fullTools,
