@@ -356,6 +356,10 @@ const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) =
 ]);
 if (testmode.testing) windowCommands.set('visual_policy', () => engine?.link.call('visualNetwork', null) ?? false);
 
+const recorded = (command: string, who: string, work: () => Promise<unknown>): Promise<unknown> => {
+  const note = (how: string): void => { if (process.env.FABER_ASKED) appendFileSync(process.env.FABER_ASKED, `${JSON.stringify([command, who, how.slice(0, 160)])}\n`); };
+  return work().then((ok) => { note(`ok ${JSON.stringify(ok ?? null)}`); return ok; }, (e: unknown) => { note(`refused ${(e as { key?: string }).key ?? 'unknown'}`); throw e; });
+};
 function listenToScreen(): void {
   // The answer travels as `{ok}` or `{err}`: a failure is an ordinary answer the screen reads, not an error Electron logs.
   ipcMain.handle('faber:invoke', async (event, command: unknown, given: unknown) => {
@@ -364,7 +368,7 @@ function listenToScreen(): void {
     const own = typeof command === 'string' ? windowCommands.get(command) : undefined;
     if (!own || typeof given !== 'object' || given === null || Array.isArray(given)) return { err: 'error.host.badRequest' };
     try {
-      return { ok: (await own(given as Given)) ?? null };
+      return { ok: (await recorded(command as string, 'screen', async () => own(given as Given))) ?? null };
     } catch (error) {
       return { err: refusalOf(error) };
     }

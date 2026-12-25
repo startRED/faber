@@ -69,6 +69,7 @@ export class Sandbox {
       FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: launch.setupSource ?? DEAD_ORIGIN, ...(port === undefined ? {} : { FABER_CDP_PORT: String(port) }),
       HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
     });
+    if (process.env.FABER_ASKED) env.FABER_ASKED = process.env.FABER_ASKED;
     if (launch.softwareRendering) env.FABER_SOFTWARE_RENDERING = '1';
     if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;

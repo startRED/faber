@@ -4,7 +4,7 @@
 //   node tests/screen/run.ts [part of a name] [--app <electron main>] [--exe <program>] [--shard <i/n>] [--list]
 //
 // `--app` defaults to src/desktop/main.ts; `--exe` drives a program instead (the Rust test build).
-import { readdirSync } from 'node:fs';
+import { appendFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -50,6 +50,7 @@ async function attempt(scenario: Scenario): Promise<{ error: string; notes: stri
 
 for (const scenario of chosen) {
   const started = Date.now();
+  if (process.env.FABER_ASKED) appendFileSync(process.env.FABER_ASKED, `# ${scenario.name}\n`);
   let { error, notes } = await attempt(scenario);
   // A motion sentinel whose sampling lost frames runs once more, as the Rust suite ran it (testkit/src/screen/mod.rs).
   // Twice is a failure here; the Rust suite set it aside instead.
@@ -58,6 +59,7 @@ for (const scenario of chosen) {
     ({ error, notes } = await attempt(scenario));
     notes.push(`run again after: ${first}`);
   }
+  if (process.env.FABER_ASKED) appendFileSync(process.env.FABER_ASKED, `= ${error ? 'FAIL' : 'ok'}\n`);
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(`${error ? 'FAIL' : 'ok  '}  screen  ${scenario.name} (${seconds} s)${notes.length ? ` [${notes.join(', ')}]` : ''}${error ? `\n        ${error}` : ''}`);

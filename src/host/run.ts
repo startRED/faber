@@ -1,5 +1,6 @@
 // One running engine: the world it works in, its modules, and the one way a command comes in and an event goes out. What
 // carries those (lines on the standard streams, the desktop's ports) is somebody else's: lines.ts and electron.ts.
+import { appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
@@ -91,6 +92,10 @@ const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
+const recorded = (command: string, who: string, work: () => Promise<unknown>): Promise<unknown> => {
+  const note = (how: string): void => { if (process.env.FABER_ASKED) appendFileSync(process.env.FABER_ASKED, `${JSON.stringify([command, who, how.slice(0, 160)])}\n`); };
+  return work().then((ok) => { note(`ok ${JSON.stringify(ok ?? null)}`); return ok; }, (e: unknown) => { note(`refused ${(e as { key?: string }).key ?? 'unknown'}`); throw e; });
+};
 export const startHost = async ({ dataDir, test, version, commit, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
@@ -193,7 +198,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
   const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
   // Whoever asks: the screen, the command line and the AIs' tools share one loop.
-  const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
+  const run: Dispatch = (caller, command, args, sending) => recorded(command, caller.kind, () => named(`command ${command}`, () => dispatch(caller, command, args, sending))) as never;
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
