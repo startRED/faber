@@ -27,6 +27,9 @@ import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
 import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { type AskBook, askBook } from './asks.ts';
+import { openChoice } from './storage_choice.ts';
+import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { storageHold } from './storage_choice/hold.ts';
 import { codexParts } from './codex.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
@@ -57,6 +60,8 @@ export interface Outside {
   /** The same event whole, for whoever listens beside the screen. */
   readonly overheard?: (event: AppEvent) => void;
   readonly show: Services['show'];
+  /** Shows a storage move and takes its lock in a test; the desktop's own is used when absent. */
+  readonly storage?: { readonly shell?: MoveShell; readonly hold?: Hold };
 }
 export interface Host {
   readonly dispatch: Dispatch;
@@ -81,8 +86,18 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
+  // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
+  const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
+  const moving = await openChoice(dataDir, test)
+    .then((choice) => atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold))
+    .catch((e: unknown) => {
+      log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
+      return undefined;
+    });
   const pool = workers();
   const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+    moving?.close();
     held.close();
     await pool.close();
     throw e;
@@ -147,7 +162,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       (await serving)?.close();
       await engine.stop();
     } finally {
-      await store.close().finally(() => pool.close()).finally(() => held.close());
+      await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
   try {
