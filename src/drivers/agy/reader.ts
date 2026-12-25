@@ -2,7 +2,7 @@
 // hands over each line it reads and each message it writes.
 import { PROFILES } from '../../core/route/profiles.ts';
 import { type Failure, fromText, reason as reasonOf } from '../../core/failure.ts';
-import { cleanVersion } from '../claude/reader.ts';
+import { cleanVersion } from '../../core/sentinels.ts';
 import { type DoneEvent, type EngineEvent, native, type Seen, TOOL_OUTPUT_CHARS } from '../contract.ts';
 import { at, isObject, type Json, list, num, parse, str, text, uint, valueText } from '../json.ts';
 import { parts } from '../pending/content.ts';

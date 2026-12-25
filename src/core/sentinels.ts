@@ -153,7 +153,7 @@ export const SENTINELS: readonly Sentinel[] = [
 const environmentHomes = (): string[] => [process.env['USERPROFILE'], process.env['HOME']].filter((h) => h !== undefined);
 
 /** A version as a tool prints it, kept only when it reads like one. */
-function cleanVersion(version: string): string {
+export function cleanVersion(version: string): string {
   const bare = trim(version);
   return bare.length <= VERSION_MAX && /^[A-Za-z0-9._+-]+$/.test(bare) ? bare : '';
 }

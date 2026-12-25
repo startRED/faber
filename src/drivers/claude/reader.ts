@@ -2,10 +2,10 @@
 // defensively, and a line that carries nothing the app shows gives no events.
 import { familyOf } from '../../core/budget.ts';
 import { claudeSignals } from '../../core/signals.ts';
-import { type AdvertisedCommand, type EngineEvent, native, type Reported, type Seen } from '../contract.ts';
+import { type AdvertisedCommand, type EngineEvent, native, type Seen } from '../contract.ts';
 import { at, isObject, list, num, str, text, uint } from '../json.ts';
 import { jsonPart, parts } from '../pending/content.ts';
-import { byteLength, take, trim } from '../text.ts';
+import { take, trim } from '../text.ts';
 import { toolLabel } from './faber_server.ts';
 import { promptTokens, resultEvents } from './usage.ts';
 
@@ -79,17 +79,6 @@ export const blockText = (content: unknown): string =>
 /** The first line of an answer of the main agent. Outside a turn Faber sent, the CLI began that turn by itself. */
 export const messageStarts = (msg: unknown): boolean =>
   at(msg, 'type') === 'stream_event' && at(msg, 'event', 'type') === 'message_start' && at(msg, 'parent_tool_use_id') === null;
-
-// contract-request: `reported` belongs to src/projects/mcp_servers.ts (engine-projects/src/mcp_servers.rs).
-const CONTROL = /\p{Cc}/u;
-/** The servers a CLI lists, without Faber's own; a name or status too long or with control characters is left out. */
-export const reported = (rows: readonly unknown[], field: string): Reported[] =>
-  rows.slice(0, 256).flatMap((row) => {
-    const name = str(at(row, 'name'));
-    if (!name || name === 'faber' || byteLength(name) > 256 || CONTROL.test(name)) return [];
-    const status = str(at(row, field));
-    return [{ name, ...(status !== undefined && byteLength(status) <= 64 && !CONTROL.test(status) && { status }) }];
-  });
 
 /**
  * Skills are always offered. A built-in is offered unless it needs a terminal (the CLI names those) or is in `DENIED`, so a
@@ -262,16 +251,10 @@ export const parseClaudeMessage = (msg: unknown): EngineEvent[] => {
   return QUIET.has(kind) ? [] : [native('claude', kind, undefined, msg)];
 };
 
-const VERSION_MAX = 64;
 const NAMES_MAX = 64;
 const NAME_MAX = 128;
 const cut = (said: string): string => take(said.replace(/\p{Cc}/gu, ''), NAME_MAX);
-// contract-request: `cleanVersion` and `seenClaude` belong to src/core/sentinels.ts (engine-core/src/sentinels.rs).
-/** A version as a tool prints it, kept only when it reads like one. */
-export const cleanVersion = (said: string): string => {
-  const version = trim(said);
-  return version.length <= VERSION_MAX && /^[A-Za-z0-9._+-]+$/.test(version) ? version : '';
-};
+// contract-request: `seenClaude` belongs to src/core/sentinels.ts (engine-core/src/sentinels.rs).
 /** What the start report says loaded. `asked` says what Faber passed in this start. */
 export const seenClaude = (init: unknown, asked: { readonly guide: boolean; readonly tools: boolean }): Seen => {
   const plugins = list(at(init, 'plugins')).map((plugin) => at(plugin, 'name'));
