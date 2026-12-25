@@ -724,3 +724,14 @@ test('a file the turn moved stays while a file the person edited is in the way o
   const { restored, kept, failed } = await s.restore('m1', 'files', 3);
   assert.deepEqual([restored, kept, failed, s.read('real/a'), s.read('data')], [[], ['data', 'real/a'], ['data/a'], 'text', 'edited by the person']);
 });
+
+test('a redo of files alone leaves the model chosen since and the messages that wait', async () => {
+  const s = await changed();
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  s.saved.choice = { vendor: 'claude', model: 'chosen since', effort: 'high' };
+  s.saved.queued = [{ id: 'waits', text: 'the next message', at: 3, choice: { vendor: 'claude', model: 'chosen since', effort: 'high' } }];
+  const { choice, queued } = structuredClone(s.saved);
+  assert.deepEqual((await s.redo(id, 4)).restored, ['file']);
+  assert.deepEqual([s.saved.choice, s.saved.queued, s.saved.summary], [choice, queued, null]);
+});

@@ -590,6 +590,10 @@ export class Restorer extends Store {
         if (!journal.redo) throw new Fail('error.rewind.conversationChanged');
         // The messages went back the first time, and the conversation may have gone on: only files are left to undo.
         journal.before = journal.after = conversation.saved;
+      } else if (sameMessages(journal.before.messages, journal.after.messages)) {
+        // Only files: the model chosen since and the messages that wait stay as they are now.
+        const { native: _native, ...now } = conversation.saved;
+        journal.before = journal.after = { ...now, summary: journal.before.summary };
       }
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
