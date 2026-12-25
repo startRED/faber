@@ -1,18 +1,20 @@
 // A helper's session from the call to its first words. It is held to what holds for its conversation's own: the level, the
 // project's pause, trust and publishing rule, the "never touch" paths and the switches (sessions/level.ts), read before its
 // tools are made ready and once more right before it opens.
+import { isDeepStrictEqual } from 'node:util';
 import type { EventSink, Launch, Session, Tuning } from '../../contract/driver.ts';
-import type { LiveSession, Services } from '../../contract/ports.ts';
+import type { LiveSession } from '../../contract/ports.ts';
 import { reasonKey, message as guardWords } from '../../core/project_guard.ts';
 import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withRequest, workerPrompt } from '../../drivers/helper.ts';
+import { Refused } from '../../drivers/progress/common.ts';
 import { asText, field } from '../../lib/json.ts';
 import { trim } from '../../lib/text.ts';
-import { isDeepStrictEqual } from 'node:util';
 import { Fail } from '../../shared/failure.ts';
 import type { PermissionMode, Vendor, WebSearch } from '../../shared/model.ts';
 import { withResources } from '../kits.ts';
 import type { Start as DeliveryStart } from '../mcp_servers.ts';
 import { unlessMissing } from '../not_ported.ts';
+import { GOAL_CAP } from '../siblings/rules.ts';
 import { type Level, levelOf, looking } from '../sessions/level.ts';
 import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
 import { type Crew, NoHelper, type Start } from './run.ts';
@@ -20,10 +22,8 @@ import { type Crew, NoHelper, type Start } from './run.ts';
 /** What changes while the tools are made ready is asked again this often; a helper that never settles does not start. */
 const ROUNDS = 5;
 const CANNOT = 'that AI cannot start right now';
-const CAP = "the project's goal reached its spending limit for today; new helpers and conversations wait";
 
 export interface Opened extends Chosen {
-  readonly live: LiveSession;
   readonly job: string;
   readonly permissions: PermissionMode;
   readonly web: WebSearch;
@@ -57,7 +57,7 @@ export const opening = (crew: Crew) => {
   const admit = ({ conversation, call, review }: Asking, live: LiveSession): void => {
     const record = s.conversations.get(conversation);
     if (!record) throw new NoHelper('the conversation is gone');
-    if (unlessMissing(() => s.goals.outOfMoney(conversation), false)) throw new NoHelper(CAP);
+    if (unlessMissing(() => s.goals.outOfMoney(conversation), false)) throw new NoHelper(GOAL_CAP);
     if (record.area !== 'project') throw new NoHelper('helpers work only in projects');
     const mine = crew.starting.get(call);
     crew.starting.delete(call);
@@ -100,8 +100,8 @@ export const opening = (crew: Crew) => {
     return vendor === 'gemini' ? fromOutside(folder, whole) : whole;
   };
 
-  /** Everything is read and made ready, and nothing waits between the last look and the session. Null: ask it all again. */
-  const attempt = async (asking: Asking, start: Start, sink: (hsid: number) => EventSink): Promise<Opened | null> => {
+  /** Everything is read and made ready, and nothing waits between the last look and the session. False: ask it all again. */
+  const attempt = async (asking: Asking, start: Start, sink: () => EventSink, enter: (opened: Opened) => void): Promise<boolean> => {
     const { conversation, input, review } = asking;
     const live = leads(start);
     const piece = review ? { ...pieceOf(input), job: 'review' as const } : pieceOf(input);
@@ -121,17 +121,17 @@ export const opening = (crew: Crew) => {
     const seen = looking(s, { conversation, vendor, folder, level });
     const settings = await seen.tuning();
     const standing = await seen.standing(before.permissions);
-    if (seen.moved(before)) return null;
+    if (seen.moved(before)) return false;
     const request = ['title', 'brief'].map((key) => trim(asText(field(input, key)) ?? '')).join('\n\n');
     const wanted: DeliveryStart = { conversation, vendor, permissions: before.permissions, folder, request, helper, job: piece.job, ...(skills ? { skills } : {}) };
     const tools = await s.tools.delivery(wanted);
     let given = false;
     try {
       if (tools.projectSkills?.uncovered && vendor !== 'claude') throw new NoHelper("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
-      if (await seen.changed({ level: before, tuning: settings, standing: standing.all })) return null;
+      if (await seen.changed({ level: before, tuning: settings, standing: standing.all })) return false;
       const now = leads(start);
       admit(asking, now);
-      if (!isDeepStrictEqual(pick(before), chosen)) return null;
+      if (!isDeepStrictEqual(pick(before), chosen)) return false;
       const tuning = tuned(settings, now);
       const prompt = wordsFor(input, review !== undefined, vendor, folder, asked);
       const launch: Launch = {
@@ -140,37 +140,37 @@ export const opening = (crew: Crew) => {
         temporary: false, userHooks: before.userHooks, browse: false, conversations: false, leads: false, verify: false, progress: false, faber: false,
       };
       const hsid = ++last;
-      const session = s.drivers[vendor].open({ launch, sink: sink(hsid) });
+      const copy = vendor === 'claude' ? unlessMissing(() => s.copies.guarded(conversation, before.permissions), null) : null;
+      const session = s.drivers[vendor].open({ launch, sink: sink(), ...(copy ? { copy } : {}) });
       given = true;
-      return {
-        ...chosen, live: now, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
+      enter({
+        ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
         prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
         release: () => tools.release(),
-      };
+      });
+      return true;
     } finally {
       if (!given) tools.release();
     }
   };
 
-  /** Throws `NoHelper` with why it did not start, or `Gone` when nobody waits for it any more. */
-  const open = async (asking: Asking, start: Start, sink: (hsid: number) => EventSink): Promise<Opened> => {
+  /** `enter` is called in the same breath as the session opens. Throws `NoHelper` with why it did not, or `Gone`. */
+  const open = async (asking: Asking, start: Start, sink: () => EventSink, enter: (opened: Opened) => void): Promise<void> => {
     try {
       const { conversation, call } = asking;
       const lead = leads(start);
       admit(asking, lead);
       // The lead on this PC holds the memory this would wait for, and waits for the helper: one at a time goes ahead.
-      if (lead.vendor !== 'local') await s.sessions.room(`helper:${call}`, conversation, start.stop.signal);
+      if (lead.vendor !== 'local') await unlessMissing(() => s.sessions.room(`helper:${call}`, conversation, start.stop.signal), undefined);
       for (let round = 0; round < ROUNDS; round += 1) {
-        const opened = await attempt(asking, start, sink);
-        if (opened) return opened;
+        if (await attempt(asking, start, sink, enter)) return;
       }
       throw new NoHelper(CANNOT);
     } catch (e) {
       if (start.stop.signal.aborted) throw new Gone();
       const why = wordsOf(e);
-      if (why instanceof Gone || why instanceof Error && 'quota' in why) throw why;
-      // `Refused` carries words for the agent already; anything else is the engine's own.
-      if (why instanceof Error && why.constructor.name === 'Refused') throw new NoHelper(why.message);
+      if (why instanceof Gone || why instanceof NoHelper) throw why;
+      if (why instanceof Refused) throw new NoHelper(why.message);
       s.log(`a helper did not start: ${why instanceof Error ? why.message : 'unknown'}`);
       throw new NoHelper(CANNOT);
     }
