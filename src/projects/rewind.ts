@@ -13,7 +13,7 @@ import { Fail } from '../shared/failure.ts';
 import type { RewindCursor, RewindPoint } from '../shared/model.ts';
 import type { RewindSavedConversation } from '../shared/projects.ts';
 import { BASELINE_LIMIT, FILE_LIMIT, PATH_LIMIT, RECOVERY_RESERVE } from './rewind/budget.ts';
-import { LISTING_LIMIT, type Names } from './rewind/names.ts';
+import { folderLinks, LISTING_LIMIT, type Names } from './rewind/names.ts';
 import { CapturePolicy, folderInPlace, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
 import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
 import { Restorer } from './rewind/restore.ts';
@@ -25,6 +25,9 @@ export { gitNames, type Names } from './rewind/names.ts';
 
 /** How long listing and reading one project may take. What is left by then counts as not saved. */
 const SCAN_MS = 10_000;
+/** A listing slower than this may be going round in a link to a folder above it. */
+const SLOW_MS = 2_000;
+const LINKS_MS = 2_000;
 /** How many files are opened before their turn, and up to what size they are also read. */
 const AHEAD = 16;
 const SMALL = 256 * 1024;
@@ -53,6 +56,8 @@ export interface Sealing {
 
 export class History extends Reviewer {
   readonly #names: Names;
+  /** The links git got lost in, by project. */
+  readonly #links = new Map<string, readonly string[]>();
 
   private constructor(names: Names, data: string, root: ProtectedRoot) {
     super(data, root);
@@ -113,9 +118,8 @@ export class History extends Reviewer {
     const previous = last && (last.after ?? last.before);
     const deadline = performance.now() + SCAN_MS;
     const gitDir = this.folderDir(folder);
-    const list = (ignored: boolean): Promise<Uint8Array> => this.#names({ root, gitDir, ignored }, Math.max(0, deadline - performance.now()));
-    const listed = await list(false);
-    const ignored = await list(true);
+    const list = (ignored: boolean, leaveOut: readonly string[]): Promise<Uint8Array> => this.#names({ root, gitDir, ignored, leaveOut }, Math.max(0, deadline - performance.now()));
+    const [listed, ignored] = await this.#listings(folder, reader.path, list);
     const snapshot = emptySnapshot(listed.length <= LISTING_LIMIT && ignored.length <= LISTING_LIMIT);
     for (const path of namesIn(ignored, snapshot)) {
       snapshot.excluded.add(withoutLast(path, '/'));
@@ -158,6 +162,30 @@ export class History extends Reviewer {
       snapshot.files.set(path, image);
     }
     return snapshot;
+  }
+  /** The project's names and those it ignores. Git may never come back from a folder that holds a link to one above it: when
+   * it is slow or finds more than fits, the links are looked for and it is asked again without them. */
+  async #listings(folder: string, root: string, list: (ignored: boolean, leaveOut: readonly string[]) => Promise<Uint8Array>): Promise<[Uint8Array, Uint8Array]> {
+    // A link that became a folder holds files of the project.
+    let leaveOut = (this.#links.get(folder) ?? []).filter((path) => {
+      const now = linkStat(join(root, path));
+      return now.ok && now.value.isSymbolicLink();
+    });
+    const usual = async (ignored: boolean): Promise<Uint8Array> => {
+      const first = list(ignored, leaveOut);
+      const slow = Promise.withResolvers<null>();
+      const timer = setTimeout(slow.resolve, SLOW_MS, null);
+      const soon = await Promise.race([first, slow.promise]).finally(() => clearTimeout(timer));
+      if (soon && soon.length <= LISTING_LIMIT) return soon;
+      const links = await folderLinks(root, LINKS_MS);
+      if (links.every((path) => leaveOut.includes(path))) return first;
+      const again = await list(ignored, links).catch(() => null);
+      if (!again) return first;
+      this.#links.set(folder, links);
+      leaveOut = links;
+      return again;
+    };
+    return [await usual(false), await usual(true)];
   }
   /** Saves one file, or notes in the snapshot why not. One that changes while it is read gets a second try. */
   async #saveFile(path: string, scan: Scan, first: Promise<Opened | null>, left: number): Promise<Image | null> {

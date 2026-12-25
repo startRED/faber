@@ -3,6 +3,7 @@ import { copyFile, mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { writeFault } from '../lib/files.ts';
 import { checkedFolder, hostWriteAllowed } from '../store/permissions.ts';
+import { exists } from '../store/records.ts';
 import { insideFolder } from '../store/workspace.ts';
 import type { Services, Turns } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
@@ -24,6 +25,8 @@ export async function copyProjectAttachments(s: Services, source: Read, id: stri
   for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
     const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);
     const relative = `attachments/${id}/${name}`;
+    // Faber's own folder of the chat is made at its first turn: without it the file is lost, and no place was refused.
+    if (chat && source.workingFolder === undefined && !(await exists(root))) throw new Fail('error.store.read');
     if (from === undefined || !hostWriteAllowed(nativePath(s.dataDir), relative)) throw new Fail('error.projectSandbox');
     await mkdir(target, { recursive: true }).catch(fault);
     const temporary = join(target, `${s.newId()}.tmp`);

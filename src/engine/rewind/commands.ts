@@ -103,8 +103,9 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     const release = s.conversations.hold(id);
     try {
       const before = [...c.messages] as Message[];
-      const back = await now.call('recover', id, await handOver(c));
-      if (back) apply(id, await takeBack(back, before));
+      const { conversation, mixed } = await now.call('recover', id, await handOver(c));
+      if (conversation) apply(id, await takeBack(conversation, before));
+      if (mixed) s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.half'));
       await s.conversations.saved(id);
       for (const journal of journals) await now.call('acknowledge', journal.id);
       changed(id);
@@ -129,16 +130,21 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
   };
   const recoverAll = async (): Promise<void> => {
     const now = await rewind.reopened();
+    const found = [];
+    for (const one of await now.call('recoveries')) {
+      const gone = await s.conversations.open(one.conversation).then(() => false, (error: unknown) => error instanceof Fail && error.key === 'error.conversationGone');
+      if (gone) await now.call('setApart', one.conversation);
+      else found.push(one);
+    }
     for (const root of await now.call('cleanupRoots')) {
       const free = await writers.located(() => !taken(root) && writers.running(root).length === 0 && admission.add(root));
       if (!free) continue;
       try {
-        await now.call('cleanupProject', root);
+        await now.call('cleanupProject', root).catch((error: unknown) => s.log(`the files of a cut restore were not tidied: ${error instanceof Fail ? error.key : String(error)}`));
       } finally {
         admission.delete(root);
       }
     }
-    const found = await now.call('recoveries');
     // Each folder waits for its own restore alone, from the step on in which it is known which they are.
     rewind.held.clear();
     for (const { conversation, journals } of found) rewind.held.set(conversation, { roots: rootsOf(journals), why: new Fail('error.rewind.recovery') });
