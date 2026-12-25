@@ -13,7 +13,6 @@ import { hostWriteAllowed } from '../store/permissions.ts';
 
 const MAX_BYTES = 5_000_000;
 const MAX_FILES = 10;
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const UUID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i;
 const CONTROL = /\p{Cc}/gu;
 
@@ -102,8 +101,9 @@ export function groupsPart(s: Services): { handlers: Pick<HandlersOf<'library'>,
     let total = group.files.reduce((sum, f) => sum + f.size, 0);
     const incoming = files.map(({ name: asked, base64 }): { file: GroupFile; bytes: Buffer } => {
       if (base64.length > Math.ceil(MAX_BYTES / 3) * 4) throw new Fail('error.groupFiles');
-      if (!BASE64.test(base64)) throw new Fail('error.groupFileType');
       const bytes = Buffer.from(base64, 'base64');
+      // Only the standard form, padded: Node would read past anything else.
+      if (bytes.toString('base64') !== base64) throw new Fail('error.groupFileType');
       total += bytes.length;
       if (total > MAX_BYTES) throw new Fail('error.groupFiles');
       const last = asked.replaceAll('\\', '/').split('/').at(-1) ?? 'file';

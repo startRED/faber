@@ -88,7 +88,7 @@ export async function resolve(record: Candidate, root: string, opened: Protected
   const newer = record.newer && modified !== undefined && modified >= record.newer.from && modified <= record.newer.to ? record.newer : undefined;
   const current = modified !== undefined && modified >= record.start && modified <= record.end && (record.size === undefined || record.size === size);
   const state = newer ? 'superseded' : current ? 'current' : size !== undefined ? 'changed' : 'unavailable';
-  const proof = record.proof && (state === 'current' || state === 'superseded') && modified !== undefined && modified > record.proof.started ? record.proof : null;
+  const proof = record.proof && (state === 'current' || state === 'superseded') && modified !== undefined && record.proof.started > modified ? record.proof : null;
   return { path: record.path, messageId: record.messageId, state, newerMessageId: newer?.id ?? null, newerAt: newer?.from ?? null, proof };
 }
 
