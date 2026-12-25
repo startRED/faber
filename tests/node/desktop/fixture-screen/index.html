@@ -20,7 +20,7 @@
       waiting.set(++next, done);
       port.postMessage({ id: next, command, args });
     });
-    void ask('whoami').then(({ ok }) => {
+    void ask('state').then(({ ok }) => {
       root.innerHTML = '<h1></h1><button>Count</button><input aria-label="Note"><input type="password" aria-label="Secret">';
       root.querySelector('h1').textContent = 'Seen by ' + ok;
       let clicks = 0;

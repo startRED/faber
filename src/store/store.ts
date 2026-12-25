@@ -129,7 +129,7 @@ const versionOf = (stamp: Stamp | undefined): Version => {
   return { length: Number(length), modifiedNs: BigInt(modified) };
 };
 
-const conversationFiles = ({ rows, search, ...saved }: Archive): ConversationFiles => ({
+const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): ConversationFiles => ({
   list: rows.now,
   keepList: rows.keep,
   exists: rows.has,
@@ -142,7 +142,15 @@ const conversationFiles = ({ rows, search, ...saved }: Archive): ConversationFil
   head: async (id) => (await saved.head(id)) ?? null,
   current: (id, version) => saved.still(id, stampOfVersion(version)),
   write: (c) => saved.saveChecked(c),
-  remove: saved.removeChecked,
+  async remove(id) {
+    // A temporary chat keeps its record until every private file is gone, so a clean-up that fails is tried again.
+    if ((await saved.head(id))?.temporary) {
+      await transcripts.removeConversation(id);
+      return saved.removeTemporaryChecked(id);
+    }
+    await saved.removeChecked(id);
+    if (plainId(id)) await transcripts.removeConversation(id).catch(() => {});
+  },
   async page(id, start, limit) {
     let from = start;
     const page = await saved.historySelected(id, (count) => ({ start: (from = start < 0 ? Math.max(0, count + start) : Math.min(start, count)), limit }));

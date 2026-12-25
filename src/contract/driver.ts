@@ -2,7 +2,7 @@
 // a start is asked to be. A driver knows its CLI's protocol and nothing of conversations, the store or the screen.
 import { byteLength } from '../lib/text.ts';
 import type { Signals } from '../core/signals.ts';
-import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, SentPart, Vendor, WebSearch } from '../shared/model.ts';
+import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, SentPart, Vendor, WebSearch, WorkCopy } from '../shared/model.ts';
 import type { ModelInfo } from '../shared/engine.ts';
 import { valueText } from '../shared/codec/json.ts';
 import type { ProcessTree } from '../native/types.ts';
@@ -148,8 +148,8 @@ export interface ConversationIdentity {
 export interface GuardedCopy {
   readonly dataDir: string;
   readonly conversation: string;
-  readonly path: string;
-  readonly branch: string;
+  /** The whole record: `sandboxFolder` (src/projects/project/copy.ts) checks its repository and the project's place in it. */
+  readonly copy: WorkCopy;
 }
 /** One start. What the CLI says goes to `sink`, in order, and never again after `writerExit`. */
 export interface SessionOpen {

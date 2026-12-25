@@ -15,11 +15,15 @@ import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
+import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
+import { removeOwned } from './conversations/attachments.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
+import type { CopyPort } from './copies.ts';
+import { unlessMissing } from './not_ported.ts';
 import { conclusionLine } from './turns/running.ts';
 
 const SAVE_AFTER = 100;
@@ -39,6 +43,8 @@ interface Entry {
 
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
+/** Why a deletion was refused, when the screen has something to say or ask about it. */
+const KEPT_WHY = new Set(['error.copy.unsaved', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
@@ -149,6 +155,14 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
+  // contract-request: `folder` and `release` belong in the port `Copies`.
+  const copies = (): CopyPort => s.copies as CopyPort;
+  /** Where a session may start: what was checked is what is used, and a link put there since may lead somewhere else. */
+  const checked = async (folder: string): Promise<string> => {
+    const real = await checkedFolder(folder);
+    if (real === null) throw new Fail('error.workingFolder');
+    return real;
+  };
   /** The Chat's own folder, made when it is first needed. One that a link put there leads somewhere else is refused. */
   const chatFolder = async (id: string): Promise<string> => {
     const folder = join(s.chatDir, id);
@@ -156,7 +170,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       await mkdir(folder, { recursive: true });
       const [root, real] = await Promise.all([realpath(s.chatDir), realpath(folder)]);
       if (relative(root, real) !== id || relative(root, real).includes(sep)) throw gone();
-      return real;
+      return await checked(real);
     } catch {
       throw new Fail('error.workingFolder');
     }
@@ -183,31 +197,41 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
+  const clean = (folder: string): void => {
+    const done = rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => s.log('a folder of a deleted conversation stayed'));
+    cleaning.add(done);
+    void done.then(() => cleaning.delete(done));
+  };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
-  const remove = async (id: string): Promise<void> => {
+  const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
-    if (head?.copy) throw new Fail('error.host.notPorted', 'remove with a copy of the project');
+    if (unlessMissing(() => s.changes.blocked(id), false)) throw new Fail('error.rewind.busy');
+    // Work found nowhere else but in its copy is never deleted without the person's word.
+    const copy = head?.copy ? await copies().release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
     try {
       putBack = await leaveGroups(id);
+      if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
       await saves.drop(id);
+      if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       await s.store.conversations.remove(id);
     } catch (e) {
-      if (e instanceof Fail && e.key === 'error.host.notPorted') throw e;
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
       if (entry) touch(entry);
+      // Its process may be gone already: the reply it was writing ends as a stopped one.
+      if (entry && !s.sessions.live(id) && s.turns.busy(id)) s.turns.interrupt(id, true);
       listed(id);
-      throw new Fail('error.chat.deleteFailed');
+      throw e instanceof Fail && KEPT_WHY.has(e.key) ? e : new Fail('error.chat.deleteFailed');
     }
     forget(id, true);
-    const clean = rm(join(s.chatDir, id), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => s.log('the folder of a deleted conversation stayed'));
-    cleaning.add(clean);
-    void clean.then(() => cleaning.delete(clean));
+    copy?.drop();
+    // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
+    if (!head?.temporary) for (const folder of [join(s.chatDir, id), join(s.dataDir, 'attachments', id)]) clean(folder);
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
@@ -327,17 +351,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       touch(entry);
       return record;
     },
-    remove,
+    remove: (id) => remove(id),
     archive: async () => {
       throw new Fail('error.host.notPorted', 'conversations.archive');
     },
     async folder(id) {
       const { area, workingFolder, copy, projectId } = await port.open(id);
-      if (area === 'chat' && workingFolder === undefined) return chatFolder(id);
-      // A folder the person chose is checked against the permission rules, which are not here yet.
-      if (area === 'chat' || copy) throw new Fail('error.host.notPorted', 'conversations.folder');
+      if (area === 'chat') return workingFolder === undefined ? chatFolder(id) : checked(workingFolder);
       if (projectId === undefined) throw new Fail('error.projectGone');
-      return s.projects.folder(projectId);
+      const project = await s.projects.folder(projectId);
+      if (!copy) return project;
+      const own = copies().folder(id);
+      if (own === null) throw new Fail('error.copy.failed');
+      return checked(own);
     },
     title(id, title, why) {
       const record = memory.get(id)?.record;
@@ -407,7 +433,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       });
       listed(id);
     },
-    remove: ({ id }) => remove(id),
+    remove: ({ id, discard }) => remove(id, discard ?? false),
     async seen({ id }) {
       if (!(await port.open(id)).ended) return;
       port.edit(id, 'turns', (c) => delete c.ended);

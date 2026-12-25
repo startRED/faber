@@ -118,8 +118,6 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
   /** In the agent's own record, with no conversation: the list then says "by you". One that cannot be written undoes nothing. */
   const note = (item: Pick<ToolItem, 'id' | 'commit'>, kind: 'install' | 'remove'): Promise<boolean> =>
     log(changeLine({ at: s.clock.now(), kind, item, how: 'catalog', result: kind === 'install' ? 'installed' : 'removed', conversation: '' }));
-  /** What was done stays done, also when the store cannot be read again right after it. */
-  const changed = (installed = false): Promise<void> => kits.changed(installed).catch(() => s.log('the catalog could not be read again after a change'));
   const pause = (ms: number): Promise<void> => new Promise((done) => void s.clock.after(ms, done));
 
   const row = async (item: ToolItem, all: { statuses: Map<string, string>; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; memory: number | null }): Promise<ToolRow> => {
@@ -169,7 +167,6 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
           throw installError(e);
         });
         await note(item, 'install');
-        await changed(true);
       }),
     /** The exact copy that is there, for the person to confirm its replacement. */
     async tools_prepare_replacement({ id }) {
@@ -184,18 +181,10 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       whileInstalling(s, async () => {
         checkRevoked();
         if (plan.item.id === COMPUTER) computer?.endAll();
-        try {
-          await installer.check(plan);
-          const downloaded = await installer.download(plan);
-          try {
-            await downloaded.replace(() => true);
-          } finally {
-            await downloaded.discard();
-          }
-        } catch (e) {
+        await installer.replace(plan).catch((e: unknown) => {
+          s.log(`the replacement of ${plan.item.id} failed`);
           throw installError(e);
-        }
-        await changed(true);
+        });
       }),
     async tools_remove({ id }, { checkRevoked }) {
       known(id);
@@ -210,7 +199,6 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
         await pause(TRY_EVERY);
       }
       await note({ id, commit: '' }, 'remove');
-      await changed();
       // A session that holds what was removed loses it now.
       computer?.revoke();
     },
@@ -218,16 +206,14 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       known(id);
       checkRevoked();
       await or('error.tools.toggle', () => installer.setEnabled(id, enabled, 'person'));
-      await changed();
       computer?.revoke();
     },
     async tools_restore({ id }, { checkRevoked }) {
       known(id);
       checkRevoked();
       await or('error.tools.restore', () => installer.restore(id));
-      await changed(true);
     },
     /** On entering Catalog, before a removal in this visit can offer Undo. */
-    tools_clear_removed: () => or('error.tools.remove', () => installer.clearRemoved()),
+    tools_clear_removed: () => or('error.tools.remove', () => installer.clearRemovedForCatalog()),
   };
 }
