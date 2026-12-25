@@ -1,7 +1,7 @@
 // Every command Faber answers: who may send it, what it takes and what it answers. The names, the descriptions and the
 // argument types are what the screen, the command line and an AI's tools already know, so they do not change with a port.
 // The code behind a command is in src/engine/<module>.ts. To add one: a row here, a handler there.
-import { type Codec, json, jsonMap, list, map, nothing, orNull, str, tuple, bool, uint } from '../shared/codec/codec.ts';
+import { type Codec, json, jsonMap, list, map, nothing, orNull, str, tuple, bool, u32, u64, u8 } from '../shared/codec/codec.ts';
 import {
   agentCommand, area, backgroundList, childWords, choice, cliSession, conversation, message, ownServer, ownServerView,
   permissionMode, project, projectLimits, projectResultsView, projectStart, results, rewindPoint, role, settings,
@@ -12,7 +12,7 @@ import {
   memoryEdit, memoryList, messageSearch, recentsView, storageUsage, transcriptEntry,
 } from '../shared/codec/store.ts';
 import {
-  answerChangePatch, answerChanges, changeList, changePatch, fileView, goalsView, mcpServerList, mention, prView,
+  answerChangePatch, answerChanges, changeList, changePatch, commitSaved, fileView, goalsView, mcpServerList, mention, prView,
   projectSettingsState, projectSkillList, proofView, replacementPlan, rewindPreview, rewindRedoInfo, rewindRedoRequest,
   rewindRequest, rewindResult, toolInventoryList, visualAnswer,
 } from '../shared/codec/projects.ts';
@@ -617,7 +617,7 @@ export const COMMANDS = {
     module: 'changes', kind: 'write', reach: 'person',
     about: "Saves exactly the chosen files as one commit on the conversation's own branch, with the person's git identity and the repository's hooks; never pushes. Person reach: an agent has its own git and never reaches this command.",
     args: { id: text, paths: many(text), message: text },
-    result: storageChoiceSaved,
+    result: commitSaved,
   },
   commit_message: {
     module: 'changes', kind: 'startsTurn', reach: 'person',
@@ -1230,7 +1230,7 @@ export const COMMANDS = {
     module: 'app', kind: 'read', reach: 'screen',
     about: `The last "what's new" entry the person has seen (\`ui/notes.ts\`), in its own small file in the data folder. None means no entry was ever shown, which the screen reads as a first install or as an install from before the screen existed. A test build answers "all seen", so no scenario starts behind the screen.`,
     args: {},
-    result: orNull(uint),
+    result: orNull(u32),
   },
   save_notes_seen: {
     module: 'app', kind: 'write', reach: 'screen',
@@ -1488,7 +1488,7 @@ export const COMMANDS = {
   site_round: {
     module: 'browser', kind: 'window', reach: 'screen',
     about: "The browser pane's page takes the corners of the card the screen shows it in: `radius` in logical pixels and the card's colour as red, green and blue; a radius of 0 leaves them square.",
-    args: { radius: decimal, color: typed(tuple(uint, uint, uint), '[u8; 3]') },
+    args: { radius: decimal, color: typed(tuple(u8, u8, u8), '[u8; 3]') },
     result: nothing,
   },
   site_size: {
@@ -1591,7 +1591,7 @@ export const COMMANDS = {
     module: 'browser', kind: 'window', reach: 'person',
     about: "Brings the person's sign-ins on the sites they picked into conversation `id`'s pages; answers how many sites came over.",
     args: { id: text, ticket: text, sites: many(text) },
-    result: uint,
+    result: u64,
   },
   cookie_held: {
     module: 'browser', kind: 'window', reach: 'person',
