@@ -191,6 +191,13 @@ async function proof() {
   assert.match((await asked('a fresh profile after an unseen certificate')).text, /fresh profile/);
   await press('reopen');
   assert.ok(news.some((what) => what.kind === 'reopen' && what.url === page.getURL()));
+  await panePlace({ view: 'main', place: 'parked' });
+  assert.equal(await certificate(page, list), null);
+  await paneBlockedHosts({ hosts: ['127.0.0.1'] });
+  await panePlace({ view: 'main', place: box });
+  await wait(200);
+  assert.equal(await card(), null, 'no certificate retry for a blocked address');
+  await paneBlockedHosts({ hosts: [] });
   await paneClose({ view: 'behind' });
   console.log('certificate: ok');
 
@@ -295,12 +302,23 @@ async function proof() {
   window.emit('focus');
   await until('live reload waits for focus before asking', () => left.length === 3);
   await wait(200);
+  attended = false;
+  news.length = 0;
+  here().reload();
+  await until('Stay ends the live reload before a later manual reload', () => news.some((what) => what.kind === 'finished'));
+  await now()(guarded);
   const leave = () => views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: {} });
   assert.equal(await leave(), false, 'Stay keeps the tab');
+  assert.equal(left.length, 4, 'an explicit close asks even after focus moved');
+  attended = true;
   assert.equal(here().getTitle(), '/alone');
   await wait(200);
   goes = true;
-  assert.equal(await leave(), true, 'Leave unloads the tab');
+  await now()('document.querySelector("input").value = "draft"');
+  assert.equal(await leave(), true, 'Leave permits the tab step');
+  assert.equal(await now()('document.querySelector("input").value'), 'draft', 'Leave preserves the document until the tab step succeeds');
+  assert.equal(await views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: { confirmed: true } }), true, 'Leave unloads the tab');
+  assert.equal(here().getURL(), 'about:blank');
   assert.equal(left.length, 5);
   attended = false;
   await load('main', `http://${host}/alone`);

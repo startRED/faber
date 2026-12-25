@@ -87,6 +87,19 @@ async function rested(made: FakeSession): Promise<void> {
   await turn();
 }
 
+test('only the pending Leave check can reach its private address', async () => {
+  const { made, held } = await opened({ kind: 'private', name: 'leave' });
+  const url = 'faber-leave://check/one';
+  held.leaveUrl = url;
+  const answers: boolean[] = [];
+  for (const address of [url, url + 'more']) {
+    made.ask({ id: 1, url: address, resourceType: 'mainFrame' }, ({ cancel }) => answers.push(cancel));
+  }
+  delete held.leaveUrl;
+  made.ask({ id: 2, url, resourceType: 'mainFrame' }, ({ cancel }) => answers.push(cancel));
+  assert.deepEqual(answers, [false, true, true]);
+});
+
 for (const profile of [developer, { kind: 'private', name: 'faber-pane-1' }] satisfies PaneProfile[]) {
   test(`nothing asked for before reaches the next page of a ${profile.kind} profile`, async () => {
     const { profiles, made, held } = await opened(profile);

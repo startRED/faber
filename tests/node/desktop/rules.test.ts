@@ -12,8 +12,13 @@ import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, load
 
 test('a later startup error leaves the refusal dialog in charge', async () => {
   const steps: string[] = [];
-  await startupFailed(new Error('tray'), async () => { steps.push('stop'); }, async () => { steps.push('refuse'); }, true);
+  await startupFailed(new Error('tray'), async () => { steps.push('stop'); }, async () => { steps.push('refuse'); }, Promise.resolve());
   assert.deepEqual(steps, []);
+});
+
+test('a failed refusal reaches the startup exit handler', async () => {
+  const failed = Promise.reject(new Error('dialog'));
+  await assert.rejects(startupFailed(new Error('tray'), async () => {}, async () => {}, failed), /dialog/);
 });
 
 test('a tray startup failure stops the engine before refusal', async () => {

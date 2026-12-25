@@ -124,6 +124,39 @@ test('a missing installer is downloaded again before stopping work', windows, as
   assert.equal(updater.status().phase, 'ready');
 });
 
+test('a denied installer does not pin the feed or a restart', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  let code = 'EACCES';
+  t.mock.method(fs, 'access', async () => { throw Object.assign(new Error('denied'), { code }); });
+  syncBuiltinESMExports();
+  await updater.checkNow();
+  assert.deepEqual(w.asked, ['feed', 'download', 'feed', 'download']);
+  for (code of ['EPERM', 'PermissionDenied', 'EBUSY', 'ResourceBusy']) {
+    await assert.rejects(updater.restartNow(), /error\.update\.failed/);
+    assert.equal(updater.status().phase, 'ready');
+  }
+  assert.deepEqual(w.did, []);
+});
+
+test('a slow rehash reopens admission within three seconds', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hash = crypto.createHash;
+  t.mock.method(crypto, 'createHash', (algorithm: string) => {
+    if (algorithm === 'sha256') t.mock.timers.tick(3_000);
+    return hash(algorithm);
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(updater.restartNow(), /error\.update\.busy/);
+  assert.deepEqual(w.did, ['reserve', 'reopen']);
+});
+
 test('startup announces a saved failure even with updates disabled', async (t) => {
   const w = world(t, { packaged: false, announce: (shown) => w.did.push(shown.failed?.reason ?? '') });
   notes.noteFailed(w.data, '2.0.1', 'space');
