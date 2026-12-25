@@ -6,7 +6,6 @@ import type { MemoryList } from '../shared/store.ts';
 import { listFaber, markKept, markLearning } from '../store/project_memory.ts';
 import { projectOf, trusted } from './memory/trusted.ts';
 
-export const MEMORY_SEARCH_TOOL = 'memory_search';
 const NOT_HERE = "Faber searches a memory only for a project's own agent.";
 const FAILED = "Faber could not search the project's memory.";
 

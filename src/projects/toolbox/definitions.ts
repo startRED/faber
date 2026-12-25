@@ -9,9 +9,10 @@ export const OFFER_BIGGER = 'offer_bigger';
 /** What both drivers call them on screen and in the engine. */
 export const QUOTA_TOOL = 'Quota';
 export const CATALOG_TOOL = 'Catalog';
+export const MEMORY_SEARCH_TOOL = 'MemorySearch';
 export const OFFER_BIGGER_TOOL = 'OfferBigger';
 const TOOLS: ReadonlyMap<string, string> = new Map([
-  [CREATIVE, 'CreativeJudge'], [SETTINGS, 'Settings'], [QUOTA, QUOTA_TOOL], [CATALOG, CATALOG_TOOL], [MEMORY_SEARCH, 'MemorySearch'], [OFFER_BIGGER, OFFER_BIGGER_TOOL],
+  [CREATIVE, 'CreativeJudge'], [SETTINGS, 'Settings'], [QUOTA, QUOTA_TOOL], [CATALOG, CATALOG_TOOL], [MEMORY_SEARCH, MEMORY_SEARCH_TOOL], [OFFER_BIGGER, OFFER_BIGGER_TOOL],
 ]);
 export const toolOf = (name: string): string | undefined => TOOLS.get(name);
 /** The same, from the name Claude Code gives the call. */
