@@ -61,7 +61,8 @@ test('old copies stay while the drive of a moved tool is away', async () => {
   await run(f.data, f.target, undefined, disk);
   renameSync(dirname(f.target), `${dirname(f.target)}.away`);
   await assert.rejects(removeOld(f.data));
-  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  // Gone from the list, its record holds nothing back.
+  writeFileSync(join(f.root, 'installed.json'), '{}');
   await removeOld(f.data);
 });
 
