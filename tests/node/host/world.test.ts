@@ -43,7 +43,7 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   writeFileSync(join(agy, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'agy.exe', had: false, sha256: '0'.repeat(64) }] }));
   await run.refresh();
   assert.ok(existsSync(half) && !existsSync(join(own, 'codex.exe')), 'a test run leaves the person\'s folder alone');
-  await app.refresh();
+  await Promise.all([app.refresh(), app.refresh()]);
   assert.equal(app.cli('codex')?.command, join(own, 'codex.exe'));
   assert.ok(!existsSync(half));
 });

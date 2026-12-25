@@ -92,7 +92,10 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   const finished = seen.every(({ made }) => made);
   // What this swap never touched has its copy still waiting; what it placed is the copy, which then waits no more.
   const others = seen.some(({ placed, made, had, copied, kept }) => placed && (kept ? !made || copied : !made && !(had && copied)));
-  const settled = finished || others;
+  // Renames begin when every copy is made: one still missing, and nothing put aside, says that none began. What stands there now
+  // is the person's, were it the same version.
+  const copying = seen.every(({ kept }) => !kept) && seen.some(({ made, copied }) => !made && !copied);
+  const settled = finished || others || copying;
   let failed: { readonly error: unknown } | undefined;
   for (const { to, fresh, aside, had, placed, made, copied, kept } of seen.toReversed()) {
     try {
@@ -104,21 +107,38 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
     }
   }
   if (failed) throw failed.error;
-  // The note goes last: a copy that is held is still found by it.
-  for (const { fresh } of seen) await patiently(() => rm(fresh, { force: true }), waits);
+  // A new program that is running cannot be deleted, under any name: the next install takes it away.
+  for (const { fresh } of seen) await patiently(() => rm(fresh, { force: true }), waits).catch(() => {});
   if (settled) for (const { aside } of seen) await drop(aside);
   await forget(root, waits);
 }
 
-/** Undoes a swap whose note says nothing: every program put aside goes back to its place where that is empty. */
+/** Undoes a swap whose note says nothing. An empty place tells that one was cut: the newest program put aside from an empty place
+ * is of that swap, and all it put aside goes back, so no old program is left with new helpers. Any other empty place takes the
+ * newest of its own. What the swap added where nothing was is not known, and stays. */
 async function undoDamaged(root: string, waits?: number): Promise<void> {
+  const olds: { from: string; to: string; id: string; at: number; empty: boolean; folder: boolean }[] = [];
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-    const [, name, kind] = /^(.+)\.[0-9a-f]{12}\.faber-(new|old)$/.exec(entry.name) ?? [];
-    if (name === undefined) continue;
+    const [, name, id, kind] = /^(.+)\.([0-9a-f]{12})\.faber-(new|old)$/.exec(entry.name) ?? [];
+    if (name === undefined || id === undefined) continue;
     const [from, to] = [join(entry.parentPath, entry.name), join(entry.parentPath, name)];
     if (kind === 'new') await drop(from);
-    else if (!(await there(to))) await move(from, to, waits);
+    else {
+      const own = await lstat(to).catch(() => null);
+      // A rename changes `ctime` and nothing else: it is when the file was put aside.
+      olds.push({ from, to, id, at: (await lstat(from)).ctimeMs, empty: own === null, folder: own?.isDirectory() ?? false });
+    }
   }
+  olds.sort((a, b) => b.at - a.at);
+  const cut = olds.find(({ empty }) => empty)?.id;
+  // The empty places last: while one is, the next look still sees the cut.
+  for (const { from, to, id, empty, folder } of olds) {
+    if (id !== cut || empty || folder) continue;
+    await move(to, freshOf(to, id), waits);
+    await move(from, to, waits);
+    await drop(freshOf(to, id));
+  }
+  for (const { from, to, empty } of olds) if (empty && !(await there(to))) await move(from, to, waits);
   await forget(root, waits);
 }
 /** Puts right what a cut install left, if there was one. */
@@ -134,11 +154,13 @@ const LOCK = '.faber-install.lock';
 async function alone<T>(root: string, wait: number, work: () => Promise<T>): Promise<{ readonly done: T } | undefined> {
   const file = join(root, LOCK);
   const until = performance.now() + wait;
-  let lock = await lockFile(file);
+  // A scanner may hold the lock's file too, for a moment.
+  const ask = (): ReturnType<typeof lockFile> => retryBusy(() => lockFile(file));
+  let lock = await ask();
   while (!lock) {
     if (performance.now() >= until) return undefined;
     await sleep(100);
-    lock = await lockFile(file);
+    lock = await ask();
   }
   try {
     return { done: await work() };
@@ -213,8 +235,9 @@ async function placeAlone(files: readonly Placed[], { root, replace, step }: Pla
     await undo(root, swap).catch(() => {});
     throw error;
   }
-  // One still running stays under its other name until the next install.
   // Every file is in its place: one that keeps the note open does not change that, and the next look finds the install finished.
   await forget(root).catch(() => {});
+  // One still running stays under its other name until the next install. As in 2.0, nobody looks whether a scanner took a new one
+  // away since its rename: the old one goes all the same, and the next look for the program says it is not there.
   for (const { to } of files) await sweep(to);
 }
