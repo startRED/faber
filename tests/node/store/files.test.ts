@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import syncFs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import fs, { open } from 'node:fs/promises';
-import { syncBuiltinESMExports } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -252,7 +251,7 @@ describe('projects and the other small files', () => {
     const store = await opened(dir);
     const file = join(dir, 'projects.json');
     writeFileSync(file, '[{"id":"a","name":"A","path":"a"}]');
-    const stat = t.mock.method(fs, 'statSync');
+    const stat = t.mock.method(syncFs, 'statSync');
     syncBuiltinESMExports();
     try {
       assert.deepEqual(store.projects.now(), []);
