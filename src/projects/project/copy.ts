@@ -94,7 +94,7 @@ async function checkoutOf(git: Executor, folder: string): Promise<{ root: string
   const [root = '', prefix = ''] = lines(top).map(trim);
   const rest = relative(folder, cwd);
   if (rest === null) throw failed();
-  const sub = `${prefix}${rest.replaceAll('\\', '/')}`.replace(/\/+$/, '');
+  const sub = `${prefix}${rest.replaceAll('\\', '/')}`.split('/').filter(Boolean).join('/');
   const branch = await ask(git, cwd, ['symbolic-ref', '--quiet', 'HEAD']);
   const head = await ask(git, cwd, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
   if (head === null || !validOid(head)) {
@@ -210,15 +210,17 @@ const forget = async (git: Executor, root: string, path: string, branch: string)
  * Removes conversation `id`'s copy and its branch. Only the folder `copies/<id>` of Faber's own data folder is ever deleted,
  * whatever the record says; links on the way stop it. Callers decide first that nothing unsaved is lost. That decision is
  * written beside the copy until the removal ends: a program may still use a part of it, and what is left would say nothing
- * of whose it was (`accepted`). Throws `error.copy.failed` or `error.copy.busy`.
+ * of whose it was (`accepted`). `held`: something of Faber's still reads the folder. Throws `error.copy.failed` or
+ * `error.copy.busy`.
  */
-export async function remove(git: Executor, data: string, id: string, copy: WorkCopy): Promise<void> {
+export async function remove(git: Executor, data: string, id: string, copy: WorkCopy, held: () => boolean = () => false): Promise<void> {
   const path = join(home(data), id);
   if (!validConversation(id) || !sameFolder(copy.path, path) || !ownBranch(copy.branch)) throw failed();
   leaving(copy.branch);
   await plain(path);
   const note = removing(data, id);
   await writeFile(note, encode(workCopy, copy)).catch(() => {});
+  if (held()) throw busy();
   // As files, never by git: git would follow a folder that something changes for a link meanwhile.
   await removeTree(path).catch(() => { throw busy(); });
   const root = copy.root ?? '';

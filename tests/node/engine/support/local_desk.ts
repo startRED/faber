@@ -114,6 +114,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
         heard.push({ id, event: { type: 'error', message, fatal: true } });
       },
     },
+    helpers: { running: () => [] },
     native: {
       async spawn({ args = [], env = {} }: SpawnOptions) {
         const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
