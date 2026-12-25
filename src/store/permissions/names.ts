@@ -4,13 +4,13 @@ import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
 import { isDevice, lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
-import { gitPlaces } from './git_places.ts';
+import { HEAVY, gitPlaces } from './git_places.ts';
 import { moves } from './moves.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
-  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, inside, insideAny, normal, onDriveOf, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns, resolve,
-  unified, type Var,
+  ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, fromTop, inside, insideAny, normal, onDriveOf, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns,
+  resolve, unified, type Var,
 } from './places.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
 import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, readings, textField, trimEndOf, unspaced } from './text.ts';
@@ -81,9 +81,13 @@ function placesOf(word: string, cwd: string | null, read: Var = environment): st
     if (cwd !== null && normal(cwd).startsWith(`${name.toLowerCase()}:`)) found.push(resolve(cwd, rest));
     found.push(folded(`${name}:/${rest}`));
   }
-  // Git Bash, Cygwin and WSL.
-  const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(token.startsWith('/') ? folded(token) : '');
-  if (WINDOWS && mounted && !token.startsWith('//')) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
+  // Git Bash, Cygwin and WSL. Of `/f/../x` Git Bash itself makes `/x`, and to another program it hands `F:/../x`.
+  for (const way of WINDOWS && token.startsWith('/') && !token.startsWith('//') ? new Set([token, folded(token)]) : []) {
+    const mounted = /^\/(?:(?:proc\/+)?cygdrive\/+|mnt\/+)?([a-z])(?:\/(.*))?$/is.exec(way);
+    if (mounted) found.push(folded(`${mounted[1]}:/${mounted[2] ?? ''}`));
+  }
+  const top = fromTop(word);
+  if (top !== null) found.push(...placesOf(top, cwd, read));
   const own = /^~(?=\/|$)/.test(token) ? home(read) : null;
   if (own !== null) found.push(folded(`${unified(own)}/${token.slice(2)}`));
   const whole = onDriveOf(cwd, token);
@@ -139,6 +143,8 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
 /** Whether leave to write in this folder would reach one of these paths: the path itself, a folder inside or around it, or
  * a place nobody can tell. `away` is the answer for a network folder that names none of them. */
 const opensTo = (cwd: string | null, roots: readonly string[], away: boolean = true) => (value: unknown): boolean => {
+  const top = typeof value === 'string' ? fromTop(value) : null;
+  if (top !== null && opensTo(cwd, roots, away)(top)) return true;
   const text = typeof value === 'string' ? unified(value) : '';
   const path = onDriveOf(cwd, text);
   if (!absolute(path)) return true;
@@ -293,7 +299,7 @@ function credentialIn(input: unknown, worked: string | null, read: Var): boolean
   return strings(input).flatMap(readings).some((raw) => {
     const text = normal(raw);
     if (moved.some((dir) => text.includes(dir)) || text.split(CUT_PIECES).some(credentialPiece)) return true;
-    return here !== null && text.split(CUT).some((token) => (relative(token) ? credential(resolve(here, token)) : token.startsWith('/') && placesOf(token, here, read).some((at) => credential(normal(at)))));
+    return here !== null && text.split(CUT).some((token) => (relative(token) ? credential(resolve(here, token)) : token.startsWith('/') && placesOf(token, here, read).some((at) => [at, full(at)].some((way) => credential(normal(way))))));
   });
 }
 
@@ -330,8 +336,8 @@ export interface Landing {
 }
 const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents', '.git'];
 /** `edits` is false for a request that only reads: nothing runs because of it, so it is never `loaded`. `variables` are
- * `GIT_VARIABLES` as the main thread has them. */
-export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true, variables?: Readonly<Record<string, string | null>>): Landing {
+ * `GIT_VARIABLES` as the main thread has them. `atOnce` throws `HEAVY` rather than hold the main loop. */
+export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true, variables?: Readonly<Record<string, string | null>>, atOnce: boolean = false): Landing {
   const read: Var = variables ? (name) => variables[name] ?? null : environment;
   const paths = asked.flatMap((path) => spellings(path, cwd, read));
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
@@ -339,9 +345,10 @@ export function landing(asked: readonly string[], cwd: string | null, edits: boo
   const places = paths.map(lander(cwd));
   const byGit = (): boolean => {
     try {
-      const git = gitPlaces(cwd, (word, from) => placesOf(word, from, read), read, places.filter((place) => place !== null));
+      const git = gitPlaces(cwd, (word, from) => placesOf(word, from, read), read, places.filter((place) => place !== null), atOnce);
       return places.some((place) => place !== null && git.runs(place)) || paths.some((path) => placesOf(path, cwd, read).some(git.names));
-    } catch {
+    } catch (error) {
+      if (error === HEAVY) throw error;
       return true;
     }
   };
@@ -451,7 +458,9 @@ function signInFrom(input: unknown, worked: string | null, read: Var, tool: stri
     const lands = (raw: string): boolean => {
       const path = unified(trim(raw));
       if (path === '') return false;
-      return absolute(path) ? signedIn(full(onDriveOf(here, path))) : here !== null && signedIn(resolve(here, trimmed(path)));
+      const top = fromTop(path);
+      if (top !== null && lands(top)) return true;
+      return absolute(path) ? signedIn(onThisPc(full(onDriveOf(here, path)))) : here !== null && signedIn(resolve(here, trimmed(path)));
     };
     return lands(text) || text.split(QUOTES).some(lands) || text.split(CUT).some(lands);
   };

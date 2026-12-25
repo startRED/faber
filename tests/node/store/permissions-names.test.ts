@@ -34,7 +34,7 @@ test('two spellings of a place have one form', () => {
   assert.equal(unified('\\\\localhost\\C$\\Windows'), 'C:/Windows');
   assert.equal(unified('//[::1]/d$'), 'd:/');
   assert.equal(unified('//other/C$/x'), '//other/C$/x');
-  assert.equal(normal(`${'/'.repeat(5)}`), '/', 'the top of the drive in use');
+  assert.equal(normal(`${'/'.repeat(5)}`), '');
   assert.ok(inside('c:/a/b', 'c:/a/') && inside('c:/a', 'c:/a') && !inside('c:/ab', 'c:/a'));
   assert.equal(resolve('c:/a', '../../../x/./y'), 'c:/x/y');
   assert.ok(absolute('C:\\') && absolute('/x') && !absolute('C:') && !absolute('C:x'));

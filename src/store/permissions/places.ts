@@ -52,8 +52,7 @@ export function withoutDevice(given: string): string {
 /** One spelling of a path: forward slashes and no `\\?\` or `\\.\` prefix. A network name that points back at this PC
  * (`\\localhost\C$\Windows`) is the local path (`C:/Windows`). */
 export function unified(path: string): string {
-  // Three slashes or more are the top of the drive in use to Node and Git Bash, not a share.
-  const text = withoutDevice(path.replaceAll('\\', '/')).replace(/^\/{3,}/, '/');
+  const text = withoutDevice(path.replaceAll('\\', '/'));
   if (!text.startsWith('//')) return text;
   const [host, tail] = splitOnce(text.slice(2), '/') ?? [text.slice(2), ''];
   const thisPc = process.env.COMPUTERNAME ?? '';
@@ -61,6 +60,10 @@ export function unified(path: string): string {
   const [share, below] = splitOnce(tail, '/') ?? [tail, ''];
   return local && /^[A-Za-z]\$$/.test(share) ? `${share[0]}:/${below}` : text;
 }
+
+/** The other reading of a path that starts with three slashes or more, or null: `///x` is `/x` to Node and Git Bash when they
+ * are given it, and the share `//x` in the text of a program, which doubles each `\`. Closed by either is closed. */
+export const fromTop = (path: string): string | null => (/^[\\/]{3}/.test(path) ? path.replace(/^[\\/]+/, '/') : null);
 
 /** A network path to the hidden share of a drive as the path on that drive, whatever the host is called: this PC answers to
  * more names than anybody can list. Only for comparing with places of this PC. */

@@ -5,12 +5,19 @@ import { readFileSync } from 'node:fs';
 import { NUL, linkStat, linkTarget, literally } from './disk.ts';
 import { landsAt } from './links.ts';
 import { absolute, inside, insideAny, normal, unified, type Var } from './places.ts';
-import { trimEndOf } from './text.ts';
+import { bare, trimEndOf } from './text.ts';
 
 /** More than any settings file, folder or list of includes a person has. */
 const MOST_TEXT = 1_000_000;
 const MOST_FOLDERS = 256;
 const MOST_FILES = 64;
+/** The characters of a path in the settings. */
+const MOST_WORD = 4_096;
+/** What is read and looked up on the main loop: the characters of settings nobody read yet, their files, the hooks they name
+ * and the characters of one path. */
+const AT_ONCE = { text: 64_000, files: 32, hooks: 8, word: 512 };
+/** Thrown by a look on the main loop that has more to do than that: it belongs in the worker. */
+export const HEAVY: Error = new Error('too much to look up at once');
 /** The characters of a path whose folders are looked at one by one. */
 const LONG = 2_000;
 
@@ -49,7 +56,7 @@ const settingsIn = (text: string): Said => {
   const found = { hooks: [] as string[], includes: [] as string[] };
   // Most say neither. One with a section for each of many branches is long, and only the sections read here are taken apart.
   if (!/hookspath|include/i.test(text)) return found;
-  for (const { 0: header, 1: section = '', index } of text.matchAll(/^[^\S\n]*\[\s*(core|include(?:if)?)\s*(?:"(?:[^"\\\n]|\\.)*")?\s*\]/gim)) {
+  for (const { 0: header, 1: section = '', index } of text.matchAll(/^[^\S\n]*\[\s*(core|include(?:if)?)\s*(?:"(?:[^"\\\n]|\\.)*"\s*)?\]/gim)) {
     const from = index + header.length;
     const next = text.slice(from).search(/\n[^\S\n]*\[/);
     const lines = text.slice(from, next < 0 ? undefined : from + next).split(/\r?\n/);
@@ -59,6 +66,8 @@ const settingsIn = (text: string): Said => {
       if (section.toLowerCase() === 'core') {
         if (name.toLowerCase() === 'hookspath') found.hooks.push(said);
       } else if (name.toLowerCase() === 'path') found.includes.push(said);
+      // Each is looked up at every request.
+      if (found.hooks.length + found.includes.length > MOST_FILES) throw new Error('too many places in the settings');
     }
   }
   return found;
@@ -67,13 +76,14 @@ const settingsIn = (text: string): Said => {
 const read = new Map<string, { readonly mark: string; readonly said: Said }>();
 const MOST_READ = 64;
 const NOTHING: Said = { hooks: [], includes: [] };
-const saidBy = (path: string): Said => {
+const saidBy = (path: string, reads: (size: number) => void): Said => {
   const there = linkStat(path);
   if (!there.ok || !there.value.isFile()) return NOTHING;
   const { ino, size, mtimeMs, ctimeMs } = there.value;
   const mark = `${ino} ${size} ${mtimeMs} ${ctimeMs}`;
   const known = read.get(path);
   if (known?.mark === mark) return known.said;
+  reads(size);
   const said = settingsIn(textOf(path) ?? '');
   if (read.size >= MOST_READ) read.clear();
   read.set(path, { mark, said });
@@ -124,13 +134,22 @@ export interface GitPlaces {
 }
 /**
  * `folder` is where the AI works, `written` the real places of all the files one request writes: together with what is there
- * they may make a folder a repository. A look throws when a file that says where the hooks are cannot be read.
+ * they may make a folder a repository. A look throws when a file that says where the hooks are cannot be read, and `HEAVY` when
+ * it is `atOnce` and has much to read.
  */
-export function gitPlaces(folder: string | null, spell: Spell, variable: Var, written: readonly string[] = []): GitPlaces {
+export function gitPlaces(folder: string | null, spell: Spell, variable: Var, written: readonly string[] = [], atOnce: boolean = false): GitPlaces {
   const land = lands();
+  let left = AT_ONCE.text;
+  const reads = (size: number): void => {
+    left -= size;
+    if (atOnce && left < 0) throw HEAVY;
+  };
   /** The places on this PC a word may name, as it is written and where its links lead. What lies on a network is not asked. */
-  const placesOf = (word: string, from: string | null): string[] =>
-    word === '' ? [] : [...new Set(spell(word, from).filter(absolute).flatMap((at) => [at, land(at) ?? at]))].filter((at) => !at.startsWith('//'));
+  const placesOf = (word: string, from: string | null): string[] => {
+    if (word.length > MOST_WORD) throw new Error('too long to be a path');
+    if (atOnce && word.length > AT_ONCE.word) throw HEAVY;
+    return word === '' ? [] : [...new Set(spell(word, from).filter(absolute).flatMap((at) => [at, land(at) ?? at]))].filter((at) => !at.startsWith('//'));
+  };
   const real = (path: string): string[] => {
     const at = land(path);
     return at === null || at.startsWith('//') ? [] : [at];
@@ -148,8 +167,10 @@ export function gitPlaces(folder: string | null, spell: Spell, variable: Var, wr
       const [place] = real(at);
       if (place === undefined) continue;
       files.add(place);
-      const said = saidBy(place);
+      const said = saidBy(place, reads);
       hooks.push(...said.hooks);
+      if (hooks.length > MOST_FILES) throw new Error('too many hooks in the settings');
+      if (atOnce && (files.size > AT_ONCE.files || hooks.length > AT_ONCE.hooks)) throw HEAVY;
       for (const path of said.includes) waiting.push(...placesOf(path, at.slice(0, at.lastIndexOf('/'))));
     }
     return { files: [...files], hooks };
@@ -181,9 +202,11 @@ export function gitPlaces(folder: string | null, spell: Spell, variable: Var, wr
     const kept = repositories.flatMap((git) => [`${git}/hooks`, ...real(`${git}/hooks`)]);
     return { places: [...kept.map(normal), ...closedBy({ files, hooks: [...hooks, ...more] }, dir)], repositories: repositories.map(normal) };
   };
-  const making = written.map(normal);
+  /** A path as Windows opens it: no stream, and no dot or space at the end of a name. */
+  const asOpened = (at: string): string => normal(at).split('/').map((name, i) => (i === 0 ? name : bare(name.split(':', 1)[0] ?? ''))).join('/');
+  const making = written.map(asOpened);
   /** One of the files being written is this one, or lies in this folder. */
-  const made = (path: string): boolean => making.some((place) => inside(place, normal(path)));
+  const made = (path: string): boolean => making.some((place) => inside(place, asOpened(path)));
   const has = (path: string, kind: 'isFile' | 'isDirectory'): boolean => {
     const there = linkStat(path);
     return there.ok ? there.value[kind]() || there.value.isSymbolicLink() : made(path);
@@ -194,7 +217,7 @@ export function gitPlaces(folder: string | null, spell: Spell, variable: Var, wr
     if (!(head.ok ? head.value.isFile() || head.value.isSymbolicLink() : made(`${dir}/HEAD`))) return false;
     if (!has(`${dir}/commondir`, 'isFile') && !(has(`${dir}/objects`, 'isDirectory') && has(`${dir}/refs`, 'isDirectory'))) return false;
     // What it is to say is not known here.
-    return made(`${dir}/HEAD`) || !head.ok || head.value.isSymbolicLink() || head.value.size > MOST_TEXT || /^(?:ref:\s*refs\/|[0-9a-f]{40,64}\s*$)/.test(textOf(`${dir}/HEAD`) ?? '');
+    return made(`${dir}/HEAD`) || !head.ok || head.value.isSymbolicLink() || head.value.size > MOST_TEXT || /^(?:ref:\s*refs\/|[0-9a-fA-F]{40})/.test(textOf(`${dir}/HEAD`) ?? '');
   };
   const pointed = (git: string, dir: string | null): string[] =>
     [...new Set(placesOf(git, dir).flatMap((at) => [at, ...placesOf(real(`${at}/commondir`).map(textOf)[0]?.trim() ?? '', at)]))];

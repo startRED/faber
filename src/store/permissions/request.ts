@@ -1,7 +1,7 @@
 // The checks of one request, as the rest of Faber asks them. An AI chooses how long a request is, and judging a megabyte takes
 // seconds: a short one is judged at once, any other in a thread of its own, so that nothing else in Faber waits.
 import { type Workers, workers } from '../../lib/workers.ts';
-import { GIT_VARIABLES } from './git_places.ts';
+import { GIT_VARIABLES, HEAVY } from './git_places.ts';
 import { countMoves } from './moves.ts';
 import * as names from './names.ts';
 import { type Var, SIGN_IN_VARIABLES, environment } from './places.ts';
@@ -111,7 +111,13 @@ export const touchesSignIn = (input: unknown, cwd: string | null, read: Var, too
 /** `names.landing`, without holding the main loop. */
 export const landing = async (paths: readonly string[], cwd: string | null, edits: boolean): Promise<names.Landing> => {
   // What git runs is looked up around each file.
-  if (paths.length <= (edits ? 1 : AT_ONCE) && size(paths, SHORT, true) <= SHORT) return inTurn(() => names.landing(paths, cwd, edits));
+  if (paths.length <= (edits ? 1 : AT_ONCE) && size(paths, SHORT, true) <= SHORT) {
+    const found = await inTurn(() => names.landing(paths, cwd, edits, undefined, true)).catch((error: unknown) => {
+      if (error !== HEAVY) throw error;
+      return null;
+    });
+    if (found) return found;
+  }
   thread ??= workers();
   return thread.run('landing', paths, cwd, edits, Object.fromEntries(GIT_VARIABLES.map((name) => [name, environment(name)])));
 };

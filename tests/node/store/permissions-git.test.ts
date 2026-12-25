@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { landing as landingSoon, namesProtected } from '../../../src/store/permissions.ts';
-import { deniesDataWrite, landing, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
+import { deniesDataWrite, landing, namesProtected as namesOf, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
 import { folder, held, link, make, put, stores, windows } from './permissions_support.ts';
 
 const HOMES = ['GIT_CONFIG_GLOBAL', 'XDG_CONFIG_HOME', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'USERPROFILE'];
@@ -55,6 +55,19 @@ test('the file that makes a folder a repository is asked, in one request or the 
     put(path.join(root, file));
   }
   assert.ok(asks(root, 'x/HEAD'));
+  // Git takes a hash in capitals, and one with words after it.
+  for (const [name, head] of [['up', 'A'.repeat(40)], ['more', `${'0'.repeat(40)} and more`], ['branch', 'ref:refs/heads/x']] as const) {
+    put(path.join(root, name, 'HEAD'), head);
+    for (const own of ['objects', 'refs']) make(root, name, own);
+    assert.ok(asks(root, `${name}/config`), name);
+  }
+  // Windows opens these as the plain names.
+  for (const part of ['objects', 'refs']) make(root, 'part', part);
+  for (const file of ['part/HEAD::$DATA', 'part/HEAD.', 'part/HEAD ::$DATA']) assert.ok(asks(root, file), file);
+  put(path.join(root, 'last', 'HEAD'), 'ref: refs/heads/main');
+  make(root, 'last', 'refs');
+  for (const file of ['last/objects./a', 'last/objects::$INDEX_ALLOCATION/a']) assert.ok(asks(root, file), file);
+  assert.ok(!asks(root, 'last/objects.old/a'));
   assert.ok(!asks(root, 'y/HEAD') && !asks(root, 'HEAD', 'src/a.ts'), 'a file of that name alone makes none');
 });
 
@@ -123,6 +136,64 @@ test('three slashes or more are the top of the drive worked on, for every guard'
     assert.ok(touchesCredentials({ command: `cat ${start}/moved/x` }, root, read), start);
     assert.ok(!touchesCredentials({ command: `cat ${start}/work/x` }, root, read), start);
   }
+});
+
+test('a share or a device whose slashes a program doubles is the same place', windows, (t) => {
+  const root = folder(t);
+  stores(t, { profiles: [make(root, 'data')] });
+  const keys = [make(root, 'keys')];
+  const read = (name: string): string | null => (name === 'CODEX_HOME' ? path.join(root, 'moved') : null);
+  const script = (at: string): object => ({ command: `node -e "require('fs').writeFileSync('${at.replaceAll('\\', '\\\\')}','x')"` });
+  for (const start of [`\\\\?\\${root}`, `\\\\localhost\\${root.charAt(0)}$${root.slice(2)}`]) {
+    const writes = (name: string): object => script(`${start}\\${name}`);
+    assert.ok(deniesDataWrite('ask', 'Bash', writes('data\\settings.json'), root), start);
+    assert.ok(namesOf('Bash', writes('keys\\a'), root, keys), start);
+    assert.ok(touchesCredentials(writes('moved\\a'), root, read), start);
+    assert.ok(touchesSignIn(writes('moved\\auth.json'), root, read), start);
+    const other = writes('work\\a');
+    assert.ok(!deniesDataWrite('ask', 'Bash', other, root) && !namesOf('Bash', other, root, keys) && !touchesCredentials(other, root, read) && !touchesSignIn(other, root, read), start);
+  }
+  const share = ['\\\\nas\\work\\keys'];
+  assert.ok(namesOf('Bash', script('\\\\nas\\work\\keys\\a'), root, share) && !namesOf('Bash', script('\\\\nas\\work\\other\\a'), root, share));
+});
+
+test('a moved sign-in folder is known with a dot after a folder on the way', windows, (t) => {
+  const root = make(folder(t), 'a', 'b');
+  const read = (name: string): string | null => (name === 'CODEX_HOME' ? path.join(root, 'moved') : null);
+  const dotted = root.replace(/\\a\\b$/, '\\a.\\b').replaceAll('\\', '/');
+  for (const start of [dotted.slice(2), `//?/${dotted}`, `//localhost/${dotted.replace(':', '$')}`]) {
+    assert.ok(touchesCredentials({ command: `Get-Content ${start}/moved/x` }, root, read), start);
+    assert.ok(!touchesCredentials({ command: `Get-Content ${start}/other/x` }, root, read), start);
+  }
+});
+
+test('settings of a megabyte, however they are written, hold nothing else', windows, async (t) => {
+  const root = place(t);
+  repository(path.join(root, '.git'));
+  const of = (text: string): string => text.repeat(Math.floor(990_000 / text.length));
+  await landingSoon(['a', 'b'], root, true);
+  for (const [name, text, closed] of [
+    ['an open header', `[core${of(' ')}`, false], ['an open header over lines', `[core${of('\n')}`, false], ['an open quote', `[include "${of('a')}`, false], ['open headers', of('[core \n'), false],
+    ['headers', of('[core]\n'), false], ['a value that goes on', `[core]\nhooksPath = ${of('\\\n')}`, false], ['a long path', `[core]\nhooksPath = ${of('a/')}`, true], ['many hooks', `[core]\n${of('hooksPath = a\n')}`, true],
+  ] as const) {
+    put(path.join(root, '.git', 'config'), text);
+    const from = performance.now();
+    const { answer, most } = await held(() => landingSoon(['src/a.ts'], root, true));
+    assert.equal(answer.loaded, closed, name);
+    assert.ok(most < 50, `${name} held the main loop for ${most} ms`);
+    // It took minutes when each character was read again for every other.
+    assert.ok(performance.now() - from < 5_000, `${name} took ${performance.now() - from} ms`);
+  }
+});
+
+test('a drive of Git Bash with `..` after it is read as Git Bash does and as the program it starts', windows, (t) => {
+  const root = folder(t);
+  const keys = [make(root, 'keys')];
+  const at = `/${root.charAt(0).toLowerCase()}/..${root.slice(2).replaceAll('\\', '/')}`;
+  // Worked on from another drive, where `/x` is another place.
+  assert.ok(namesOf('Bash', { command: `node change.js ${at}/keys/a` }, 'Q:\\work', keys));
+  assert.ok(namesOf('Bash', { command: `cp a ${at}/keys/a` }, root, keys));
+  assert.ok(!namesOf('Bash', { command: `node change.js ${at}/other/a` }, 'Q:\\work', keys));
 });
 
 const system = process.env.SystemRoot ?? '';
