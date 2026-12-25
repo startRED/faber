@@ -1,0 +1,88 @@
+// A session that a settings change retired closes once its last work ends, however it ends, and a session cut off in its
+// first turn is taken up again. Ported from `engine/tests/settings_change_retire.rs` and `session_resume.rs`.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import { sessions } from '../../../src/engine/sessions.ts';
+import type { Area, Vendor } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
+import { openDesk, settled, until } from './support/desk.ts';
+
+const root = temporaryFolder('retired-sessions');
+let desks = 0;
+
+const world = async (vendor: Vendor, area: Area) => {
+  const opened: { launch: SessionOpen['launch']; heard: string[]; sink: (event: EngineEvent) => void }[] = [];
+  const driver = {
+    probe: async () => {}, runs: (mode: string) => mode, close: async () => {}, retireServer: () => {},
+    open(start: SessionOpen) {
+      const one = { launch: start.launch, heard: [] as string[], sink: start.sink };
+      opened.push(one);
+      return sessionFrom((command) => void one.heard.push(command.kind));
+    },
+  };
+  const delivery = async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, release: () => {} });
+  const d = await openDesk({ folder: join(root, String((desks += 1))), vendor, replaced: { sessions: (s) => sessions(Object.assign(s, { drivers: { claude: driver, codex: driver } as unknown as Services['drivers'] })), tools: () => ({ port: { busy: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery, servers: () => {} } as never }) } });
+  const { id } = d.s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor } });
+  const say = async (event: EngineEvent): Promise<void> => {
+    opened.at(-1)?.sink(event);
+    await settled();
+  };
+  const sends = (): number => opened.reduce((n, one) => n + one.heard.filter((kind) => kind === 'send').length, 0);
+  const send = async (): Promise<void> => {
+    const before = sends();
+    await d.s.turns.send({ conversationId: id, area, ...(area === 'project' ? { projectId: 'p' } : {}), text: 'Do the work.', images: [], files: [], choice: { vendor } } as never);
+    await until(() => sends() > before);
+    await say({ type: 'started', sessionId: 'thread-1', model: 'm' });
+  };
+  const done = (ok = true): Promise<void> => say({ type: 'done', ok, reason: ok ? '' : 'interrupted', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
+  const retire = async (): Promise<void> => {
+    d.s.news.say('settings', { before: { permissions: 'ask' }, after: { permissions: 'dontAsk' } } as never);
+    await settled();
+  };
+  const closed = (): boolean => opened[0]?.heard.includes('close') ?? false;
+  return { d, id, opened, say, send, done, retire, closed };
+};
+
+const ENDS: Record<string, (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>> = {
+  'its reply ends': (w) => w.done(),
+  'it is stopped': async (w) => {
+    await w.d.call('interrupt', { id: w.id });
+    await w.done(false);
+  },
+  'its plan runs out': (w) => w.say({ type: 'error', message: 'usage limit reached', fatal: true }),
+  'it is removed': async (w) => {
+    await w.d.call('remove', { id: w.id });
+    await settled();
+  },
+};
+
+test('a session retired by a settings change stays for the work at hand and closes once it ends: by its reply, a Stop, its plan running out or its removal', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    for (const area of ['chat', 'project'] as const) {
+      for (const [name, end] of Object.entries(ENDS)) {
+        const w = await world(vendor, area);
+        await w.send();
+        await w.retire();
+        w.d.s.news.say('work', { conversation: w.id });
+        assert.equal(w.closed(), false, `${vendor} ${area}: cut while at work, before ${name}`);
+        await end(w);
+        assert.equal(w.closed(), true, `${vendor} ${area}: still open after ${name}`);
+      }
+    }
+  }
+});
+
+test('a session cut off in its first turn is resumed after a crash, never replaced by a blank one', async () => {
+  const w = await world('codex', 'chat');
+  await w.send();
+  await w.say({ type: 'turnStarted' } as EngineEvent);
+  const record = () => w.d.s.conversations.get(w.id);
+  assert.deepEqual([record()?.sessions, record()?.tentative], [{}, { codex: 'thread-1' }], 'nothing has shown that the CLI saved it');
+  await w.say({ type: 'error', message: 'the server stopped', fatal: true });
+  assert.deepEqual(record()?.sessions, {});
+  await w.send();
+  assert.equal(w.opened.at(-1)?.launch.resume, 'thread-1');
+});
