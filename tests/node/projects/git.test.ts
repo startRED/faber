@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
@@ -272,6 +274,35 @@ test('a git that writes is over only once nothing it started is left, and one th
     await failed;
     assert.deepEqual([asked, closed], [2, true]);
   }
+});
+
+test('Git keeps its last result during an asynchronous refresh', async (t) => {
+  const root = temporaryFolder('git-refresh');
+  const before = process.env.PATH;
+  process.env.PATH = root;
+  const file = join(root, windows ? 'git.exe' : 'git');
+  writeFileSync(file, '');
+  const stat = fs.stat;
+  let installed = true;
+  const asked = t.mock.method(fs, 'stat', async (path: string) => {
+    if (installed && path === file) return stat(file);
+    throw new Error('missing');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    process.env.PATH = before;
+    asked.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const git = gitService({ env: {} });
+  await git.refresh();
+  assert.ok(asked.mock.callCount() > 0);
+  assert.equal(git.missing(), false);
+  installed = false;
+  const done = git.refresh();
+  assert.equal(git.missing(), false);
+  await done;
+  assert.equal(git.missing(), true);
 });
 
 test('a git that is missing is looked for again only when asked to', async () => {

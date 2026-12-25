@@ -350,6 +350,17 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   await until(() => saved(id).pinnedAt === 1);
 });
 
+test('a queued edit reports a full disk so the editor keeps its draft', async (t) => {
+  const { files, port } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Full' });
+  await port.appendSaved(id, [says('one')]);
+  const { write } = files;
+  files.write = async () => { throw new Fail('error.store.full'); };
+  const run = savedFirst({ conversations: port }, async () => port.edit(id, 'turns', (c) => void (c.updatedAt = 42)));
+  await assert.rejects(run({ kind: 'screen' }, 'edit_queued', { id }), { key: 'error.chat.saveFull' });
+  files.write = write;
+});
+
 test('a command waits for what it changed itself, named or not, and for nothing else', async (t) => {
   const { files, port, clock, saved } = await opened(t);
   const [writing, lead] = ['Writing', 'Lead'].map((title) => port.create({ area: 'chat', title }).id) as [string, string];

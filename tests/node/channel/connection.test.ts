@@ -200,6 +200,20 @@ test('clients that left leave no more commands behind than one caller may run, a
   assert.ok(asked.length > 0);
 });
 
+test('interrupt has a place when all personal requests are busy', async () => {
+  const { backend, asked } = fakeBackend();
+  const channel = channelOver(backend, testClock());
+  const reader = await channel.greet();
+  const stop = await channel.greet();
+  for (let n = 0; n < MAX_OF_CALLER; n++) void reader.call('never').catch(() => {});
+  await settled();
+  void stop.call('interrupt').catch(() => {});
+  await settled();
+  reader.close();
+  stop.close();
+  assert.deepEqual(asked, [...Array<string>(MAX_OF_CALLER).fill('never'), 'interrupt']);
+});
+
 test('AIs together leave the person places of their own', async () => {
   const { backend, asked } = fakeBackend();
   const channel = channelOver(backend);

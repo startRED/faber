@@ -94,5 +94,5 @@ const AT_MOST: ReadonlyMap<string, number> = new Map<CommandName, number>([['int
  */
 export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
   const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
-  return conversations.savedBy(work, AT_MOST.get(command));
+  return conversations.savedBy(work, AT_MOST.get(command), command === 'edit_queued');
 };
