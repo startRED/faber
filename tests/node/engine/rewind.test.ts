@@ -570,7 +570,7 @@ test('a restore that begins while a deletion looks at the copy is waited for too
   assert.ok(desk.s.conversations.get(id));
 });
 
-test('a restore that begins while a deletion asks the history for the last time is waited for too', async () => {
+test('a restore that begins while the history says whether a conversation may go is waited for too', async () => {
   const [answer, gate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   let asked = 0;
   let held = false;
@@ -578,7 +578,7 @@ test('a restore that begins while a deletion asks the history for the last time 
   const desk = await bench({
     open: around(async (name, run) => {
       const found = await run();
-      if (name === 'pending' && ++asked === 2) await answer.promise;
+      if (name === 'pending' && ++asked === 1) await answer.promise;
       if (name === 'restore') {
         held = true;
         await gate.promise;
@@ -588,16 +588,38 @@ test('a restore that begins while a deletion asks the history for the last time 
     }),
   });
   const { id, message } = await worked(desk);
-  const removed = keyOf(desk.s.conversations.remove(id)).finally(() => steps.push('removed'));
-  await until(() => asked === 2);
+  const may = keyOf(desk.port.mayRemove(id)).finally(() => steps.push('answered'));
+  await until(() => asked === 1);
   const restoring = desk.restore(id, message);
   await until(() => held);
   answer.resolve();
   await new Promise((done) => setTimeout(done, 50));
-  assert.deepEqual([steps, desk.s.conversations.get(id) !== undefined, desk.disk.has(id)], [[], true, true], 'nothing goes while the files go back');
+  assert.deepEqual(steps, [], 'it may not go while the files go back');
   gate.resolve();
-  assert.deepEqual([(await restoring).restored, await removed, steps], [['a.txt'], 'ok', ['restored', 'removed']]);
-  assert.deepEqual([desk.read('a.txt'), desk.disk.has(id)], ['before', false]);
+  assert.deepEqual([(await restoring).restored, await may, steps], [['a.txt'], 'ok', ['restored', 'answered']]);
+});
+
+test('no restore begins in a conversation that is on its way out, and one that stays after all can go back', async () => {
+  for (const stays of [false, true]) {
+    const answer = Promise.withResolvers<void>();
+    let asked = 0;
+    const desk: Bench = await bench({
+      open: around(async (name, run) => {
+        const found = await run();
+        if (name === 'pending' && ++asked === 2) await answer.promise;
+        return found;
+      }),
+      replaced: { copies: copied(() => desk.project, async () => !stays) },
+    });
+    const { id, message } = await worked(desk);
+    desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
+    const removed = keyOf(desk.s.conversations.remove(id));
+    await until(() => asked === 2);
+    assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
+    answer.resolve();
+    assert.deepEqual([await removed, desk.read('a.txt')], [stays ? 'error.copy.unsaved' : 'ok', 'after']);
+    if (stays) assert.deepEqual((await desk.restore(id, message)).restored, ['a.txt']);
+  }
 });
 
 test('a restore whose end was not saved holds its folder until it is finished', async () => {

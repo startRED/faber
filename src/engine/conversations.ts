@@ -67,6 +67,11 @@ export interface WithTemporary {
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
 }
+// contract-request: `Conversations.leaving`.
+export interface WithLeaving {
+  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
+  leaving(id: string): boolean;
+}
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
@@ -246,6 +251,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     void done.then(() => cleaning.delete(done));
   };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
+  const leaving = new Set<string>();
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
@@ -262,7 +268,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
-      // A restore may have begun while git looked and the app ended.
+      // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
+      leaving.add(id);
       await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
@@ -271,6 +278,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       await s.store.conversations.remove(id);
     } catch (e) {
+      leaving.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -281,6 +289,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       throw e instanceof Fail && KEPT_WHY.has(e.key) ? e : new Fail('error.chat.deleteFailed');
     }
     forget(id, true);
+    leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
     // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
@@ -330,7 +339,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary & WithLater = {
+  const port: Conversations & WithTemporary & WithLater & WithLeaving = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -344,6 +353,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       for (const { record } of memory.values()) yield record;
     },
     listed: list,
+    leaving: (id) => leaving.has(id),
     hold(id) {
       const entry = memory.get(id);
       if (!entry) throw gone();

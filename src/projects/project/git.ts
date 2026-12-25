@@ -40,8 +40,9 @@ export interface Invocation {
 }
 
 export const NULL_DEVICE: string = WINDOWS ? 'NUL' : '/dev/null';
-/** What only a call of Faber's own switches off: the person's commit keeps the repository's hooks and their signing choice. */
-const FABERS_ONLY = [`core.hooksPath=${NULL_DEVICE}`, 'commit.gpgSign=false'];
+/** What only a call of Faber's own switches off: the person's commit keeps the repository's hooks, their signing choice and what
+ * their attributes for every repository say, such as which files a program of theirs encrypts first. */
+const FABERS_ONLY = [`core.hooksPath=${NULL_DEVICE}`, 'commit.gpgSign=false', `core.attributesFile=${NULL_DEVICE}`];
 /** What a commit leaves on: its hooks inherit these settings, and one may fetch as it does in the person's terminal. */
 const NETWORK = ['credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never'];
 const FIXED: readonly string[] = [
