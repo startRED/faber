@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { ModuleFactory, Routing, Services } from '../../../src/contract/ports.ts';
 import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
+import type { WithAgain } from '../../../src/engine/sessions.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
 import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
@@ -844,6 +845,15 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
     const words = sent(desk).at(-1) ?? '';
     assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
+    // A message joins it and the process goes before a word: the next one has heard nothing yet.
+    await desk.s.turns.send(asks('And on Friday?', { conversationId: id }));
+    const turnId = desk.s.conversations.get(id)?.queued?.[0]?.id as string;
+    await desk.call('send_queued', { id, turnId, cut: false });
+    await settled();
+    desk.says(id, { type: 'injected', tag: turnId });
+    assert.ok((desk.s.turns as unknown as WithAgain).startAgain(id));
+    await settled();
+    assert.match(sent(desk).at(-1) ?? '', /It is open\.[^]*And tomorrow\?[^]*And on Friday\?/);
   }
 });
 
