@@ -5,7 +5,7 @@ import type { TurnRef } from '../contract/state.ts';
 import * as box from '../projects/toolbox.ts';
 import { isComputer, serves } from '../projects/tools/kits.ts';
 import type { ReplacementPlan } from '../shared/projects.ts';
-import { serverLost } from './kits.ts';
+import { serverReplaced } from './kits.ts';
 import type { Answer, Desk, How } from './toolbox.ts';
 
 type Kind = 'update' | 'repair';
@@ -51,7 +51,7 @@ export function replacement(s: Services, desk: Desk): (turn: TurnRef, call: stri
       });
       await desk.record({ ...change, result: failed === undefined ? 'replaced' : 'failed' });
       if (failed !== undefined) return answer(false, failed);
-      serverLost(s, plan.item);
+      serverReplaced(s, plan.item);
       answer(true, `${kind === 'repair' ? 'Repaired' : 'Updated'} ${plan.item.id} to the catalog pin. The prior files were retained. ${serves(plan.item) ? 'Every conversation receives the change with its next turn.' : 'New conversations receive the change; this conversation keeps its tools.'}`);
     } finally {
       running.delete(conversation);

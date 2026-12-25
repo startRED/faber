@@ -5,6 +5,7 @@ import type { Services } from '../../contract/ports.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import type { Vendor, WebSearch } from '../../shared/model.ts';
 import type { WithCommands } from '../sessions.ts';
+import type { Takings } from '../sessions/taken_back.ts';
 import type { WithWorkWaits } from '../worker_memory.ts';
 import type { Records } from './record.ts';
 
@@ -98,7 +99,7 @@ export interface Start {
   readonly stop: AbortController;
   /** It was let in: until then it takes nobody's place. */
   placed?: boolean;
-  /** Why it may not start after all, said to its lead. */
+  /** Why it may not start as things are now, said to its lead. */
   refused?: string;
 }
 export interface Ending {
@@ -118,8 +119,8 @@ export interface Crew {
   readonly starting: Map<string, Start>;
   /** Ended, with a long report still being written down. */
   readonly ending: Map<string, Ending>;
-  /** How often the person took something back: a start that was getting ready meanwhile begins again. */
-  takenBack: number;
+  /** What the person took back: a start that was getting ready meanwhile looks again. */
+  readonly takings: Takings;
   /** Faber closes. */
   closing: boolean;
 }
