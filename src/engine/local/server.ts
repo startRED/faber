@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { finished } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
+import { type LocalRun, type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
 import { lineCutter } from '../../lib/jsonl.ts';
 import type { NativeChild } from '../../native/types.ts';
@@ -280,10 +280,10 @@ export const localServer = (s: Services, parts: ServerParts) => {
         session.tree,
       );
     },
-    /** What an agent whose requests go to the running server gets in its environment. With no server it is refused: started
-     * without this, it would send the conversation to the maker with the person's own sign-in. */
-    environment(): Readonly<Record<string, string | null>> {
-      if (!current?.child) throw new Fail(GONE);
+    /** What an agent whose requests go to the running server gets in its environment. Refused for a run whose server went:
+     * started without this, it would send the conversation to the maker with the person's own sign-in. */
+    environment({ port }: LocalRun): Readonly<Record<string, string | null>> {
+      if (!current?.child || current.port !== port) throw new Fail(GONE);
       return agentEnvironment(current.model, current.port, current.key, parts.env('NO_PROXY') || parts.env('no_proxy'));
     },
   };
