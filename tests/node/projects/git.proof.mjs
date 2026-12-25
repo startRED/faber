@@ -18,7 +18,7 @@ import { draftInput, pending, recoverySnapshot, save } from '../../../src/projec
 import { cleanup, found, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
 import { failureOnWire } from '../../../src/shared/failure.ts';
-import { PROJECT, SITE } from '../../compare/seeds.mjs';
+import { PROJECT, SITE } from './seeds.mjs';
 import { conversation, rest, world } from '../engine/git_support.ts';
 
 const alone = process.argv.includes('--alone');
