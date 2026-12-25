@@ -22,7 +22,8 @@ export const same = (a: string, b: string): boolean => (process.platform === 'wi
 const nameOf = (raw: string): string => takeChars(trim(raw), MAX_NAME);
 
 /** What a file says, within the limits a save keeps: it may have been edited by hand. */
-export const bounded = ({ folders, environments }: Recents): Recents => ({
+export const bounded = ({ folders, environments, ...rest }: Recents): Recents => ({
+  ...rest,
   folders: folders.filter((f) => f !== '').slice(0, MAX_RECENT),
   environments: environments
     .map((e) => ({ ...e, name: nameOf(e.name), folders: e.folders.filter((f) => f !== '').slice(0, MAX_FOLDERS) }))
@@ -75,7 +76,7 @@ export const recentsRules = (checkedFolder: CheckedFolder): RecentsRules => {
       if (real === null) return undefined;
       const moved = async (e: SavedEnvironment): Promise<SavedEnvironment> => ({ ...e, folders: await Promise.all(e.folders.map(async (f) => ((await samePlace(f, old)) ? real : f))) });
       return {
-        recents: { folders: [real, ...(await without(recents.folders, old, real))].slice(0, MAX_RECENT), environments: await Promise.all(recents.environments.map(moved)) },
+        recents: { ...recents, folders: [real, ...(await without(recents.folders, old, real))].slice(0, MAX_RECENT), environments: await Promise.all(recents.environments.map(moved)) },
         path: real,
       };
     },
@@ -92,7 +93,7 @@ export const recentsRules = (checkedFolder: CheckedFolder): RecentsRules => {
       const { environments } = recents;
       const at = environments.findIndex((e) => e.name.toLowerCase() === name.toLowerCase());
       if (at < 0 && environments.length >= MAX_ENVIRONMENTS) throw new Fail('error.environment.full');
-      const saved = { id: environments[at]?.id ?? id, name, folders: stored };
+      const saved = { ...environments[at], id: environments[at]?.id ?? id, name, folders: stored };
       return { ...recents, environments: at < 0 ? [...environments, saved] : environments.with(at, saved) };
     },
     view: async ({ folders, environments }) => ({

@@ -220,9 +220,9 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
     const main = mainText(frozen, writer.parts, newest);
     const done = (): void => {
       known.parts = writer.parts;
-      // Only a settled message has a home: one that may still change is written again by the next save.
+      // Only what had settled when it was frozen has a home. One that ended since then lies there as it was before its end.
       for (const { file, messages } of writer.written) {
-        messages.forEach((m, index) => (settled(m) ? known.homes.set(m, { file, index }) : known.homes.delete(m)));
+        messages.forEach((m, index) => (frozen.changing.has(m) ? known.homes.delete(m) : known.homes.set(m, { file, index })));
       }
     };
     return { main, done, undo };
@@ -368,6 +368,7 @@ const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Load
   const apart = split(main);
   if (!apart) {
     const c = await readWhole(main, rest);
+    delete c.earlier;
     settle(c.messages);
     return { conversation: c, parts: [], homes: [] };
   }
@@ -393,6 +394,7 @@ const loadOnce = async (directory: string, id: string, rest: Rest): Promise<Load
     });
   }
   c.messages = [...all, ...c.messages];
+  delete c.earlier;
   settle(c.messages);
   // Only a settled message has a home, as after a save.
   return { conversation: c, parts: apart.parts, homes: homes.filter(([m]) => settled(m)) };
@@ -410,12 +412,16 @@ export const load = async (directory: string, id: string, rest: Rest): Promise<L
   }
 };
 
-/** A conversation as its main file alone says: every field, but only the newest messages of a long one. */
+/**
+ * A conversation as its main file alone says: every field, but only the newest messages of a long one. `earlier` then says how
+ * many it lacks, and no save takes it for the whole.
+ */
 export const loadMain = async (directory: string, id: string, rest: Rest): Promise<Conversation | undefined> => {
   try {
     const main = await readFile(mainFile(directory, id));
     const apart = split(main);
-    return apart ? fromWire(conversationCodec, apart.fields) : await readWhole(main, rest);
+    if (!apart) return await readWhole(main, rest);
+    return { ...fromWire(conversationCodec, apart.fields), earlier: apart.parts.reduce((sum, part) => sum + part.count, 0) };
   } catch (e) {
     if (missing(e)) return undefined;
     throw readFault(e);

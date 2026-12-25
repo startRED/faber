@@ -100,8 +100,16 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
 async function noteFolder(s: Services, folder: string): Promise<void> {
   const rules = recentsRules(checkedFolder);
   try {
-    const used = await rules.used(s.store.recents.now(), folder);
-    if (used) await s.store.recents.change(() => used.recents);
+    for (let kept = false; !kept; ) {
+      const before = s.store.recents.now();
+      const used = await rules.used(before, folder);
+      if (!used) return;
+      // Looking at the folders takes a while: what another folder or environment added meanwhile is taken in first.
+      await s.store.recents.change((now) => {
+        kept = now === before;
+        return kept ? used.recents : now;
+      });
+    }
   } catch {
     s.log('the recent folders were not saved');
   }

@@ -28,7 +28,11 @@ export interface Snapshot {
   /** The conversation it branched from. */
   readonly parent?: string;
 }
-export const snapshotOf = (c: Conversation): Snapshot => ({ id: c.id, record: freezeRecord(c), row: indexOf(c), ...(c.branchOf ? { parent: c.branchOf.conversationId } : {}) });
+/** Refuses a conversation that lacks its earlier messages (`head`, `windowOf`): saved, it would take the place of the whole. */
+export const snapshotOf = (c: Conversation): Snapshot => {
+  if (c.earlier) throw fault('corrupt');
+  return { id: c.id, record: freezeRecord(c), row: indexOf(c), ...(c.branchOf ? { parent: c.branchOf.conversationId } : {}) };
+};
 
 /** The version of a conversation's file that was read. */
 export type Version = Stamp;
@@ -373,9 +377,10 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     saves,
     write,
     exists: async (id) => (await exists(path(id))) && !(await underAnotherName(id)),
-    saveChecked(c, patient = true) {
-      if (!plainId(c.id)) return Promise.reject(fault('corrupt'));
-      return save(snapshotOf(c), nextGeneration(c.id), patient);
+    // Until its first wait an async function runs at the call: the conversation is taken as it is now.
+    async saveChecked(c, patient = true) {
+      if (!plainId(c.id)) throw fault('corrupt');
+      await save(snapshotOf(c), nextGeneration(c.id), patient);
     },
     nextGeneration,
     savePrepared(id, snapshot, generation, patient = true) {

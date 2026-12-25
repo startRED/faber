@@ -1018,7 +1018,7 @@ export const projectLimits: Codec<ProjectLimits> = struct<ProjectLimits>({
   proposeBeforeStart: some(bool),
   maxPendingReviews: opt(u32),
   requirePublishApproval: some(bool),
-});
+}, { extra: true });
 
 export const projectStart: Codec<ProjectStart> = struct<ProjectStart>({
   choice: req(choice),
@@ -1212,7 +1212,7 @@ export const settings: Codec<Settings> = struct<Settings>({
   extensionReload: opt(bool),
   browserExtensions: opt(list(browserExtension)),
   profile: opt(profile),
-});
+}, { extra: true });
 
 export const processId: Codec<ProcessId> = struct<ProcessId>({
   pid: req(u32),
@@ -1229,7 +1229,7 @@ export const ownServer: Codec<OwnServer> = struct<OwnServer>({
   env: some((map(str) as Codec<Record<string, string>>)),
   url: some(str),
   headers: some((map(str) as Codec<Record<string, string>>)),
-});
+}, { extra: true });
 
 export const ownServerView: Codec<OwnServerView> = struct<OwnServerView>({
   name: req(str),
