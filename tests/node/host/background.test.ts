@@ -48,7 +48,7 @@ const office = async (level: PermissionMode) => {
   const [mine, theirs] = [await agent(), await agent()];
   const list = async (): Promise<BackgroundList> => (await run({ kind: 'screen' }, 'background_commands', {})) as BackgroundList;
   return {
-    desk, asks, stopped, mine, theirs, list,
+    desk, asks, stopped, mine, theirs, list, run,
     hears: (at: number, event: EngineEvent): void => said[at]?.(event),
     says: (at: number, update: object): void => said[at]?.({ type: 'background', update } as EngineEvent),
     idOf: async (conversation: string) => (await list()).items.find((item) => item.conversationId === conversation)?.id,
@@ -77,6 +77,11 @@ test('an agent reads what its own command printed and how it ended, and what sti
   o.hears(0, { type: 'done', ok: true, reason: '', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false });
   assert.deepEqual((await o.list()).items.map((item) => item.conversationId), [o.theirs]);
   assert.match(await results(false), /failed/, 'its result stays');
+  // The same as a command, asked by the agent itself and by one that did not start it.
+  const read = (conversation: string, args: object) => o.run({ kind: 'agent', conversation }, 'conversation_command_results', args);
+  const { id, scope, items } = (await read(o.mine, {})) as { id: string; scope: string; items: { label: string; state: string }[] };
+  assert.deepEqual([id, scope, items.map(({ label, state }) => [label, state])], [o.mine, 'recentInThisFaberRun', [['npm run dev', 'failed']]]);
+  await assert.rejects(read(o.theirs, { id: o.mine }), { key: 'error.session.refused' });
 });
 
 test('below Full access its own command asks the person too', async () => {
