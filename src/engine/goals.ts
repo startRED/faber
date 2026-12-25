@@ -21,6 +21,7 @@ import { purseOf } from './goals/purse.ts';
 import { installHold } from './install_gate.ts';
 import { projectLimits } from './project_guard.ts';
 import { changeProject, projectChecked } from './projects/records.ts';
+import { mayWorkAlone } from './routing/books.ts';
 import { schedulesOf } from './schedules.ts';
 
 const TICK = 30_000;
@@ -78,7 +79,7 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
   const offs: (() => void)[] = [];
 
   const secs = (): number => s.clock.now() / 1000;
-  const held = (): boolean => closing || holds();
+  const held = (): boolean => closing || holds() || !mayWorkAlone(s);
 
   // ---- Whether the project is quiet ----
 

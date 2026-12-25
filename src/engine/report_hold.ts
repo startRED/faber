@@ -25,6 +25,8 @@ interface Hold {
   readonly reports: Report[];
   readonly first: number;
   cancel: () => void;
+  /** Lets the conversations it waits for leave memory again. */
+  readonly release: (() => void)[];
 }
 export interface HoldDeps {
   /** Queues or sends one report, in this order: the lead's queue goes out once, after the last (`sent`). */
@@ -48,6 +50,9 @@ export const reportHolds = (s: Services, deps: HoldDeps) => {
     const c = s.conversations.get(lead);
     return c !== undefined && !s.turns.current(lead) && !c.queued?.length && !c.stopped && !c.compacting && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
   };
+  const free = ({ release }: Hold): void => {
+    for (const letGo of release.splice(0)) letGo();
+  };
   /** Sends every report held for `lead` as one turn, or into the turn that runs. */
   const flush = (lead: string): void => {
     const held = holds.get(lead);
@@ -59,6 +64,7 @@ export const reportHolds = (s: Services, deps: HoldDeps) => {
       for (const report of held.reports) if (s.conversations.get(report.child) && s.conversations.get(lead)?.archivedAt === undefined) deps.send(report);
     } finally {
       flushing.delete(lead);
+      free(held);
     }
     deps.sent(lead);
   };
@@ -83,10 +89,12 @@ export const reportHolds = (s: Services, deps: HoldDeps) => {
       const alone = state !== 'concluded' || !othersWork(lead, child) || !idle(lead);
       const held = holds.get(lead);
       if (!held && alone) return false;
-      const now: Hold = held ?? { reports: [], first: s.clock.now(), cancel: () => {} };
+      const now: Hold = held ?? { reports: [], first: s.clock.now(), cancel: () => {}, release: [] };
       holds.set(lead, now);
       if (!now.reports.some((r) => r.id === id)) {
         now.reports.push(report);
+        // It is read again when the report goes out: a conversation nobody uses may leave memory before that.
+        if (s.conversations.get(child)) now.release.push(s.conversations.hold(child));
         arm(lead, now);
       }
       deps.owe(child);
@@ -95,8 +103,11 @@ export const reportHolds = (s: Services, deps: HoldDeps) => {
     },
     /** The lead left memory, or Faber closes: what is owed is saved and goes out at the next start. */
     forget(lead: string): void {
-      holds.get(lead)?.cancel();
+      const held = holds.get(lead);
+      if (!held) return;
+      held.cancel();
       holds.delete(lead);
+      free(held);
     },
   };
 };

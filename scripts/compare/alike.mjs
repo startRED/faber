@@ -46,6 +46,9 @@ const FILES = [
     if (record.title === '' && record.messages?.length === 0) return undefined;
     return timeless(today({ ...record, sessions: record.sessions ?? {} }));
   }],
+  // Written once, with the first page a helper leaves, for a record a crash cut: whether the person had already told the helper
+  // something by then is chance. The record of the chat keeps what they told it, and that is compared.
+  [/^data\/child-transcripts\/.+\/call\.json$/, (text) => { const held = parsed(text); return held?.tool ? { ...held, tool: only(held.tool, (name) => name !== 'told') } : text; }],
   [/^data\/(settings|projects)\.json$/, (text) => { const held = parsed(text); return held ? today(held) : text; }],
 ];
 
@@ -88,6 +91,15 @@ const settled = (list) => {
   });
 };
 
+const idsIn = (value) => new Set(Array.from(JSON.stringify(value).matchAll(/<id (\d+)>/g), ([, number]) => Number(number)));
+/** An id is numbered as it is first met: one met only in what chance shows would move the number of every later one. */
+const withoutGaps = (transcript, left) => {
+  const kept = idsIn(transcript);
+  const gone = [...idsIn(left)].filter((number) => !kept.has(number));
+  if (gone.length === 0) return transcript;
+  return JSON.parse(JSON.stringify(transcript).replace(/<id (\d+)>/g, (_, number) => `<id ${number - gone.filter((one) => one < number).length}>`));
+};
+
 /** A transcript with both engines' own ways put in one form. */
 export function alike(transcript) {
   const files = {};
@@ -96,10 +108,11 @@ export function alike(transcript) {
     const held = rule ? rule[1](text) : text;
     if (held !== undefined) files[name] = held;
   }
-  return {
+  const form = {
     ...transcript,
     ...(transcript.steps && { steps: transcript.steps.map(step) }),
     ...(transcript.says && { says: Object.fromEntries(Object.entries(transcript.says).map(([name, list]) => [name, settled(list)])) }),
     files,
   };
+  return withoutGaps(form, Object.values(transcript.says ?? {}).flat().filter(byChance));
 }

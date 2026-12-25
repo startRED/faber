@@ -25,6 +25,8 @@ const connected = (port: number): Promise<Socket> =>
       resolve(socket);
     });
   });
+/** Answers waiting for an agy that stopped reading. */
+const MAX_UNREAD = 16 * 1024 * 1024;
 /** Whether everything of one stream reached the other. */
 const copied = (from: Readable, to: Writable): Promise<boolean> =>
   new Promise((resolve) => {
@@ -32,6 +34,21 @@ const copied = (from: Readable, to: Writable): Promise<boolean> =>
     for (const stream of [from, to]) stream.on('error', () => resolve(false));
     from.on('close', () => resolve(false));
     from.pipe(to, { end: false });
+  });
+
+/**
+ * The answers, read as they come even when agy does not read them: a connection nobody reads never says that the other end is
+ * gone, and this program would outlive its Faber.
+ */
+const answered = (from: Socket, to: Writable): Promise<boolean> =>
+  new Promise((resolve) => {
+    from.on('end', () => resolve(true));
+    from.on('close', () => resolve(false));
+    for (const stream of [from, to]) stream.on('error', () => resolve(false));
+    from.on('data', (chunk) => {
+      to.write(chunk);
+      if (to.writableLength > MAX_UNREAD) resolve(false);
+    });
   });
 
 const relay = async (port: number, { env, stdin, stdout }: StdioWorld): Promise<number> => {
@@ -45,7 +62,7 @@ const relay = async (port: number, { env, stdin, stdout }: StdioWorld): Promise<
   }
   socket.write(secret);
   // Either side ending ends the server.
-  const whole = await Promise.race([copied(stdin, socket), copied(socket, stdout)]);
+  const whole = await Promise.race([copied(stdin, socket), answered(socket, stdout)]);
   socket.destroy();
   return whole ? 0 : 1;
 };

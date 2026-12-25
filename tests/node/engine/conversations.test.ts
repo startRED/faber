@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
-import { conversations } from '../../../src/engine/conversations.ts';
+import { conversations, type WithTemporary } from '../../../src/engine/conversations.ts';
 import { saveAttachments } from '../../../src/engine/conversations/attachments.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
@@ -35,7 +35,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, current: () => undefined, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();
@@ -103,7 +103,7 @@ test('a streaming reply is written a tenth of a second after it changed, and onc
 
 test('the list and its rows are built once until something changes, and every change shows at once', async (t) => {
   const items: { conversationId: string; state: string }[] = [];
-  const { engine, port, files, clock } = await opened(t, undefined, { turns: fixed({ busy: (id: string) => items.some((item) => item.conversationId === id), running: () => ({ items, revision: 0 }), needsYou: () => false }) });
+  const { engine, port, files, clock } = await opened(t, undefined, { turns: fixed({ current: (id: string) => items.find((item) => item.conversationId === id), running: () => ({ items, revision: 0 }), needsYou: () => false }) });
   const rows = (filter = {}) => engine.handlers.conversations!(filter, { outside: true, checkRevoked: () => {} }) as readonly { id: string; title: string; state: string; pinned: boolean }[];
   const { id } = port.create({ area: 'chat', title: 'One' });
   await port.appendSaved(id, [says('q')]);
@@ -335,6 +335,52 @@ test('what a crash left of a temporary chat goes at the next start, transcripts 
   const again = await opened(t, dataDir);
   await again.engine.start();
   assert.deepEqual([own, join(dataDir, 'conversations', `${id}.json`), join(dataDir, 'child-transcripts', id)].map(existsSync), [false, false, false]);
+});
+
+test('closing a temporary chat never deletes a record another program put in its place, and the screen hears why it stayed', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const file = join(w.dataDir, 'conversations', `${id}.json`);
+  writeFileSync(file, JSON.stringify({ ...w.saved(id), temporary: undefined, title: 'Kept' }));
+  await assert.rejects(async () => w.engine.handlers.close_chat?.({ id }, { by: undefined } as never), { key: 'error.chat.deleteFailed' });
+  await (w.port as unknown as WithTemporary).closeOtherTemporary();
+  assert.deepEqual([w.told.filter((e) => e.type === 'saveFailed'), w.saved(id).title], [[{ type: 'saveFailed', key: 'error.chat.deleteFailed' }], 'Kept']);
+});
+
+test('a temporary chat does not begin while an update installs', async (t) => {
+  const w = await opened(t);
+  const start = async (): Promise<unknown> => w.engine.handlers.start_temporary_chat?.({}, { by: undefined } as never);
+  w.engine.services.news.say('held', { on: true });
+  await assert.rejects(start(), { key: 'error.update.activeOperations' });
+  assert.deepEqual([...w.port.loaded()], []);
+  w.engine.services.news.say('held', { on: false });
+  assert.equal(typeof (await start()), 'string');
+});
+
+test('a conversation nobody uses goes back to its file, and comes again with the commands its CLI named', async (t) => {
+  const w = await opened(t);
+  const { id } = w.port.create({ area: 'chat', title: 'Quiet' });
+  await w.port.appendSaved(id, [says('one')]);
+  const commands = { claude: [{ name: 'review', skill: false } as never] };
+  w.port.edit(id, 'sessions', (c) => void (c.commands = commands));
+  await w.engine.start();
+  w.clock.tick(20 * 60_000);
+  await until(() => w.port.get(id) === undefined);
+  assert.equal('commands' in w.saved(id), false, 'only memory ever has them');
+  assert.deepEqual((await w.port.open(id)).commands, commands);
+});
+
+test('a conversation that leaves memory never writes over a file another program changed meanwhile, and comes back as that file says', async (t) => {
+  const w = await opened(t);
+  const { id } = w.port.create({ area: 'chat', title: 'Ours' });
+  await w.port.appendSaved(id, [says('one')]);
+  const file = join(w.dataDir, 'conversations', `${id}.json`);
+  writeFileSync(file, JSON.stringify({ ...w.saved(id), title: 'Written by another program meanwhile' }));
+  await w.engine.start();
+  w.clock.tick(20 * 60_000);
+  await until(() => w.port.get(id) === undefined);
+  assert.equal(w.saved(id).title, 'Written by another program meanwhile');
+  assert.equal((await w.port.open(id)).title, 'Written by another program meanwhile');
 });
 
 test('a copy with work found nowhere else keeps its conversation until the person says so', async (t) => {

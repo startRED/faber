@@ -7,6 +7,7 @@ import { claudeDriver } from '../../../../src/drivers/claude/open.ts';
 import { codexDriver } from '../../../../src/drivers/codex/open.ts';
 import { WORDS } from '../../../../src/drivers/persona.ts';
 import { sessions } from '../../../../src/engine/sessions.ts';
+import { type Clock, systemClock } from '../../../../src/lib/clock.ts';
 import type { Message, Vendor } from '../../../../src/shared/model.ts';
 import { server } from '../../drivers/agy_support.ts';
 import { rules } from '../../drivers/codex-rules.ts';
@@ -20,12 +21,24 @@ import { standIns } from './modules.ts';
 const BOTH = ['claude', 'local'] as const;
 export const LOADED = '0.24.428.961 I srv  server_run_i: model loaded';
 const nothing = async () => ({ code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false });
+const paced = () => {
+  let [speed, seen, shown] = [1, systemClock.steady(), systemClock.steady()];
+  const steady = (): number => {
+    const now = systemClock.steady();
+    shown += (now - seen) * speed;
+    seen = now;
+    return shown;
+  };
+  const clock: Clock = { now: steady, steady, after: (ms, then) => systemClock.after(ms / speed, then) };
+  return { clock, faster: (times: number): void => void (steady(), (speed = times)) };
+};
 export const world = async (desk: LocalDesk, vendor: Vendor) => {
   const agents: FakeProcess[] = [];
   /** The servers Codex was started with. */
   const wires: FakeServer[] = [];
   /** Every real server has a tree, and ends when a Stop finds nobody else at work on it. Without one it stays. */
-  const servers = { trees: true };
+  const time = paced();
+  const servers = { trees: true, /** The time of the servers runs this many times faster from now on. */ faster: time.faster };
   const launcher = launcherOf(() => {
     if (vendor === 'codex') {
       const wire = new FakeServer(servers.trees ? new FakeTree() : undefined);
@@ -40,7 +53,7 @@ export const world = async (desk: LocalDesk, vendor: Vendor) => {
     launcher, server, words: WORDS, programs: { run: nothing }, shorten: async () => undefined, dataRoots: () => [], dataDir: desk.dir, originalSkills: [],
     localEnvironment: (asked) => desk.port.environment(asked),
   });
-  const codex = codexDriver({ launcher, spawn: () => assert.fail('nothing runs here'), dataDir: desk.dir, apps: () => false, codexFolders: (folder) => [folder], tools: rules.tools, runner: noRunner });
+  const codex = codexDriver({ launcher, clock: time.clock, spawn: () => assert.fail('nothing runs here'), dataDir: desk.dir, apps: () => false, codexFolders: (folder) => [folder], tools: rules.tools, runner: noRunner });
   const { id: model } = desk.model('first');
   /** What each wait of a start does besides answering. */
   const during = { settings: async () => {}, tools: async () => {} };

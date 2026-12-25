@@ -19,7 +19,7 @@ export type ViewsHost = {
   /** The conversation's own view of the app. */
   appControl: HandlersOf<PaneCalls>['paneAppControl'];
   lot: Lot;
-  /** A hidden test run: a view says where it really is (`Faber.testProbe`). */
+  /** A hidden test run: a view says where it really is (`Faber.testProbe`), and its page dies when asked (`Faber.testCrash`). */
   testing: boolean;
 };
 
@@ -91,9 +91,9 @@ export function createViews(host: ViewsHost): Views {
   }
 
   /** The view died or lost its page: the engine hears it once. */
-  function gone(entry: Entry): void {
+  function gone(entry: Entry, crashed = false): void {
     if (!entry.open) return;
-    tell(entry, { kind: 'gone' });
+    tell(entry, { kind: 'gone', ...(crashed && { crashed }) });
     if (views.get(entry.name) === entry) close(entry.name);
   }
 
@@ -194,7 +194,7 @@ export function createViews(host: ViewsHost): Views {
       if (isMainFrame && allowedUrl(url)) tell(entry, { kind: 'moved', url });
     });
     contents.on('page-title-updated', () => tell(entry, { kind: 'titled' }));
-    contents.on('render-process-gone', () => gone(entry));
+    contents.on('render-process-gone', () => gone(entry, true));
     if (name === 'main') {
       contents.on('before-input-event', (event, input) => {
         const key = siteKey(input);
@@ -251,6 +251,7 @@ export function createViews(host: ViewsHost): Views {
   async function ownCall(name: PaneView, method: string, params: unknown): Promise<unknown> {
     if (method === 'Faber.extensionForget') return profiles.forgetDeveloper(textAt(params, 'folder') ?? '');
     if (method === 'Faber.testProbe' && host.testing) return probe(name, params);
+    if (method === 'Faber.testCrash' && host.testing) return need(name).contents.forcefullyCrashRenderer();
     const { held } = need(name);
     if (!held.developer) throw new Error('extensions load in the developer profile only');
     const { extensions } = held.session;
@@ -294,6 +295,6 @@ export function createViews(host: ViewsHost): Views {
         blockedHosts = [...hosts];
       },
     },
-    windowClosed: () => [...views.values()].forEach(gone),
+    windowClosed: () => [...views.values()].forEach((entry) => gone(entry)),
   };
 }

@@ -67,6 +67,16 @@ const open = async ({ npm = true } = {}) => {
     },
   };
 };
+
+test('without a ledger to trust no app starts', async () => {
+  const d = await open();
+  d.declares('vite');
+  Object.assign(d.s.routing, { mayWorkAlone: () => false });
+  const id = d.conversation();
+  assert.equal(await keyOf(d.start(id)), 'reason.runApp.launch');
+  Object.assign(d.s.routing, { mayWorkAlone: () => true });
+  assert.equal((await d.start(id)).phase, 'confirm');
+});
 const seenOf = (view: RunAppView): string => (view.phase === 'confirm' ? view.seen : assert.fail(`expected a confirmation, got ${view.phase}`));
 
 test('the first local address is the page, never one cut in two, and the end tells the last lines', async () => {

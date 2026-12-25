@@ -4,6 +4,7 @@ import { chmod, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { CLAUDE_SESSION_VARS } from '../core/signals.ts';
+import { withoutLast } from '../lib/text.ts';
 import { spawn, spawnDetached, type NativeChild } from '../native/index.ts';
 import type { DetachedOptions, EnvChanges } from '../native/types.ts';
 
@@ -31,7 +32,7 @@ export const shellWord = (text: string): string => `'${text.replaceAll("'", "'\\
  */
 export const windowsLine = (cmd: TerminalCommand): string => {
   if (!isSafe(cmd)) throw new Error('refusing to open a terminal with shell characters');
-  return `/c start "Faber" ${[cmd.command, ...cmd.args].map((word) => `"${word.replace(/(?<!\\)\\+$/, '$&$&')}"`).join(' ')}`;
+  return `/c start "Faber" ${[cmd.command, ...cmd.args].map((word) => `"${word}${word.slice(withoutLast(word, '\\').length)}"`).join(' ')}`;
 };
 
 const hidden = new Set<NativeChild>();

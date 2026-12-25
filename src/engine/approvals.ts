@@ -20,6 +20,8 @@ import { settingsChange } from './settings_change.ts';
 export interface ApprovalsPlus extends Approvals {
   /** The plan covers more now: what waits for it is decided again. */
   again(conversation: string): void;
+  /** The CLI took the turn: only now a Codex thread is in Plan, or has left it. A start it refused changes nothing. */
+  accepted(conversation: string): void;
   /** Asks the person before an agent starts another conversation. Answers what the agent hears now. */
   readonly proposals: ReturnType<typeof childProposals>;
 }
@@ -82,6 +84,16 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
     whyAsk: answers.whyAsk,
     own,
     again: answers.again,
+    accepted(id) {
+      const live = s.sessions.live(id);
+      const planning = live?.permissions === 'plan';
+      if (live?.vendor !== 'codex' || (s.conversations.get(id)?.codexPlan ?? false) === planning) return;
+      s.conversations.edit(id, 'approvals', (c) => {
+        // Its thread stays in Plan until a turn is told to leave it.
+        if (planning) c.codexPlan = true;
+        else delete c.codexPlan;
+      });
+    },
     remember: levels.remember,
     proposals: childProposals(s, own),
   };
@@ -92,22 +104,15 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
     cards.clearOlder(id, reply);
     plans.clearOlder(id, reply);
   };
-  // A message was taken in: what an earlier reply asked waits no more, though no AI may be able to answer the message.
+  // A message was taken in: what an earlier reply asked waits no more, though no AI may be able to answer the message. Only
+  // the process that goes on with the turn still waits for its own requests.
   s.news.on('listed', ({ conversation: id }) => {
-    const reply = id === undefined ? undefined : s.turns.current(id)?.reply;
-    if (id !== undefined && reply !== undefined) clearOlder(id, reply);
+    const turn = id === undefined ? undefined : s.turns.current(id);
+    if (id === undefined || turn === undefined) return;
+    cards.follow(turn);
+    clearOlder(id, turn.reply);
   });
-  s.news.on('turnStarted', ({ conversation: id, reply, vendor }) => {
-    clearOlder(id, reply);
-    if (vendor !== 'codex') return;
-    // Its thread stays in Plan until a turn is told to leave it.
-    const planning = s.sessions.live(id)?.permissions === 'plan';
-    if ((s.conversations.get(id)?.codexPlan ?? false) === planning) return;
-    s.conversations.edit(id, 'approvals', (c) => {
-      if (planning) c.codexPlan = true;
-      else delete c.codexPlan;
-    });
-  });
+  s.news.on('turnStarted', ({ conversation: id, reply }) => clearOlder(id, reply));
 
   const handlers: HandlersOf<'approvals'> = {
     set_access: ({ id, level }) => levels.set(id, level),

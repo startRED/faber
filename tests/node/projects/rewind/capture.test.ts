@@ -350,3 +350,49 @@ test('a link to a folder above it, where git goes round for ever, does not keep 
   await s.capture('m2', 4);
   assert.deepEqual(s.git.leftOut, []);
 });
+
+test('a git that is only slow is waited for, and what is behind a link that it leaves out is told', async () => {
+  for (const slower of [true, false]) {
+    const s = await Desk.start();
+    s.write('one', 'before');
+    const outside = newFolder('outside');
+    writeFileSync(join(outside, 'file'), '');
+    symlinkSync(outside, s.path('data'), 'junction');
+    symlinkSync(s.folder, s.path('loop'), 'junction');
+    s.git.names = ['one', 'data/file'];
+    s.git.takes = slower ? 2_300 : 60_000;
+    // Asked again without the links, it never comes back.
+    const { executeWindow } = s.git.executor;
+    if (slower) Object.assign(s.git.executor, { executeWindow: (...asked: Parameters<typeof executeWindow>) => (asked[0].args.some((arg) => arg.startsWith('--exclude=')) ? new Promise(() => {}) : executeWindow(...asked)) });
+    else s.git.names = ['one'];
+    const { coverage } = await s.capture('m1', 1);
+    assert.deepEqual(coverage, { saved: 1, skipped: 1, unavailable: false, incomplete: true }, slower ? 'the slow one' : 'the other one');
+  }
+});
+
+test('a loop that git leaves by itself is left out from the next message on', async () => {
+  const s = await Desk.start();
+  s.write('one', 'before');
+  symlinkSync(s.folder, s.path('loop'), 'junction');
+  s.git.names = ['one', 'loop/one', 'loop/loop/one'];
+  assert.equal((await s.capture('m1', 1)).coverage.skipped, 2);
+  s.git.names = ['one'];
+  assert.equal((await s.capture('m2', 2)).coverage.skipped, 0);
+  assert.deepEqual(s.git.leftOut, ['--exclude=/loop/']);
+});
+
+test('a link into a folder that nobody may read takes no point away at the next start', async () => {
+  const s = await Desk.start();
+  const outside = newFolder('outside');
+  mkdirSync(join(outside, '.ssh'));
+  writeFileSync(join(outside, '.ssh', 'notes'), '');
+  symlinkSync(join(outside, '.ssh'), s.path('shared'), 'junction');
+  s.write('file', 'before');
+  s.git.names = ['file', 'shared/notes'];
+  assert.deepEqual((await s.capture('m1', 1)).coverage, { saved: 1, skipped: 1, unavailable: false, incomplete: true });
+  s.write('file', 'after');
+  await s.seal(2);
+  await s.reopen(3);
+  assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
+  assert.equal(s.read('file'), 'before');
+});

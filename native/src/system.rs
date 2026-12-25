@@ -143,8 +143,11 @@ mod windows {
     }
 
     #[napi]
-    pub fn write_user_path(key: String, text: String, expand: bool) -> Later<()> {
-        later(move || faber_winproc::write_user_path(&key, &faber_winproc::UserPath { text, expand }))
+    pub fn change_user_path(key: String, seen: Option<RawUserPath>, text: String, expand: bool) -> Later<bool> {
+        later(move || {
+            let seen = seen.map(|seen| faber_winproc::UserPath { text: seen.text, expand: seen.expand });
+            faber_winproc::change_user_path(&key, seen.as_ref(), &faber_winproc::UserPath { text, expand })
+        })
     }
 
     #[napi]

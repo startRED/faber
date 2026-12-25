@@ -1,9 +1,10 @@
 // Starts Claude Code for one conversation and connects its process to the driver. The process starts right away, so a
 // warmed-up session is already booting while the person types; what is sent meanwhile waits for it.
 import { realpath } from 'node:fs/promises';
+import { basename, isAbsolute, relative } from 'node:path';
 import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session } from '../contract.ts';
 import { lateSession } from '../late_session.ts';
-import type { DriverProcess } from '../process.ts';
+import { type DriverProcess, notStarted } from '../process.ts';
 import { run, systemTimers, type Timers } from '../runner.ts';
 import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
 import { claudeArgs, claudeForkArgs, leanEnv, type PointCheck, startAsked } from './args.ts';
@@ -11,7 +12,7 @@ import { ClaudeDriver, type DriverParts } from './driver.ts';
 import type { ServerParts } from './faber_server.ts';
 import { type ClaudeLaunch, drawsApps, hooked, mcpTools } from './launch.ts';
 import { privateConfig } from './private_config.ts';
-import type { ClaudeWorld } from './world.ts';
+import { type ClaudeWorld, nativePath } from './world.ts';
 
 /** Starts the unmodified CLI with these arguments, never through a shell. `env` is added to what it inherits. */
 export type Spawner = (bin: string, args: readonly string[], cwd: string, env: Readonly<Record<string, string>>) => Promise<DriverProcess>;
@@ -65,8 +66,38 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
   };
 };
 
-const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[], copy?: GuardedCopy): Session => {
+/** How long the look at the copy may hold a start: a folder on a disk that went may never answer. */
+const LOOK_LIMIT = 10_000;
+/** Whether `real` is the copy that holds the checked folder: not another one, nor the folder of them all. */
+const isCopyOf = (real: string, { path }: GuardedCopy, folder: string): boolean => {
+  // The look answers with the long prefix of Windows, which `real` does not have.
+  const below = relative(real, nativePath(folder));
+  return basename(real).toLowerCase() === basename(path).toLowerCase() && !isAbsolute(below) && !/^\.\.(?:[\\/]|$)/.test(below);
+};
+/** The names its folder has, while the session works in the conversation's own copy; none when that folder is another by now. */
+const namesOf = async (copy: GuardedCopy, cwd: string): Promise<readonly string[] | undefined> => {
+  const folder = await copy.folder(cwd);
+  const real = await realpath(copy.path);
+  // The copy may have been swapped while it was read: the rules would open the folder of another conversation.
+  return folder !== undefined && isCopyOf(real, copy, folder) && (await copy.folder(cwd)) === folder ? [real, copy.path] : undefined;
+};
+/** What `work` gives, or nothing once it fails, takes too long or is called off. */
+const unlessCalledOff = <T>(work: Promise<T>, off: AbortSignal, timers: Timers): Promise<T | undefined> =>
+  new Promise((resolve) => {
+    const nothing = (): void => resolve(undefined);
+    const cancel = timers.after(LOOK_LIMIT, nothing);
+    off.addEventListener('abort', nothing);
+    work.then(resolve, nothing).finally(cancel);
+  });
+/** Only a guarded session of a project on Windows has the rules of its copy. */
+const scoped = ({ launch, world }: ClaudeOptions): boolean =>
+  world.windows && guarded(launch.permissions) && !launch.temporary && launch.area === 'project' && launch.instructions === undefined;
+
+/** `given`: the separate copy the conversation works in. */
+const start = (opts: ClaudeOptions, onEvent: EventSink, fork?: Fork, given?: GuardedCopy): Session => {
   const { launch, world, timers = systemTimers } = opts;
+  const copy = given && scoped(opts) ? given : undefined;
+  const plain = argsOf(opts, fork);
   const fail = (message: string, confirmed: boolean): void => {
     onEvent({ type: 'error', message, fatal: true });
     onEvent({ type: 'writerExit', confirmed });
@@ -76,8 +107,11 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
     onEvent({ type: 'error', message: 'error.cli.interruptTimeout', fatal: true });
   });
   const begin = async (): Promise<void> => {
+    // A folder that could not be looked at keeps every rule on Faber's data.
+    const ownCopy = copy && (await unlessCalledOff(namesOf(copy, opts.cwd), late.closing, timers));
+    const args = ownCopy ? argsOf({ ...opts, launch: { ...launch, tuning: { ...launch.tuning, ownCopy } } }, fork) : plain;
     const config = await privateConfig(args, launch.tools.own);
-    if (late.closed()) {
+    if (late.closing.aborted) {
       await config.remove();
       late.giveUp();
       return onEvent({ type: 'writerExit', confirmed: true });
@@ -89,7 +123,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
       await config.remove();
       late.giveUp();
       onEvent({ type: 'unsent' });
-      return fail(`Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, true);
+      return fail(notStarted('Claude Code', error), true);
     }
     const emit: EventSink = (event) => {
       if (event.type === 'writerExit') void config.remove();
@@ -107,21 +141,8 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
   return late.session;
 };
 
-export const startClaude = (opts: ClaudeOptions, onEvent: EventSink): Session => start(opts, onEvent, argsOf(opts, undefined));
+export const startClaude = (opts: ClaudeOptions, onEvent: EventSink): Session => start(opts, onEvent);
 /** Throws `error.sessionLost` when the session cannot go on from that point. */
-export const startClaudeFork = (opts: ClaudeOptions, fork: Fork, onEvent: EventSink): Session => start(opts, onEvent, argsOf(opts, fork));
-
+export const startClaudeFork = (opts: ClaudeOptions, fork: Fork, onEvent: EventSink): Session => start(opts, onEvent, fork);
 /** A session in the conversation's separate copy: a guarded one on Windows works there with the copy's own rules. */
-export const startClaudeInCopy = async (opts: ClaudeOptions, onEvent: EventSink, copy: GuardedCopy, fork?: Fork): Promise<Session> => {
-  const { launch, world, cwd } = opts;
-  const { permissions, temporary, area, instructions, tuning } = launch;
-  const scoped = world.windows && guarded(permissions) && !temporary && area === 'project' && instructions === undefined;
-  if (!scoped) return start(opts, onEvent, argsOf(opts, fork));
-  let own = tuning.ownCopy;
-  if ((await copy.folder(cwd)) !== undefined) {
-    const real = await realpath(copy.path).catch(() => undefined);
-    own = [...(real === undefined ? [] : [real]), copy.path];
-  }
-  const inCopy = { ...opts, launch: { ...launch, tuning: { ...tuning, ...(own && { ownCopy: own }) } } };
-  return start(inCopy, onEvent, argsOf(inCopy, fork), copy);
-};
+export const startClaudeInCopy = (opts: ClaudeOptions, onEvent: EventSink, copy: GuardedCopy, fork?: Fork): Session => start(opts, onEvent, fork, copy);
