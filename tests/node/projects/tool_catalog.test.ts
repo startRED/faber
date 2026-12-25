@@ -18,7 +18,7 @@ test('this engine offers the same catalog as the first one', () => {
 test('the goals name items of the catalog', () => {
   assert.deepEqual(goalKits().map(({ id }) => id), ['site', 'game', 'video', 'voice']);
   for (const kit of goalKits()) {
-    assert.ok(!kit.for.includes('\n') && kit.items.length >= 3 && kit.items.length <= 8);
+    assert.ok(!kit.purpose.includes('\n') && kit.items.length >= 3 && kit.items.length <= 8);
     for (const id of kit.items) assert.ok(find(id) && !file.plugins.some((plugin) => plugin.id === id), id);
   }
 });

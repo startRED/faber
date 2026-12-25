@@ -1,0 +1,82 @@
+// Makes the store hold exactly what was checked. An install that was cut, a file an agent with full access planted, a tool that
+// no longer matches its pin: all of it leaves the folders sessions read. The store is held.
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ToolItem } from '../../shared/projects.ts';
+import { plainFolder } from '../tool_inventory.ts';
+import { checkShelves, type Depot, MANIFEST, writeManifest } from './depot.ts';
+import { holdsExactly, smallFile, sweepCopies } from './kits/files.ts';
+import { checkRoot, fileRoots, sourceRoot } from './location.ts';
+import { discard, listed } from './plain.ts';
+import { recoverRestores } from './receipts.ts';
+import { recoverAt } from './replacement.ts';
+import { verifyState } from './runtime.ts';
+import { disabledCopy, installed, itemOf, present, shelfOf, taken, verifyItem } from './stock.ts';
+
+const SHELVES = ['plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled'] as const;
+type Verdict = 'keep' | 'leave' | 'out';
+
+/** What becomes of one folder: kept as checked, left alone, or thrown out. */
+async function judge(depot: Depot, root: string, shelf: string, name: string, ledger: ReadonlyMap<string, string>): Promise<Verdict> {
+  const off = shelf === 'disabled';
+  const known = itemOf(depot, name);
+  const item: ToolItem | undefined = known && (off || shelfOf(depot, known) === shelf) && (await sourceRoot(depot, name)) === root ? known : undefined;
+  const commit = ledger.get(name);
+  // Only the person's own replacement may take the place of an older pin, or of its copy.
+  if (item && commit !== undefined && commit !== item.commit) return 'leave';
+  if (off) return commit === undefined ? 'out' : 'leave';
+  if (!item) return 'out';
+  const folder = join(root, shelf, name);
+  if (item.runtime) {
+    const state = await verifyState(folder, item);
+    if (state === 'cannotCheck') return 'leave';
+    if (state === 'tampered') return 'out';
+  } else if (!(await verifyItem(depot, folder, item))) return 'out';
+  return commit !== undefined && !(await present(await disabledCopy(depot, name))) ? 'keep' : 'out';
+}
+/** Nothing but the skills and the right manifest may lie in the folder Claude Code loads as a plugin. */
+async function cleanPlugin(depot: Depot): Promise<void> {
+  const plugin = join(depot.root, 'plugin');
+  const names = await listed(plugin);
+  if (!names) throw new Error('The plugin folder cannot be read');
+  for (const name of names) if (name !== 'skills' && name !== '.claude-plugin') await discard(depot.root, join(plugin, name));
+  const folder = join(plugin, '.claude-plugin');
+  const right = (await holdsExactly(folder, ['plugin.json'])) && (await smallFile(join(folder, 'plugin.json')))?.equals(Buffer.from(MANIFEST));
+  if (right || !(await taken(plugin))) return;
+  await discard(depot.root, folder);
+  await writeManifest(depot);
+}
+/** The items whose files were read and are right. Nothing when something wrong could not leave, or a folder could not be read
+ * whole: a session could load it, so it gets nothing. */
+export async function prune(depot: Depot): Promise<Set<string> | undefined> {
+  const checked = new Set<string>();
+  let clean = true;
+  const out = async (root: string, path: string): Promise<void> => discard(root, path).catch(() => void (clean = false));
+  try {
+    await checkShelves(depot, 'runtimes');
+    await recoverRestores(depot);
+    const ledger = await installed(depot);
+    const roots = await fileRoots(depot);
+    for (const root of roots) {
+      await checkRoot(depot, root);
+      if (root !== depot.root && !(await recoverAt(depot, root).then(() => true, () => false))) continue;
+      for (const shelf of SHELVES) {
+        const names = await listed(join(root, shelf));
+        if (!names) return undefined;
+        for (const name of names) {
+          const path = join(root, shelf, name);
+          // A link in the place of a tool's folder would be followed and read as if it were the folder.
+          const verdict = (await plainFolder(path)) ? await judge(depot, root, shelf, name, ledger) : 'out';
+          if (verdict === 'keep') checked.add(name);
+          if (verdict === 'out') await out(root, path);
+        }
+      }
+    }
+    await cleanPlugin(depot);
+    for (const root of roots) await sweepCopies(root);
+    for (const name of (await listed(depot.root)) ?? []) if (name.startsWith('.ledger-')) await rm(join(depot.root, name), { recursive: true, force: true }).catch(() => {});
+  } catch {
+    return undefined;
+  }
+  return clean ? checked : undefined;
+}

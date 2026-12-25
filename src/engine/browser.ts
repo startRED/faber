@@ -4,6 +4,7 @@ import type { ModuleFactory } from '../contract/ports.ts';
 import { cookies, profiles, sites } from '../host/pane/firefox.ts';
 import { browserPane } from '../host/pane/commands.ts';
 import { Fail } from '../shared/failure.ts';
+import { browsing } from './browse.ts';
 import { followEdits } from './browser/edits.ts';
 import { browserPictures } from './browser/pictures.ts';
 import { keptTabs } from './browser/tabs.ts';
@@ -39,20 +40,18 @@ export const browser: ModuleFactory<'browser'> = (s) => {
     firefox: { profiles: () => profiles(), sites, cookies },
   });
   const { clearLiveReload, projectEdited } = pane.browser;
+  const browse = browsing(s, pane.browser.act, tabs, pictures);
   const listening: (() => void)[] = [];
 
   return {
     port: {
-      // src/engine/browse.ts (lane checks) checks the call and answers it through `pane.browser.act`, `tabs.agent` and
-      // `pictures.publish`; until it is here the agent is told the tool is missing.
-      act: async () => {
-        throw new Fail('error.host.notPorted', 'browser.act');
-      },
+      act: browse.act,
       capture: (address) => pane.browser.captureLocal(address),
       edited: projectEdited,
       clear: clearLiveReload,
       heard: pane.news,
     },
+    calls: { browseCall: browse.call },
     handlers: {
       ...pane.handlers,
       ...(s.test ? browserTests(pane, pane.probe) : {}),

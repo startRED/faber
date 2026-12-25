@@ -133,7 +133,7 @@ export async function downloadTree(server: ToolServer, folder: string, reach: Re
     if (one.path !== '') packages.set(one.path, path);
   }
 }
-/** Deletes downloaded files; one that cannot be deleted is swept later. */
+/** Deletes downloaded files, as far as the system lets it. */
 export const dropFiles = async (files: readonly string[]): Promise<void> => {
   for (const path of files) await rm(path, { force: true }).catch(() => {});
 };

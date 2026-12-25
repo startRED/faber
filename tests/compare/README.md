@@ -10,11 +10,11 @@ node scripts/compare/run.mjs --engine golden          # TypeScript against the s
 node scripts/compare/run.mjs --engine rust            # Rust against itself: what is not steady
 node scripts/compare/run.mjs record                   # store the Rust answers in golden/
 node scripts/compare/run.mjs coverage                 # commands no case gets a good answer from
-node scripts/compare/run.mjs --report commands-now.json  # each command: equal, different, missing (not written yet) or unreached
+node scripts/compare/run.mjs --engine golden --table commands.md  # every command: equal, different and why, not written yet, no case yet
 ```
 
 The Rust program is `../ts-refbin/reference.exe`, or the path in `FABER_REFERENCE`; it is built from
-`channel/examples/reference.rs`. Each run has a data folder, a home and a temporary folder of its own.
+`channel/examples/reference.rs`. `FABER_TS_HOST` names another `src/host/main.ts`, and `FABER_TS_COMMIT` what the page calls it. Each run has a data folder, a home and a temporary folder of its own.
 
 ## A case
 

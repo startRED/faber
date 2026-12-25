@@ -49,6 +49,8 @@ export interface Guesses {
   finished(text: string, attached: number, only: Vendor | undefined): Answer | null | undefined;
   /** The read for a sent message. `failed`: the router was asked and did not answer in time, or not at all. */
   sent(message: Sent, drafts: readonly string[]): Promise<{ readonly answer: Answer | null; readonly failed: boolean }>;
+  /** A message left the composer for the queue: its drafts are read no more. */
+  left(draft: string): void;
   /** The verdict that came after the first answer had started. It is given once. */
   late(conversation: string): Asked | null;
   forget(conversation: string): void;
@@ -101,7 +103,13 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
   const holding = (text: string, attached: number, only: Vendor | undefined): Guess | undefined =>
     guess && attached === 0 && guess.only === only && covers(guess.request, text) ? guess : undefined;
 
+  const left = (draft: string): void => {
+    reads.delete(draft);
+    if (next?.draft === draft) next = undefined;
+  };
+
   return {
+    left,
     typing(draft, typed, only) {
       const text = trim(typed);
       if (text === '') return;
@@ -117,8 +125,7 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
     finished: (text, attached, only) => holding(text, attached, only)?.result,
     async sent({ conversation, text, attached, only, guarded, first }, drafts) {
       // Work that began can still end; a draft that waits must not start after its message went out.
-      for (const draft of drafts) reads.delete(draft);
-      if (next && drafts.includes(next.draft)) next = undefined;
+      for (const draft of drafts) left(draft);
       if (s.switches.off('router') || auto.profiles(only, guarded).length <= 1) return { answer: null, failed: false };
       const ready = holding(text, attached, only);
       if (!first && ready?.result === undefined) {
@@ -147,9 +154,8 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
       return asked;
     },
     forget(conversation) {
-      reads.delete(conversation);
+      left(conversation);
       lateReads.delete(conversation);
-      if (next?.draft === conversation) next = undefined;
     },
     close() {
       next = undefined;

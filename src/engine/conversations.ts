@@ -20,6 +20,7 @@ import { afterReading, freezeTools } from './conversations/load.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
+import { conclusionLine } from './turns/running.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
@@ -218,19 +219,20 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
   };
 
-  const unused = ({ record, holds, kept }: Entry, running: ReadonlySet<string>): boolean => {
+  /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
+  const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
-    if (holds > 0 || id === onScreen || running.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
+    if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
   };
   /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
   const letGo = async (): Promise<void> => {
-    const idle = () => new Set(s.turns.running().items.map((item) => item.conversationId));
-    for (const entry of [...memory.values()].filter((e) => unused(e, idle()))) {
+    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => record.startedBy ?? [])]);
+    for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, idle())) forget(id, false);
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
     }
   };
   const letGoLater = (): void => {
@@ -422,6 +424,26 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       await new Promise<void>((again) => s.clock.after(100, again));
     }
   };
+  /**
+   * A row that still says it works, or was cut, when Faber opens: the close left its reply unfinished. Its mark says so
+   * again, as the first engine did at every start.
+   * contract-request: the first engine then sent `wake.resumed` for it (`resume_interrupted`), which is `waits`' part.
+   */
+  const markCut = async (): Promise<void> => {
+    const open = ['working', 'interrupted', 'stuck'];
+    for (const row of s.store.conversations.list()) {
+      if (!row.state || !open.includes(row.state) || row.archived || row.keepGoing) continue;
+      const loaded = memory.has(row.id);
+      const record = await port.open(row.id).catch(() => undefined);
+      const last = record?.messages.at(-1);
+      if (!last?.closed || last.role !== 'assistant') continue;
+      const line = conclusionLine(record!);
+      port.edit(row.id, 'turns', (c) => void (c.ended = { at: s.clock.now(), kind: 'interrupted', workMs: 0, ...(line === null ? {} : { line }) }));
+      const saved = await saveNow(row.id).then(() => true, () => false);
+      if (saved && !loaded) forget(row.id, false);
+    }
+  };
+
   return {
     port,
     handlers,
@@ -429,6 +451,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       letGoLater();
       // The previous run ended before it could remove them.
       for (const id of await s.store.conversations.temporaryIds()) await closeTemporary(id).catch(() => {});
+      await markCut();
     },
     async stop() {
       cancelLetGo();
