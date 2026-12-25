@@ -88,9 +88,8 @@ export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, d
   const answer = await dispatch(caller, command, args, sending);
   const kind = specOf(command)?.kind;
   if ((kind === 'write' || kind === 'startsTurn' || command === 'seen') && typeof args === 'object' && args !== null) {
-    // An AI marks its own conversation, which no argument names.
-    const own = command === 'mark_waiting' && caller.kind === 'agent' ? caller.conversation : undefined;
-    for (const id of [own, ...NAMED.map((name) => (args as Record<string, unknown>)[name])]) {
+    for (const name of NAMED) {
+      const id = (args as Record<string, unknown>)[name];
       if (typeof id === 'string') await (conversations as Partial<WithSettled>).settled?.(id);
     }
   }

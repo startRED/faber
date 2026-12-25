@@ -50,6 +50,9 @@ test('a command that changes a conversation answers once the change is on the di
       const now = found();
       if (JSON.stringify(now) !== JSON.stringify(wanted)) early.push(`${command}: ${JSON.stringify(now)}`);
     }
+    // An AI marks its own conversation, which no argument names.
+    await host.dispatch({ kind: 'agent', conversation: ID }, 'mark_waiting', { note: 'A build' } as never);
+    if (saved().waitingOn?.note !== 'A build') early.push(`mark_waiting: ${JSON.stringify(saved().waitingOn)}`);
     assert.deepEqual(early, []);
   } finally {
     await host.stop();
