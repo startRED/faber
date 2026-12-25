@@ -6,7 +6,7 @@ import { Fail } from '../shared/failure.ts';
 import { type Codec, f64, json, map } from '../shared/codec/codec.ts';
 import { decode, encode, fromWire } from '../shared/codec/json.ts';
 import { projectBudget } from '../shared/codec/store.ts';
-import { VENDOR_ORDER } from '../core/pending_a.ts';
+import { VENDOR_ORDER } from '../core/model.ts';
 import type { Ledger, ProjectBudget, VendorLedger } from '../shared/store.ts';
 import type { Vendor } from '../shared/model.ts';
 
