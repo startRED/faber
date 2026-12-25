@@ -141,6 +141,46 @@ test('a denied installer does not pin the feed or a restart', windows, async (t)
   assert.deepEqual(w.did, []);
 });
 
+test('a brief scanner lock keeps the download for checking and restart', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  const access = fs.access;
+  let attempts = 0;
+  t.mock.method(fs, 'access', async (file: string) => {
+    if (++attempts % 2) throw Object.assign(new Error('scanning'), { code: 'EBUSY' });
+    await access(file);
+  });
+  syncBuiltinESMExports();
+  await updater.checkNow();
+  await updater.restartNow();
+  assert.equal(attempts, 4);
+  assert.deepEqual(w.asked, ['feed', 'download']);
+  assert.equal(w.did.at(-1), 'exit');
+});
+
+test('slow admission still leaves time to verify the installer', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const close = w.host.closeAdmission;
+  w.host.closeAdmission = async (stopping) => {
+    t.mock.timers.tick(2_500);
+    return close(stopping);
+  };
+  const hash = crypto.createHash;
+  t.mock.method(crypto, 'createHash', (algorithm: string) => {
+    if (algorithm === 'sha256') t.mock.timers.tick(1_000);
+    return hash(algorithm);
+  });
+  syncBuiltinESMExports();
+  await updater.restartNow();
+  assert.equal(w.did.at(-1), 'exit');
+});
+
 test('a slow rehash reopens admission within three seconds', windows, async (t) => {
   const w = world(t);
   starting(t, w.did);
@@ -154,6 +194,31 @@ test('a slow rehash reopens admission within three seconds', windows, async (t) 
   });
   syncBuiltinESMExports();
   await assert.rejects(updater.restartNow(), /error\.update\.busy/);
+  assert.deepEqual(w.did, ['reserve', 'reopen']);
+});
+
+test('a late mismatch drops the changed installer after admission reopens', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  writeFileSync(join(temp, downloads()[0]!, 'Faber-setup.exe'), 'MZ changed');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hash = crypto.createHash;
+  t.mock.method(crypto, 'createHash', (algorithm: string) => {
+    const checking = hash(algorithm);
+    if (algorithm === 'sha256') {
+      const digest = checking.digest.bind(checking);
+      t.mock.method(checking, 'digest', () => {
+        t.mock.timers.tick(3_000);
+        return digest('hex');
+      });
+    }
+    return checking;
+  });
+  syncBuiltinESMExports();
+  await assert.rejects(updater.restartNow(), /error\.update\.busy/);
+  await reached(() => updater.status().phase === 'none');
   assert.deepEqual(w.did, ['reserve', 'reopen']);
 });
 

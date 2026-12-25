@@ -308,6 +308,15 @@ async function proof() {
   await until('Stay ends the live reload before a later manual reload', () => news.some((what) => what.kind === 'finished'));
   await now()(guarded);
   const leave = () => views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: {} });
+  const loadURL = page.loadURL;
+  const hung = Promise.withResolvers();
+  try {
+    page.loadURL = () => hung.promise;
+    assert.equal(await leave(), 'timeout', 'a hung page can still be closed');
+  } finally {
+    page.loadURL = loadURL;
+    hung.resolve();
+  }
   assert.equal(await leave(), false, 'Stay keeps the tab');
   assert.equal(left.length, 4, 'an explicit close asks even after focus moved');
   attended = true;
@@ -320,6 +329,18 @@ async function proof() {
   assert.equal(await views.handlers.paneCall({ view: 'main', method: 'Faber.leave', params: { confirmed: true } }), true, 'Leave unloads the tab');
   assert.equal(here().getURL(), 'about:blank');
   assert.equal(left.length, 5);
+  attended = false;
+  await load('main', `http://${host}/alone`);
+  await now()(guarded);
+  goes = false;
+  await views.handlers.paneCall({ view: 'main', method: 'Page.reload', params: { live: true } });
+  assert.equal(await leave(), false);
+  await wait(200);
+  attended = true;
+  window.emit('focus');
+  await until('Stay preserves a live reload waiting for focus', () => left.length === 7);
+  await wait(200);
+  goes = true;
   attended = false;
   await load('main', `http://${host}/alone`);
 
