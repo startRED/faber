@@ -26,7 +26,7 @@ The hosted suite runs them all; `npm test -- --no-budget` runs them here.
 
 - **Node tests** (`tests/node/**/*.test.ts`, `node:test`; `npm run test:node`). One file alone is `node --test <file>`.
   They open no process, no real git and no CLI: fakes stand in ([how](../../src/README.md#to-test)). Probes that need a
-  real window or git are the `*.proof.mjs` files beside them, run by hand.
+  real window or git are the `*.proof.mjs` files beside them; CI's `proofs` job runs them with the screen scenarios.
 - **Script tests** (`scripts/**/*.test.mjs`; `npm run test:scripts`): the release, landing and documentation scripts.
 - **Screen checks** (`tests/ui/*.check.ts`; `npm run test:ui`): the screen's own logic, in hidden Electron windows over a
   test build (`dist-test/`). `scripts/ui-suite.mjs` describes its options; `--app src/desktop/main.ts` runs them on the
