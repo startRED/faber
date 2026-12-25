@@ -169,6 +169,12 @@ test('a reply names the model it asked for only while another one answers', asyn
   const says = (model: string) => (desk.says(id, { type: 'started', sessionId: 's', model } as never), desk.lastOf(id));
   assert.equal(says('claude-opus-5-6').askedModel, 'claude-sonnet-5-6');
   assert.equal('askedModel' in says('claude-sonnet-5-6'), false, 'Antigravity says its own model first');
+  says('claude-opus-5-6');
+  ends(desk, id);
+  await settled();
+  Object.assign(desk.s.sessions.live(id) ?? {}, { model: 'claude-opus-5-6' });
+  await desk.s.turns.send(asks('And now?', { conversationId: id, choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } }));
+  assert.deepEqual([desk.lastOf(id).model, desk.lastOf(id).askedModel], ['claude-opus-5-6', undefined], 'a session at work says its model once');
 });
 
 test('an account hears what a model on this PC answered since its own last turn, and nothing it already knows', () => {

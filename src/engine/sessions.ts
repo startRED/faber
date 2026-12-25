@@ -115,7 +115,7 @@ export interface WithFirst {
 // contract-request: `Sessions.commands`.
 export interface WithCommands {
   /** The commands and tasks the CLIs left running: for the screen, the end of a turn, and the agent that may read a result. */
-  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver']: BackgroundWork[N] };
+  readonly commands: { readonly [N in 'list' | 'results' | 'running' | 'turnOver' | 'helper']: BackgroundWork[N] };
 }
 
 // contract-request: `Sessions.holdGoal` and `rearmGoal`.

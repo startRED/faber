@@ -82,6 +82,26 @@ export const backgroundWork = (s: Services) => {
       if (commands.exited(conversation, sid, s.clock.now())) tell();
       if (lost) moved(conversation, false);
     },
+    /** The commands of a helper, on the list of the conversation that called it. Helpers count their own sessions, so `hsid` is kept apart. */
+    helper: {
+      /** True when it changed what the list says. */
+      heard(conversation: string, hsid: number, vendor: Vendor, session: Session, update: BackgroundUpdate): boolean {
+        if (!commands.update(conversation, -hsid, vendor, session, update, s.clock.now())) return false;
+        tell();
+        s.news.say('work', { conversation });
+        return true;
+      },
+      running: (hsid: number): boolean => commands.runningFor(-hsid),
+      turnOver(conversation: string, hsid: number): void {
+        if (commands.endTurn(conversation, -hsid)) tell();
+      },
+      /** Its process is known to be gone. */
+      exited(conversation: string, hsid: number): void {
+        if (!commands.exited(conversation, -hsid, s.clock.now())) return;
+        tell();
+        s.news.say('work', { conversation });
+      },
+    },
     /** The newest results of a conversation, and what still runs. The caller says who may read them and masks them. */
     results: (conversation: string, id: string | null, limit: number) => commands.recent(conversation, id, limit),
     running: (conversation: string, id: string | null, limit: number) => commands.running(conversation, id, limit),

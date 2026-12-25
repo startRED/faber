@@ -56,6 +56,11 @@ const step = (one) => {
   return one;
 };
 /**
+ * The list of commands is drawn once in 33 ms by both, and a recorded command of Codex starts and ends in less: whether a draw
+ * falls in between, and what it shows, is chance. The unit tests of the list cover what it says.
+ */
+const byChance = ({ kind, item }) => kind.startsWith('background ') && item?.vendor === 'codex';
+/**
  * The settings are sent whole at every save. The reference program turns "start with the system" after it saves, so its event
  * still says the switch as it was; the Rust app, and here, turn it first. So the switch is read from the answers alone, and an
  * event that then says nothing new is no event.
@@ -63,6 +68,7 @@ const step = (one) => {
 const settled = (list) => {
   let before;
   return list.flatMap((entry) => {
+    if (byChance(entry)) return [];
     if (entry.kind !== 'settings') return [entry];
     const settings = only(entry.settings, (name) => name !== 'autostart');
     const now = JSON.stringify(Object.entries(settings).sort(([a], [b]) => (a < b ? -1 : 1)));
