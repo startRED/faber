@@ -87,18 +87,19 @@ function installed(before: Readonly<Record<string, string>> = OLD) {
   return { root, files, now };
 }
 const WHOLE = { 'added.dll': NEW, 'helper.exe': NEW, 'tool.exe': NEW };
-/** An install ended by the system after so many renames, as when Faber is killed. */
+/** An install ended by the system after its three copies and so many renames, as when Faber is killed. Fewer than none are copies
+ * not made. */
 async function killed(after: number, { root, files }: ReturnType<typeof installed>): Promise<void> {
   const script = `import { place } from ${JSON.stringify(new URL('../../../src/store/install/place.ts', import.meta.url).href)};
-    let moves = 0;
-    await place(${JSON.stringify(files)}, { root: ${JSON.stringify(root)}, replace: true, moved: () => ++moves === ${after} && process.kill(process.pid, 'SIGKILL') });`;
+    let steps = 0;
+    await place(${JSON.stringify(files)}, { root: ${JSON.stringify(root)}, replace: true, step: () => ++steps === ${after + 3} && process.kill(process.pid, 'SIGKILL') });`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore', windowsHide: true });
   const [code, signal] = await once(child, 'exit') as [number | null, string | null];
   assert.ok(code !== 0 || signal !== null, 'it was cut');
 }
 
-test('an install killed after any of its renames is undone by the next look, or by the next install', { skip: !windows }, async () => {
-  for (let after = 1; after <= 5; after++) {
+test('an install killed after any of its copies and renames is undone by the next look, or by the next install', { skip: !windows }, async () => {
+  for (let after = -2; after <= 5; after++) {
     const looked = installed();
     await killed(after, looked);
     assert.notDeepEqual(looked.now(), OLD);
@@ -137,9 +138,9 @@ test('one that put only some of the files keeps them, and no place stays empty',
 test('a look leaves an install that is running alone', { skip: !windows }, async () => {
   const { root, files, now } = installed();
   const looks: Promise<void>[] = [];
-  await place(files, { root, replace: true, moved: () => void looks.push(putBackCut(root)) });
+  await place(files, { root, replace: true, step: () => void looks.push(putBackCut(root)) });
   await Promise.all(looks);
-  assert.deepEqual([now(), looks.length], [WHOLE, 5]);
+  assert.deepEqual([now(), looks.length], [WHOLE, 8]);
 });
 
 test('a note that cannot be read is waited for, and while it cannot no install starts over it', { skip: !windows }, async () => {
@@ -176,10 +177,10 @@ test('two files held at once leave a mix only until the next look', { skip: !win
   // The old program cannot move aside, and then the new helper cannot leave its place.
   const holding = await open(tool, ALONE);
   let placed: number | undefined;
-  const moved = (): void => {
+  const step = (): void => {
     if (statSync(helper, { throwIfNoEntry: false })?.size === NEW.length) placed ??= openSync(helper, ALONE);
   };
-  await assert.rejects(place(files, { root, replace: true, moved }));
+  await assert.rejects(place(files, { root, replace: true, step }));
   await holding.close();
   closeSync(placed!);
   assert.equal(now()['helper.exe'], NEW, 'it could not go back');

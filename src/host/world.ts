@@ -34,11 +34,14 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
     const given = standIns ? named(vendor) : undefined;
     return given === undefined ? ((await findCliSoon(COMMANDS[vendor], bin)) ?? undefined) : (given ?? undefined);
   };
-  // Where Faber puts Codex (engine/tools/setup.ts). A test run looks at the person's own folder in nothing but its search.
-  const placed = bin ?? (standIns || process.platform !== 'win32' ? undefined : join(process.env['USERPROFILE'] || homedir(), '.local', 'bin'));
+  // Where Faber puts Codex and Antigravity (engine/tools/setup.ts). A test run looks at the person's own folders in nothing but its
+  // search.
+  const person = process.env['USERPROFILE'] || homedir();
+  const own = [join(person, '.local', 'bin'), join(process.env['LOCALAPPDATA'] || join(person, 'AppData', 'Local'), 'agy', 'bin')];
+  const placed = bin !== undefined ? [bin] : standIns || process.platform !== 'win32' ? [] : own;
   const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
-    // One an install was killed over is found again.
-    if (placed !== undefined) await putBackCut(placed);
+    // One an install was killed over is found again, and its half copies go.
+    await Promise.all(placed.map(putBackCut));
     return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
   };
   let found = await lookAll();
