@@ -3,15 +3,16 @@ import { readFileSync } from 'node:fs';
 import { PassThrough, Writable } from 'node:stream';
 import { test } from 'node:test';
 import { approvalAction, approvalDetails, samePath, withFolder } from '../../../src/drivers/codex/approvals.ts';
-import { MAX_FAILURE_SCAN_BYTES } from '../../../src/drivers/codex/items.ts';
+import { MAX_FAILURE_SCAN_BYTES, TOOL_CALL } from '../../../src/drivers/contract.ts';
 import type { EngineEvent } from '../../../src/drivers/contract.ts';
 import { WireTokens } from '../../../src/drivers/codex/tokens.ts';
 import { at } from '../../../src/drivers/json.ts';
 import { commandNews, parseCodexNotification } from '../../../src/drivers/codex/notifications.ts';
-import { nativeServer, writeLine } from '../../../src/drivers/codex/process.ts';
+import { driverProcess } from '../../../src/drivers/native_process.ts';
+import { treeGone, writeLine } from '../../../src/drivers/codex/process.ts';
 import { questionAnswers, questionCard } from '../../../src/drivers/codex/questions.ts';
 import { redactSink } from '../../../src/drivers/codex/redact.ts';
-import { cardAnswer, cardDropped, elicitationCard, PERMISSIONS, refusal, TOOL_CALL } from '../../../src/drivers/codex/replies.ts';
+import { cardAnswer, cardDropped, elicitationCard, PERMISSIONS, refusal } from '../../../src/drivers/codex/replies.ts';
 import { childNews, subagentsAtWork, subagentWriters, trackSubagent } from '../../../src/drivers/codex/subagents.ts';
 import type { Subagents } from '../../../src/drivers/codex/subagents.ts';
 import { commandsUnknown, confirmGone, stoppable, trackCommand, turnState } from '../../../src/drivers/codex/turn-state.ts';
@@ -56,7 +57,7 @@ const childOver = (stdin: Writable, live: { count: number }): NativeChild => {
 test('a server of a real process gives its lines and says whether its tree is gone', async () => {
   const live = { count: 2 };
   const child = childOver(new PassThrough(), live);
-  const server = nativeServer(child);
+  const server = driverProcess(child);
   const lines: string[] = [];
   const over = new Promise<void>((resolve) => server.onExit(resolve));
   server.onLine((line) => void lines.push(line));
@@ -64,13 +65,13 @@ test('a server of a real process gives its lines and says whether its tree is go
   await over;
   assert.deepEqual(lines, ['{"a":1}', 'tail']);
   assert.equal((await server.ended()).code, '3');
-  assert.deepEqual([await server.kill(), server.tree?.confirmStopped(), server.tree?.descendants().length], [false, false, 2]);
+  assert.deepEqual([await server.kill(), treeGone(server), server.descendants?.().length], [false, false, 2]);
   live.count = 0;
-  assert.deepEqual([server.tree?.confirmStopped(), await server.kill()], [true, true]);
+  assert.deepEqual([treeGone(server), await server.kill()], [true, true]);
 });
 
 test('a write says whether some of it may be out, and one that never ends counts as torn', async () => {
-  const write = (stdin: Writable, clock = new TestClock()) => writeLine(nativeServer(childOver(stdin, { count: 0 })), 'x\n', clock);
+  const write = (stdin: Writable, clock = new TestClock()) => writeLine(driverProcess(childOver(stdin, { count: 0 })), 'x\n', clock);
   assert.equal(await write(new PassThrough()), 'ok');
   const broken = new Writable({ write: (_chunk, _encoding, done) => done(new Error('closed')) });
   assert.equal(await write(broken), 'torn');

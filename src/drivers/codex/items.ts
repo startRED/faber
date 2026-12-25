@@ -1,6 +1,6 @@
 // What the items of a turn show: a tool's name, its input, and what it returned as words and as parts.
 import { valueTextPretty } from '../../shared/codec/json.ts';
-import { MAX_PART_IMAGE } from '../contract.ts';
+import { MAX_FAILURE_SCAN_BYTES, MAX_PART_IMAGE, TOOL_OUTPUT_CHARS } from '../contract.ts';
 import type { EngineEvent, Part, ToolResultEvent } from '../contract.ts';
 import { at, isObject, list, str, text, valueText } from '../json.ts';
 import { byteLength, take, trim } from '../text.ts';
@@ -8,11 +8,6 @@ import { int, said } from './fields.ts';
 import { jsonPart, parts } from '../pending/content.ts';
 import type { ToolRules } from './rules.ts';
 
-// contract-request: both limits belong to src/core/events.ts (engine-core/src/events.rs).
-/** The persisted tool preview, measured in characters. */
-export const TOOL_OUTPUT_CHARS = 4000;
-/** The largest complete failed result to pass through the diagnostic masker. */
-export const MAX_FAILURE_SCAN_BYTES = 512 * 1024;
 /** The name a subagent's call takes on screen, the same as Claude Code's. */
 export const SUBAGENT = 'Agent';
 /** Leads the second item of Faber's own `run_command`, which only Faber writes. */

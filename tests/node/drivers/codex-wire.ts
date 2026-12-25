@@ -5,7 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { CodexServer } from '../../../src/drivers/codex/server.ts';
 import type { CodexServerOptions, ServerSpawner } from '../../../src/drivers/codex/server.ts';
 import type { EngineEvent, EventSink, Session } from '../../../src/drivers/contract.ts';
-import type { OwnedTree, ServerProcess } from '../../../src/drivers/codex/process.ts';
+import type { ServerProcess } from '../../../src/drivers/codex/process.ts';
+import type { ProcessIdentity, ProcessTree } from '../../../src/native/types.ts';
 import { WriteError } from '../../../src/drivers/process.ts';
 import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
 import type { CommandRunner } from '../../../src/drivers/codex/runner.ts';
@@ -50,7 +51,8 @@ export class TestClock implements Clock {
 
 /** The process handle the driver talks to, seen from the server's side. */
 export class FakeServer implements ServerProcess {
-  readonly tree?: OwnedTree;
+  readonly tree?: ProcessTree;
+  readonly descendants?: () => readonly ProcessIdentity[];
   /** Everything that went out, torn lines included. */
   bytes = '';
   kills = 0;
@@ -70,8 +72,11 @@ export class FakeServer implements ServerProcess {
   private line?: (line: string) => void;
   private exit: () => void = () => {};
 
-  constructor(tree?: OwnedTree) {
-    if (tree) this.tree = tree;
+  constructor(tree?: ProcessTree) {
+    if (tree) {
+      this.tree = tree;
+      this.descendants = () => tree.descendants();
+    }
     this.killConfirms = tree !== undefined;
   }
   readonly stdin = {
@@ -177,18 +182,36 @@ export class FakeServer implements ServerProcess {
 }
 
 /** A tree the test fills and empties. */
-export class FakeTree implements OwnedTree {
-  members: unknown[] = [];
+export class FakeTree implements ProcessTree {
+  readonly root = { pid: 1, created: 1n };
+  retired = false;
+  workers = 0;
   stopped = false;
   unreadable = false;
-  external?: unknown[];
-  descendants(): readonly unknown[] {
+  descendants(): ProcessIdentity[] {
     if (this.unreadable) throw new Error('unreadable');
-    return this.members;
+    return Array.from({ length: this.workers }, (_, at) => ({ pid: at + 2, created: 1n }));
   }
-  confirmStopped(): boolean {
+  members(): ProcessIdentity[] {
+    return [this.root, ...this.descendants()];
+  }
+  activeCount(): number {
+    return this.stopped ? 0 : this.members().length;
+  }
+  accounting(): never {
+    throw new Error('not asked here');
+  }
+  peakMemory(): number {
+    return 0;
+  }
+  setMemoryCap(): void {}
+  setCpuCap(): void {}
+  terminate(): void {}
+  async finish(): Promise<boolean> {
     return this.stopped;
   }
+  close(): void {}
+  [Symbol.dispose](): void {}
 }
 
 export const noRunner: CommandRunner = {
@@ -196,12 +219,14 @@ export const noRunner: CommandRunner = {
   start: () => ({ cancel: () => {}, done: Promise.reject(new Error('no command runs here')) }),
 };
 
+/** The events of one type, also of those that share their shape with others (`helperCall`, `teamCall`). */
+type EventOf<T extends EngineEvent['type'], E extends EngineEvent = EngineEvent> = E extends unknown ? (T extends E['type'] ? E : never) : never;
 /** One conversation as the engine sees it: what it heard, in order. */
 export class Heard {
   readonly events: EngineEvent[] = [];
   readonly sink: EventSink = (event) => void this.events.push(event);
-  of<T extends EngineEvent['type']>(type: T): Extract<EngineEvent, { type: T }>[] {
-    return this.events.filter((event): event is Extract<EngineEvent, { type: T }> => event.type === type);
+  of<T extends EngineEvent['type']>(type: T): EventOf<T>[] {
+    return this.events.filter((event) => event.type === type) as EventOf<T>[];
   }
   get text(): string {
     return this.of('text').map((event) => event.text).join('');
@@ -241,7 +266,7 @@ export interface Bench {
   open(thread: CodexThread): { readonly session: Session; readonly heard: Heard };
 }
 /** One server and the test's hand on both of its ends. `tree` makes it a process of its own. */
-export const bench = (more: Partial<CodexServerOptions> = {}, tree?: OwnedTree): Bench => {
+export const bench = (more: Partial<CodexServerOptions> = {}, tree?: ProcessTree): Bench => {
   const clock = new TestClock();
   const wire = new FakeServer(tree);
   const server = CodexServer.start(optionsWith(() => wire, clock, more));

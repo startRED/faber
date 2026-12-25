@@ -205,11 +205,10 @@ export const ownsProcess = (svc: Service): boolean => svc.process.tree !== undef
 export const publish = (svc: Service, t: Thread): void => publishWriters(t, svc.subagents, ownsProcess(svc));
 
 /** Terminals leave the server's group on Unix, so every conversation shares the doubt about what is still running. */
-export const sharedDoubt = (svc: Service): boolean => svc.process.tree?.externalDescendants !== undefined;
+export const sharedDoubt = (svc: Service): boolean => svc.process.externalDescendants !== undefined;
 export const treeEmpty = (svc: Service): boolean => {
-  const { tree } = svc.process;
   try {
-    return tree !== undefined && tree.descendants().length === 0 && (tree.externalDescendants?.().length ?? 0) === 0;
+    return svc.process.descendants?.().length === 0 && (svc.process.externalDescendants?.().length ?? 0) === 0;
   } catch {
     return false;
   }

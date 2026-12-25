@@ -1,9 +1,9 @@
 // What a thread and a turn are asked with: `thread/start`, `thread/resume`, `turn/start` and `turn/steer`.
 import { guarded } from '../contract.ts';
-import type { Area, Permissions, Tuning, UserTurn } from '../contract.ts';
+import type { Area, Permissions, ServerLaunch, Tuning, UserTurn } from '../contract.ts';
 import type { Json } from '../json.ts';
 import { draws } from './rules.ts';
-import type { AccessRules, CodexDelivery, CodexRules, CodexThread, Launch, WordRules } from './rules.ts';
+import type { AccessRules, CodexDelivery, CodexRules, CodexThread, WordRules } from './rules.ts';
 
 const CHAT_INSTRUCTIONS =
   "You are a helpful, precise assistant in a chat app. Answer in the language of the user's latest message, even when files or tools use another. Use Markdown when it helps. Your working folder belongs to this conversation: run code and create files there when it helps, and mention the files you create.";
@@ -65,7 +65,6 @@ export const codexThread = (area: Area, model: string | undefined, permissions: 
  */
 const tuned = (tuning: Tuning): Json => {
   const web = { off: 'disabled', cached: 'cached', live: 'live' }[tuning.web ?? 'off'];
-  // contract-request: `Tuning.summary` ('default' | 'auto' | 'concise' | 'detailed' | 'none') and `Tuning.replyStyle`.
   const { summary = 'default', replyStyle } = tuning;
   const verbosity = replyStyle === 'short' ? 'low' : replyStyle === 'explained' ? 'high' : undefined;
   return {
@@ -222,7 +221,7 @@ export const startParams = (
 // ------------------------------------------------------------------------------------------- what Faber's tool store adds
 
 /** The catalog's servers beside the person's own, each under its own key so no other server is replaced. */
-export const addServers = (params: Json, servers: readonly Launch[]): void => {
+export const addServers = (params: Json, servers: readonly ServerLaunch[]): void => {
   for (const server of servers) {
     configOf(params)[`mcp_servers.${server.name}`] = server.remote
       ? { url: server.remote.url, http_headers: server.remote.headers, enabled: true }

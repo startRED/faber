@@ -326,7 +326,7 @@ test('a command nobody can see the end of is not called stopped', async () => {
 
 test('workers that outlive the stop are waited for before anybody hears the folder is free', async () => {
   const tree = new FakeTree();
-  tree.members = ['worker'];
+  tree.workers = 1;
   const b = await shared(['a', 'b'], ['a'], tree);
   b.wire.killConfirms = false;
   await askStop(b, 'a');
@@ -334,7 +334,7 @@ test('workers that outlive the stop are waited for before anybody hears the fold
   await b.wire.expect(PROBE);
   await b.clock.advance(8000);
   for (const name of ['a', 'b']) assert.ok(!b.of(name).heard.exits.includes(true), `${name} was released while a worker ran`);
-  tree.members = [];
+  tree.workers = 0;
   tree.stopped = true;
   await b.clock.advance(1001);
   for (const name of ['a', 'b']) {
@@ -350,7 +350,7 @@ test('workers that outlive the stop are waited for before anybody hears the fold
 test('a closed conversation leaves only once the shared tree holds nothing of it', async () => {
   const tree = new FakeTree();
   const b = await shared(['a', 'b'], ['a'], tree);
-  tree.members = ['left behind'];
+  tree.workers = 1;
   b.wire.emit(turnEnded('a', 'a'));
   await flush();
   b.of('a').session.close();
@@ -361,7 +361,7 @@ test('a closed conversation leaves only once the shared tree holds nothing of it
   await b.clock.advance(2000);
   assert.deepEqual(b.of('a').heard.exits, [], 'a list that cannot be read is not an empty one');
   tree.unreadable = false;
-  tree.members = [];
+  tree.workers = 0;
   await b.clock.advance(1001);
   assert.deepEqual([b.of('a').heard.exits, b.of('b').heard.exits], [[true], []]);
   assert.ok(b.server.isAlive);

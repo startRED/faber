@@ -4,12 +4,13 @@ import { codexArgs, initializeParams } from './args.ts';
 import { serverCommand } from './commands.ts';
 import type { CodexOpen } from './commands.ts';
 import { sessionFrom } from '../contract.ts';
+import type { ProcessTree } from '../../native/types.ts';
 import type { Area, NativePoint, Permissions, EventSink, Session } from '../contract.ts';
 import { drain, wireEnded } from './ending.ts';
 import { systemTimers } from '../runner.ts';
 import { Inbox } from './inbox.ts';
 import type { InboxEvent } from './inbox.ts';
-import type { OwnedTree, ServerProcess } from './process.ts';
+import type { ServerProcess } from './process.ts';
 import { redactSink } from './redact.ts';
 import { commandEnded } from './requests.ts';
 import type { CodexDelivery, CodexRules, CodexThread } from './rules.ts';
@@ -22,11 +23,6 @@ import { readLine } from './wire.ts';
 
 /** Starts the CLI with these arguments, never through a shell. */
 export type ServerSpawner = (command: string, args: readonly string[], cwd: string) => ServerProcess | Promise<ServerProcess>;
-
-/** contract-request: `Session.tree`, the processes behind it, shared with every conversation of the same server. */
-export interface CodexSession extends Session {
-  tree(): OwnedTree | undefined;
-}
 
 export interface CodexServerOptions {
   readonly permissions: Permissions;
@@ -128,7 +124,8 @@ export class CodexServer {
   get isAlive(): boolean {
     return this.life.alive && !this.inbox.closed;
   }
-  ownedTree(): OwnedTree | undefined {
+  /** Everything the server started. Undefined for a recording, and until the process is there. */
+  get tree(): ProcessTree | undefined {
     return this.process?.tree;
   }
   /** Whether its conversations may draw MCP Apps. */
@@ -137,28 +134,28 @@ export class CodexServer {
   }
 
   /** Opens a conversation as a thread. The session behaves as if it had the process to itself. */
-  open(thread: CodexThread, sink: EventSink): CodexSession {
+  open(thread: CodexThread, sink: EventSink): Session {
     return this.openRequest({ thread, sink });
   }
   /** Uses the project's catalog choices for this launch, leaving already open conversations alone. */
-  openWithTools(thread: CodexThread, sink: EventSink, tools: CodexDelivery): CodexSession {
+  openWithTools(thread: CodexThread, sink: EventSink, tools: CodexDelivery): Session {
     return this.openRequest({ thread, sink, tools });
   }
-  openFork(thread: CodexThread, nativeFork: NativePoint, sink: EventSink): CodexSession {
+  openFork(thread: CodexThread, nativeFork: NativePoint, sink: EventSink): Session {
     return this.openRequest({ thread, sink, nativeFork });
   }
-  openIdentified(open: CodexOpen & { readonly identity: ThreadIdentity }): CodexSession {
+  openIdentified(open: CodexOpen & { readonly identity: ThreadIdentity }): Session {
     return this.openRequest(open);
   }
   /**
    * An idle shutdown competes with a new conversation, not with one already in the queue. Undefined when nothing was sent:
    * the same request can go to another server.
    */
-  tryOpen(open: CodexOpen): CodexSession | undefined {
+  tryOpen(open: CodexOpen): Session | undefined {
     return this.isAlive ? this.openRequest(open) : undefined;
   }
   /** Only one replacement is tried, so the second server reports its own failure normally. */
-  openRequest(open: CodexOpen): CodexSession {
+  openRequest(open: CodexOpen): Session {
     const { inbox } = this;
     const identity = open.identity?.identity;
     const sink = identity?.token === undefined ? open.sink : redactSink(open.sink, identity.token);
@@ -166,7 +163,14 @@ export class CodexServer {
     inbox.tell({ kind: 'open', key, open: { ...open, sink } });
     // Straight into the server's queue, so commands from all conversations keep the order they were given in.
     const session = sessionFrom((command) => inbox.tell({ kind: 'session', key, command }), identity);
-    return { ...session, tree: () => this.ownedTree() };
+    const tree = (): ProcessTree | undefined => this.tree;
+    // Read when asked: a conversation may open before its server's process is there.
+    return {
+      ...session,
+      get tree() {
+        return tree();
+      },
+    };
   }
 
   /**

@@ -394,7 +394,6 @@ const opened = async (svc: Service, t: Thread, message: unknown, reverted: boole
 const reportStart = (svc: Service, t: Thread): void => {
   const { greeting } = svc;
   if (greeting.seenSent || !greeting.seen) return;
-  // contract-request: `Seen.skills`, true when Codex took the skills folder, else its refusal.
   t.sink({ type: 'startReport', seen: { vendor: 'codex', ...greeting.seen } });
   greeting.seenSent = greeting.tools.skills === undefined || greeting.seen.skills !== undefined;
 };

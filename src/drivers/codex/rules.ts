@@ -1,6 +1,6 @@
 // What this driver asks of the rest of the engine. Every group is shaped like the module it stands for, so the composition
 // is `{ access: permissions, helper, review, ... }` with the modules themselves; tests give small ones.
-import type { Permissions, Tuning } from '../contract.ts';
+import type { Helper, Permissions, ServerLaunch, Subagents, Tuning } from '../contract.ts';
 import type { Json } from '../json.ts';
 
 /** engine-store/src/permissions.rs */
@@ -67,18 +67,8 @@ export interface CodexRules {
   readonly launch: LaunchRules;
 }
 
-/** One server as the CLIs start it. The values of `env` and `headers` may be the person's keys: never logged. */
-export interface Launch {
-  readonly name: string;
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-  readonly remote?: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
-}
-
 /**
- * What Faber's tool store hands to a Codex thread (`tools::Delivery` as this driver reads it).
- * contract-request: the tools lane builds this from its own `Delivery`, already reduced to text and paths.
+ * What Faber's tool store hands to a Codex thread: the part of the contract's `ToolDelivery` this driver reads.
  */
 export interface CodexDelivery {
   /** The catalog's skill root for the whole process. */
@@ -86,7 +76,7 @@ export interface CodexDelivery {
   /** Immutable project context for a project's own thread. */
   readonly startCard?: string;
   /** The catalog's servers, then the person's own. */
-  readonly launches: readonly Launch[];
+  readonly launches: readonly ServerLaunch[];
   readonly disabledServers: readonly string[];
   /** `project_skill_descriptions(Codex)`. */
   readonly projectSkillDescriptions?: string;
@@ -111,12 +101,6 @@ export const NO_DELIVERY: CodexDelivery = {
   ownConfig: false,
   drawsApps: false,
 };
-
-export type Helper = 'off' | 'offers' | 'is' | 'reviewer' | 'aside';
-export interface RunsOn {
-  readonly model: string;
-  readonly effort?: string;
-}
 
 /** One conversation inside the shared process. */
 export interface CodexThread {
@@ -146,7 +130,7 @@ export interface CodexThread {
   readonly progress?: boolean;
   readonly faber?: boolean;
   /** The models of Codex's own subagents. */
-  readonly subagents?: { readonly read: RunsOn; readonly build: RunsOn };
+  readonly subagents?: Subagents;
 }
 
 /** Whether `show_view` goes to this thread: a helper, a reviewer, a side question and Faber's own requests do not draw. */

@@ -4,7 +4,7 @@ import { at, list, str, text } from '../json.ts';
 import { splitWhitespace, take, trim } from '../text.ts';
 import { said } from './fields.ts';
 import { samePath } from './approvals.ts';
-import type { Helper } from './rules.ts';
+import type { Helper } from '../contract.ts';
 
 export type Version = readonly [number, number, number];
 

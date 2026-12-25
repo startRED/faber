@@ -5,6 +5,7 @@ import type { ServerCommand } from './commands.ts';
 import { dropCommand } from './inbox.ts';
 import type { Inbox } from './inbox.ts';
 import { trim } from '../text.ts';
+import { treeGone } from './process.ts';
 import { settleCommand } from './requests.ts';
 import { endProcess, now, ownsProcess, refreshWriters, removeThread, retryCommands, sharedDoubt } from './service.ts';
 import type { Service } from './service.ts';
@@ -81,7 +82,7 @@ const lateCommand = async (svc: Service, command: ServerCommand): Promise<void> 
 /** Asked only, never ended again: an emptied group's number can be reused by another program. */
 const checkTree = (svc: Service): void => {
   try {
-    if (!svc.life.confirmed && svc.process.tree?.confirmStopped()) svc.life.confirmed = true;
+    if (!svc.life.confirmed && treeGone(svc.process)) svc.life.confirmed = true;
   } catch {
     // Unknown is not gone.
   }

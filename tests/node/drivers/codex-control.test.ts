@@ -47,17 +47,17 @@ for (const modelsFirst of [false, true]) {
       ...(modelsFirst ? [] : [said({ id: 2, error: { code: -32601, message: 'missing' } })]),
     ]);
     const published: EngineEvent[][] = [];
-    let found: ModelInfo[] | undefined;
-    const work = readCodexAccountModels({ ...options, timeoutMs: 20_000 }, (events) => void published.push(events)).then((list) => (found = list));
+    const found: ModelInfo[][] = [];
+    const work = readCodexAccountModels({ ...options, timeoutMs: 20_000 }, (events) => void published.push(events)).then((list) => void found.push(list));
     await flush();
     assert.equal(published.length, modelsFirst ? 0 : 1, 'the account arrives before the model deadline');
-    assert.equal(found, undefined);
+    assert.equal(found.length, 0);
     await clock.advance(20_000);
     await work;
     assert.equal(published.length, 1);
     assert.ok(published[0]?.some((event) => event.type === 'signals' && event.signals.plan === 'plus'));
     assert.ok(!JSON.stringify(published).includes('someone@example.com'), "the account's address is dropped unread");
-    assert.deepEqual(found?.map(({ id, isDefault }) => [id, isDefault]), modelsFirst ? [['visible', true]] : []);
+    assert.deepEqual(found.map((list) => list.map(({ id, isDefault }) => [id, isDefault])), [modelsFirst ? [['visible', true]] : []]);
     assert.deepEqual([mismatches, args], [[], [ISOLATED]]);
     assert.equal(wires[0]?.messages[3]?.['params'].refreshToken, false);
   });

@@ -1,16 +1,12 @@
 // What Codex reads back when a request of its own is answered, where it is not the usual `{decision}`: a question, a grant of
 // more permissions, and an MCP server's form (`mcpServer/elicitation/request`).
+import { FORM_TOOL, TOOL_CALL } from '../contract.ts';
 import { at, isObject, list, str, text } from '../json.ts';
 import { trim } from '../text.ts';
 import { keys, said } from './fields.ts';
 import { questionAnswers, questionCard } from './questions.ts';
 import type { Asked, Question } from './questions.ts';
 
-// contract-request: both names belong to src/core/events.ts (engine-core/src/events.rs); the engine reads them too.
-/** How the card of a server's own yes or no is named: `mcp__<server>` and this. */
-export const FORM_TOOL = '__elicitation';
-/** On such a card, the tool call Codex asks to approve, when that is what the form is. */
-export const TOOL_CALL = 'toolCall';
 export const PERMISSIONS = 'item/permissions/requestApproval';
 export const ELICITATION = 'mcpServer/elicitation/request';
 

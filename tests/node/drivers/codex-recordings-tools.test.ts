@@ -165,7 +165,7 @@ for (const area of ['chat', 'project'] as const) {
         if (event.type === 'permission') session.answer(event.requestId, true);
         return event.type === 'done';
       },
-      { permissions: 'fullAccess', options: { area, permissions: 'fullAccess' }, first: 'Create a.txt containing one. Then create b.txt containing two. Make each file in a separate step.' },
+      { permissions: 'dontAsk', options: { area, permissions: 'dontAsk' }, first: 'Create a.txt containing one. Then create b.txt containing two. Make each file in a separate step.' },
     );
     assert.deepEqual(mismatches, []);
     assert.equal(heard.of('permission').length, 2);
@@ -174,7 +174,7 @@ for (const area of ['chat', 'project'] as const) {
 
 // --------------------------------------------------------------------------------------------------------- Faber's own tools
 
-const FULL = { permissions: 'fullAccess', options: { area: 'project' } } as const satisfies Run;
+const FULL = { permissions: 'dontAsk', options: { area: 'project' } } as const satisfies Run;
 /** The recorded helper call, made with another tool or other arguments. */
 const callingWith = (args?: unknown, tool = 'helper'): Entry[] => {
   const entries = recording('helper-call');
@@ -297,10 +297,10 @@ test("the catalog's skill root is set once before the first thread opens, and ta
     { input: false, msg: { id: 2, result: { thread: { id: 'thread', model: 'model' } } } },
     ...setRoots([]),
   ]);
-  const more = { area: 'project', windows: true, permissions: 'fullAccess', tools: store({ skills: root }) } as const;
+  const more = { area: 'project', windows: true, permissions: 'dontAsk', tools: store({ skills: root }) } as const;
   const server = CodexServer.start(optionsWith(spawn, new TestClock(), more));
   const heard = new Heard();
-  server.open(threadOf('fullAccess'), heard.sink);
+  server.open(threadOf('dontAsk'), heard.sink);
   await flush();
   assert.equal(heard.of('started').length, 1);
   const messages = (): readonly Message[] => wires[0]?.messages ?? [];
@@ -320,10 +320,10 @@ test("the catalog's skill root is set once before the first thread opens, and ta
 test('tool servers are listed only on request, page by page, and each launch keeps its own choices', async () => {
   const { spawn, mismatches, wires } = replay(recording('mcp-servers'));
   const clock = new TestClock();
-  const server = CodexServer.start(optionsWith(spawn, clock, { area: 'project', windows: true, permissions: 'fullAccess', tools: store() }));
+  const server = CodexServer.start(optionsWith(spawn, clock, { area: 'project', windows: true, permissions: 'dontAsk', tools: store() }));
   const [onHeard, offHeard] = [new Heard(), new Heard()];
-  const on = server.openWithTools(threadOf('fullAccess'), onHeard.sink, store());
-  const off = server.openWithTools(threadOf('fullAccess'), offHeard.sink, store({ disabledServers: ['measure'] }));
+  const on = server.openWithTools(threadOf('dontAsk'), onHeard.sink, store());
+  const off = server.openWithTools(threadOf('dontAsk'), offHeard.sink, store({ disabledServers: ['measure'] }));
   await clock.advance(600_000);
   assert.deepEqual([onHeard.of('started').length, offHeard.of('started').length], [1, 1]);
   const messages = (): readonly Message[] => wires[0]?.messages ?? [];
