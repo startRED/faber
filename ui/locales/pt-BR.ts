@@ -4092,7 +4092,7 @@ export const ptBR: Messages = {
   // Models on this PC (R622).
   "model.thisPc": "Neste PC",
   "set.nav.local": "Modelos locais",
-  "local.lead": "Use um modelo que está neste PC em qualquer conversa. O que ele lê fica aqui, a não ser que ele abra uma página da internet, use uma ferramenta que você conectou ou outra IA leia ou assuma a conversa. Quando ele passa uma parte para outra IA, o seu pedido vai junto, palavra por palavra.",
+  "local.lead": "Use um modelo que está neste PC em qualquer conversa. O que ele lê fica aqui, a não ser que ele abra uma página da internet, use uma ferramenta que você conectou ou outra IA leia ou assuma a conversa. Quando ele passa uma parte para outra IA, o seu pedido vai junto, palavra por palavra, a não ser que você desligue isso no modelo.",
   "local.looking": "Procurando modelos neste PC…",
   "local.noDriver": "O modelo local funciona pelo programa do Claude Code. Instale em Configurações, IAs e modelos; não precisa de plano do Claude.",
   "local.models": "Modelos",
@@ -4198,6 +4198,8 @@ export const ptBR: Messages = {
   "local.pace.faster": "Rapidez",
   "local.pace.balanced": "Equilíbrio",
   "local.pace.longer": "Conversas longas",
+  "local.request": "Mandar seu pedido para a IA que ajuda",
+  "local.request.line": "Nos projetos, este modelo pode passar uma parte para uma IA conectada. Ligado, suas mensagens da conversa vão junto. Desligado, vai só o que o modelo escreveu, e a outra IA fica sabendo disso.",
   "local.advanced": "Avançado",
   "local.advanced.line": "Todos os ajustes do motor. Campo vazio é escolhido para este PC.",
   "local.expertCache": "Cache de especialistas",

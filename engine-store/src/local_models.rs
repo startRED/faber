@@ -77,6 +77,9 @@ pub struct LocalModel {
     pub repeat_penalty: Option<f32>,
     /// Anything else the engine takes, written as on its own command line.
     pub extra: String,
+    /// What it hands to another AI goes without the person's own messages; the other AI is told so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub brief_only: bool,
     /// What the test on this PC measured with these very settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measured: Option<Measured>,
@@ -122,6 +125,7 @@ impl Default for LocalModel {
             min_p: None,
             repeat_penalty: None,
             extra: String::new(),
+            brief_only: false,
             measured: None,
         }
     }

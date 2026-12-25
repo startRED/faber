@@ -4105,7 +4105,7 @@ export const fr: Messages = {
   // Models on this PC (R622).
   "model.thisPc": "Ce PC",
   "set.nav.local": "Modèles locaux",
-  "local.lead": "Utilisez un modèle enregistré sur ce PC dans n'importe quelle conversation. Ce qu'il lit reste ici, sauf s'il ouvre une page web, utilise un outil que vous avez connecté ou si une autre IA lit la conversation ou prend le relais. Quand il confie une partie à une autre IA, votre demande part avec, mot pour mot.",
+  "local.lead": "Utilisez un modèle enregistré sur ce PC dans n'importe quelle conversation. Ce qu'il lit reste ici, sauf s'il ouvre une page web, utilise un outil que vous avez connecté ou si une autre IA lit la conversation ou prend le relais. Quand il confie une partie à une autre IA, votre demande part avec, mot pour mot, sauf si vous désactivez cela pour ce modèle.",
   "local.looking": "Recherche de modèles sur ce PC…",
   "local.noDriver": "Un modèle local fonctionne avec le programme de Claude Code. Installez-le dans Réglages, IA et modèles ; aucun forfait Claude n'est nécessaire.",
   "local.models": "Modèles",
@@ -4211,6 +4211,8 @@ export const fr: Messages = {
   "local.pace.faster": "Vitesse",
   "local.pace.balanced": "Équilibre",
   "local.pace.longer": "Longues conversations",
+  "local.request": "Envoyer votre demande à l'IA qui aide",
+  "local.request.line": "Dans les projets, ce modèle peut confier une partie à une IA connectée. Activé, vos messages de la conversation partent avec. Désactivé, seul ce que le modèle a écrit part, et l'autre IA en est informée.",
   "local.advanced": "Avancé",
   "local.advanced.line": "Tous les réglages du moteur. Les champs vides sont choisis pour ce PC.",
   "local.expertCache": "Cache d'experts",

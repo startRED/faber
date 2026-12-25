@@ -1069,6 +1069,8 @@ export interface LocalModel extends LocalChoice {
   minP?: number | null;
   repeatPenalty?: number | null;
   extra: string;
+  /** What it hands to another AI goes without the person's own messages. */
+  briefOnly?: boolean;
   measured?: LocalMeasured | null;
 }
 /** What the test measured with a model's settings: tokens a second, and whether it used a tool as an agent has to. */
