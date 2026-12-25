@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { readUserPath, writeUserPath } from '../../../src/native/index.ts';
-import { type PathValue, registerPath } from '../../../src/store/install/user_path.ts';
+import { lockFile, readUserPath, writeUserPath } from '../../../src/native/index.ts';
+import { registerPath, type UserPath } from '../../../src/store/install/user_path.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windows } from './helpers.ts';
 
@@ -54,8 +54,29 @@ test('a PATH is read and written whole, in its own kind', only, async () => {
   assert.deepEqual(await readUserPath(KEY), { text: 'C:\\a', kind: 'plain' });
 });
 
+/** As the running app does it, over this run's own key and lock. */
+const own: UserPath = { read: () => readUserPath(KEY), write: (value) => writeUserPath(KEY, value), lock: () => lockFile(path.join(folder, 'path.lock')) };
+
+test('folders added at once are all kept, with the entry another program writes in between', only, async () => {
+  const names = Array.from({ length: 8 }, (_, i) => `C:\\new ${i}`);
+  for (let round = 0; round < 25; round++) {
+    await writeUserPath(KEY, { text: 'C:\\a', kind: 'expand' });
+    await Promise.all(names.map((name) => registerPath(name, own)));
+    const { text: now, kind } = (await readUserPath(KEY))!;
+    assert.deepEqual([now.split(';').sort(), kind], [['C:\\a', ...names], 'expand']);
+  }
+  await writeUserPath(KEY, { text: 'C:\\a', kind: 'expand' });
+  let looks = 0;
+  const read: UserPath['read'] = async () => {
+    // Between the first look and the write.
+    if (++looks === 2) reg('add', FULL, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', 'C:\\a;C:\\other', '/f');
+    return readUserPath(KEY);
+  };
+  await registerPath('C:\\new', { ...own, read });
+  assert.deepEqual(await readUserPath(KEY), { text: 'C:\\a;C:\\other;C:\\new', kind: 'expand' });
+});
+
 test('one that cannot be understood is an error, and adding a folder leaves it as it was', only, async () => {
-  const own = { read: () => readUserPath(KEY) as Promise<PathValue | null>, write: (value: PathValue) => writeUserPath(KEY, value) };
   const good = text('C:\\a;C:\\b\0');
   for (const [type, bytes] of [[NUMBER, Buffer.from([1, 0, 0, 0])], [BINARY, good], [MANY, good], [EXPAND, Buffer.concat([text('C:\\a;'), Buffer.from([0, 0xd8]), text(';C:\\b\0')])], [PLAIN, good.subarray(0, 5)]] as const) {
     put(type, bytes);
