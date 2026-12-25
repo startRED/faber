@@ -7,6 +7,14 @@ import { AUTOSTART_FLAG } from '../host/autostart.ts';
 import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
 
+export async function startupFailed(error: unknown, stop: () => Promise<void>, refuse: (detail: string) => Promise<void>): Promise<void> {
+  try {
+    await stop();
+  } finally {
+    await refuse(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export const SCREEN_SCHEME = 'faber';
 export const SCREEN_ORIGIN = `${SCREEN_SCHEME}://app`;
 export const MEDIA_SCHEME = 'faber-media';

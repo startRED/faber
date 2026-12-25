@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
-import { browserClosed, databaseFolders, digestOf, type Draft, draftsOf, due, findSource, MARKER, meet, type Move, moveFrom2, seenOf, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
+import { test, type TestContext } from 'node:test';
+import { browserClosed, databaseFolders, digestOf, type Draft, draftsFrom1, draftsOf, due, findSource, MARKER, meet, type Move, moveFrom2, seenOf, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
 
 function profile(t: { after: (end: () => void) => void }) {
   const at = mkdtempSync(path.join(tmpdir(), 'faber-drafts-test-'));
@@ -14,6 +14,64 @@ function profile(t: { after: (end: () => void) => void }) {
   };
   return { at, put };
 }
+
+function pages(t: TestContext, hang?: 'reader' | 'writer') {
+  const { at, put } = profile(t);
+  put(at, 'webview/Local Storage/leveldb/CURRENT', 'draft');
+  const closed: string[] = [];
+  const written: string[] = [];
+  const pending = Promise.withResolvers<void>();
+  const old = { webRequest: { onBeforeRequest() {} }, protocol: { handle() {} }, async clearStorageData() {} };
+  class BrowserWindow {
+    readonly side: 'reader' | 'writer';
+    constructor({ webPreferences }: { webPreferences: { session: unknown } }) {
+      this.side = webPreferences.session === old ? 'reader' : 'writer';
+    }
+    async loadURL() {}
+    destroy() { closed.push(this.side); }
+    webContents = {
+      executeJavaScript: async (script: string) => {
+        if (this.side === 'writer') written.push(script);
+        if (this.side === hang && (hang === 'reader' || script.includes('readwrite'))) {
+          t.mock.timers.tick(hang === 'reader' ? 25_000 : 30_000);
+          return pending.promise;
+        }
+        if (script.includes('getAllKeys')) return {
+          local: this.side === 'reader' ? [['faber.unsent.a', 'hello'], ['faber.unsent-attachments.a', '1']] : [], keys: [],
+        };
+        return script.includes('let written') ? 0 : undefined;
+      },
+    };
+  }
+  if (hang) t.mock.timers.enable({ apis: ['setTimeout'] });
+  const move = {
+    dataDir: at, localAppData: at, temp: at, profile: path.join(at, 'new'),
+    electron: { BrowserWindow, session: { fromPath: () => old } }, into: { session: { flushStorageData() {} }, page: 'blank' },
+  } as unknown as Move;
+  return { move, closed, written, pending };
+}
+
+test('missing marked attachments leave a retry', async (t) => {
+  const { move } = pages(t);
+  assert.deepEqual(await moveFrom2(move), { local: 1, attachments: 0, failed: 1 });
+  const seen = seenOf(readFileSync(path.join(move.profile, MARKER), 'utf8'))!;
+  assert.ok(due(seen, seen.storage));
+});
+
+test('timeout destroys the pending draft writer before returning', async (t) => {
+  const { move, closed, written, pending } = pages(t, 'writer');
+  assert.equal(await moveFrom2(move), 'failed');
+  assert.deepEqual(closed.sort(), ['reader', 'writer']);
+  pending.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!written.some((script) => script.includes('localStorage.setItem')));
+});
+
+test('the 1.0 reader closes after 25 seconds', async (t) => {
+  const { move, closed } = pages(t, 'reader');
+  await assert.rejects(draftsFrom1(move, []), /timed out/);
+  assert.deepEqual(closed, ['reader']);
+});
 
 test('the profile 2.0 used is the one read, whichever Faber came before', async (t) => {
   const { at, put } = profile(t);

@@ -132,7 +132,7 @@ export interface Pane {
   keepWaits: boolean;
   /** The page Faber loads is another tab's than the one before: once it finishes, the history of the tab before goes, so Back
    * never steps into another tab. */
-  newHistory: boolean;
+  newHistory: { previousTab: string | null } | null;
   /** A write of where the page is runs, and another was asked meanwhile. */
   keeping: boolean;
   keepAgain: number | null;
@@ -208,7 +208,7 @@ export const makePane = (parts: PaneParts): Pane => ({
   crashed: null,
   keepsFor: null,
   keepWaits: false,
-  newHistory: false,
+  newHistory: null,
   keeping: false,
   keepAgain: null,
   boxes: new Boxes(),
