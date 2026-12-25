@@ -5,9 +5,10 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
+import { cleanName } from '../core/names.ts';
+import { VERSION } from '../drivers/persona.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
-import { takeChars, trim, trimEnd } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { Conversations, ModuleFactory } from '../contract/ports.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
@@ -20,8 +21,6 @@ import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 
-/** The words a new conversation starts with (engine-drivers/src/persona.rs); it keeps its own as they change. */
-const PERSONA_VERSION = 29;
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
 const RECENT = 15 * 60_000;
@@ -41,7 +40,6 @@ const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.co
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 /** A card nobody opens goes by itself: a failure after a day, the rest after a week. */
 const current = (ended: Ended, now: number): boolean => now - ended.at < (ended.kind === 'failed' ? 1 : 7) * DAY;
-const cleanName = (typed: string): string => trimEnd(takeChars(trim(typed.replace(/\p{Cc}/gu, '')), 40));
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
@@ -289,7 +287,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         ...(first.area === 'project' ? { projectStartPending: true } : {}),
         sessions: {},
         ...(userName === '' ? {} : { userName }),
-        personaVersion: PERSONA_VERSION,
+        personaVersion: VERSION,
         createdAt: now,
         updatedAt: now,
         messages: [],
