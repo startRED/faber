@@ -301,7 +301,7 @@ test('removing a conversation closes what its replaced processes still run; one 
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare'; canFork?: boolean; due?: boolean }) => {
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
   let [delivered, released] = [0, 0];
@@ -323,7 +323,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       conversations: port({ get: () => record, folder: async () => 'F:/x', hold: () => () => {}, edit: (_: string, __: string, change: (c: Conversation) => void) => change(record) }),
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
-      tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery }),
+      tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery, computer: { due: async () => rules.due ?? false } }),
       turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
       changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
@@ -362,6 +362,22 @@ test('hooks turned off or on take a new process: the one that runs keeps what it
   rules.hooks = false;
   await start();
   assert.deepEqual(opened.map(({ userHooks }) => userHooks), [true, false]);
+});
+
+test('the control of the computer switched on in Catalog comes with the next turn, once, and typing starts nothing for it', async () => {
+  for (const first of [undefined, 'prepare'] as const) {
+    const rules: { due?: boolean; first?: 'prepare' } = first ? { first } : {};
+    const { opened, start } = await starting('claude', rules);
+    rules.due = true;
+    await start('prepare');
+    assert.equal(opened.length, 1);
+    await start();
+    await start();
+    assert.equal(opened.length, 2, first ?? 'turn');
+    rules.due = false;
+    await start();
+    assert.equal(opened.length, 2, 'what switches it off ends the session by itself');
+  }
 });
 
 test('a Codex thread that planned is told to leave Plan once its plan was approved', async () => {

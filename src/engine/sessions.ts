@@ -17,6 +17,7 @@ import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
+import { computerOf, SERVER } from './computer.ts';
 import { BRIDGE_CLOSED } from '../drivers/agy/driver.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -65,6 +66,8 @@ interface Held extends LiveSession {
   readonly own: string | undefined;
   kit: SessionKit;
   given: readonly Given[];
+  /** It has the control of the computer, or was started for a turn that should have it. */
+  readonly computer: boolean;
   /** Started while the person typed: what it should have is chosen again once the words are known. */
   prepared: boolean;
   /** The native session it goes on from without being it. */
@@ -573,6 +576,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
+    const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
@@ -595,7 +599,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     };
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
-    if (same && !again) return reused(held);
+    // Switched on in Catalog since: the control of the computer comes only with a new process.
+    const has = !due || (held?.computer ?? false);
+    if (same && !again && has) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
     if (held && (!again || vendor === 'codex')) {
       retire(conversation, false);
@@ -633,7 +639,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       launch.tools.release();
       return stands() ? afresh() : null;
     }
-    if (again && open.get(conversation) === held && held.kit.identity === kit.identity) {
+    if (again && has && open.get(conversation) === held && held.kit.identity === kit.identity) {
       launch.tools.release();
       Object.assign(held, { kit, given });
       return reused(held);
@@ -663,7 +669,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, peers: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, writing: false, peers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });

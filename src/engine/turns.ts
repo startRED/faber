@@ -1222,7 +1222,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     s.conversations.append(conversation, [question, reply]);
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false, trailer: new Trailer() });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
-    computerOf(s)?.turn(conversation, reply.id, !held);
+    // The person wrote again. What Faber hands in by itself changes nothing for the turn it joins.
+    if (!item.wake) computerOf(s)?.turn(conversation, reply.id, !held);
     watch.listen(refOf(turn));
     reach.set(reply.id, true);
     record(turn, s.sessions.live(conversation)?.given ?? [], joinedText(c, item));
