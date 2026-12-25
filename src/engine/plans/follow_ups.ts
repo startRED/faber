@@ -6,6 +6,7 @@ import type { Read } from '../../contract/state.ts';
 import { Refused } from '../../drivers/progress.ts';
 import { isRecord } from '../../lib/json.ts';
 import { Fail } from '../../shared/failure.ts';
+import { until } from '../../projects/verify/waiting.ts';
 import { type FollowUp, readyFollowUps, removeFollowUp, revision, taskFile, writeFollowUp } from '../../store/project_memory.ts';
 
 const MAX_SENT = 32;
@@ -40,29 +41,45 @@ export const sentTasks = (input: unknown): FollowUp[] => {
   return sent;
 };
 
-/** Writes the tasks. A task whose record cannot be saved leaves no file behind. */
+/** Save the box and its new tasks together, before removing any task the request finished. */
 export const writeTasks = async (s: Services, id: string, tasks: readonly FollowUp[], done: boolean, question: string | undefined, signal?: AbortSignal): Promise<void> => {
-  if (tasks.length === 0) return;
+  const save = (): Promise<void> => {
+    signal?.throwIfAborted();
+    const saved = s.conversations.saved(id);
+    return signal ? until(saved, signal) : saved;
+  };
+  if (tasks.length === 0) return save();
   const project = projectOf(s, id);
   if (!project) throw new Refused('Follow-ups need a project folder.');
   if (await readOnly(s, project)) throw new Refused("This project's task folder is read-only in Faber. No new task was written.");
   const kept = (): readonly FollowUpTask[] => s.conversations.get(id)?.followUps ?? [];
   if (kept().length + tasks.length > MAX_KEPT) throw new Refused('Dismiss existing follow-ups before adding more.');
-  for (const task of tasks) {
-    signal?.throwIfAborted();
-    const text = revision(taskFile(task));
-    // One this conclusion will remove cannot stand in for a new offer.
-    if (kept().some((t) => t.revision === text && !(done && t.sent && t.message === question))) continue;
-    const saved = await writeFollowUp(project.path, task);
-    s.conversations.edit(id, 'plans', (r) => void (r.followUps = [...(r.followUps ?? []), saved]));
-    try {
+  const added: FollowUpTask[] = [];
+  const drop = (): void => {
+    s.conversations.edit(id, 'plans', (r) => void (r.followUps = (r.followUps ?? []).filter((t) => !added.includes(t))));
+  };
+  try {
+    for (const task of tasks) {
       signal?.throwIfAborted();
-      await s.conversations.saved(id);
-    } catch (e) {
-      await removeFollowUp(project.path, saved);
-      s.conversations.edit(id, 'plans', (r) => void (r.followUps = (r.followUps ?? []).filter((t) => t.file !== saved.file)));
-      throw e;
+      const text = revision(taskFile(task));
+      // One this conclusion will remove cannot stand in for a new offer.
+      if ([...kept(), ...added].some((t) => t.revision === text && !(done && t.sent && t.message === question))) continue;
+      added.push(await writeFollowUp(project.path, task));
     }
+    signal?.throwIfAborted();
+    if (added.length) {
+      if (!s.conversations.edit(id, 'plans', (r) => void (r.followUps = [...(r.followUps ?? []), ...added]))) throw new Refused('The conversation is gone.');
+      // Stop can publish the row and flush the record before the pending save returns.
+      signal?.addEventListener('abort', drop, { once: true });
+    }
+    await save();
+    signal?.throwIfAborted();
+  } catch (e) {
+    if (added.length && !signal?.aborted) drop();
+    for (const task of added) await removeFollowUp(project.path, task).catch(() => s.log('a follow-up changed or could not be removed'));
+    throw e;
+  } finally {
+    signal?.removeEventListener('abort', drop);
   }
 };
 /** The tasks this request did are over. Answers what the agent should know of one that stayed. */

@@ -10,6 +10,7 @@ import { cleanName, endedCurrent } from '../core/model.ts';
 import { VERSION } from '../drivers/persona.ts';
 import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
+import { keyedMutex } from '../lib/mutex.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
 import { installHold } from './install_gate.ts';
@@ -79,13 +80,31 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const changed = (): void => void (built = undefined);
   let cancelLetGo = (): void => {};
 
+  // A draft stays private until its write succeeds. The next snapshot must wait for that decision too.
+  const writes = keyedMutex();
+  const inOrder = (id: string, work: () => Promise<void>): Promise<void> => {
+    if (!writes.busy(id)) return writes.run(id, work);
+    const late = Promise.withResolvers<never>();
+    let expired = false;
+    const cancel = s.clock.after(10_000, () => {
+      expired = true;
+      late.reject(new Fail('error.store.write'));
+    });
+    const next = writes.run(id, () => {
+      cancel();
+      return expired ? undefined : work();
+    });
+    return Promise.race([next, late.promise]);
+  };
   const write = async (id: string, draft?: LiveConversation): Promise<void> => {
     const entry = memory.get(id);
+    if (leaving.has(id)) return;
     if (!entry || (!entry.kept && !draft)) return void failing.delete(id);
     // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
     const patient = !refused.has(id);
     refused.add(id);
     await s.store.conversations.write(draft ?? entry.record, patient);
+    if (draft && failing.has(id) && saves.pending(id)) return;
     refused.delete(id);
     failing.delete(id);
     stopRetry(id);
@@ -106,7 +125,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.get(id)?.();
     retries.delete(id);
   };
-  const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
+  const saves = coalesced(s.clock, SAVE_AFTER, (id) => inOrder(id, () => write(id)), saveFailed);
   /** The conversations changed by the work that runs now, for `savedBy`. */
   const changedBy = new AsyncLocalStorage<{ ids: Set<string>; draft: boolean }>();
   const touch = (entry: Entry, wait = SAVE_AFTER): void => {
@@ -119,7 +138,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const saveNow: Conversations['saved'] = async (id, pieces) => {
     const entry = memory.get(id);
     if (!entry) return;
-    if (pieces) {
+    if (pieces) return inOrder(id, async () => {
+      if (memory.get(id) !== entry || leaving.has(id)) throw gone();
       const previous = entry.record.pieceValues;
       entry.record.pieceValues = pieces;
       try {
@@ -131,8 +151,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         }
         throw e;
       }
-      return;
-    }
+    });
     // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
     if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
@@ -161,6 +180,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
 
   for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
+  // A crash right after a reply ended must not bring it back as one that was cut.
+  s.news.on('turnEnded', ({ conversation }) => {
+    if (saves.pending(conversation)) void saveNow(conversation).catch(() => {});
+  });
   let telling = false;
   const listed = (id?: string): void => s.news.say('listed', id === undefined ? {} : { conversation: id });
   s.news.on('listed', () => {
@@ -327,6 +350,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         memory.delete(id);
       }
       await saves.drop(id);
+      // Leaving blocks new writes. Drain the earlier ones without making shutdown wait for deletion.
+      if (writes.busy(id)) await inOrder(id, async () => {});
       const c = memory.get(id)?.record ?? head;
       await s.store.conversations.remove(id, head?.temporary, c?.temporary && c.temporaryAttachments?.length ? async () => {
         const root = c.area === 'chat' ? await workingChatFolder(c) : s.dataDir;
@@ -384,7 +409,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) {
+      if (memory.get(id) === entry && !leaving.has(id) && !saves.pending(id) && !writes.busy(id) && unused(entry, needed())) {
         if (entry.record.commands) commandsOf.set(id, entry.record.commands);
         forget(id, false);
       }
@@ -484,22 +509,24 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (!entry) throw gone();
       const mine = changedBy.getStore();
       if (!mine?.draft) return void port.edit(id, 'turns', change);
-      const before = entry.record.queued;
-      const draft = { ...entry.record };
-      change(draft);
-      try {
-        await write(id, draft);
-      } catch (e) {
-        saveFailed(id, e);
-        throw new Fail(saveKey(e));
-      }
-      mine.draft = false;
-      if (memory.get(id) !== entry) throw gone();
-      entry.kept = true;
-      if (entry.record.queued !== before || saves.pending(id)) return void port.edit(id, 'turns', change);
-      entry.record.queued = draft.queued;
-      entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
-      changed();
+      await inOrder(id, async () => {
+        if (memory.get(id) !== entry || leaving.has(id)) throw gone();
+        const before = entry.record.queued;
+        const draft = { ...entry.record };
+        change(draft);
+        try {
+          await write(id, draft);
+        } catch (e) {
+          saveFailed(id, e);
+          throw new Fail(saveKey(e));
+        }
+        mine.draft = false;
+        entry.kept = true;
+        if (entry.record.queued !== before) return void port.edit(id, 'turns', change);
+        entry.record.queued = draft.queued;
+        entry.record.updatedAt = Math.max(entry.record.updatedAt, draft.updatedAt);
+        changed();
+      });
     },
     savedBy,
     create(first) {
@@ -685,8 +712,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** Everything is on the disk, or was tried for a while: a file held by another program often lets go. */
   const saveAll = async (): Promise<void> => {
     const until = s.clock.steady() + CLOSING;
+    const pending = [...memory.keys()].filter(writes.busy).map((id) => writes.run(id, () => {}));
     for (;;) {
-      if (await saves.flushAll().then(() => true, () => false)) return;
+      if (await saves.flushAll().then(() => true, () => false)) return void (await Promise.all(pending));
       if (s.clock.steady() >= until) return s.log('some conversations could not be saved while closing');
       await new Promise<void>((again) => s.clock.after(100, again));
     }

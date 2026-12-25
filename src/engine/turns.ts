@@ -15,7 +15,7 @@ import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { field } from '../lib/json.ts';
 import { isBlank, trim } from '../lib/text.ts';
-import { Trailer } from '../drivers/progress.ts';
+import { type Payload, Trailer } from '../drivers/progress.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
@@ -73,7 +73,8 @@ interface Turn extends Stream {
   /** 0 until its CLI has it. */
   sid: number;
   work?: Dispatch;
-  conclusion?: { saved: Promise<boolean>; controller: AbortController; cancel?: () => void };
+  block?: Payload;
+  cancelClose?: () => void;
   /** It was started again once on a new session, after the old one could not be found. */
   retried: boolean;
   resumed: boolean;
@@ -533,6 +534,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
+      turn.cancelClose?.();
       flush(turn, false);
       turn.stopWaiting?.();
       doubt(turn);
@@ -570,29 +572,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     return true;
   };
-  const finish = (turn: Turn, completed = false): void => {
-    const { conversation, conclusion } = turn;
-    if (conclusion && completed) {
-      const close = (saved: boolean): void => {
-        if (open.get(conversation) !== turn || turn.conclusion !== conclusion) return;
-        conclusion.cancel?.();
-        delete turn.conclusion;
-        if (!saved) conclusion.controller.abort();
-        change(turn, (m) => {
-          m.status = saved ? 'done' : 'error';
-          if (!saved) m.error = 'error.chat.saveFailed';
-        });
-        finish(turn);
-      };
-      conclusion.cancel = s.clock.after(30_000, () => close(false));
-      void conclusion.saved.then(close);
-      return;
-    }
-    if (conclusion) {
-      delete turn.conclusion;
-      conclusion.cancel?.();
-      conclusion.controller.abort();
-    }
+  const finish = (turn: Turn): void => {
+    const { conversation } = turn;
+    turn.cancelClose?.();
     turn.stopWaiting?.();
     written.letGo(conversation);
     computerOf(s)?.endTurn(conversation);
@@ -721,11 +703,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     goOn(turn, ok, false, read);
   };
 
-  /** What a reply that ended well offers next. */
-  const offers = (m: Message, c: Read): void => {
+  const completion = (m: Message, c: Read, now: number): void => {
     delete m.nudge;
     delete m.selfCheck;
     delete m.look;
+    if (m.status !== 'done') {
+      delete m.finishedAt;
+      delete m.took;
+      return;
+    }
+    m.took = Math.max(0, now - m.at);
+    m.finishedAt ??= now;
     if (!soft('offers', () => s.switches.automatic('offers'), false)) return;
     const others = c.messages.filter((other) => other.id !== m.id);
     const before = { selfCheck: others.findLast((other) => other.role === 'assistant')?.selfCheck ?? false, modelBar: others.some((other) => other.nudge?.reason === 'nudge.modelBar') };
@@ -766,12 +754,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const now = s.clock.now();
     const cost = counted(conversation, vendor, model, reply.at, event);
     change(turn, (m) => {
-      m.status = !ok ? 'stopped' : turn.conclusion ? 'streaming' : 'done';
+      m.status = !ok ? 'stopped' : turn.block ? 'streaming' : 'done';
       if (why !== undefined) m.error = why;
-      if (ok) {
-        m.took = Math.max(0, now - m.at);
-        m.finishedAt ??= now;
-      } else delete m.finishedAt;
       if (cost !== undefined) m.costUsd = (m.costUsd ?? 0) + cost;
       m.inputTokens = (m.inputTokens ?? 0) + inputTokens;
       m.outputTokens = (m.outputTokens ?? 0) + outputTokens;
@@ -784,7 +768,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (ok && (vendor === 'codex' || retry) && m.permissions) m.permissions = m.permissions.filter((p) => p.tool === 'ExitPlanMode');
       else delete m.permissions;
       delete m.openingSession;
-      offers(m, c);
+      completion(m, c, now);
     });
     soft('plans.spend', () => s.plans.spend(conversation, cost ?? null), undefined);
     // Claude Code runs a line it was handed and had not read as its next turn: that turn goes on instead of this one.
@@ -798,7 +782,39 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);
-    finish(turn, ok);
+    if (ok && turn.block) return closeReply(turn, now);
+    finish(turn);
+  };
+  /** A message taken into the turn ends the old reply too, but the CLI goes straight on to the new one. */
+  const closeReply = (turn: Turn, now?: number): void => {
+    const { conversation, reply, block } = turn;
+    if (!block) return;
+    delete turn.block;
+    const controller = new AbortController();
+    const saved = soft('plans.closed', () => s.plans.closed(refOf(turn), block, controller.signal), undefined);
+    const close = (ok: boolean): void => {
+      if (controller.signal.aborted) return;
+      cancel();
+      if (!ok) controller.abort();
+      const c = s.conversations.get(conversation);
+      if (!c) return;
+      s.conversations.message(conversation, reply, (m) => {
+        m.status = ok ? 'done' : 'error';
+        if (!ok) m.error = 'error.chat.saveFailed';
+        if (now !== undefined) completion(m, c, now);
+      });
+      if (now === undefined || turn.reply !== reply) return screen.show(conversation, reply, true);
+      delete turn.cancelClose;
+      if (open.get(conversation) === turn) finish(turn);
+    };
+    const cancel = s.clock.after(30_000, () => close(false));
+    if (!saved) return close(true);
+    turn.cancelClose = () => {
+      delete turn.cancelClose;
+      cancel();
+      controller.abort();
+    };
+    void saved.then(() => close(true), () => close(false));
   };
   /** It had moved here from another AI, and its reply is ended as it was there. */
   const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => s.routing.moveBroke(turn, limit), false);
@@ -904,7 +920,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const refuse = (live: LiveSession | undefined, event: { readonly id: string }): void => live?.session.helperReply(event.id, false, 'The turn has ended.');
   const permission = (turn: Turn | undefined, live: LiveSession | undefined, event: Extract<EngineEvent, { type: 'permission' }>): void => {
     const deny = (): void => void live?.session.answer(event.requestId, false);
-    if (!turn || turn.conclusion?.cancel || replyOf(turn)?.status !== 'streaming') return deny();
+    if (!turn || turn.cancelClose || replyOf(turn)?.status !== 'streaming') return deny();
     // At once, since the CLI may take it back in the same breath. Whatever breaks while it is decided, the answer is no.
     const decided = async (): Promise<void> => {
       await s.approvals.asked(refOf(turn), { requestId: event.requestId, tool: event.tool, input: event.input, askedAt: s.clock.now() });
@@ -974,17 +990,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     screen.show(conversation, owner.id, true);
   };
   const inProject = (turn: Turn): boolean => s.conversations.get(turn.conversation)?.area === 'project';
-  /** The words held back show, and a closing block among them is handed over: `kept` is false for a reply that did not end well. */
+  /** A break can be followed by another closing block. Only the last one ends the reply. */
   const flush = (turn: Turn, kept: boolean): void => {
+    if (!kept) delete turn.block;
     if (turn.trailer.isEmpty()) return;
-    let payload: ReturnType<typeof release>;
-    change(turn, (m) => void (payload = release(m, turn)));
-    const closing = payload;
-    if (kept && closing) {
-      const controller = new AbortController();
-      const saved = soft('plans.closed', () => s.plans.closed(refOf(turn), closing, controller.signal), undefined);
-      if (saved) turn.conclusion = { controller, saved: saved.then(() => true, () => false) };
-    }
+    change(turn, (m) => {
+      const payload = release(m, turn);
+      if (kept && payload) turn.block = payload;
+    });
   };
   /** A project's reply may end with a block for Faber alone: its words wait until it is known that they are none. */
   const withoutClosing = (turn: Turn, event: Extract<EngineEvent, { type: 'text' }>): EngineEvent => {
@@ -1046,9 +1059,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const under = open.get(conversation);
     const turn = under?.sid === sid ? under : undefined;
     const live = s.sessions.live(conversation);
-    if (turn?.conclusion?.cancel && (event.type === 'done' || event.type === 'error')) return;
+    if (turn?.cancelClose && (event.type === 'done' || event.type === 'error' || event.type === 'settled')) return;
     // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
-    const over = turn !== undefined && (turn.conclusion?.cancel !== undefined || replyOf(turn)?.status === 'done');
+    const over = turn !== undefined && (turn.cancelClose !== undefined || replyOf(turn)?.status === 'done');
     if (over && LATE.has(event.type)) return;
     // The end of a step of the main agent is saved at once by what the step itself keeps.
     if (turn && ENDS.has(event.type)) messageLater(s, turn.conversation, turn.reply, (m) => movesOn(m, event));
@@ -1242,6 +1255,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   /** The agent's step ended: what waits at the head of the queue goes into its turn now. `onlyAgents`: just what they tell each other. */
   const handOver = (turn: Turn, onlyAgents = false): void => {
+    if (turn.cancelClose) return;
     const { conversation } = turn;
     let handed = false;
     delete turn.passed;
@@ -1286,6 +1300,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   const steer = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
     const { conversation } = turn;
+    if (turn.cancelClose) return;
     if (!s.conversations.get(conversation)?.queued?.some((q) => q.id === item.id && !q.sending)) return;
     inQueue(conversation, (queued) => queued.map((q) => (q.id === item.id ? { ...q, sending: true } : q)));
     s.changes.steer(conversation, item.id).then(
@@ -1293,7 +1308,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         // The turn may have ended while its files were saved: the line is in the queue again then, or went out by itself.
         const queued = s.conversations.get(conversation)?.queued?.find((q) => q.id === item.id);
         if (!queued) return s.changes.forgetSteer(item.id);
-        if (open.get(conversation) !== turn || !queued.sending) return;
+        if (open.get(conversation) !== turn || turn.cancelClose || !queued.sending) return;
         if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !hasTakenBack(live) && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
         else {
           turn.pressed.add(item.id);
@@ -1331,11 +1346,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const held = turn.held !== undefined;
     delete turn.held;
     if (inProject(turn)) flush(turn, true);
+    if (turn.block) closeReply(turn);
     const point = s.changes.steered(item.id);
     s.changes.forgetSteer(item.id);
     const before = turn.reply;
     const last = replyOf(turn);
-    if (last?.status === 'streaming') change(turn, (m) => void (m.status = 'done'));
+    if (!turn.cancelClose && last?.status === 'streaming') change(turn, (m) => void (m.status = 'done'));
     const now = s.clock.now();
     const question: Message = {
       ...newMessage(item.id, 'user', item.text, now),
@@ -1362,7 +1378,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     });
     s.conversations.edit(conversation, 'turns', (r) => delete r.waitingOn);
     s.conversations.append(conversation, [question, reply]);
-    delete turn.conclusion;
+    delete turn.cancelClose;
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false, trailer: new Trailer() });
     // Its words alone carry nothing of what was said before.
     const { whole: _, ...work } = turn.work ?? {};
@@ -1626,7 +1642,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
     soft('sessions.stopReplaced', () => s.sessions.stopReplaced(id), undefined);
     const live = s.sessions.live(id);
-    if (turn && (turn.conclusion?.cancel || rested || live?.sid !== turn.sid)) {
+    if (turn && (turn.cancelClose || rested || live?.sid !== turn.sid)) {
       // Its CLI never had it, is gone, or rests after a cut: there is nothing to wait for. What runs beside the turn still stops.
       if (rested) live?.session.interrupt();
       stopWaiting(id);
@@ -1865,6 +1881,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   s.news.on('projects', screen.refresh);
   s.news.on('sessionEnded', ({ conversation, sid }) => cutOver(conversation, sid));
   s.news.on('gone', ({ conversation, removed }) => {
+    open.get(conversation)?.cancelClose?.();
     cuts.get(conversation)?.end();
     cuts.delete(conversation);
     open.delete(conversation);
@@ -1923,6 +1940,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     sent_text: ({ id, text }) => texts.read(id, text),
     async remove_queued({ id, turnId }) {
       const c = await loaded(id).catch(() => undefined);
+      if (saving.has(turnId)) throw new Fail('error.queueChanged');
       const queued = c?.queued ?? [];
       const left = queued.filter((q) => q.id !== turnId || q.sending);
       if (!c || left.length === queued.length) return;
@@ -1965,6 +1983,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       } finally {
         saving.delete(turnId);
       }
+      if (closing || s.conversations.leaving(id) || !s.conversations.get(id)) return;
       if (outside) computerOf(s)?.unattended(id, turnId);
       soft('routing.queued', () => s.routing.queued.drop(turnId), undefined);
       edits.set(turnId, text);
@@ -1972,7 +1991,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!s.conversations.get(id)?.queued?.find((q) => q.id === turnId)?.after) timedByFaber.set(turnId, id);
       showQueue(id);
       if (turn && turn === open.get(id) && turn.passed) handOver(turn);
-      else if (turn && !taken(id) && !sendAsked(id)) drain(id);
+      else if (!taken(id) && !sendAsked(id) && turn) drain(id);
     },
     async send_queued({ id, turnId, cut }, { outside }) {
       await loaded(id);
@@ -2007,6 +2026,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     async stop() {
       closing = true;
       for (const turn of open.values()) {
+        turn.cancelClose?.();
         turn.steering.length = 0;
         // The words that waited to be known as none of a closing block are the reply's.
         soft('the words held back', () => flush(turn, false), undefined);

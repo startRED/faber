@@ -318,6 +318,15 @@ test('opening retries a replaced record', async (t) => {
   assert.equal((await port.open(id)).messages[0]?.id, 'restored');
 });
 
+test('the end of a reply is on the disk at once', async (t) => {
+  const { engine, port, saved } = await opened(t);
+  const { id } = port.create({ area: 'chat', title: 'Ended' });
+  await port.appendSaved(id, [says('one')]);
+  port.append(id, [says('two')]);
+  engine.services.news.say('turnEnded', { conversation: id, reply: 'two', sid: 1, ok: true, stopped: false, end: null });
+  await until(() => saved(id).messages.length === 2);
+});
+
 test('a save that failed is tried again by itself, and the screen hears of it once', async (t) => {
   const { files, port, clock, told, saved } = await opened(t);
   const { id } = port.create({ area: 'chat', title: 'Late' });
@@ -349,6 +358,40 @@ test('a change that cannot be saved is no failure of the command: the screen hea
   clock.tick(5_100);
   await until(() => saved(id).pinnedAt === 1);
 });
+
+for (const next of ['pin', 'delete']) {
+  test(`a draft finishes before a later ${next}`, async (t) => {
+    const { files, port, saved } = await opened(t);
+    const { id } = port.create({ area: 'chat', title: 'Queue' });
+    await port.appendSaved(id, [says('one')]);
+    const { write, remove } = files;
+    const held = Promise.withResolvers<void>();
+    const order: string[] = [];
+    files.write = async (c) => {
+      order.push(c.pinnedAt ? 'pin' : 'edit');
+      await held.promise;
+      await write(c);
+    };
+    files.remove = async (...args) => {
+      order.push('delete');
+      await remove(...args);
+    };
+    const edit = port.savedBy(() => port.saveDraft(id, (c) => {
+      c.queued = [{ id: 'later', text: 'edited', at: 1, choice: { vendor: 'claude' } }];
+    }), undefined, true);
+    await new Promise(setImmediate);
+    if (next === 'pin') port.edit(id, 'conversations', (c) => void (c.pinnedAt = 1));
+    const later = next === 'pin' ? port.saved(id) : port.remove(id);
+    await new Promise(setImmediate);
+    const during = order.slice();
+    held.resolve();
+    await Promise.all([edit, later]);
+    assert.deepEqual(during, ['edit']);
+    assert.deepEqual(order, ['edit', next]);
+    if (next === 'pin') assert.deepEqual([saved(id).queued?.[0]?.text, saved(id).pinnedAt], ['edited', 1]);
+    else assert.equal(await files.read(id), null);
+  });
+}
 
 test('a queued edit reports a full disk so the editor keeps its draft', async (t) => {
   const { files, port } = await opened(t);

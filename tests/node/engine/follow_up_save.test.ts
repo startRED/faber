@@ -8,7 +8,7 @@ import { newMessage } from '../../../src/core/model.ts';
 import { plans } from '../../../src/engine/plans.ts';
 import { writeFollowUp } from '../../../src/store/project_memory.ts';
 import { temporaryFolder } from '../temp.ts';
-import { openDesk, settled } from './support/desk.ts';
+import { openDesk, settled, until } from './support/desk.ts';
 
 test('a conclusion that cannot be saved removes the follow-up file it wrote, and the retries keep one task', async () => {
   const d = await openDesk({ folder: temporaryFolder('follow-up'), replaced: { plans } });
@@ -72,11 +72,67 @@ for (const ending of ['failure', 'timeout', 'Stop'] as const) {
     assert.deepEqual(d.s.conversations.get(id)?.estimate, estimate);
     assert.equal(d.lastOf(id).wrapUp, undefined);
     assert.equal(d.lastOf(id).status, ending === 'Stop' ? 'stopped' : 'error');
+    assert.equal(d.lastOf(id).finishedAt, undefined);
+    assert.equal(d.lastOf(id).took, undefined);
     if (ending !== 'Stop') assert.equal(d.lastOf(id).error, 'error.chat.saveFailed');
     save.resolve();
     d.clock.tick(30_000);
     await settled();
     assert.deepEqual([ends, cleanup, d.s.conversations.get(id)?.followUps?.length], [[false], 0, 1]);
+  });
+}
+
+test('only the last block closes a reply', async () => {
+  const d = await openDesk({ folder: temporaryFolder('two-blocks'), replaced: { plans } });
+  const { id } = await d.working('project');
+  const save = Promise.withResolvers<void>();
+  const { saved } = d.s.conversations;
+  let writes = 0;
+  d.s.conversations.saved = () => (++writes, save.promise);
+  const block = (did: string) => d.says(id, { type: 'text', text: `Done.\n<|faber-wrap-up|>\n${JSON.stringify({ outcome: 'done', did, result: 'Works', verified: 'Tests pass' })}\n<|/faber-wrap-up|>` });
+  block('First');
+  d.says(id, { type: 'break', finalAnswer: true });
+  block('Second');
+  d.done(id);
+  await settled();
+  d.s.conversations.saved = saved;
+  assert.equal(d.lastOf(id).wrapUp?.summary?.did, 'Second');
+  await d.call('interrupt', { id });
+  save.resolve();
+  await settled();
+  assert.equal(writes, 1);
+  assert.equal(d.lastOf(id).status, 'stopped');
+  assert.equal(d.lastOf(id).wrapUp, undefined);
+});
+
+for (const end of ['timeout', 'Stop', 'shutdown']) {
+  test(`a late save keeps no new follow-ups after ${end}`, async () => {
+    const d = await openDesk({ folder: temporaryFolder('late-tasks'), replaced: { plans } });
+    Object.assign(d.s.store, { readAdoptedTasks: async () => undefined });
+    const { id } = await d.working('project');
+    const held = Promise.withResolvers<void>();
+    const { saved } = d.s.conversations;
+    d.s.conversations.saved = async () => {
+      await saved(id);
+      await held.promise;
+    };
+    const box = { outcome: 'done', did: 'Fixed login', result: 'Works', verified: 'Tests pass', follow_ups: [{ title: 'Export', done: 'Works' }, { title: 'Import', done: 'Works' }] };
+    d.says(id, { type: 'text', text: `Done.\n<|faber-wrap-up|>\n${JSON.stringify(box)}\n<|/faber-wrap-up|>` });
+    d.done(id);
+    await until(() => d.disk.get(id)?.followUps?.length);
+    d.s.conversations.saved = saved;
+    assert.equal(d.disk.get(id)?.followUps?.length, 2);
+    if (end === 'Stop') await d.call('interrupt', { id });
+    else if (end === 'timeout') d.clock.tick(30_000);
+    else await d.engine.stop();
+    held.resolve();
+    await settled();
+    d.clock.tick(100);
+    await settled();
+    assert.deepEqual(d.s.conversations.get(id)?.followUps, []);
+    assert.deepEqual(d.disk.get(id)?.followUps, []);
+    assert.equal(d.disk.get(id)?.messages.at(-1)?.wrapUp, undefined);
+    await until(() => readdirSync(join(d.project, '.faber/tasks')).length === 0);
   });
 }
 
