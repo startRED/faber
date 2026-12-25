@@ -255,7 +255,8 @@ async function prove() {
     await uninstall(standard);
     assert.ok(!existsSync(standard) && links.every((link) => !existsSync(link)));
     assert.equal(saved(only).length, 2, 'the data folder stays');
-    rmSync(data, { recursive: true });
+    // With its record gone, the chats' own folder would be somebody else's to the next Faber.
+    for (const folder of [data, `${data}-chat-work`]) rmSync(folder, { recursive: true });
     rmSync(profile, { recursive: true, force: true });
     said('installed from nothing, opened, answered a message, uninstalled with nothing left', { installMs: zero.ms, ...size });
 
@@ -777,8 +778,11 @@ async function prove() {
       report.browser = powershell(`(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1).CommandLine`);
       report.files = existsSync(place) ? walk(place) : [];
       report.data = existsSync(data) ? readdirSync(data) : [];
-      const started = path.join(data, 'startup.log');
-      if (existsSync(started)) report.started = readFileSync(started, 'utf8').split('\n').slice(-30);
+      for (const name of ['startup.log', 'crashes.jsonl']) {
+        const file = path.join(data, name);
+        if (existsSync(file)) report[name] = readFileSync(file, 'utf8').split('\n').slice(-30);
+      }
+      report.said = powershell(`Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.Id) $($_.ProcessName): $($_.MainWindowTitle)" }`).split(/\r?\n/);
     } catch { /* The first error is the one to read. */ }
   } finally {
     const log = path.join(data, 'update.log');
