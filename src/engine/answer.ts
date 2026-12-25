@@ -63,6 +63,8 @@ interface Handed {
   readonly remember: boolean;
   readonly epoch: string | undefined;
   readonly folder: string | null;
+  /** Every one it answers. The CLI may take one back and a message may join the turn meanwhile: each is known by itself. */
+  readonly known: readonly Known[];
   /** The one the person clicked comes first. */
   readonly answers: readonly (readonly [request: string, ack: Receiver<Delivery>])[];
 }
@@ -131,11 +133,9 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (!live || cards.known(id, reply, request) !== clicked || clicked.own || clicked.answering || clicked.sid !== live.sid) throw stale();
     const { allow } = given;
     const hand = (requests: readonly string[], remember: boolean, answerOf: (id: string) => Receiver<Delivery>): Handed => {
-      for (const one of requests) {
-        const known = cards.known(id, reply, one);
-        if (known) known.answering = true;
-      }
-      return { card: clicked, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
+      const known = requests.flatMap((one) => cards.known(id, reply, one) ?? []);
+      for (const one of known) one.answering = true;
+      return { card: clicked, known, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
     };
     // What Stop interrupted gets no yes any more.
     if (allow && s.conversations.get(id)?.stopped) throw stale();
@@ -156,15 +156,16 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    * that was replaced is stale and changes nothing. A card goes when the CLI took the answer or no longer waits for it; one
    * that was not delivered stays, to be answered again.
    */
-  const settle = (id: string, { card: { reply, sid, card: { tool } }, remember, epoch, folder }: Handed, results: readonly Result[]): void => {
-    for (const [request] of results) {
-      const known = cards.known(id, reply, request);
-      if (known) known.answering = false;
-    }
-    const running = sessionOf(id, reply);
-    if (running?.live.sid !== sid) throw stale();
+  const settle = (id: string, { card: { sid, card: { tool } }, known, remember, epoch, folder }: Handed, results: readonly Result[]): void => {
+    for (const one of known) one.answering = false;
+    // One that still waits went with its turn when a message joined it. The next turn of the same process is not its turn.
+    const turn = known.map((one) => sessionOf(id, one.reply)?.turn).find((now) => now?.sid === sid);
+    if (!turn) throw stale();
+    const { reply } = turn;
     const clicked = results[0]?.[1];
-    cards.drop(id, reply, results.filter(([, delivery]) => delivery === 'delivered' || delivery === 'unknown').map(([request]) => request));
+    // Another request may have come under the id of one the CLI took back.
+    const mine = (request: string): boolean => known.some((one) => one === cards.known(id, reply, request));
+    cards.drop(id, reply, results.filter(([request, delivery]) => (delivery === 'delivered' || delivery === 'unknown') && mine(request)).map(([request]) => request));
     // The grants changed while the card waited (a stricter mode): this answer let one request through and remembers nothing.
     if (remember && clicked === 'delivered' && epoch === levels.epoch(id)) {
       levels.remember(id, tool);
@@ -172,7 +173,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       const late = cards.waiting(id, reply).filter((p) => p.tool === tool && !byHandOnly(id, p, folder) && cards.known(id, reply, p.requestId)?.answering === false);
       if (late.length) {
         cards.drop(id, reply, late.map((p) => p.requestId));
-        allowNow(running.turn, late, folder);
+        allowNow(turn, late, folder);
       }
     }
     if (clicked === 'unknown') throw stale();
