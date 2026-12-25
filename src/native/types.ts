@@ -386,7 +386,9 @@ export interface FileApi {
    * will not go. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
    */
   removeTree(path: string, options?: { keepRoot?: boolean }): Promise<void>;
-  /** The same in more than one try. `path` as for `removeTree`; the folder itself need not be there, the one above it must. */
+  /** The same on the calling thread: for a worker in background mode, never the main thread. */
+  removeTreeNow(path: string, options?: { keepRoot?: boolean }): void;
+  /** `removeTree` in more than one try. `path` as for `removeTree`; the folder itself need not be there, the one above it must. */
   openRemoval(path: string): Promise<Removal>;
   /**
    * Takes the exclusive lock Faber 2.0 takes on the same file (made when missing, in a folder that exists), without waiting: null

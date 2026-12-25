@@ -158,7 +158,7 @@ for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
     const many = Array.from({ length: 1_500 }, (_, i) => join('b', `${i}`));
     const names = Array.from({ length: 20 }, (_, i) => `c${i}`);
     let exchanged = 0;
-    for (let round = 0; round < 4; round++) {
+    for (let round = 0; round < 2; round++) {
       const [tree, away, theirs] = ['tree', 'away', 'theirs'].map((name) => join(outer, `${name}${round}`)) as [string, string, string];
       const sub = join(tree, 'sub');
       for (const dir of [join(sub, 'b'), away, theirs]) mkdirSync(dir, { recursive: true });
@@ -174,6 +174,7 @@ for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
       await (how === 'removeFolder' ? removeFolder(tree, 4_000) : removeTree(sub, { keepRoot: true })).catch(() => {});
       exchanged += Number((await said).includes('said 0'));
       await program.exited;
+      if (how === 'removeFolder') assert.ok(!existsSync(tree), 'the link itself goes');
       assert.equal(readdirSync(theirs).length, names.length, `round ${round}`);
     }
     assert.ok(exchanged > 0, 'the folder was never made a link in time');

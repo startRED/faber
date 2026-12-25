@@ -151,6 +151,7 @@ interface Addon {
   openRegular(path: string): Promise<RawFile>;
   unlinked(path: string): Promise<boolean>;
   removeTree(path: string, keepRoot: boolean): Promise<void>;
+  removeTreeNow(path: string, keepRoot: boolean): void;
   openRemoval(path: string): Promise<RawRemoval>;
   lockFile(path: string): Promise<RawClosable | null>;
   createCloned(input: RawFile, dest: string): Promise<{ file(): RawFile; cloned(): boolean }>;
@@ -512,6 +513,7 @@ export function unlinked(file: string): Promise<boolean> { return later(() => ad
 export function removeTree(folder: string, { keepRoot = false }: { keepRoot?: boolean } = {}): Promise<void> {
   return later(() => addon().removeTree(folder, keepRoot));
 }
+export function removeTreeNow(folder: string, { keepRoot = false }: { keepRoot?: boolean } = {}): void { ask(() => addon().removeTreeNow(folder, keepRoot)); }
 export async function openRemoval(folder: string): Promise<Removal> {
   const raw = await later(() => addon().openRemoval(folder));
   const close = (): void => raw.close();

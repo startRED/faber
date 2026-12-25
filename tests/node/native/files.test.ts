@@ -7,7 +7,7 @@ import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import {
-  createCloned, lockFile, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, removeTree, renameNew, swapPaths, unlinked, writeUserOnly,
+  createCloned, lockFile, openCatalogFile, openMemoryDirectory, openPlainFile, openRegular, openRoot, privateDir, removeTree, removeTreeNow, renameNew, swapPaths, unlinked, writeUserOnly,
 } from '../../../src/native/index.ts';
 import type { ExpectedFile, ProtectedRoot, SwapStage } from '../../../src/native/types.ts';
 import { atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
@@ -393,7 +393,9 @@ test('a tree goes whole, a link given as the tree goes alone, and inexact paths 
   await removeTree(link);
   assert.equal(existsSync(link), false);
 
-  for (const keepRoot of [true, false]) {
+  type Way = (dir: string, options: { keepRoot: boolean }) => Promise<void>;
+  const now: Way = async (dir, options) => { removeTreeNow(dir, options); };
+  for (const [way, keepRoot] of [[removeTree, true], [removeTree, false], [now, true], [now, false]] as const satisfies [Way, boolean][]) {
     const dir = path.join(outer, 'tree');
     mkdirSync(path.join(dir, 'a', 'b'), { recursive: true });
     writeFileSync(path.join(dir, 'a', 'b', 'read-only'), 'x');
@@ -401,11 +403,13 @@ test('a tree goes whole, a link given as the tree goes alone, and inexact paths 
     writeFileSync(path.join(dir, 'file'), 'x');
     symlinkSync(outside, path.join(dir, 'a', 'link'), 'junction');
     symlinkSync(outside, path.join(dir, 'link'), 'junction');
-    await removeTree(dir, { keepRoot });
+    await way(dir, { keepRoot });
     assert.deepEqual(readdirSync(outer).sort(), keepRoot ? ['outside', 'tree'] : ['outside']);
     if (keepRoot) assert.deepEqual(readdirSync(dir), []);
   }
   await assert.rejects(removeTree(path.join(outer, 'nothing')), { code: 'NotFound' });
+  assert.throws(() => { removeTreeNow(path.join(outer, 'nothing')); }, { code: 'NotFound' });
+  assert.throws(() => { removeTreeNow(`${outside}.`); }, { code: 'InvalidInput' });
   await assert.rejects(removeTree(path.join(outside, 'kept')), { code: 'NotADirectory' });
   // Windows reads each of these as `outside`, or as a whole drive.
   for (const inexact of [`${outside}.`, `${outside} `, `${outer}\\x\\..\\outside`, 'outside', path.parse(outer).root, `${outside}\0x`]) {

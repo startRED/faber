@@ -543,13 +543,18 @@ pub fn open_removal(path: String) -> Later<RawRemoval> {
     })
 }
 
+fn remove(path: &Path, keep_root: bool) -> io::Result<()> {
+    exact(path)?;
+    if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
+}
 #[napi]
 pub fn remove_tree(path: String, keep_root: bool) -> Later<()> {
-    later(move || {
-        let path = Path::new(&path);
-        exact(path)?;
-        if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
-    })
+    later(move || remove(Path::new(&path), keep_root))
+}
+/// On the calling thread, which may be one Windows runs in background mode: the pool's threads are not.
+#[napi]
+pub fn remove_tree_now(path: String, keep_root: bool) -> Result<()> {
+    remove(Path::new(&path), keep_root).map_err(fail)
 }
 
 /// A lock file held by this process: closing the file, or the process ending, lets it go.
