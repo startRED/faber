@@ -5,7 +5,6 @@ import type { EngineEvent, Launch, Session, ToolDelivery } from '../../contract/
 import type { Services, SideQuestion } from '../../contract/ports.ts';
 import { freshPrice } from '../../core/usage.ts';
 import { unlessMissing } from '../not_ported.ts';
-import type { RoutingPlus } from '../routing.ts';
 import { byteLength } from '../../lib/text.ts';
 import type { WorkerMemory } from '../worker_memory.ts';
 
@@ -76,12 +75,16 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
     const { promise, resolve } = Promise.withResolvers<string | null>();
     let words = '';
     let counted = false;
+    let paid = (): void => {};
     let session: Session | undefined;
     let disown = (): void => {};
     const count = (event: EngineEvent | undefined): void => {
       const { cost, incomplete } = event ? freshPrice(event, model) : { cost: null, incomplete: true };
-      if (!counted) s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
-      counted = true;
+      if (!counted) {
+        counted = true;
+        s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
+        paid();
+      } else if (cost !== null) s.routing.spent({ part, vendor, model, startedAt, costUsd: cost, incomplete, late: true });
       if (conversation !== undefined && cost !== null && s.conversations.get(conversation)) unlessMissing(() => s.plans.spend(conversation, cost), undefined);
     };
     let over = false;
@@ -130,7 +133,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
         hear(event);
       } catch (e) {
         s.log(`a question on the side was dropped: ${e instanceof Error ? e.message : 'unknown'}`);
-        end(null);
+        stop();
       }
     };
     const launch = launchOf(s, question);
@@ -143,7 +146,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
       session = s.drivers[vendor].open({ launch, sink });
       disown = owns(session);
     }
-    (s.routing as RoutingPlus).asking(vendor);
+    paid = s.routing.paying?.(vendor) ?? paid;
     session.send({ text: question.text, ...(question.images && { images: question.images }) });
     return promise;
   };

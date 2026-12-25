@@ -192,18 +192,32 @@ test('a question on the side does not settle the answer that still runs', async 
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
 });
 
-test('a question beside the answers is in flight until it is paid, and settles none that was never asked', async () => {
+test('what is asked on the side is in flight until its cost is counted, whatever turns do', async () => {
   const d = await routingDesk();
-  const title = { part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 3, costUsd: 0.01, incomplete: false } as const;
   d.sent('c', 'Fix it.');
   d.turn('c', 'claude');
-  d.port.asking('claude');
+  const [one, two] = [d.port.paying?.('claude'), d.port.paying?.('claude')];
   await settle();
-  assert.equal(load(d.disk.ledger).unbounded.claude, 2, 'a Faber that dies now knows that both cost something');
-  d.port.spent(title);
-  d.port.spent(title);
+  const inFlight = () => load(d.disk.ledger).unbounded.claude;
+  assert.equal(inFlight(), 3, 'a Faber that dies now knows at its next start that they may have cost something');
+  one?.();
+  one?.();
   await settle();
-  assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+  assert.equal(inFlight(), 2, 'each ends once');
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'm', startedAt: 2, costUsd: 0.1, incomplete: false });
+  two?.();
+  await settle();
+  assert.equal(inFlight(), 0);
+});
+
+test('a price that comes after its call was cut adds the money, and no second call', async () => {
+  const d = await routingDesk();
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, incomplete: true });
+  d.port.spent({ part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 2, costUsd: 0.5, incomplete: false, late: true });
+  await settle();
+  const { saved } = of(newBooks(d.disk.ledger), 'claude');
+  assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.ownSpendUsd, 0.5);
+  assert.deepEqual([saved.spans.length, saved.unmetered], [1, { [Math.floor(NOW / DAY)]: 1 }]);
 });
 
 test('a turn that ends without a price counts as one of unknown cost', async () => {

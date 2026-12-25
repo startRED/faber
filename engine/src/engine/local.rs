@@ -1054,6 +1054,30 @@ pub(super) mod tests {
         let read = read().unwrap();
         assert!(read.contains("Make the page of my bakery load faster") && read.contains("<person_request>"), "{read}");
 
+        // The person keeps their words out: the other AI gets the brief alone and is told so, in the same conversation.
+        let model = engine.local_models().unwrap().models[0].clone();
+        engine.save_local_model(LocalModel { brief_only: true, ..model.clone() }).unwrap();
+        engine.with(|c| {
+            c.helpers.clear();
+            c.launch_helper("kit", "alone", &piece("Write a cache in b.js"), None).unwrap();
+        });
+        let alone = || messages.lock().unwrap().iter().map(|(_, m)| m.to_string()).find(|m| m.contains("Write a cache in b.js"));
+        until("the helper reads the brief alone", || alone().is_some()).await;
+        let alone = alone().unwrap();
+        assert!(!alone.contains("bakery") && !alone.contains("<person_request>") && alone.contains("messages were not sent"), "{alone}");
+        let saved = engine.with(|c| c.store.local_models().unwrap());
+        assert!(saved.models[0].brief_only, "kept in the file");
+        engine.save_local_model(model).unwrap();
+        engine.with(|c| {
+            c.helpers.clear();
+            c.store.save_local_models(&LocalModels::default()).unwrap();
+            let unknown = c.launch_helper("kit", "unknown", &piece("Write a cache in c.js"), None).unwrap_err();
+            assert!(unknown.contains("could not be read"), "{unknown}");
+            c.store
+                .save_local_models(&LocalModels { models: vec![LocalModel { brief_only: false, ..saved.models[0].clone() }], ..saved })
+                .unwrap();
+        });
+
         // The AI the person named, put where a small model puts it, and one that is not connected here.
         engine.with(|c| {
             c.helpers.clear();

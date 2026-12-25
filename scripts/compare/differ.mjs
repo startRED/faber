@@ -1,5 +1,6 @@
 // The differences between two transcripts, each with the place it is at, and the ones explained.json accepts.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 /** The first place two texts part, with a little of both. */
 function parted(a, b) {
@@ -50,11 +51,8 @@ function valueEnd(text, at) {
   return text.length;
 }
 const OPEN_POINT = /("id":\s*"[^"]*",\s*"messageId":\s*"[^"]*"[^{}]*"coverage":\s*\{[^{}]*\},\s*)("sealed":\s*)false(,\s*"cursor":\s*)(\{[^{}]*\})/g;
-const AUTHOR = '"unknown_author":';
 function openText(a, b) {
   let text = b;
-  // That console again: the point of the next turn says that something else may write in the folder.
-  if (b.startsWith('{"info":') && a.includes(`${AUTHOR}true`)) text = text.replace(`${AUTHOR}false`, `${AUTHOR}true`);
   for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
     const from = text.indexOf(`${point}${sealed}true${cursor}`);
     if (from < 0) continue;
@@ -69,6 +67,8 @@ function openText(a, b) {
       text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
     }
   }
+  // Whether something else wrote while the files were read: for Rust its own AI did, by that console.
+  if (a.startsWith('{"info":') && text.startsWith('{"info":') && a.endsWith(',"unknown_author":true}')) text = text.replace(/,"unknown_author":false\}$/, ',"unknown_author":true}');
   return text;
 }
 const only = (one, wanted) => Object.entries(wanted).every(([name, value]) => one[name] === value);
@@ -91,6 +91,19 @@ function waitingAsRust(a, b) {
   const { running, files, conflicts, replacements, recreations, removals } = a;
   return { ...b, running, files, conflicts, replacements, recreations, removals };
 }
+/** What the fake CLI notes of a stop that found it idle, between two turns. */
+const IDLE = 'sent control_request interrupt, recorded (no input expected)';
+/**
+ * A stop while the AI only waits: Rust takes its console for work under way and sends it an interrupt. Null when that is not the
+ * one thing more that Rust sent.
+ */
+function idleAsRust(a, b) {
+  const own = b.mismatches ?? [];
+  if (!Array.isArray(a.sent) || !Array.isArray(b.sent) || a.sent.length !== b.sent.length + 1 || a.mismatches?.length !== own.length + 1) return null;
+  const at = a.sent.findIndex((one, i) => one.request?.subtype === 'interrupt' && isDeepStrictEqual(a.sent.toSpliced(i, 1), b.sent));
+  const noted = a.mismatches.indexOf(IDLE);
+  return at < 0 || noted < 0 || !isDeepStrictEqual(a.mismatches.toSpliced(noted, 1), own) ? null : { ...b, sent: a.sent, mismatches: a.mismatches };
+}
 /**
  * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
  * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
@@ -99,22 +112,12 @@ function waitingAsRust(a, b) {
 export function openAsRust(a, b) {
   if (typeof a === 'string' && typeof b === 'string') return a === b ? b : openText(a, b);
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
-  const waiting = waitingAsRust(a, b) ?? stoppedAsRust(a, b);
+  const waiting = waitingAsRust(a, b);
   if (waiting) return waiting;
+  b = idleAsRust(a, b) ?? b;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
   return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
-}
-
-const UNASKED = 'sent control_request interrupt, recorded (no input expected)';
-/**
- * A process that is closed while it only waits: Rust holds that console for work still going on and asks for a stop first, which
- * the recording, ended by then, does not know. Null when anything else differs in number.
- */
-function stoppedAsRust(a, b) {
-  const [asked, more] = [a.sent, b.sent].every(Array.isArray) ? [a.sent.at(-1), a.sent.length - b.sent.length] : [];
-  if (more !== 1 || asked?.request?.subtype !== 'interrupt' || b.mismatches || a.mismatches?.length !== 1 || a.mismatches[0] !== UNASKED) return null;
-  return { ...b, sent: [...b.sent, asked], mismatches: a.mismatches };
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */

@@ -39,7 +39,6 @@ export const standIns: Replaced = {
       signals: () => {},
       limited: () => {},
       recover: async () => false,
-      asking: () => {},
       spent: () => s.tell({ type: 'usage', vendors: usageOf(s) }),
     },
   }),
