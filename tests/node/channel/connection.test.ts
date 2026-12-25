@@ -242,6 +242,18 @@ test('a client that waits for a place is still read, and hears that Faber is bus
   assert.ok(!asked.includes('open'));
 });
 
+test('a client may leave at any moment of its requests, and its connection ends', async () => {
+  const channel = channelOver(fakeBackend().backend);
+  for (let rounds = 0; rounds < 12; rounds++) {
+    const { stream, ended, leave } = channel.open(1);
+    stream.resume();
+    stream.write(hello() + '{"id":2,"cmd":"open"}\n'.repeat(6));
+    await settled(rounds);
+    leave();
+    await ended;
+  }
+});
+
 test('each round of the loop starts one request, however many clients send at once', async () => {
   const { backend } = fakeBackend();
   let started = 0;
