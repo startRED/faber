@@ -67,7 +67,9 @@ Var New         ; the new files, whole, before they are in place
 Var Old         ; what they replaced, until the end
 Var Swapping    ; 1 from the first rename to the last
 Var Began
-Var DataBox
+!ifndef EDITION
+  Var DataBox
+!endif
 Var DeleteData
 
 !define MUI_ICON "icon.ico"
@@ -752,6 +754,7 @@ Function un.onInit
 FunctionEnd
 
 ; 2.0's box, with 2.0's meaning: the window's own folder, never the conversations (README, Uninstall).
+!ifndef EDITION
 Function un.ShowDataBox
   FindWindow $1 "#32770" "" $HWNDPARENT
   System::Call 'user32::GetDpiForWindow(p r1) i .r2'
@@ -770,6 +773,7 @@ FunctionEnd
 Function un.ReadDataBox
   SendMessage $DataBox ${BM_GETCHECK} 0 0 $DeleteData
 FunctionEnd
+!endif
 
 !macro DropShortcut link
   !insertmacro ShortcutIs "${link}" "$INSTDIR\faber.exe"
