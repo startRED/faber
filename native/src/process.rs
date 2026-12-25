@@ -469,15 +469,24 @@ impl RawChild {
 }
 
 #[napi]
-pub fn spawn_detached(file: String, args: Vec<String>, cwd: Option<String>, env: Vec<RawChange>) -> Later<()> {
+pub fn spawn_detached(file: String, args: Vec<String>, cwd: Option<String>, env: Vec<RawChange>, verbatim: Option<String>) -> Later<()> {
     later(move || {
+        if verbatim.as_ref().is_some_and(|line| line.contains(['\0', '\r', '\n'])) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a command line is one line"));
+        }
         let command = command(&file, &args, cwd.as_deref(), &env)?;
         #[cfg(windows)]
-        return faber_winproc::spawn_detached(&command);
+        return match verbatim {
+            Some(line) => faber_winproc::spawn_detached_verbatim(&command, line.as_ref()),
+            None => faber_winproc::spawn_detached(&command),
+        };
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             use std::process::Stdio;
+            if verbatim.is_some() {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
             let mut command = command;
             command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().map(drop)
         }
