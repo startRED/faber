@@ -10,6 +10,7 @@ import { join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Cdp } from '../tests/screen/driver/cdp.ts';
 import { seedConversation, seedProject, startSettings } from '../tests/screen/driver/helpers.ts';
+import { processes, same, tree } from '../tests/screen/driver/processes.ts';
 import { Sandbox } from '../tests/screen/driver/sandbox.ts';
 
 export const ROOT = resolve(import.meta.dirname, '..');
@@ -41,16 +42,21 @@ const freePort = () => new Promise((done, fail) => {
   });
 });
 
-/** Ends the app and every process it started, by the one process id this run opened. */
-async function end(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const gone = new Promise((done) => child.once('exit', done));
-  if (process.platform === 'win32') {
+/** Ends the app and every process it started: the tree of the one process id this run opened, and what outlived it. */
+async function end(child, seen) {
+  const running = child.exitCode === null && child.signalCode === null;
+  if (running) seen.push(...tree(await processes(), child.pid));
+  if (running) {
+    const gone = new Promise((done) => child.once('exit', done));
+    child.kill();
+    await Promise.race([gone, sleep(10_000)]);
+  }
+  const left = (await processes()).filter((p) => seen.some((old) => same(old, p)));
+  for (const p of left) {
     try {
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      process.kill(p.pid);
     } catch { /* it ended meanwhile */ }
-  } else child.kill();
-  await Promise.race([gone, sleep(10_000)]);
+  }
 }
 
 /** Starts the app and waits for its screen. `ai: false` connects none. */
@@ -66,9 +72,10 @@ export async function launch({ seed = 'work', lang = 'pt-BR', recording = 'claud
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (output = (output + text).slice(-8000)));
   let cdp;
+  const seen = [];
   const stop = async () => {
     cdp?.close();
-    await end(child);
+    await end(child, seen);
     const problems = sandbox.audit();
     // Windows lets go of an ended app's files a moment late.
     for (let tries = 0; ; tries++) {
@@ -92,6 +99,8 @@ export async function launch({ seed = 'work', lang = 'pt-BR', recording = 'claud
     await cdp.loaded(Date.now() + STARTUP_MS);
     await cdp.waitFor('the screen', "!!document.querySelector('.app')", STARTUP_MS);
     if (size) await resize(cdp, size);
+    // Read while the app is up: a helper whose parent ends first is no longer in the tree.
+    seen.push(...tree(await processes(), child.pid));
   } catch (error) {
     await stop();
     throw error;

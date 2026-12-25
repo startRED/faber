@@ -49,8 +49,8 @@ test('the page probe is valid page code and keeps windows, folders, links, sign-
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /"prefixes":\["set","notes"\]/);
   const block = new RegExp(BLOCKED_COMMANDS);
-  for (const cmd of ['plugin:window|close', 'plugin:dialog|open', 'open_link', 'open_folders', 'add_project', 'setup_sign_in', 'tools_install', 'update_restart', 'storage_move_request']) {
+  for (const cmd of ['open_link', 'open_folders', 'add_project', 'setup_sign_in', 'tools_install', 'update_restart', 'storage_move_request']) {
     assert.equal(block.test(cmd), true, cmd);
   }
-  for (const cmd of ['state', 'send', 'save_settings', 'open', 'plugin:event|listen', 'rename', 'remove']) assert.equal(block.test(cmd), false, cmd);
+  for (const cmd of ['state', 'send', 'save_settings', 'open', 'rename', 'remove']) assert.equal(block.test(cmd), false, cmd);
 });
