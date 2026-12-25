@@ -45,7 +45,7 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 });
 
 /** The app with its window, keeping the process so a scenario can read how it ends. */
-export async function openSpawned(ctx: Ctx, launch: Launch): Promise<Spawned & { page: Page }> {
+export async function openSpawned(ctx: Ctx, launch: Launch): Promise<Spawned & { page: Page; port: number }> {
   const port = await freePort();
   const app = spawnApp(ctx, launch, { FABER_CDP_PORT: String(port) });
   const deadline = Date.now() + 90_000;
@@ -56,7 +56,7 @@ export async function openSpawned(ctx: Ctx, launch: Launch): Promise<Spawned & {
         const page = new Page(await Cdp.connect(port));
         await page.cdp.loaded(deadline);
         await page.waitReady(deadline);
-        return { ...app, page };
+        return { ...app, page, port };
       } catch (error) {
         if (Date.now() >= deadline) throw error;
         await sleep(100);
