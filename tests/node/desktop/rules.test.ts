@@ -8,7 +8,13 @@ import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy, startupFailed } from '../../../src/desktop/rules.ts';
+
+test('a tray startup failure stops the engine before refusal', async () => {
+  const steps: string[] = [];
+  await startupFailed(new Error('tray'), async () => { await Promise.resolve(); steps.push('stopped'); }, async (detail) => { steps.push(detail); });
+  assert.deepEqual(steps, ['stopped', 'tray']);
+});
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
