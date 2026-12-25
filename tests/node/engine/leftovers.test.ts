@@ -373,14 +373,15 @@ test('a chat that comes back while its folder goes has what is left of it', { sk
   try {
     await leftovers.resume();
     await until(() => !existsSync(join(chatDir, '.faber-gone-one', 'busy', 'work.txt')), 'the removal did not begin');
-    free();
     saved('one');
+    await wait(150);
+    free();
     await until(() => notes().length === 0, 'the note stayed');
   } finally {
     free();
   }
   await leftovers.stop();
-  assert.ok(!existsSync(join(chatDir, '.faber-gone-one')));
+  assert.deepEqual(readdirSync(chatDir), ['one']);
 });
 
 test('Faber ended right after the rename: the next start looks at the folder before it deletes anything', async (t) => {
