@@ -1,0 +1,74 @@
+name: measure-look
+
+# Thrown-away branch: the look before a turn, ts/contract against ts/look-batch, by turns on one hosted Windows.
+on:
+  push:
+    branches: ['check/ts-modules-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-look-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Both sides, and a copy of each with time marks
+        shell: bash
+        run: |
+          set -e
+          npm ci
+          for v in before after traced-before traced-after; do
+            case $v in *before) at=2db7e075e19ce4d5f9643f85a4eecabeff43e264 ;; *) at=62188854aa0cad17a4b9592f087c6ab04f2417ce ;; esac
+            git worktree add --detach "$RUNNER_TEMP/$v" $at
+            cd "$RUNNER_TEMP/$v"
+            npm ci
+            node node_modules/electron/install.js
+            node scripts/native-build.mjs --check
+            node node_modules/vite/bin/vite.js build --logLevel warn
+            case $v in traced*) node "$GITHUB_WORKSPACE/scripts/measure/trace.mjs" . "$RUNNER_TEMP/speed/trace.log" ;; esac
+            echo "== $v $(git rev-parse --short HEAD)"
+          done
+          mkdir -p "$RUNNER_TEMP/numbers" /c/look
+      - name: The look alone, by turns, on both drives
+        shell: bash
+        run: |
+          for where in "$RUNNER_TEMP/look" C:/look; do for round in 1 2 3; do for v in before after; do
+            echo "== $where $round $v"; node scripts/measure/look.mjs "$RUNNER_TEMP/$v" "$where"
+          done; done; done 2>&1 | tee "$RUNNER_TEMP/numbers/look.txt"
+          for round in 1 2; do for v in before after; do
+            echo "== big files $round $v"; node scripts/measure/look.mjs "$RUNNER_TEMP/$v" C:/look big
+          done; done 2>&1 | tee "$RUNNER_TEMP/numbers/big.txt"
+      - name: Both save the same
+        if: always()
+        shell: bash
+        run: |
+          for where in "$RUNNER_TEMP/look" C:/look; do echo "== $where"; node scripts/measure/look-same.mjs "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" "$where"; done 2>&1 | tee "$RUNNER_TEMP/numbers/same.txt"
+      - name: The tests of the history, where files have a change token
+        if: always()
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/after"; mkdir -p /c/tests; export TMP='C:\tests' TEMP='C:\tests'
+          node --test tests/node/native/files_many.test.ts tests/node/native/files.test.ts "tests/node/projects/rewind/*.test.ts" "tests/node/engine/rewind*.test.ts" > "$RUNNER_TEMP/numbers/tests.txt" 2>&1; code=$?
+          tail -9 "$RUNNER_TEMP/numbers/tests.txt"; exit $code
+      - name: A real send
+        if: always()
+        shell: bash
+        run: node scripts/measure/send-speed.mjs "$RUNNER_TEMP" 2>&1 | tee "$RUNNER_TEMP/numbers/send.txt"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: numbers
+          path: ${{ runner.temp }}/numbers
