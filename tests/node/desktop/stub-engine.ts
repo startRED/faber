@@ -12,7 +12,7 @@ const screens = new Set<MessagePortMain>();
 let pane: StubPane | null = null;
 const say = (event: string, payload: unknown) => screens.forEach((port) => port.postMessage({ event, payload }));
 const agentAnswers: Record<string, (conversation: string, args: Record<string, unknown>) => unknown> = {
-  whoami: (conversation) => `the agent of ${conversation}`,
+  app_control_state: (conversation) => `the agent of ${conversation}`,
 };
 
 const link = createLink<ShellCalls>((frame) => parent.postMessage(frame), {
@@ -33,7 +33,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
   refuse: () => {
     throw { key: 'error.test', detail: 'no' };
   },
-  whoami: () => 'the person',
+  state: () => 'the person',
   say: ({ payload }) => say('faber:event', payload),
   settings: (change) => pane?.set(change),
   agent: ({ conversation, tab, request }) => pane?.agent(String(conversation), String(tab), request as never),

@@ -28,7 +28,7 @@ export interface WindowWorld {
 
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
 
-export async function windowWorld(dataDir: string, { test = false } = {}): Promise<WindowWorld> {
+export async function windowWorld(dataDir: string, { test = false, projects = {} as Partial<Services['projects']> } = {}): Promise<WindowWorld> {
   const store = await openStore(dataDir, { parts: { sanitizeLedger: (ledger) => ledger } });
   const told: WindowWorld['told'] = [];
   const shown: WindowWorld['shown'] = [];
@@ -51,6 +51,7 @@ export async function windowWorld(dataDir: string, { test = false } = {}): Promi
     {
       conversations,
       browser,
+      projects: fixed(projects),
       turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }),
       sessions: fixed({ retire: (id: string) => void asked.push(['retired', id]), forgetAll: (id: string) => void engine.services.conversations.edit(id, 'sessions', (c) => void Object.assign(c, { sessions: {}, tentative: {}, costBase: {} })), live: () => undefined }),
       plans: fixed({ shown: (id: string) => engine.services.conversations.get(id)?.plan ?? null }),

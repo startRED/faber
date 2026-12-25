@@ -1,0 +1,56 @@
+{
+"steps":[
+{"command":"open","ok":{"area":"chat","createdAt":1700000000000,"id":"first","messages":[{"at":1700000000000,"id":"q1","role":"user","text":"Why is the sky blue? <b>Really</b>"},{"at":1700000001000,"costUsd":0.01,"id":"a1","inputTokens":10,"model":"claude-haiku-5-5","outputTokens":20,"role":"assistant","status":"done","text":"Because of **Rayleigh** scattering.\n\n```js\nconst blue = 1;\n```","took":"<took>","vendor":"claude"},{"at":1700000003000,"attachments":["sunset.png"],"id":"q2","role":"user","text":"And at sunset?"},{"at":1700000004000,"id":"a2","model":"claude-haiku-5-5","role":"assistant","status":"done","text":"The light crosses more air.","thinking":"Longer path.","took":"<took>","vendor":"claude","wrapUp":{"done":true,"recap":"The sky was explained."}}],"sessions":{"claude":"<id 1>"},"title":"Why the sky is blue","updatedAt":1700000005000}},
+{"command":"rename","ok":null},
+{"command":"rename","ok":null},
+{"command":"pin","ok":null},
+{"command":"archive","ok":null},
+{"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[{"area":"chat","ended":{"at":"<time>","kind":"interrupted","line":"Once upon","workMs":"<workMs>"},"id":"cut","replyState":"interrupted","results":{"cost":{"byVendor":{"claude":{"outputTokens":0,"turns":1,"usd":0,"workMs":"<workMs>"}},"inputTokens":0,"outputTokens":0,"spanMs":"<spanMs>","turns":1,"unpriced":1,"usd":0,"workMs":"<workMs>"},"delivered":{"answers":0,"artifacts":0,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":false,"edits":0,"files":0,"prs":0},"dry":{"byItself":0,"since":1700000301000,"turns":1,"usd":0,"workMs":"<workMs>"},"lastDelivery":null},"state":"interrupted","title":"Cut off","updatedAt":1700000300000},{"archived":true,"area":"chat","id":"first","replyState":"concluded","results":{"cost":{"byVendor":{"claude":{"outputTokens":20,"turns":2,"usd":0.01,"workMs":"<workMs>"}},"inputTokens":10,"outputTokens":20,"spanMs":"<spanMs>","turns":2,"unpriced":1,"usd":0.01,"workMs":"<workMs>"},"delivered":{"answers":2,"artifacts":0,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":true,"edits":0,"files":0,"prs":0},"dry":{"byItself":0,"since":null,"turns":0,"usd":0,"workMs":"<workMs>"},"lastDelivery":1700000004000},"state":"concluded","title":"A newname","updatedAt":1700000005000}],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"usage":[],"vendors":[],"version":"0.1.0"}},
+{"command":"archive","ok":null},
+{"command":"pin","ok":null},
+{"command":"archive","error":"error.conversationGone"},
+{"command":"set_choice","ok":null},
+{"command":"set_choice","error":"error.noSubscription"},
+{"command":"set_access","ok":"plan"},
+{"command":"set_access","ok":"dontAsk"},
+{"command":"forget_grant","ok":null},
+{"command":"keep_going","error":"error.keepGoing"},
+{"command":"keep_going","ok":null},
+{"command":"interrupt","ok":null},
+{"command":"seen","ok":null},
+{"command":"sent_text","error":"error.sent.gone"},
+{"command":"parked_seen","error":"error.permission.stale"},
+{"command":"clear_asides","ok":null},
+{"command":"stop_aside","ok":null},
+{"command":"unfollow_pr","ok":null},
+{"command":"context_parts","ok":false},
+{"command":"remove_queued","ok":null},
+{"command":"close_chat","ok":null},
+{"command":"save_piece_value","error":"error.messageGone"},
+{"command":"pr_view","error":"error.pr.none"},
+{"command":"branch_here","ok":"<id 2>"},
+{"command":"open","ok":{"access":{"epoch":"<digest 1>","level":"dontAsk","revision":"<digest 2>"},"area":"chat","branchOf":{"conversationId":"first","messageId":"a1"},"createdAt":"<time>","id":"<id 2>","messages":[{"at":1700000000000,"id":"q1","role":"user","text":"Why is the sky blue? <b>Really</b>"},{"at":1700000001000,"costUsd":0.01,"id":"a1","inputTokens":10,"model":"claude-haiku-5-5","outputTokens":20,"role":"assistant","status":"done","text":"Because of **Rayleigh** scattering.\n\n```js\nconst blue = 1;\n```","took":"<took>","vendor":"claude"}],"rewindNotice":"note.rewind.savedMessages","sessions":{},"title":"↳ A newname","updatedAt":"<time>"}},
+{"command":"versions","ok":[]},
+{"command":"wait_turn","error":"error.permission.stale"},
+{"command":"move_turn","error":"error.permission.stale"},
+{"command":"open","ok":{"area":"chat","createdAt":1700000300000,"ended":{"at":"<time>","kind":"interrupted","line":"Once upon","workMs":"<workMs>"},"id":"cut","messages":[{"at":1700000300000,"id":"x1","role":"user","text":"Write a long text."},{"at":1700000301000,"closed":true,"id":"x2","model":"claude-haiku-5-5","role":"assistant","status":"stopped","text":"Once upon","took":"<took>","tools":[{"id":"run","input":{"command":"sleep 9"},"name":"Bash"}],"vendor":"claude"}],"sessions":{},"title":"Cut off","updatedAt":1700000300000}},
+{"command":"remove","ok":null},
+{"command":"remove","ok":null},
+{"command":"state","ok":{"background":{"items":[],"revision":"<revision>"},"conversations":[{"area":"chat","id":"first","replyState":"concluded","results":{"cost":{"byVendor":{"claude":{"outputTokens":20,"turns":2,"usd":0.01,"workMs":"<workMs>"}},"inputTokens":10,"outputTokens":20,"spanMs":"<spanMs>","turns":2,"unpriced":1,"usd":0.01,"workMs":"<workMs>"},"delivered":{"answers":2,"artifacts":0,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":true,"edits":0,"files":0,"prs":0},"dry":{"byItself":0,"since":null,"turns":0,"usd":0,"workMs":"<workMs>"},"lastDelivery":1700000004000},"state":"concluded","title":"A newname","updatedAt":"<time>"},{"area":"chat","ended":{"at":"<time>","kind":"interrupted","line":"Once upon","workMs":"<workMs>"},"id":"cut","replyState":"interrupted","results":{"cost":{"byVendor":{"claude":{"outputTokens":0,"turns":1,"usd":0,"workMs":"<workMs>"}},"inputTokens":0,"outputTokens":0,"spanMs":"<spanMs>","turns":1,"unpriced":1,"usd":0,"workMs":"<workMs>"},"delivered":{"answers":0,"artifacts":0,"checksFailed":0,"checksPassed":0,"checksRun":0,"commits":0,"concluded":false,"edits":0,"files":0,"prs":0},"dry":{"byItself":0,"since":1700000301000,"turns":1,"usd":0,"workMs":"<workMs>"},"lastDelivery":null},"state":"interrupted","title":"Cut off","updatedAt":1700000300000}],"groups":[],"look":{"$value":"f45847cb0559ca6b"},"models":[],"profiles":{"$value":"0a87e11293fe9e36"},"projects":[],"quotas":[],"running":{"items":[],"revision":"<revision>"},"settings":{"autostart":false,"extensionDevMode":false,"extensionReload":true,"keepAwake":true,"notificationSound":true,"notifications":true,"permissions":"dontAsk","profile":"chat","programsOutOfReach":["1password.exe","bitwarden.exe","keepass.exe","keepassxc.exe","lastpass.exe","nordpass.exe","proton pass.exe","enpass.exe","roboform.exe","keeperpasswordmanager.exe","keeper password manager.exe","authenticator.exe","veracrypt.exe","kleopatra.exe","qw.exe","consent.exe","credentialuibroker.exe"],"resumeInterrupted":true,"seeOtherWindows":false,"strongerWhenStuck":false,"terminalFontSize":13,"terminalScrollback":5000,"terminalShell":"auto","userHooks":false},"storageChoice":{"ask":false,"custom":false,"folder":"<world>\\data","locked":true,"notice":null},"usage":[],"vendors":[],"version":"0.1.0"}}
+],
+"says":{
+"everywhere":[{"kind":"list"}],
+"first":[{"kind":"queue","queued":[]},{"always":[],"kind":"access","level":"plan","own":true},{"always":[],"kind":"access","level":"dontAsk","own":true},{"asides":[],"kind":"asides"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/conversation-list.json":{"$text":"fa9bb6836182a5b1"},
+"data/conversations/cut.json":"{\"id\":\"cut\",\"title\":\"Cut off\",\"area\":\"chat\",\"sessions\":{},\"createdAt\":1700000300000,\"updatedAt\":1700000300000,\"ended\":{\"at\":<time>,\"kind\":\"interrupted\",\"workMs\":<workMs>,\"line\":\"Once upon\"},\"messages\":[{\"id\":\"x1\",\"role\":\"user\",\"text\":\"Write a long text.\",\"at\":1700000300000},{\"id\":\"x2\",\"role\":\"assistant\",\"text\":\"Once upon\",\"at\":1700000301000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"tools\":[{\"id\":\"run\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 9\"}}],\"status\":\"stopped\",\"closed\":true}]}",
+"data/conversations/first.json":"{\"id\":\"first\",\"title\":\"A newname\",\"choice\":{\"vendor\":\"codex\",\"effort\":\"low\"},\"area\":\"chat\",\"sessions\":{\"claude\":\"<id 1>\"},\"access\":{\"level\":\"dontAsk\",\"epoch\":\"<digest 3>\",\"revision\":\"<digest 4>\"},\"createdAt\":1700000000000,\"updatedAt\":<time>,\"messages\":[{\"id\":\"q1\",\"role\":\"user\",\"text\":\"Why is the sky blue? <b>Really</b>\",\"at\":1700000000000},{\"id\":\"a1\",\"role\":\"assistant\",\"text\":\"Because of **Rayleigh** scattering.\\n\\n```js\\nconst blue = 1;\\n```\",\"at\":1700000001000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"status\":\"done\",\"costUsd\":0.01,\"inputTokens\":10,\"outputTokens\":20},{\"id\":\"q2\",\"role\":\"user\",\"text\":\"And at sunset?\",\"at\":1700000003000,\"attachments\":[\"sunset.png\"]},{\"id\":\"a2\",\"role\":\"assistant\",\"text\":\"The light crosses more air.\",\"at\":1700000004000,\"took\":<took>,\"vendor\":\"claude\",\"model\":\"claude-haiku-5-5\",\"thinking\":\"Longer path.\",\"status\":\"done\",\"wrapUp\":{\"recap\":\"The sky was explained.\",\"done\":true}}]}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

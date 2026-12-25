@@ -108,13 +108,6 @@ export const executorOver = (execute: (call: Invocation) => Promise<Output>, mai
   },
 });
 
-// contract-request: `Git` of src/contract/ports.ts needs `Executor`'s `executeWindow` and `maintain`, and `refresh`. The
-// service src/host/git.ts makes has them already.
-export const executorOf = (git: Git): Executor => {
-  if ('executeWindow' in git) return git as Git & Executor;
-  throw new GitError('process');
-};
-
 /** diff --no-index uses exit 1 for a successful comparison that found differences. */
 export const successful = (args: readonly string[], code: number | null): boolean => code === 0 || (code === 1 && args.includes('--no-index'));
 

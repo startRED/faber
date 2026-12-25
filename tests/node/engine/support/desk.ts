@@ -20,9 +20,10 @@ import type { CommandArgs } from '../../../../src/contract/commands.ts';
 import { eventBus } from '../../../../src/lib/bus.ts';
 import { testClock } from '../../../../src/lib/clock.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
-import type { Area, Conversation, Message, Permission, Project, Settings, Vendor } from '../../../../src/shared/model.ts';
+import type { Area, Conversation, Message, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
+import { summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 
 /** Lets everything that is due at once happen, writes of a small file included. */
@@ -88,7 +89,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
     conversations: {
-      list: () => [],
+      list: () => [...disk.values()].map(summary),
       startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
@@ -144,6 +145,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     helpers: new Map<string, string[]>(),
     automatic: new Set<string>(),
     capped: false,
+    /** What the conversation's pull request showed when last read, and what its watcher was told of the waits. */
+    pr: undefined as WaitPr | undefined,
+    prWaits: [] as string[],
     reports: [] as string[],
     /** The project each automatic pick was asked for. */
     askedFor: [] as (string | undefined)[],
@@ -153,7 +157,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     dataDir, chatDir, test: true, version: '0', clock, store,
     newId: (() => {
       // Never one an earlier run gave.
-      let n = disk.size * 1000;
+      let n = Math.max(disk.size * 1000, ...[...JSON.stringify([...disk.values()]).matchAll(/"id-(\d+)"/g)].map((found) => Number(found[1])));
       return () => `id-${(n += 1)}`;
     })(),
     launcher: { cli: () => ({ command: 'none', prefix: [] }), refresh: async () => {} },
@@ -180,8 +184,9 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
     goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
-    pulls: () => ({ port: { followed: () => null, look: () => {} } }),
+    pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
         live: (id) => live.get(id),

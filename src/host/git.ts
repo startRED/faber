@@ -5,17 +5,14 @@ import type { Finished, Git } from '../contract/ports.ts';
 import { spawn as nativeSpawn, type EnvChanges, type NativeChild, type SpawnOptions } from '../native/index.ts';
 import {
   CONFIG_QUERY, FIXED_ARGS, GitError, NULL_DEVICE, PERSON_ARGS, configOverrides, invocation, past, personInvocation, repositoryOptions, successful,
-  type Executor, type Invocation,
+  type Invocation,
 } from '../projects/project/git.ts';
 import { maintenanceCall } from '../projects/project/maintenance.ts';
 import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { isFile } from '../store/permissions/disk.ts';
 
-export interface GitService extends Git, Executor {
-  /** Looks for git again: when the window comes back to the front and after a setup installed it. */
-  refresh(): void;
-}
+export type GitService = Git;
 
 const COMMAND_TIME = 10_000;
 const MAINTENANCE_TIME = 60_000;

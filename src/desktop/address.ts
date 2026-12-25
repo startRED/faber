@@ -1,7 +1,5 @@
 // Which web addresses a drawn page may reach: public HTTPS hosts, never this computer or its network. URL-level filtering,
 // not a DNS firewall.
-// contract-request: the engine's own copy is `publicHttps` of `src/projects/visual.ts` (engine-projects/src/visual.rs); this
-// one goes when that lands.
 import { isIPv4 } from 'node:net';
 
 const LOCAL_NAMES = ['localhost', 'local', 'internal', 'lan', 'home', 'tauri.localhost', 'ipc.localhost'];

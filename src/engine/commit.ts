@@ -6,7 +6,7 @@ import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
 import { lines, takeChars, trim, trimEnd, trimStart } from '../lib/text.ts';
 import { draftInput, pending, save } from '../projects/changes.ts';
-import { type Executor, executorOf } from '../projects/project/git.ts';
+import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, WorkCopy } from '../shared/model.ts';
 import type { CommitSaved } from '../shared/projects.ts';
@@ -31,7 +31,7 @@ export const copyOf = async (s: Services, id: string): Promise<WorkCopy | null> 
   const c = await s.conversations.open(id).catch(() => null);
   return c?.area === 'project' && c.copy?.root ? c.copy : null;
 };
-export const gitOf = (s: Services): Executor | null => (s.git.missing() ? null : executorOf(s.git));
+export const gitOf = (s: Services): Executor | null => (s.git.missing() ? null : s.git);
 
 // contract-request: `Checks.running` must also answer true for these (as the first engine did): a message sent meanwhile is
 // queued, not started on the files being saved, and a rewind waits.

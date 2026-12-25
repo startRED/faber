@@ -8,12 +8,14 @@ import { PARKED } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
 import { BEHIND_IDLE, CALL, LOAD } from '../../host/pane/rules.ts';
 import { refusalOf } from '../link.ts';
+import type { Lot } from './lot.ts';
 import { isScreen, SCREEN_ORIGIN } from '../rules.ts';
 import { serveScreen } from '../screen.ts';
 import { agentCommandName, appInput, type AppInput, eventAllowed, eventFinishes, focusedOn, MIC_PROOF, MOUNTED, PAINTED, pointOf, SNAPSHOT } from './app-rules.ts';
 import { guardSession, wipe } from './profiles.ts';
 
 export type AppViewHost = {
+  lot: Lot;
   window: () => BrowserWindow | null;
   /** The folder the screen is served from. */
   screen: string;
@@ -86,8 +88,7 @@ export function createAppView(host: AppViewHost): AppView {
     own.page?.close();
     own.events?.close();
     own.ready.reject(new Error(CLOSED));
-    const window = host.window();
-    if (window && !window.isDestroyed()) window.contentView.removeChildView(own.view);
+    host.lot.leave(own.view);
     if (!own.contents.isDestroyed()) own.contents.close();
     clean = wipe(own.contents.session);
     clean.catch(() => {});
@@ -125,8 +126,7 @@ export function createAppView(host: AppViewHost): AppView {
       if (!event.isMainFrame || !isScreen(event.url)) event.preventDefault();
     });
     contents.on('render-process-gone', () => entry === own && close());
-    view.setBounds(PARKED);
-    window.contentView.addChildView(view);
+    host.lot.park(view);
     try {
       await late(contents.loadURL(`${SCREEN_ORIGIN}/index.html`), LOAD, 'app load timed out');
       alive(own);
@@ -164,7 +164,7 @@ export function createAppView(host: AppViewHost): AppView {
       const answer = await call(own, 'Runtime.evaluate', { expression: MIC_PROOF, returnByValue: true, awaitPromise: true });
       return { title: 'mic', text: JSON.stringify(field(answer, 'result', 'value')), picture: null };
     }
-    if (input.size) own.view.setBounds({ ...PARKED, ...input.size });
+    if (input.size) host.lot.park(own.view, { ...PARKED, ...input.size });
     const frameId = textAt(await call(own, 'Page.getFrameTree'), 'frameTree', 'frame', 'id');
     const world = field(await call(own, 'Page.createIsolatedWorld', { frameId, worldName: 'faber-app-control' }), 'executionContextId');
     await late(own.ready.promise, LOAD, 'app bootstrap timed out');

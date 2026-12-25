@@ -211,7 +211,8 @@ async function hidden<T>(move: Move, session: Session, page: string, work: (run:
   }
 }
 
-async function carry(move: Move, source: Source, folder: string): Promise<Moved> {
+/** Copies an old profile into `folder` and opens an empty page of its origin there, for `work` to read. */
+async function reading<T>(move: Move, source: Source, folder: string, work: (read: (script: string) => Promise<unknown>) => Promise<T>): Promise<T> {
   await snapshot(source, folder);
   const old = move.electron.session.fromPath(folder, { cache: false });
   const { protocol } = new URL(source.origin);
@@ -222,25 +223,70 @@ async function carry(move: Move, source: Source, folder: string): Promise<Moved>
     headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'none'" },
   }));
   try {
-    return await hidden(move, old, page, (read) => hidden(move, move.into.session, move.into.page, async (write) => {
-      const { local, keys } = await read(LIST) as { local: [string, string][]; keys: string[] };
-      const moved: Moved = { local: 0, attachments: 0, failed: 0 };
-      const lost = new Set<string>();
-      for (const key of keys) {
-        try {
-          await write(writeOne(key, await read(readOne(key)) as string));
-          moved.attachments += 1;
-        } catch {
-          moved.failed += 1;
-          lost.add(`faber.unsent-attachments.${key}`);
-        }
-      }
-      // The mark that says a draft has attachments goes after them, so a draft never points at files that did not come.
-      moved.local = await write(writeLocal(local.filter(([key]) => !lost.has(key)))) as number;
-      return moved;
-    }));
+    return await hidden(move, old, page, work);
   } finally {
     await old.clearStorageData().catch(() => {});
+  }
+}
+
+const carry = (move: Move, source: Source, folder: string): Promise<Moved> =>
+  reading(move, source, folder, (read) => hidden(move, move.into.session, move.into.page, async (write) => {
+    const { local, keys } = await read(LIST) as Listed;
+    const moved: Moved = { local: 0, attachments: 0, failed: 0 };
+    const lost = new Set<string>();
+    for (const key of keys) {
+      try {
+        await write(writeOne(key, await read(readOne(key)) as string));
+        moved.attachments += 1;
+      } catch {
+        moved.failed += 1;
+        lost.add(`faber.unsent-attachments.${key}`);
+      }
+    }
+    // The mark that says a draft has attachments goes after them, so a draft never points at files that did not come.
+    moved.local = await write(writeLocal(local.filter(([key]) => !lost.has(key)))) as number;
+    return moved;
+  }));
+
+/** What a page of the old origin answers to `LIST`. */
+interface Listed { local: [string, string][]; keys: string[] }
+interface Packed { 'faber:blob': string; type: string }
+interface OldAttachment { name?: string; mediaType?: string; bytes: Packed }
+interface OldRecord { images: OldAttachment[]; files: OldAttachment[]; inlined: unknown }
+
+/** The unsent fields of an old profile, in the shape `ui/unsent.ts` takes; `completed` ones stay out. */
+export function draftsOf(local: readonly [string, string][], records: ReadonlyMap<string, unknown>, completed: readonly string[]): unknown {
+  const [KEPT, ATTACHED] = ['faber.unsent.', 'faber.unsent-attachments.'];
+  const stored = new Map(local);
+  const keys = new Set([...stored.keys()].flatMap((key) => [KEPT, ATTACHED].filter((prefix) => key.startsWith(prefix)).map((prefix) => key.slice(prefix.length))));
+  const pack = ({ name, mediaType, bytes }: OldAttachment) => ({ name, mediaType, type: bytes.type, bytes: bytes['faber:blob'] });
+  let incomplete = false;
+  const drafts = [...keys].sort().filter((key) => !completed.includes(key)).flatMap((key) => {
+    const marker = stored.get(ATTACHED + key);
+    const record = marker === '1' ? (records.get(key) as OldRecord | undefined) : undefined;
+    if (marker === '1' && !record) incomplete = true;
+    if (marker === 'forget' || (marker === '1' && !record)) return [];
+    const attachments = record && { images: record.images.map(pack), files: record.files.map(pack), inlined: record.inlined };
+    return [{ key, text: stored.get(KEPT + key) ?? null, attachments }];
+  });
+  return { drafts, place: stored.get('faber.place') ?? null, incomplete, more: false };
+}
+
+/** The unsent fields of the Electron 1.0, for a screen that says it never took all of them (2.0 took them field by field,
+ * and one it could not take waits in the old profile). Null when there never was a 1.0. */
+export async function draftsFrom1(move: Move, completed: readonly string[]): Promise<unknown> {
+  const source = await findSource(sources(move.dataDir, move.localAppData).filter(({ origin }) => origin.startsWith('faber:')));
+  if (!source) return null;
+  const folder = await mkdtemp(path.join(move.temp, READER));
+  try {
+    return await reading(move, source, folder, async (read) => {
+      const { local, keys } = await read(LIST) as Listed;
+      const records = new Map<string, unknown>();
+      for (const key of keys) records.set(key, JSON.parse(await read(readOne(key)) as string));
+      return draftsOf(local, records, completed);
+    });
+  } finally {
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
   }
 }
 

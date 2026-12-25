@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { databaseFolders, due, failedAgain, findSource, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
+import { databaseFolders, draftsOf, due, failedAgain, findSource, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
 
 function profile(t: { after: (end: () => void) => void }) {
   const at = mkdtempSync(path.join(tmpdir(), 'faber-drafts-test-'));
@@ -56,4 +56,19 @@ test('the move runs once, and a failing one three times', () => {
   assert.ok(!due('done') && !due('none'));
   assert.equal(failedAgain(null), 'failed 1');
   assert.ok(due('failed 1') && due(failedAgain('failed 1')) && !due(failedAgain('failed 2')));
+});
+
+test('unsent words of 1.0 come with their attachments, and one whose attachments are gone says so', () => {
+  const bytes = { 'faber:blob': 'aGk=', type: 'image/png' };
+  const record = { images: [{ name: 'a.png', mediaType: 'image/png', bytes }], files: [], inlined: ['x'] };
+  const local: [string, string][] = [
+    ['faber.unsent.chat', 'hello'], ['faber.unsent-attachments.chat', '1'], ['faber.unsent.sent', 'old'], ['faber.unsent-attachments.gone', '1'],
+    ['faber.unsent.forgot', 'x'], ['faber.unsent-attachments.forgot', 'forget'], ['faber.place', '{"p":1}'],
+  ];
+  assert.deepEqual(draftsOf(local, new Map([['chat', record]]), ['sent']), {
+    drafts: [{ key: 'chat', text: 'hello', attachments: { images: [{ name: 'a.png', mediaType: 'image/png', type: 'image/png', bytes: 'aGk=' }], files: [], inlined: ['x'] } }],
+    place: '{"p":1}',
+    incomplete: true,
+    more: false,
+  });
 });
