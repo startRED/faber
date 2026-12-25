@@ -9,6 +9,7 @@ import type { AllHandlers, Call } from '../contract/handlers.ts';
 import type { CommandSpec } from '../contract/command.ts';
 import { specOf } from '../contract/info.ts';
 import { type AskBook, askLabel } from './asks.ts';
+import { lostKey } from './lost.ts';
 import { ASK_PERSON, type Acted, type Caller, followsMode, refusalOf, SCREEN_ONLY, targetOf } from './reach.ts';
 
 /** What the rules need to know of the conversations. The permissions and conversations modules answer it. */
@@ -158,7 +159,7 @@ export const dispatcher = ({ handlers, access, asks, announce, testHooks, firstU
     } catch (e) {
       if (e instanceof Fail) throw e;
       crashed(command, e);
-      throw new Fail('error.host.badReply');
+      throw new Fail(lostKey(command));
     } finally {
       // Failed too: a command can change part of what it touches before it fails, and that is never silent.
       if (unasked !== undefined) access.noteRanUnasked(unasked, askLabel(command), ok);
