@@ -6,6 +6,7 @@
 //   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--no-rust] [--keep] [--report <file>]
 //
 // Needs the reference program (`FABER_REFERENCE`), or `--no-rust`. Exit 1 when something broke.
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,13 @@ const WORDS = { claude: 'text_delta', codex: 'agentMessage/delta' };
 const out = (msg) => JSON.stringify({ dir: 'out', msg });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+const commandOf = (pid) => {
+  const [program, ...args] = process.platform === 'win32'
+    ? ['powershell', '-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]
+    : ['ps', '-o', 'command=', '-p', String(pid)];
+  return spawnSync(program, args, { encoding: 'utf8', windowsHide: true }).stdout ?? '';
+};
 
 const opts = { cases: '', workers: 2, rust: true, keep: false, report: '' };
 for (let i = 2; i < process.argv.length; i += 1) {
@@ -175,7 +183,9 @@ class World {
   async nobody(when) {
     this.note();
     for (let left = 100; left > 0 && [...this.pids].some(alive); left -= 1) await sleep(50);
-    this.ok(![...this.pids].some(alive), `${when}: a process is left: ${[...this.pids].filter(alive).join(', ')}`);
+    // Windows gives the number of one that ended to another program soon after.
+    const left = [...this.pids].filter((pid) => alive(pid) && commandOf(pid).includes('fake-cli'));
+    this.ok(left.length === 0, `${when}: a process is left: ${left.join(', ')}`);
     this.pids.clear();
   }
 
@@ -396,7 +406,11 @@ for (const vendor of ['claude', 'codex']) {
     await w.engine.call('interrupt', { id });
     await w.engine.when(() => !w.engine.running.some((item) => item.conversationId === id && item.state === 'working'), 'the end of a stopped reply', 30_000);
     const { messages } = await w.open(id);
-    w.ok(messages.at(-1).status === 'stopped' && messages.at(-1).text !== '', `the stopped reply is ${JSON.stringify(messages.at(-1)).slice(0, 300)}`);
+    const last = messages.at(-1);
+    // The server all Codex conversations share answers neither the Stop nor a question about its health: Faber closes it and
+    // says so, as Rust does.
+    const ended = last.status === 'stopped' || (vendor === 'codex' && last.status === 'error' && last.error === 'reason.sharedServiceStopped');
+    w.ok(ended && last.text !== '', `the stopped reply is ${JSON.stringify(last).slice(0, 300)}`);
     await w.goesOn(id, vendor);
     await w.end();
   }, [vendor]);
@@ -468,15 +482,16 @@ for (const [name, cut] of Object.entries({ 'stopped, then sent on': 'stop', 'Fab
   });
 }
 
-for (const mode of ['fullAccess', 'plan', 'acceptEdits']) {
+for (const mode of ['dontAsk', 'plan', 'acceptEdits']) {
   add(`mode/${mode} picked with a card open`, async (w) => {
     w.use('claude', recorded('claude/tools.jsonl'));
     await w.start();
     const id = await w.send('Create a.txt and b.txt.', undefined, 'claude', { access: 'ask' });
     const { turnId, permissions: [{ requestId }] } = await w.card(id);
-    const { error } = await w.engine.call('set_access', { id, mode });
+    const { error } = await w.engine.call('set_access', { id, level: mode });
+    w.ok(error === undefined, `the mode cannot be changed: ${JSON.stringify(error)}`);
     const now = w.engine.running.find((item) => item.conversationId === id);
-    w.told = `set_access ${error ? JSON.stringify(error) : 'ok'}, then ${now?.permissions?.length ?? 0} card`;
+    w.told = `${now?.permissions?.length ?? 0} card`;
     if (now?.permissions?.some((one) => one.requestId === requestId)) await w.engine.call('answer', { id, turnId, requestId, allow: false, always: false });
     await sleep(300);
     await w.engine.call('interrupt', { id });
@@ -493,7 +508,7 @@ for (const vendor of ['claude', 'codex']) {
     await w.start();
     const id = await w.send('Why is the sky blue?', undefined, vendor);
     await w.streaming(id);
-    const { error } = await w.engine.call('delete', { id });
+    const { error } = await w.engine.call('remove', { id });
     w.ok(error === undefined, `it cannot be deleted: ${JSON.stringify(error)}`);
     await w.engine.idle(800);
     w.ok(!existsSync(path.join(w.folder, 'data/conversations', `${id}.json`)), 'its file came back');
