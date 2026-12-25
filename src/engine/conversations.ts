@@ -419,6 +419,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       return id;
     },
     close_chat: ({ id }) => closeTemporary(id),
+    show_conversation: ({ id }) => s.shell('showConversation', { id }),
     async rename({ id, title }) {
       if (!(await port.open(id).catch(() => undefined))) return;
       const typed = typedTitle(title);

@@ -24,15 +24,13 @@ import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
 import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
+import { sayOffset } from './clock_offset.ts';
 import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
 const WINDOW = 40;
 const JSON_FILES = { name: 'JSON', extensions: ['json'] };
-
-/** contract-request: the offset the usage days are counted in belongs to `routing`; nothing on its port takes it. */
-export const utcOffsets = new WeakMap<Services, number>();
 
 /** What a port nobody wrote yet would say: that part has nothing to show. */
 const orWhenMissing = <T>(ask: () => T, otherwise: T): T => {
@@ -262,7 +260,10 @@ export const app: LeafFactory<'app'> = (s) => {
         }
       },
       set_clock({ utcOffset }) {
-        utcOffsets.set(s, Math.min(14 * 3600, Math.max(-14 * 3600, utcOffset)));
+        // The days and the hours of the usage are counted in it. The accounts' own watch, and the replies that wait for a
+        // quota, go by their clock from the start.
+        sayOffset(s, utcOffset);
+        s.tell({ type: 'usage', vendors: orWhenMissing(() => [...s.routing.usage()], []) });
       },
       preview_look: ({ appearance }) => preview(appearance),
       async save_settings({ patch }) {
@@ -298,6 +299,7 @@ export const app: LeafFactory<'app'> = (s) => {
         return file === null ? null : importTheme(file);
       },
       dismiss_unclean_exit() {
+        if (unclean) s.tell({ type: 'list' });
         unclean = null;
       },
       problem_report: ({ language, crash }) => prepareReport(s.dataDir, s.version, commit, language, crash),
