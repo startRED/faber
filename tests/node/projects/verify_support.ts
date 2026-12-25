@@ -66,11 +66,16 @@ export const COMMANDS = ['npm run lint', 'npm run docs', 'cargo fmt --all --chec
 export const passing = (more: Record<string, Says> = {}): Fake =>
   fake({ 'npm run lint': ['Found 0 warnings and 0 errors.', 0], 'npm run docs': ['docs ok', 0], 'cargo fmt --all --check': ['', 0], 'cargo t --claims': ['claims ok', 0], ...more });
 
+/** A look at a folder where these files changed; null: gone, or too large to read. */
+export const seenOf = (files: Record<string, string | null>) => ({
+  changed: { base: '2'.repeat(40), files: Object.entries(files) },
+  marks: Object.entries(files).map(([path, hash]) => [path, hash ?? 'gone'] as const),
+});
 /** A folder whose `lint` script is a linter (it selects) and whose `docs` script is a program of its own (it reads all). */
 export const request = (folder: string, level: VerifyLevel, files: Record<string, string | null>, more: Partial<Request> = {}): Request => {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'package.json'), '{"scripts":{"lint":"oxlint ui","docs":"node scripts/docs.mjs"}}');
-  return { folder, level, commands: COMMANDS, changed: { base: '2'.repeat(40), files: Object.entries(files) }, ...more };
+  return { folder, level, commands: COMMANDS, ...seenOf(files), ...more };
 };
 export const verify = (verifier: Verifier, asked: Request, owner = ''): Promise<VerifyOutcome> =>
   verifier.start({ folder: asked.folder, owner, level: asked.level, request: async () => asked });
