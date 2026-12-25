@@ -27,7 +27,7 @@ jobs:
       - shell: bash
         run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
       - shell: bash
-        run: bash tl/variants.sh last=64cbd59a2
+        run: bash tl/variants.sh fix=29a65b738
       - name: The public 2.0.0
         shell: pwsh
         run: |
@@ -41,10 +41,10 @@ jobs:
       - shell: bash
         run: |
           rm -rf scripts/measure; cp -r tl/measure scripts/measure
-          bash tl/rounds.sh hour 3 ${{ matrix.machine }} two last
+          bash tl/rounds.sh hour 3 ${{ matrix.machine }} two fix
       - if: always()
         shell: bash
-        run: node tl/table.mjs "$RUNNER_TEMP/ab" two last | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/ab/table.md"
+        run: node tl/table.mjs "$RUNNER_TEMP/ab" two fix | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/ab/table.md"
       - if: always()
         shell: pwsh
         run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
