@@ -28,10 +28,12 @@ export interface Seen {
   readonly file: string;
   /** What the file says about itself; null when Faber cannot read it. */
   readonly header: Header | null;
-  /** The model with the settings LM Studio keeps for it, still without an id; null when it keeps none. */
+  /** The model with the settings LM Studio keeps for it, under a stand-in id; null when it keeps none. */
   readonly kept: LocalModel | null;
 }
-const seenOf = (file: string, header: Header | null, home: string | null): Seen => ({ file, header, kept: home === null ? null : imported(modelOf(file, ''), home, header?.context) });
+/** `checked` refuses a model without an id, and with it each setting that is taken over. */
+const UNNAMED = 'unnamed';
+const seenOf = (file: string, header: Header | null, home: string | null): Seen => ({ file, header, kept: home === null ? null : imported(modelOf(file, UNNAMED), home, header?.context) });
 
 export const LOCAL_JOBS = {
   /** One model file. `home`: the folder LM Studio keeps its own in. */

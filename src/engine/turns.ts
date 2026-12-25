@@ -226,15 +226,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const said = contextMessages(c as Conversation);
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
-    const before = fresh ? all : unheard(all, work.pick.vendor, reached);
-    const words = before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
+    const before = work.whole ? [] : fresh ? all : unheard(all, work.pick.vendor, reached);
+    const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
     if (news !== '') turn.undone = news;
     const again = maybeRead.has(said[at - 1]?.id ?? '') ? `${MAYBE_READ}\n\n${words}` : words;
     const text = news === '' ? again : `${news}\n\n${again}`;
     // A session given the whole history has the person's words already.
-    const whole = fresh && before.length > 0 ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
+    const whole = work.whole || (fresh && before.length > 0) ? text : (contextOf(s)?.pinned(c.id, text) ?? text);
     const told = (s.waits as Partial<WaitsPlus>).withLost?.(c.id, whole) ?? whole;
     return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
