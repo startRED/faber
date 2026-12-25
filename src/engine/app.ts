@@ -22,6 +22,7 @@ import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, QuotaReading, Settings, Vendor } from '../shared/model.ts';
 import { configDir } from '../store/claude_sessions.ts';
+import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
@@ -99,7 +100,7 @@ const quotaReadings = (s: Services, since: number): QuotaReading[] => {
 };
 
 /**
- * Still empty here, until the module that owns each has it on its port: `background` (the list of `waits`), `localStatus`
+ * Still empty here, until the module that owns each has it on its port: `localStatus`
  * (`local`), `uncleanExit` (src/projects/crash.ts) and `antigravityModels` (the account check).
  */
 const appState = async (s: Services, since: number): Promise<AppState> => {
@@ -108,8 +109,7 @@ const appState = async (s: Services, since: number): Promise<AppState> => {
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
-    // contract-request: the whole list of background commands is `waits`' command, on no port.
-    background: { revision: 0, items: [] },
+    background: (s.sessions as Partial<WithCommands>).commands?.list?.() ?? { revision: 0, items: [] },
     // contract-request: `listed` shows every follow-up; the first engine kept only the ready ones.
     conversations: [...s.conversations.listed()],
     projects: (await projectsNow(s)).map(hideAutomation),
