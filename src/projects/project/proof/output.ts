@@ -186,15 +186,16 @@ const count = (n: number, word: string): string => (n === 1 ? `1 ${word}` : `${n
 
 const digits = (s: string): boolean => /^\d+$/.test(s);
 
-/** `path:line` or `path:line:col`, when `text` is one. */
+/** `path:line` or `path:line:col`, when `text` is one. Only its last two colons are looked for: `located` asks this of a line
+ * once for each colon in it. */
 export function place(text: string): string | undefined {
-  const parts = text.split(':');
-  const last = parts.pop();
-  if (last === undefined || !digits(last) || parts.length === 0) return undefined;
-  let path = parts.pop() as string;
+  const end = text.lastIndexOf(':');
+  if (end < 0 || !digits(text.slice(end + 1))) return undefined;
+  const before = end === 0 ? -1 : text.lastIndexOf(':', end - 1);
+  let path = text.slice(before + 1, end);
   if (digits(path)) {
-    if (parts.length === 0) return undefined;
-    path = parts.join(':');
+    if (before < 0) return undefined;
+    path = text.slice(0, before);
   }
   // A drive letter alone (`C:5`) is not a path.
   return Buffer.byteLength(trim(path)) > 1 ? text : undefined;

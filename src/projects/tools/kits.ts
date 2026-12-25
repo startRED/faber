@@ -91,6 +91,8 @@ export interface Kits {
   /** What is wrong with each installed tool, without waiting for a copy. */
   statuses(): Promise<Map<string, string>>;
   statusOf(id: string): string | undefined;
+  /** Another number once what is installed or switched on is another thing. Whoever made the change is answered after it. */
+  version(): number;
   selection(): Promise<KitSelection>;
   /** Installed and switched on now. Switches that cannot be read count as off. */
   on(id: string): Promise<boolean>;
@@ -369,6 +371,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       }));
     },
     statusOf,
+    version: () => generation,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
     on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),
     edit: (change) => editSelection(store, change),

@@ -32,8 +32,8 @@ export interface ToolsBench {
   start(over?: Partial<Parameters<Tools['delivery']>[0]>): ReturnType<Tools['delivery']>;
 }
 
-/** A project `p` in its own folder, its conversation `c` and a Chat `chat`. */
-export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Projects> = {}, around: Partial<Services> = {}): Promise<ToolsBench> {
+/** A project `p` in its own folder, its conversation `c` and a Chat `chat`. `replaced`: modules in place of the ones that stand in. */
+export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Projects> = {}, around: Partial<Services> = {}, replaced: Parameters<typeof buildModules>[1] = {}): Promise<ToolsBench> {
   const base = realpathSync(temporaryFolder('tools'));
   const [data, project] = [join(base, 'data'), join(base, 'project')];
   mkdirSync(data);
@@ -98,6 +98,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     turns: standIn(turns),
     sessions: standIn({ live: (id: string) => live.get(id) }),
     tools: (s) => buildTools(s, parts),
+    ...replaced,
   });
   return {
     data, project, store, engine, told, records, live, working, shown,
