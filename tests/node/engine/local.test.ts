@@ -108,7 +108,7 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   assert.equal((await port.serve('a', model.id)).port, run.port, 'a new name reads nothing again');
   await desk.call('save_local_model', { model: { ...model, context: 16_384 } });
   assert.equal((await port.serve('a', model.id)).context, 16_384);
-  assert.throws(() => port.environment(run), { key: 'error.localModel.gone' }, 'the server of an earlier run is not the one that answers now');
+  assert.throws(() => port.environment(run), { key: 'error.localModel.stopped' }, 'the server of an earlier run is not the one that answers now');
   assert.deepEqual(starts.map((s) => s.ended), [true, false]);
 
   // A reply under way in another conversation keeps the memory it is using.
@@ -125,7 +125,7 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   assert.deepEqual([starts.length, desk.retired], [3, ['busy']], 'its agent only knew the address that closed');
   await port.stop();
   assert.ok(starts.every((s) => s.ended), 'nothing outlives Faber');
-  assert.throws(() => port.environment(run), { key: 'error.localModel.gone' }, 'an agent never starts without the address of a server');
+  assert.throws(() => port.environment(run), { key: 'error.localModel.stopped' }, 'an agent never starts without the address of a server');
 }));
 
 test('a server stopped while it starts is ended as soon as it is up, and the next waits for that', async () => {

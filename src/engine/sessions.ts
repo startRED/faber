@@ -331,7 +331,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       throw e;
     });
     await known(vendor);
-    const tuning = await s.tools.tuning(conversation, vendor, folder);
+    const settings = await s.tools.tuning(conversation, vendor, folder);
+    // Its server first: another address or another size of context is another session, as any other setting is.
+    const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
     if (moved()) return begin(conversation, asked, mode);
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
@@ -371,6 +373,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     let session;
     try {
       session = s.drivers[vendor].open({ launch, sink: sinkOf(conversation, sid), identity: { id: conversation, revoke: () => {} } });
+      if (vendor === 'local') session = s.local.untilLoaded(session);
     } catch (e) {
       letGo();
       throw e;
@@ -439,7 +442,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
       const record = await s.conversations.open(id).catch(() => undefined);
       if (!record) return;
       try {
-        await port.start(id, s.routing.fallback(choice, record.area, record.projectId), 'prepare');
+        const pick = s.routing.fallback(choice, record.area, record.projectId);
+        // Gigabytes of memory wait for a message, not for a choice in the list.
+        if (pick.vendor !== 'local') await port.start(id, pick, 'prepare');
       } catch (e) {
         s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
       }

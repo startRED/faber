@@ -90,6 +90,7 @@ export const localWith =
           if (served && server.busy(conversation)) throw new Fail('error.localModel.busy');
           served = server.start(model, runner);
         }
+        server.claim(served, conversation);
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         return { port: served.port, context: served.model.context, name: served.model.name };
