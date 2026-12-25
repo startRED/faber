@@ -30,6 +30,8 @@ public static class Mouse {
   [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr window);
   [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
   [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
   [DllImport("user32", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
   [DllImport("user32")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
   [DllImport("user32")] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
@@ -60,7 +62,15 @@ public static class Mouse {
     var inputs = new[] { new Input { Type = 0, Mouse = new Press { Flags = flags } } };
     if (SendInput(1, inputs, Marshal.SizeOf(typeof(Input))) != 1) throw new Exception("Windows took no input: " + Marshal.GetLastWin32Error());
   }
-  static void Move(Point at) { SetCursorPos(at.X, at.Y); Button(1); Thread.Sleep(60); }
+  static bool raised;
+  /** A program that starts may open behind another, and a press there would be that one's: the window is kept above all first. */
+  static void Move(Point at) {
+    if (!raised) { SetWindowPos(own, (IntPtr)(-1), 0, 0, 0, 0, 0x13); raised = true; Thread.Sleep(200); }
+    SetCursorPos(at.X, at.Y); Button(1); Thread.Sleep(60);
+    uint owner, pid; GetWindowThreadProcessId(own, out owner);
+    var under = WindowFromPoint(at); GetWindowThreadProcessId(under, out pid);
+    if (pid != owner) throw new Exception("another window lies there: " + Named(under));
+  }
   static void Key(byte key) { keybd_event(key, 0, 0, IntPtr.Zero); keybd_event(key, 0, 2, IntPtr.Zero); }
   static void Click(uint down, uint up) { Button(down); Thread.Sleep(40); Button(up); Thread.Sleep(40); }
   public static string Do(string line) {
