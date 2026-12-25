@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { eventually, faber, powershell, standIn } from './package-run.mjs';
@@ -211,7 +211,7 @@ for (const [what, wasOpen] of [['newer', true], ['same', false]]) {
   assert.ok(!textOf(pid).includes(words.copy), 'the first question is not asked again');
   assert.deepEqual(kept(), mineBefore, `the edition's conversations once the ${what} one opened them`);
 }
-picture('5-newer');
+picture('4-newer');
 await three.say('Said in the newer edition', talk);
 assert.equal(three.read(talk).length, 6);
 assert.equal(two.read(talk).length, 2);
@@ -224,34 +224,51 @@ said('a newer edition over the open older one, and the same one again over a clo
 await stopThree();
 await quitTwo();
 const untouched = everything();
-for (const folder of [data2, path.join(data2, 'conversations'), `${data2}-chat-work`]) {
-  const wrong = faber({ folder: place3, env: { ...process.env, FABER_DATA_DIR: folder }, data: folder }).open();
-  await says(wrong.pid, 'did not open');
-  picture('4-refused');
-  press(wrong.pid, 'OK');
-  assert.equal(await Promise.race([wrong.ended, pause(60_000, 'open')]), 1);
-  const line = run(path.join(place3, 'bin', 'fabertest.exe'), ['status'], { env: { ...process.env, FABER_DATA_DIR: folder } });
-  assert.notEqual(line.status, 0);
-  assert.match(line.stderr, /never opens/);
-  const flag = run(path.join(place3, 'bin', 'fabertest.exe'), ['--data', folder, 'status']);
-  assert.notEqual(flag.status, 0);
-  assert.match(flag.stderr, /never opens/);
-}
-same(untouched, everything(), "2.0's data after the refusals");
-// Somebody's data in another folder: 2.0 hears the same variable.
+// Somebody's data in another folder, which a 2.0 told so by the same variable would have.
 const elsewhere = path.join(RUNNER_TEMP, 'elsewhere', 'data');
 for (const name of ['conversations/one.json', 'attachments/one/photo.png', 'projects.json', 'settings.json', 'chat-groups.json']) {
   mkdirSync(path.dirname(path.join(elsewhere, name)), { recursive: true });
   writeFileSync(path.join(elsewhere, name), `mine: ${name}`);
 }
 const theirs = contents(path.dirname(elsewhere));
-const refused = faber({ folder: place3, env: { ...process.env, FABER_DATA_DIR: elsewhere }, data: elsewhere }).open();
-await says(refused.pid, 'cannot keep its data in this folder');
-picture('6-foreign');
-press(refused.pid, 'OK');
-assert.equal(await Promise.race([refused.ended, pause(60_000, 'open')]), 1);
-same(theirs, contents(path.dirname(elsewhere)), 'a folder with files the edition did not make');
-said("told to use 2.0's data by any of three names, the app and its command line stop, and nothing there changed; nor in a folder that has somebody else's files");
+for (const folder of [data2, `${data2}-chat-work`, elsewhere]) {
+  const told = { ...process.env, FABER_DATA_DIR: folder };
+  faber({ folder: place3, env: told, data: data3 }).open();
+  await three.ready(300_000);
+  assert.deepEqual(kept().names.length >= mine.length && three.read(talk).length, 6, 'it opened its own data');
+  const status = (...args) => run(path.join(place3, 'bin', 'fabertest.exe'), ['--json', '--no-start', ...args, 'status'], { env: told });
+  assert.equal(status().status, 0, 'its command line finds it too');
+  const flag = status('--data', folder);
+  assert.notEqual(flag.status, 0);
+  assert.match(flag.stderr, /only an empty folder or its own/);
+  await stopThree();
+}
+same(untouched, everything(), "2.0's data after the variable named it");
+same(theirs, contents(path.dirname(elsewhere)), "somebody's folder after the variable named it");
+/** Opens the edition, which must say `text` and end, and nothing under `folders` may change. */
+const refuses = async (text, name, ...folders) => {
+  const before = contents(...folders);
+  const wrong = three.open();
+  await says(wrong.pid, text);
+  picture(name);
+  press(wrong.pid, 'OK');
+  assert.equal(await Promise.race([wrong.ended, pause(60_000, 'open')]), 1);
+  same(before, contents(...folders), text);
+};
+const home3 = path.dirname(data3);
+const mark = path.join(data3, 'test-edition.json');
+const whole = readFileSync(mark);
+writeFileSync(mark, Buffer.alloc(whole.length));
+await refuses('could not confirm that this folder is its own', '5-broken-mark', home3);
+writeFileSync(mark, whole);
+// Its own folder made a link to 2.0's.
+renameSync(data3, `${data3}-aside`);
+symlinkSync(data2, data3, 'junction');
+await refuses('it would have used the data of the Faber you already have', '6-link', data2);
+rmdirSync(data3);
+renameSync(`${data3}-aside`, data3);
+same(untouched, everything(), "2.0's data after the refusals");
+said("FABER_DATA_DIR naming 2.0's data or somebody's folder changes nothing: it opened its own; with a broken mark, or its folder a link to 2.0's, it says what to do and stops, and not one file changed");
 
 // ==== removed, with 2.0 open and a link in its data that leads to the person's files
 two.open();

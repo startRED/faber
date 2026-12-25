@@ -4,7 +4,7 @@ import { app, dialog } from 'electron';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import catalog from '../../../ui/locales/test-edition.json' with { type: 'json' };
-import { begin, type Edition, markOf, NotItsFolder } from '../../edition.ts';
+import { begin, type Edition, InstalledData, markOf } from '../../edition.ts';
 import { BUNDLE } from '../legacy_drafts.ts';
 import { holdPlace, olderGone } from '../older.ts';
 import type { Words } from '../refusal.ts';
@@ -85,10 +85,10 @@ export async function firstStart({ edition, data, from, installed, words, hidden
   }
 }
 
-/** This edition will not open: the folder is the installed Faber's, or somebody else's. Shown before the app is ready. */
-export function refuseFolder(name: string, error: unknown, language: string): void {
+/** This edition will not open: its folder leads to the installed Faber's, or nothing says any more that it is its own. Nobody
+ * clears it: the person is told to rename `home`. Shown before the app is ready. */
+export function refuseFolder(name: string, home: string, error: unknown, language: string): void {
   const words = editionWords(language);
-  const folder = String((error as { folder?: unknown }).folder ?? '');
-  dialog.showErrorBox(name, filled(error instanceof NotItsFolder ? words.foreign : words.refused, { name, folder }));
+  dialog.showErrorBox(name, error instanceof InstalledData ? filled(words.refused, { name, folder: error.folder }) : filled(words.foreign, { name, folder: home }));
   app.exit(1);
 }

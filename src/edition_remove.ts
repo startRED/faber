@@ -11,6 +11,8 @@ export async function removeHome(edition: Edition | null, config: string | undef
   const home = homeOf(edition, config);
   if (installedPlaces(env, config).some((place) => touches(home, place))) throw new InstalledData(home);
   const data = path.join(home, 'data');
+  // Through a link its files are somebody else's, whatever a mark in there says.
+  if (installedPlaces(env, config).some((place) => touches(data, place))) throw new InstalledData(data);
   if (isOwn(edition, data)) {
     // The mark goes last: a removal that is cut can be done again. An antivirus, or a program the edition started and that is
     // just ending, may hold a file for a moment.

@@ -1,13 +1,13 @@
 // The test edition is tried beside the installed Faber: it never opens, changes or removes anything of that one.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { CLI, EDITION_REMOVE, packedFor, stageApp } from '../../scripts/dist.mjs';
 import { bring as copyInto, clean } from '../../src/desktop/edition/bring.ts';
-import { begin, claim, dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces, isOwn, MARK, markOf, namedData, NotItsFolder } from '../../src/edition.ts';
+import { begin, claim, dataOf, type Edition, editionAt, homeOf, InstalledData, installedPlaces, isOwn, MARK, markOf, namedData, NotItsFolder, onlyOwn } from '../../src/edition.ts';
 import { removeHome } from '../../src/edition_remove.ts';
 import { keptApart, startHost } from '../../src/host/run.ts';
 import { RESUME_WAIT } from '../../src/engine/install_gate.ts';
@@ -22,9 +22,11 @@ const EDITION: Edition = { name: 'FaberTest', id: 'io.github.startred.faber.fabe
 const root = temporaryFolder('edition');
 // Where this PC's person has their folders: here nobody has any.
 Object.assign(process.env, { USERPROFILE: path.join(root, 'nobody'), HOME: path.join(root, 'nobody') });
+/** What the app looks at before it starts, and with `FABER_DATA_DIR` the same for another folder, which only a test can name. */
+const look = (env: Record<string, string>, config: string): string => dataOf(EDITION, env, config, env.FABER_DATA_DIR);
 /** The edition's own data folder in `config`, as its first start makes it. */
 const ownData = (env: Record<string, string>, config: string): string => {
-  const data = dataOf(EDITION, env, config);
+  const data = look(env, config);
   claim(EDITION, data);
   return data;
 };
@@ -65,7 +67,7 @@ test('only a package that says so is the test edition, and only with a name of i
 
 test('the test edition keeps to its own folder with nothing set', () => {
   const { config, env } = world();
-  const data = dataOf(EDITION, env, config);
+  const data = look(env, config);
   assert.equal(data, path.join(config, 'FaberTest', 'data'));
   assert.ok(!existsSync(path.dirname(data)), 'nothing is made before the answer');
 });
@@ -75,7 +77,7 @@ test('whatever would lead the test edition to the installed data stops its start
   put(path.join(real, 'conversations', 'one.json'), '{}');
   put(path.join(config, 'Faber-chat-work', 'one', 'page.html'), 'x');
   const before = contents(config);
-  const refused = (more: Record<string, string>, told = config) => assert.throws(() => dataOf(EDITION, { ...env, ...more }, told), InstalledData, JSON.stringify(more));
+  const refused = (more: Record<string, string>, told = config) => assert.throws(() => look({ ...env, ...more }, told), InstalledData, JSON.stringify(more));
   for (const folder of [real, real.toUpperCase(), real.replaceAll('\\', '/'), `${real}\\`, `${real}\\.`, path.join(real, 'conversations'), path.join(real, 'new', 'one'), config, at,
     path.join(config, 'x', '..', 'Faber'), path.join(config, 'Faber-chat-work'), path.join(local, 'io.github.startred.faber'), `\\\\?\\${real}`, 'Faber']) {
     refused({ FABER_DATA_DIR: folder });
@@ -87,7 +89,7 @@ test('whatever would lead the test edition to the installed data stops its start
   // Its work copies and tools on another drive, and a drive that is away stops nobody.
   put(path.join(config, 'Faber-storage.json'), JSON.stringify({ folder: path.join(at, 'big', 'Faber-storage'), roots: [path.join(at, 'big', 'Faber-storage'), 'B:\\away\\Faber-storage'] }));
   refused({ FABER_DATA_DIR: path.join(at, 'big', 'Faber-storage', 'copies') });
-  assert.equal(dataOf(EDITION, env, config), path.join(config, 'FaberTest', 'data'));
+  assert.equal(look(env, config), path.join(config, 'FaberTest', 'data'));
   rmSync(path.join(config, 'Faber-storage.json'));
   // Behind a link, in its own place or further in.
   symlinkSync(real, path.join(at, 'link'), 'junction');
@@ -108,7 +110,7 @@ test('whatever would lead the test edition to the installed data stops its start
   rmSync(moved.real, { recursive: true });
   mkdirSync(path.join(moved.at, 'drive'));
   symlinkSync(path.join(moved.at, 'drive'), moved.real, 'junction');
-  assert.throws(() => dataOf(EDITION, { ...moved.env, FABER_DATA_DIR: path.join(moved.at, 'drive') }, moved.config), InstalledData);
+  assert.throws(() => look({ ...moved.env, FABER_DATA_DIR: path.join(moved.at, 'drive') }, moved.config), InstalledData);
   assert.deepEqual(contents(config), before);
 });
 
@@ -119,36 +121,49 @@ test('a folder with files the edition did not make is refused, and nothing in it
   for (const name of ['conversations/one.json', 'attachments/one/photo.png', 'side-chats/one.json', 'sent/one', 'chat/one/page.html', 'chat-groups.json', 'projects.json', 'settings.json', 'decisions-kept.json']) put(path.join(other, name), name);
   put(path.join(`${other}-bringing`, 'mine.txt'), 'mine');
   const before = contents(at);
-  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
+  assert.throws(() => look({ ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
   assert.throws(() => claim(EDITION, other), NotItsFolder);
   assert.throws(() => begin(EDITION, other, false), NotItsFolder);
   await assert.rejects(clean(EDITION, other), NotItsFolder);
   await assert.rejects(copyInto({ from: path.join(config, 'Faber'), data: other, installed: [], edition: EDITION }), NotItsFolder);
   assert.deepEqual(contents(at), before);
-  // Somebody else's mark, a link or a folder called so is none of its own.
+  // A mark copied from the edition's own folder, whole and not started, makes it nobody's.
+  const own = ownData(env, config);
+  put(path.join(other, MARK), readFileSync(path.join(own, MARK), 'utf8'));
+  assert.ok(isOwn(EDITION, own) && !isOwn(EDITION, other));
+  assert.throws(() => look({ ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
+  await assert.rejects(clean(EDITION, other), NotItsFolder);
+  assert.deepEqual(contents(other), { ...Object.fromEntries(Object.entries(before).filter(([file]) => file.startsWith(`${other}${path.sep}`))), [path.join(other, MARK)]: contents(own)[path.join(own, MARK)] });
+  rmSync(path.join(config, 'FaberTest'), { recursive: true });
+  // Another name in it is no better.
   put(path.join(other, MARK), JSON.stringify({ edition: 'Another' }));
-  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
+  assert.throws(() => look({ ...env, FABER_DATA_DIR: other }, config), NotItsFolder);
   // Beside an empty folder, the chats' files of somebody else.
   const beside = path.join(at, 'beside', 'data');
   put(path.join(`${beside}-chat-work`, 'page.html'), 'mine');
-  assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: beside }, config), NotItsFolder);
+  assert.throws(() => look({ ...env, FABER_DATA_DIR: beside }, config), NotItsFolder);
   // Its own place is no exception.
   put(path.join(config, 'FaberTest', 'data', 'conversations', 'one.json'), 'mine');
-  assert.throws(() => dataOf(EDITION, env, config), NotItsFolder);
+  assert.throws(() => look(env, config), NotItsFolder);
   await removeHome(EDITION, config, env);
   assert.equal(readFileSync(path.join(config, 'FaberTest', 'data', 'conversations', 'one.json'), 'utf8'), 'mine', 'nor does the uninstaller take it');
 
+  // A folder that has the mark's name is no mark, and no reason for an error nobody understands.
+  const named = path.join(at, 'named');
+  mkdirSync(path.join(named, MARK), { recursive: true });
+  assert.throws(() => look({ ...env, FABER_DATA_DIR: named }, config), NotItsFolder);
+
   // Windows' own programs read these names without what is at their end.
-  for (const name of ['Faber.', 'Faber ', 'x. \\data', 'x /data', 'Faber...']) assert.throws(() => dataOf(EDITION, { ...env, FABER_DATA_DIR: `${config}\\${name}` }, config), NotItsFolder, name);
+  for (const name of ['Faber.', 'Faber ', 'x. \\data', 'x /data', 'Faber...']) assert.throws(() => look({ ...env, FABER_DATA_DIR: `${config}\\${name}` }, config), NotItsFolder, name);
 
   const fresh = path.join(at, 'fresh', 'data');
   for (const name of [fresh, path.join(at, 'made')]) {
     if (name !== fresh) mkdirSync(name);
-    assert.equal(dataOf(EDITION, { ...env, FABER_DATA_DIR: name }, config), name);
+    assert.equal(look({ ...env, FABER_DATA_DIR: name }, config), name);
     assert.ok(name !== fresh || !existsSync(name), 'looking makes nothing');
     claim(EDITION, name);
     put(path.join(name, 'conversations', 'one.json'), '{}');
-    assert.equal(dataOf(EDITION, { ...env, FABER_DATA_DIR: name }, config), name, 'the next start finds its own');
+    assert.equal(look({ ...env, FABER_DATA_DIR: name }, config), name, 'the next start finds its own');
     claim(EDITION, name);
     assert.deepEqual([markOf(name)?.started, isOwn({ ...EDITION, name: 'Another' }, name)], [undefined, false]);
     begin(EDITION, name, true);
@@ -161,7 +176,12 @@ test('a folder with files the edition did not make is refused, and nothing in it
   assert.ok(isOwn(EDITION, cut));
 });
 
-test('its command line looks at every folder it is told, however it is written', () => {
+test('the packed edition hears no FABER_DATA_DIR, which a 2.0 may hear, and its command line no other folder', () => {
+  const { at, config, real, env } = world();
+  const own = path.join(config, 'FaberTest', 'data');
+  for (const folder of [real, path.join(at, 'empty'), 'relative']) assert.equal(dataOf(EDITION, { ...env, FABER_DATA_DIR: folder }, config), own);
+  onlyOwn(own, ['status', '--data', own.toUpperCase(), `--data=${own}`]);
+  for (const folder of [real, path.join(at, 'empty'), path.dirname(own)]) assert.throws(() => onlyOwn(own, ['--data', folder]), NotItsFolder);
   assert.deepEqual(namedData(['status', '--data', 'C:\\one', '--json', '--data=C:\\two', '--data']), ['C:\\one', 'C:\\two']);
 });
 
@@ -246,7 +266,7 @@ test('the copy has every conversation, nothing of it goes on by itself, and the 
   assert.ok(!existsSync(path.join(data, 'chat', 'plain', 'link')));
   assert.deepEqual(JSON.parse(readFileSync(path.join(data, 'settings.json'), 'utf8')), { language: 'pt-BR', later: { a: 1 } });
   assert.equal(JSON.parse(readFileSync(path.join(data, 'projects.json'), 'utf8'))[0].paused, true);
-  assert.ok(!Object.keys(contents(data)).some((file) => readFileSafe(file).includes(`${JSON.stringify(real).slice(1, -1)}`)), 'nothing in the copy names the installed folder');
+  assert.ok(!Object.keys(contents(data)).some((file) => path.basename(file) !== MARK && readFileSafe(file).includes(`${JSON.stringify(real).slice(1, -1)}`)), 'nothing in the copy names the installed folder');
 });
 const readFileSafe = (file: string): string => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
 
@@ -299,4 +319,44 @@ test('removing the edition takes its folder and nothing a link in it leads to', 
   assert.ok(!existsSync(home));
   assert.deepEqual(contents(real), before);
   assert.equal(readFileSync(path.join(at, 'project', 'file.txt'), 'utf8'), 'mine');
+});
+
+test('the uninstaller never goes through a link to somebody else\'s files, whatever mark is there', { skip: process.platform !== 'win32' }, async () => {
+  for (const installedToo of [true, false]) {
+    const { at, config, real, env } = world();
+    const data = ownData(env, config);
+    const mark = readFileSync(path.join(data, MARK), 'utf8');
+    const target = installedToo ? real : path.join(at, 'somebody');
+    put(path.join(target, 'conversations', 'one.json'), 'mine');
+    put(path.join(target, MARK), mark);
+    rmSync(data, { recursive: true });
+    symlinkSync(target, data, 'junction');
+    const before = contents(target);
+    if (installedToo) await assert.rejects(removeHome(EDITION, config, env), InstalledData);
+    else await removeHome(EDITION, config, env);
+    assert.deepEqual(contents(target), before);
+  }
+});
+
+test('a broken mark keeps everything as it is, and the folder renamed as the message says gives a new start', () => {
+  const { config, env } = world();
+  const data = ownData(env, config);
+  begin(EDITION, data, true);
+  put(path.join(data, 'conversations', 'one.json'), 'mine');
+  for (const broken of ['', '\0'.repeat(80), '{"edition":"FaberTest"}']) {
+    writeFileSync(path.join(data, MARK), broken);
+    const before = contents(config);
+    assert.throws(() => look(env, config), NotItsFolder);
+    assert.throws(() => claim(EDITION, data), NotItsFolder);
+    assert.deepEqual(contents(config), before);
+  }
+  const home = homeOf(EDITION, config);
+  renameSync(home, `${home}-old`);
+  assert.equal(ownData(env, config), data);
+  assert.equal(readFileSync(path.join(`${home}-old`, 'data', 'conversations', 'one.json'), 'utf8'), 'mine');
+  // A link with the name of the half-written mark is taken away, not written through.
+  const file = put(path.join(config, 'mine.txt'), 'mine');
+  linkSync(file, path.join(data, `${MARK}.new`));
+  begin(EDITION, data, false);
+  assert.equal(readFileSync(file, 'utf8'), 'mine');
 });

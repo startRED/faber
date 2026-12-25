@@ -53,8 +53,9 @@ no variable or switch takes away.
   anything when their data folder is, holds, lies in or links to `%APPDATA%\Faber`, `Faber-chat-work`, the storage folders
   chosen on other drives or the installed window's profile. Those are also closed to its AIs.
 - **It uses only a folder it made.** The first start marks its data folder (`test-edition.json`) before anything else is
-  written there. A folder with files and no mark is refused as it is, also one that `FABER_DATA_DIR` names, and the copy, the
-  engine and the uninstaller each look for the mark before they change or remove anything.
+  written there, with the folder's real path, so a copied mark says nothing. A folder with files and no mark of its own is
+  refused as it is, and the message says to rename it. The copy, the engine and the uninstaller each look for the mark before
+  they change or remove anything. `FABER_DATA_DIR` counts for nothing in it: a 2.0 may hear the same variable.
 - **A copy, by the person's click.** The first start offers a copy of the installed Faber's conversations, only while that
   one is closed: Faber saves by renaming a new file over the old one, and Windows refuses that while somebody reads the old
   one, so copying beside an open Faber could cost it a save. During the copy the edition holds the place Faber 2.0 looks for

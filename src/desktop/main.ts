@@ -10,7 +10,7 @@ import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
 import { adoptAutostart, windowsAutostart } from './autostart.ts';
-import { claim, dataOf, installedPlaces } from '../edition.ts';
+import { claim, dataOf, homeOf, installedPlaces } from '../edition.ts';
 import { recordCrashes } from './crashes.ts';
 import { editionWords, firstStart, refuseFolder } from './edition/first.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
@@ -68,7 +68,7 @@ if (edition) {
     claim(edition, process.env.FABER_DATA_DIR);
   } catch (error) {
     console.error('Faber did not start:', error instanceof Error ? error.message : error);
-    if (!testmode.hidden) refuseFolder(NAME, error, app.getPreferredSystemLanguages()[0] ?? '');
+    if (!testmode.hidden) refuseFolder(NAME, homeOf(edition, app.getPath('appData')), error, app.getPreferredSystemLanguages()[0] ?? '');
     process.exit(1);
   }
 }
