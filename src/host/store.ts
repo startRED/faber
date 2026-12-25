@@ -1,18 +1,12 @@
-// The store with the rules of the ledger it reads, and its long reads on the worker thread.
+// The store with the one thing it calls that another file owns, and its long reads on the worker thread.
+import { sanitizeLedger } from '../store/ledger.ts';
 import { STORE_JOBS, type StoreJobs } from '../store/jobs.ts';
-import { ledgerRules } from '../store/ledger.ts';
 import { openStore, type Store, type StoreParts } from '../store/store.ts';
 import type { Workers } from '../lib/workers.ts';
 
 export type HostStore = Store;
 
-const parts: StoreParts = {
-  // The check comes first: a day that is no whole number means the file is damaged, and it must not be cleaned away.
-  sanitizeLedger(ledger) {
-    ledgerRules.checkBudgets(ledger);
-    return ledgerRules.sanitizeLedger(ledger);
-  },
-};
+const parts: StoreParts = { sanitizeLedger };
 
 /** Every read of a whole conversation for search leaves the loop free. */
 const onWorker = (pool: Workers): StoreJobs =>

@@ -157,6 +157,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
         },
         compact: async () => {},
         compactAtBoundary: () => false,
+        forget: () => {},
         ask: async () => null,
         background: () => null,
         openApart: async () => Promise.reject(new Error('none')),

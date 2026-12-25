@@ -10,7 +10,7 @@ import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { ledgerFile } from '../../../src/store/budget.ts';
 import { load, recoverUnbounded, startUnbounded } from '../../../src/store/project_budget.ts';
 import {
-  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, ledgerRules, newAccount, newBooks, newLedger, of, outside, partTotals, planDetected,
+  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, sanitizeLedger, newAccount, newBooks, newLedger, of, outside, partTotals, planDetected,
   planFailed, planMissing, planOk, primary, record, relearning, sanitize, sanitizeVendor, settleLatePart, shape, snap, span, spendDays, spendPart, spendSaved, uncounted, worked,
 } from '../../../src/store/ledger.ts';
 import { decode, encode } from '../../../src/shared/codec/json.ts';
@@ -335,7 +335,7 @@ test('expired readings leave the live window and are removed by the next one', (
 
 // ---- The file, through the rules this module gives it ----
 
-const opened = (dir: string, disk = realDisk) => ledgerFile(dir, disk, keyedMutex(), ledgerRules);
+const opened = (dir: string, disk = realDisk) => ledgerFile(dir, disk, keyedMutex(), sanitizeLedger);
 
 test('a damaged ledger blocks what spends and stays set aside after Chat rewrites it', async () => {
   for (const damaged of ['{"claude": {"readings": ', '{"claude":{"own_spend":{"5":-1.0}}}', '{"claude":{"own_spend":{"soon":1.0}}}', '{"missionBudget":{}}', '{"codex":{"unmetered":{"1":4294967296}}}']) {

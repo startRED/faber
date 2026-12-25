@@ -69,7 +69,7 @@ const COULD_NOT_START: CommandOutput = { success: false, text: 'error.projectSan
 const runCommand = async (svc: Service, t: Thread | undefined, name: string, id: unknown, params: unknown): Promise<void> => {
   const isolated = t?.params.permissions === 'isolated' && t.params.instructions === undefined && name === 'run_command';
   const runner = t?.identity?.runner ?? svc.options.runner;
-  const plan = isolated ? runner.plan(t.params.cwd, at(params, 'arguments')) : undefined;
+  const plan = isolated ? await runner.plan(t.params.cwd, at(params, 'arguments')) : undefined;
   if (!t || !plan) {
     await answer(svc, id, dynamicResult(false, 'The working-folder policy declined this command.'));
     return;
@@ -134,11 +134,17 @@ const forbidden = (svc: Service, t: Thread, method: string, params: unknown): bo
   const action = approvalAction(params);
   const named = str(at(params, 'cwd'));
   const cwd = named ?? t.params.cwd;
-  return (
-    access.touchesCredentials(action, named, (name) => process.env[name]) ||
-    access.namesProtected(method, action, cwd, t.params.tuning.protected ?? []) ||
-    access.deniesDataWrite(t.params.permissions, method, action, cwd)
-  );
+  try {
+    return (
+      access.touchesCredentials(action, named, (name) => process.env[name]) ||
+      access.namesProtected(method, action, cwd, t.params.tuning.protected ?? []) ||
+      access.deniesDataWrite(t.params.permissions, method, action, cwd)
+    );
+  } catch (error) {
+    // A guard that cannot judge refuses, and the shared server goes on for everybody else.
+    console.error('faber: a permission check failed:', error);
+    return true;
+  }
 };
 
 const approval = async (svc: Service, t: Thread | undefined, method: string, id: unknown, params: unknown): Promise<void> => {

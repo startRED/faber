@@ -1,0 +1,58 @@
+// Faber's own program as the tool server agy starts: it joins its standard streams to the relay of the running Faber.
+import { connect, type Socket } from 'node:net';
+import type { Readable, Writable } from 'node:stream';
+import { LOCALHOST, SECRET_VARIABLE } from './bridge.ts';
+
+export const FLAG = '--faber-conversation-mcp';
+
+export const validSecret = (secret: string): boolean => /^[0-9a-f]{64}$/.test(secret);
+
+export interface StdioWorld {
+  readonly env: (name: string) => string | undefined;
+  readonly stdin: Readable;
+  readonly stdout: Writable;
+}
+
+const connected = (port: number): Promise<Socket> =>
+  new Promise((resolve, reject) => {
+    const socket = connect({ port, host: LOCALHOST });
+    socket.once('error', reject);
+    socket.once('connect', () => {
+      socket.removeListener('error', reject);
+      resolve(socket);
+    });
+  });
+/** Whether everything of one stream reached the other. */
+const copied = (from: Readable, to: Writable): Promise<boolean> =>
+  new Promise((resolve) => {
+    from.on('end', () => resolve(true));
+    for (const stream of [from, to]) stream.on('error', () => resolve(false));
+    from.on('close', () => resolve(false));
+    from.pipe(to, { end: false });
+  });
+
+const relay = async (port: number, { env, stdin, stdout }: StdioWorld): Promise<number> => {
+  const secret = env(SECRET_VARIABLE) ?? '';
+  if (!validSecret(secret)) return 1;
+  let socket: Socket;
+  try {
+    socket = await connected(port);
+  } catch {
+    return 1;
+  }
+  socket.write(secret);
+  // Either side ending ends the server.
+  const whole = await Promise.race([copied(stdin, socket), copied(socket, stdout)]);
+  socket.destroy();
+  return whole ? 0 : 1;
+};
+
+/**
+ * The exit code to end with, when the program was started as a tool server; undefined for every other start. Asked before
+ * the app is set up or a window is made. `args` are the program's own.
+ */
+export const stdioMode = (args: readonly string[], world: StdioWorld): Promise<number> | undefined => {
+  if (args[0] !== FLAG) return undefined;
+  const port = /^\d{1,5}$/.test(args[1] ?? '') ? Number(args[1]) : 0;
+  return args.length === 2 && port > 0 && port < 65_536 ? relay(port, world) : Promise.resolve(1);
+};

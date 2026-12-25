@@ -1,6 +1,7 @@
 // A CLI played by a recording, or by the test itself, with the clock held still. The same rule as testkit/src/replay.rs: what
 // the driver writes is compared with the next recorded input, and the recorded outputs after it are sent back.
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { EngineEvent } from '../../../src/drivers/contract.ts';
 import { type DriverProcess, type ProcessIdentity, WriteError } from '../../../src/drivers/process.ts';
 import type { Timers } from '../../../src/drivers/runner.ts';
@@ -12,6 +13,8 @@ export interface Entry {
   readonly dir: 'in' | 'out';
   readonly msg: Loose;
 }
+/** Where tests keep their files: beside the code, so they fill no other disk. */
+export const TEMPORARY = fileURLToPath(new URL('../../../node_modules/.tmp/drivers/', import.meta.url));
 export const fixtureText = (path: string): string => readFileSync(new URL(`../../fixtures/${path}`, import.meta.url), 'utf8');
 export const fixture = (vendor: string, name: string): Entry[] =>
   fixtureText(`${vendor}/${name}.jsonl`)

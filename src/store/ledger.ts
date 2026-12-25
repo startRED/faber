@@ -11,9 +11,8 @@ import { byteOrder } from '../shared/codec/codec.ts';
 import { ledger as ledgerCodec, vendorLedger } from '../shared/codec/store.ts';
 import type { UsagePart, UsagePartTotals, Vendor } from '../shared/model.ts';
 import type { Ledger, LedgerDailySample, LedgerWork, VendorLedger } from '../shared/store.ts';
-import type { LedgerRules } from './budget.ts';
 import { fault } from './fault.ts';
-import { type Spend, load } from './project_budget.ts';
+import type { Spend } from './project_budget.ts';
 
 export type { Ledger, VendorLedger } from '../shared/store.ts';
 
@@ -111,16 +110,11 @@ const wholeDays = (v: VendorLedger): boolean => {
   const tables: Table<unknown>[] = [v.own_spend, v.unmetered, v.part_spend, ...samples.flatMap((s) => [s.own_spend, s.unmetered])];
   return tables.every((table) => Object.keys(table).every((day) => WHOLE.test(day)));
 };
-/** What `budget.json` (budget.ts) asks of a ledger it read. */
-export const ledgerRules: LedgerRules = {
-  checkBudgets(ledger) {
-    load(ledger);
-    if (![ledger.claude, ledger.codex, ledger.gemini].every(wholeDays)) throw fault('corrupt');
-  },
-  sanitizeLedger(ledger) {
-    sanitize(ledger);
-    return ledger;
-  },
+/** What `budget.json` (budget.ts) asks of a ledger it read, once its budgets are known to be right. */
+export const sanitizeLedger = (ledger: Ledger): Ledger => {
+  if (![ledger.claude, ledger.codex, ledger.gemini].every(wholeDays)) throw fault('corrupt');
+  sanitize(ledger);
+  return ledger;
 };
 
 export function sanitizeVendor(v: VendorLedger): void {
