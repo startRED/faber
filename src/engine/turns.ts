@@ -57,7 +57,7 @@ import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
-import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, reportsJoined, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, refusedAlone, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
@@ -1472,7 +1472,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const c = s.conversations.get(id);
     if (!c) return;
     // A turn that failed holds what the person queued behind it; "Keep going" tries again by itself.
-    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && c.queued?.some((q) => !q.wake && !q.held)) {
+    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && !refusedAlone(c) && c.queued?.some((q) => !q.wake && !q.held)) {
       s.conversations.edit(id, 'turns', (r) => void holdQueue(r.queued));
       showQueue(id);
     }
