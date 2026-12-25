@@ -34,7 +34,8 @@ const parts = keyedMutex();
 const underWay = new Set<() => void>();
 const closes = (): Error => Object.assign(new Error('Faber closes'), { code: 'TimedOut' });
 /** A part goes on past its time on a slow disk, and a quiet one may stand still while others keep every processor busy: `left`
- * milliseconds after Faber closes nobody waits for it any more. Its end comes with the process at the latest. */
+ * milliseconds after Faber closes nobody waits for it any more. Its end comes with the process at the latest, which takes
+ * Windows seconds when it has to end a quiet one: so that one too gets the time to end by itself. */
 const unlessClosing = (part: Promise<void>, left: () => number): Promise<void> =>
   new Promise((done, fail) => {
     let timer: NodeJS.Timeout | undefined;
@@ -102,7 +103,7 @@ export const removing = async (open: () => Promise<Removal>, limit: number, quie
     const from = performance.now();
     const most = Math.max(1, Math.ceil(Math.min(part, end() - from)));
     try {
-      await unlessClosing(tree.attempt(most, { quiet }), () => (quiet ? 0 : end() - performance.now()));
+      await unlessClosing(tree.attempt(most, { quiet }), () => end() - performance.now());
     } finally {
       // Reading the names of a very large folder can take the whole part: the next one has time for more than that.
       part = Math.min(LIMIT, PART + 2 * Math.max(0, performance.now() - from - most));
