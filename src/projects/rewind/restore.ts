@@ -14,7 +14,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import { FILE_LIMIT, RETENTION, isKey } from './budget.ts';
-import { CapturePolicy, PathCheck, allowed } from './policy.ts';
+import { CapturePolicy, PathCheck, allowed, fileAbove } from './policy.ts';
 import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
 
@@ -130,15 +130,8 @@ function joinRenamed(root: string, before: Snapshot, changes: Map<string, Change
   return changes;
 }
 
-/** The file that is where a folder of the path would be. */
-const fileAbove = (root: string, path: string): string | undefined => {
-  for (let end = path.indexOf('/'); end > 0; end = path.indexOf('/', end + 1)) {
-    const above = path.slice(0, end);
-    const found = onDisk(join(root, above));
-    if (!found?.isDirectory()) return found?.isFile() ? above : undefined;
-  }
-  return undefined;
-};
+/** Nothing is under the name, also because a file is where one of its folders was: the disk has another word for that. */
+const nothingAt = (root: ProtectedRoot, path: string, error: unknown): boolean => notFound(error) || fileAbove(root.path, path) !== undefined;
 const under = (path: string, names: Iterable<string>): boolean => [...names].some((name) => name.startsWith(`${path}/`));
 /** Nothing is in the folder but what goes (`gone`) and other such folders. False for what is no plain folder. */
 const onlyHolds = (root: string, path: string, gone: ReadonlySet<string>): boolean => {
@@ -192,11 +185,16 @@ export class Restorer extends Store {
     try {
       file = await root.openFile(path);
     } catch (error) {
-      // Below a file there is nothing.
-      if (notFound(error) || fileAbove(root.path, path) !== undefined) return null;
+      if (nothingAt(root, path, error)) return null;
       throw error;
     }
     return using(Promise.resolve(file), () => this.#readCurrent(root, path, file));
+  }
+  /** The same before a step is written down: one below a file could never be taken. */
+  async #toReplace(root: ProtectedRoot, path: string): Promise<Current | null> {
+    const now = await this.current(root, path);
+    if (now === null && fileAbove(root.path, path) !== undefined) throw new Fail('error.rewind.path');
+    return now;
   }
   async #readCurrent(root: ProtectedRoot, path: string, file: HeldFile): Promise<Current> {
     if (!(await new CapturePolicy(root.path).allowsFile(path, file))) throw new Fail('error.rewind.path');
@@ -486,7 +484,7 @@ export class Restorer extends Store {
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
       if (target) await this.#makeRoom(root, journal, path);
-      const now = await this.current(root, path);
+      const now = await this.#toReplace(root, path);
       if ((change.unknown || this.#differs(now, change.post)) && !chosen.includes(path)) return void result.kept.push(path);
       const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
       journal.operations.push({
@@ -582,7 +580,7 @@ export class Restorer extends Store {
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
       if (before) await this.#makeRoom(root, journal, path);
-      const now = await this.current(root, path);
+      const now = await this.#toReplace(root, path);
       if (this.#changedSince(operation, now) && !chosen.includes(path)) return void result.kept.push(path);
       // Also a version nobody expected is saved before it is replaced or removed.
       if (now) journal.retained.push([path, await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity)]);
@@ -701,7 +699,7 @@ export class Restorer extends Store {
     const desired = journal.redo ? operation.before : operation.after;
     const moved = operation.displaced !== null;
     await root.validateSwap(path, name).catch((error: unknown) => {
-      if (!notFound(error)) throw error;
+      if (!nothingAt(root, path, error)) throw error;
     });
     for (const retained of await root.recoverCleanup(path, name)) await this.#recoverCleanup(root, retained, path, journal);
     if (operation.displaced) {
@@ -725,7 +723,7 @@ export class Restorer extends Store {
     try {
       file = await root.openRemovable(temporary.path);
     } catch (error) {
-      if (!notFound(error)) throw error;
+      if (!nothingAt(root, temporary.path, error)) throw error;
       operation.temporary = null;
       return root.finishSwap(path, name);
     }
@@ -753,7 +751,7 @@ export class Restorer extends Store {
       try {
         file = await root.openRemovable(aside);
       } catch (error) {
-        if (notFound(error)) return;
+        if (nothingAt(root, aside, error)) return;
       }
       const image = file && (await this.#saveHeld(root, aside, file, journal.folder).catch(() => undefined));
       if (!file || !image) {
@@ -818,28 +816,34 @@ export class Restorer extends Store {
   cleanupRoots(): string[] {
     return [...new Set([...this.points.values(), ...this.journals.values()].map(({ root }) => root))].sort();
   }
-  /** Every restore of it that is not finished moved files in a folder that is no longer there: it can never be finished. */
+  /** Every unfinished restore of it that moved files did so in a folder that is no longer there: it can never be finished. */
   async lostFolder(conversation: string): Promise<boolean> {
-    const pending = this.pending(conversation);
-    for (const journal of pending) {
-      if (journal.operations.length === 0) return false;
+    const moved = this.pending(conversation).filter((journal) => journal.operations.length > 0);
+    for (const journal of moved) {
       if (!(await this.#inFolder(journal, async () => false).catch((error: unknown) => isKey(error, 'folderChanged')))) return false;
     }
-    return pending.length > 0;
+    return moved.length > 0;
   }
   /** The conversation is gone, so nothing waits for these restores any more. What they saved stays as long as that of any other,
    * and `cleanupProject` puts the files right if the folder comes back: only they are not done. */
   async setApart(conversation: string): Promise<void> {
     for (const journal of this.pending(conversation)) await this.#commit({ ...copyOf(journal), conversation_done: true });
   }
-  async #finishApart(path: string, identity: Bytes): Promise<void> {
+  protected async finishApart(path: string, identity: Bytes): Promise<void> {
+    let failed: unknown;
     for (const one of [...this.journals.values()]) {
       if (!one.conversation_done || one.files_done || one.root !== path || one.root_identity !== identity) continue;
       const journal = copyOf(one);
-      await this.#recoverTemporaries(journal);
-      journal.files_done = true;
-      await this.#commit(journal);
+      try {
+        await this.#recoverTemporaries(journal);
+        journal.files_done = true;
+        await this.#commit(journal);
+      } catch (error) {
+        // The next one may still go.
+        failed ??= error;
+      }
     }
+    if (failed) throw failed;
   }
   /** Only once nobody writes in the folder. */
   async cleanupProject(path: string): Promise<void> {
@@ -847,7 +851,7 @@ export class Restorer extends Store {
     if (!root) return;
     try {
       const identity = bytesOf(root.identity);
-      await this.#finishApart(path, identity);
+      await this.finishApart(path, identity);
       if ([...this.points.values(), ...this.journals.values()].some((one) => one.root === path && one.root_identity === identity)) await root.recoverCleanupTree();
     } finally {
       root.close();
