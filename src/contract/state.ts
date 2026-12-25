@@ -51,6 +51,7 @@ export interface FieldsOf {
   projects: 'copy' | 'workingFolder';
   goals: 'goalFix';
   browser: 'browser';
+  library: 'pieceValues';
   changes: 'rewindNotice' | 'rewindSummary' | 'rewindNative';
 }
 export type Owner = keyof FieldsOf;
