@@ -419,6 +419,7 @@ void app.whenReady().then(async () => {
       version: app.getVersion(),
       commit: COMMIT,
       installedDataDir: testmode.sandboxed ? null : path.join(app.getPath('appData'), 'Faber'),
+      languages: app.getPreferredSystemLanguages(),
       windowsPid: process.pid,
     },
     handlers: shellHandlers,
