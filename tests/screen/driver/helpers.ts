@@ -16,8 +16,8 @@ export const claudeChat = (): Launch => ({ claude: 'fake', codex: 'off', recordi
 export const noCli = (): Launch => ({});
 
 /** This language, and the first run already done, with the default look and the tutorial. */
-export function startSettings(ctx: Ctx, language: string): void {
-  ctx.writeSettings({ language, setup: 'done', appearance: { base: 'sala' }, tutorialDone: true });
+export function startSettings(ctx: Ctx, language: string, more: object = {}): void {
+  ctx.writeSettings({ language, setup: 'done', appearance: { base: 'sala' }, tutorialDone: true, ...more });
 }
 
 export function ensure(condition: unknown, message: string): asserts condition {

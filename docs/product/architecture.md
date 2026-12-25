@@ -46,9 +46,9 @@ Native addon (native/ over winproc/): process jobs, user-only pipes, protected f
   keeps in memory only the conversations something still needs (`src/engine/conversations.ts`).
 - **Nothing heavy on the engine's loop.** One JavaScript thread answers every click, CLI event and timer. Work that reads
   or hashes a lot goes to worker threads (`src/lib/workers.ts`, `src/worker/`) or runs in slices, and there is no lock
-  around the engine: after an `await`, a module asks again whether what it knew still stands. Work nobody waits for, like
-  the search index, has short-lived threads of its own at Windows' background priority, for the processor and the disk
-  (`src/lib/background.ts`). Windows gives that priority to a thread, so those make their file calls on themselves.
+  around the engine: after an `await`, a module asks again whether what it knew still stands. Only
+  removals nobody waits for (old copies, old tool folders) run at Windows' background priority, for the processor and the
+  disk (`src/store/removal.ts`): work a person waits for may stand still there while a build keeps every processor busy.
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
   conversations. So Faber never starts it when the window opens (a Chat

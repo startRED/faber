@@ -40,6 +40,20 @@ test('the first message of a new chat goes to the process that started while it 
   assert.notEqual(blanks(w).at(-1), draft, 'the next new chat is another one');
 }, CLAUDE));
 
+test('a first message that could not be saved leaves nothing behind, and the next try goes to the same process', both(async (w) => {
+  await type(w);
+  const [draft] = blanks(w);
+  w.d.failing.saves = true;
+  for (const text of ['Hello there', 'Hello again']) await assert.rejects(sends(w, text), { key: 'error.chat.saveFailed' });
+  assert.deepEqual([blanks(w), w.agents.length, w.d.s.conversations.listed().length], [[draft], 1, 0], 'one blank conversation and one process, however many tries');
+  await assert.rejects(w.d.call('send', { req: { area: 'chat', text: 'Look', images: [], files: [], choice: { vendor: 'claude' } }, access: 'plan' } as never), { key: 'error.chat.saveFailed' });
+  assert.equal(w.d.s.conversations.get(draft!)?.access, undefined, 'the level went with the message');
+  w.d.failing.saves = false;
+  assert.equal(await sends(w, 'Hello there'), draft);
+  await until('the agent is asked', () => w.asked().flat().length > 0);
+  assert.deepEqual([w.agents.length, w.d.s.conversations.get(draft!)?.messages[0]?.text], [1, 'Hello there']);
+}, CLAUDE));
+
 test('what the person never sends leaves no process, also when they typed twice, and the next one starts anew', both(async (w) => {
   await type(w);
   w.d.clock.tick(IDLE - 1);

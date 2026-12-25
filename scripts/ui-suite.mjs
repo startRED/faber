@@ -3,6 +3,7 @@
 //   node scripts/ui-suite.mjs [part of a check's name] [options]
 //
 //   --filter <text>   only checks with this in their name (the same as the bare words)
+//   --files <a,b>     only the checks of these tests/ui/<name>.check.ts files
 //   --shards <n>      split the checks into n parts, each in its own window (default 2)
 //   --shard <i/n>     run only part i of n (a CI job of its own)
 //   --jobs <n>        windows open at once (default 2)
@@ -30,7 +31,7 @@ export function options(argv) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: {
-      filter: { type: 'string' }, shards: { type: 'string', default: '2' }, shard: { type: 'string' }, jobs: { type: 'string', default: '2' },
+      filter: { type: 'string' }, files: { type: 'string' }, shards: { type: 'string', default: '2' }, shard: { type: 'string' }, jobs: { type: 'string', default: '2' },
       app: { type: 'string', default: 'src/desktop/main.ts' }, 'no-build': { type: 'boolean', default: false }, out: { type: 'string', default: '.faber/verify/ui-suite' },
     },
   });
@@ -48,11 +49,14 @@ export function options(argv) {
     parts = [part];
   }
   const filter = values.filter ?? (positionals.join(' ') || undefined);
-  return { filter, shards, parts, jobs: count(values.jobs), app: values.app, build: !values['no-build'], out: resolve(root, values.out) };
+  return { filter, files: values.files, shards, parts, jobs: count(values.jobs), app: values.app, build: !values['no-build'], out: resolve(root, values.out) };
 }
 
 /** What the page reads as its filter: the words, and the part of the checks this window runs. */
-export const pageFilter = (filter, part, shards) => (shards === 1 ? filter : `${filter ?? ''}@shard ${part}/${shards}`);
+export const pageFilter = (filter, part, shards, files) => {
+  const asked = files === undefined ? filter : `${filter ?? ''}@files ${files}`;
+  return shards === 1 ? asked : `${asked ?? ''}@shard ${part}/${shards}`;
+};
 
 export function parseReport(text) {
   const list = JSON.parse(text);
@@ -115,11 +119,11 @@ function end(child) {
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim() : '');
 
 /** One window: its results, or one failed result that says why none came. */
-async function runPart(program, part, { filter, shards, app, out }) {
+async function runPart(program, part, { filter, files, shards, app, out }) {
   // A world of its own for each window: the app never sees the person's files, keys or CLIs.
   const sandbox = new Sandbox();
   const report = join(sandbox.data, '..', 'checks.json');
-  const wanted = pageFilter(filter, part, shards);
+  const wanted = pageFilter(filter, part, shards, files);
   const env = { ...sandbox.env({}), FABER_CHECKS_OUT: report, FABER_TEST_DIST: join(root, 'dist-test'), ...(wanted === undefined ? {} : { FABER_CHECKS_FILTER: wanted }) };
   const child = spawn(program, [resolve(root, app)], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';

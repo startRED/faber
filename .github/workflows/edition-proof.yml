@@ -1,0 +1,46 @@
+name: test edition proof
+
+# Installs the test edition beside the public Faber 2.0.0 on a Windows that is thrown away (scripts/prove-edition.mjs). It
+# publishes nothing and reads no secret; what it built is kept for a day.
+on:
+  push:
+    branches: ['check/edition-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edition-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prove:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: node --test tests/node/edition.test.ts
+      - run: node scripts/dev-edition.mjs package
+      # The one a person had before: an older version by number, of the same files.
+      - run: node scripts/dist.mjs --product FaberTest --edition --set-version 0.3.1 --define FAST --out dist-older
+      - name: The public 2.0.0
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/faber-proof"
+          curl -fsSL -o "$RUNNER_TEMP/faber-proof/Faber_2.0.0_x64-setup.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
+      - run: node scripts/prove-edition.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: edition-proof
+          retention-days: 1
+          path: |
+            ${{ runner.temp }}/faber-proof/edition.json
+            ${{ runner.temp }}/faber-proof/*.png

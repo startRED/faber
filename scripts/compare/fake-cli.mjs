@@ -149,8 +149,10 @@ export class Threads {
 
 /** The small jobs Faber gives the cheapest model, told by the first words of their instructions, and what the fake answers. */
 const READ = { kind: 'code', difficulty: 'medium', check: 'machine', scope: 'tight', best: false, confidence: 0.9 };
+/** The name every chat gets when its title is asked for. */
+export const TITLE = 'A short title';
 const JOBS = [
-  ['Name the conversation', 'A short title'],
+  ['Name the conversation', TITLE],
   ["You classify a user's request once", JSON.stringify({ ...READ, size: 'small', risk: 'low', new_subject: false, clarify: 'clear', question: '', title: 'A read title' })],
   ["You classify a user's request for a router", JSON.stringify(READ)],
   ['You read the first request', '{"verdict":"clear","question":""}'],

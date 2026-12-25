@@ -325,7 +325,14 @@ export class Restorer extends Store {
     const changes = [...this.#changesFrom(first)].map(([path, change]) => ({ path, ...change }));
     const going = new Set(changes.flatMap(({ target, post }) => (target === null && post ? post.oid : [])));
     if (going.size === 0) return changes;
-    const gone = new Set(changes.filter(({ target }) => target === null).map(({ path }) => path));
+    // Only what goes without a question makes room; one that is in nobody's way need not be read.
+    const back = changes.filter(({ target }) => target !== null).map(({ path }) => path);
+    const gone = new Set<string>();
+    for (const { path, target, post, unknown } of foldersLast(first.root, changes)) {
+      if (target !== null || unknown || !back.some((other) => under(other, [path]) || under(path, [other]))) continue;
+      const now = allowed(first.root, path) ? await this.#found(root, first.root, path, gone) : undefined;
+      if (now !== undefined && !this.#differs(now, post)) gone.add(path);
+    }
     const lost = new Set<string>();
     // Where the names that have a version to bring back lead to now: the turn may have edited the file besides moving it.
     const led = new Set<string>();
@@ -583,6 +590,12 @@ export class Restorer extends Store {
         if (!journal.redo) throw new Fail('error.rewind.conversationChanged');
         // The messages went back the first time, and the conversation may have gone on: only files are left to undo.
         journal.before = journal.after = conversation.saved;
+      } else if (sameMessages(journal.before.messages, journal.after.messages)) {
+        // Only files: the model chosen since and the messages that wait stay as they are now.
+        // The sessions are gone since the restore, and the record keeps those it had, as that of 2.0 does.
+        const { native: _native, ...now } = conversation.saved;
+        const since = ({ sessions, tentative, summary }: RewindSavedConversation): RewindSavedConversation => ({ ...now, sessions, tentative, summary });
+        [journal.before, journal.after] = [since(journal.before), since(journal.after)];
       }
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
@@ -679,6 +692,8 @@ export class Restorer extends Store {
     for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
       const journal = copyOf(pending);
       journal.expires = Math.max(journal.expires, at + RETENTION);
+      // A file the cut came before is no half of anything, also when somebody wrote in it since.
+      const begun = journal.operations.map(({ applied, displaced, installing }) => applied || displaced !== null || installing);
       await this.#recoverTemporaries(journal);
       // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
       // is kept, never replaced here.
@@ -700,7 +715,7 @@ export class Restorer extends Store {
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
       else {
         journal.after = changed ? taken(changed) : saved;
-        mixed ||= journal.operations.some((operation) => operation.applied);
+        mixed ||= journal.operations.some(({ applied }, index) => applied && begun[index]);
       }
       journal.files_done = true;
       await this.#commit(journal);
@@ -749,7 +764,7 @@ export class Restorer extends Store {
       for (const { path } of await root.recoverCleanupTree()) {
         const original = cleanupOriginal(journal, path);
         if (original !== undefined) await this.#recoverCleanup(root, path, original, journal);
-        else if (![...this.journals.values()].some((other) => other.root === journal.root && cleanupOriginal(other, path) !== undefined)) throw new Fail('error.rewind.recovery');
+        else if (!this.apartRoots().includes(journal.root) && ![...this.journals.values()].some((other) => other.root === journal.root && cleanupOriginal(other, path) !== undefined)) throw new Fail('error.rewind.recovery');
       }
       for (let index = 0; index < journal.operations.length; index++) await this.#recoverOperation(root, journal, index);
     });
@@ -958,7 +973,7 @@ export class Restorer extends Store {
   protected async inspectProjects(): Promise<void> {
     const roots = new Map<string, Set<Bytes>>();
     // Where a journal cannot be read, nobody knows whose the half removed file is: only that folder waits.
-    const broken = new Set(this.brokenRoots());
+    const broken = new Set([...this.brokenRoots(), ...this.apartRoots()]);
     for (const { root, root_identity } of [...this.points.values(), ...this.journals.values()]) if (!broken.has(root)) roots.set(root, (roots.get(root) ?? new Set()).add(root_identity));
     let incomplete = false;
     for (const [path, identities] of roots) {

@@ -177,4 +177,21 @@ export const scenarios: Scenario[] = [
       for (const found of [inChat, inProjects]) ensure(found.bad.length === 0 && found.still, `the sidebar: ${JSON.stringify(found)}`);
     },
   },
+  {
+    name: 'the window takes the size a check asks for, and refuses one no person could give it',
+    async run(ctx) {
+      startSettings(ctx, 'en');
+      const { page } = await ctx.launch(noCli());
+      const size = (width: number, height: number): Promise<string> => page.eval<string>(`window.__faberInvoke('test_host_size', { width: ${width}, height: ${height} }).then(() => 'taken', () => 'refused')`);
+      const inner = (): Promise<string> => page.eval<string>('`${innerWidth} ${innerHeight}`');
+      // Windows adds the hidden frame's own few pixels to what is asked, so two sizes are compared with each other.
+      equal(await size(1000, 700), 'taken', '1000 by 700');
+      await page.waitFor('the page to follow its window', 'Math.abs(innerWidth - 1000) <= 20 && Math.abs(innerHeight - 700) <= 20');
+      const [width, height] = (await inner()).split(' ').map(Number) as [number, number];
+      equal(await size(900, 640), 'taken', '900 by 640');
+      await page.waitFor('the page to follow its smaller window', `innerWidth === ${width - 100} && innerHeight === ${height - 60}`);
+      equal(await size(400, 700), 'refused', '400 by 700');
+      equal(await inner(), `${width - 100} ${height - 60}`, 'the size after a refusal');
+    },
+  },
 ];

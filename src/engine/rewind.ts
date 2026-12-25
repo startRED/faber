@@ -56,6 +56,8 @@ export interface Rewinding {
 export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
   /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
+  // contract-request: `warm` asks this in `Changes`, while the person types in a project.
+  ready(): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;
   // contract-request: `conversations.remove` asks this in the place of `blocked`. It waits for the baseline of its turn and for a
@@ -144,8 +146,35 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     };
     const now = await open({ data: s.dataDir, at: s.clock.now(), names, lost });
     brokenRoots = await now.call('broken');
+    await withoutDamaged(now);
     if (brokenRoots.length > 0) s.log(`a restore's record cannot be read, so its folder waits: ${brokenRoots.length}`);
     return now;
+  };
+  /** A damaged record of a restore holds its folder only until the conversations there have a note of it on the disk. */
+  const withoutDamaged = async (now: HistoryThread): Promise<void> => {
+    if (brokenRoots.length === 0) return;
+    try {
+      const told = await now.call('damagedFor');
+      for (const id of told) {
+        const c = await s.conversations.open(id).catch((error: unknown) => {
+          if (error instanceof Fail && error.key === 'error.conversationGone') return null;
+          throw error;
+        });
+        if (!c) continue;
+        const letGoOf = s.conversations.hold(id);
+        try {
+          s.conversations.edit(id, 'changes', (record) => void (record.rewindNotice = 'note.rewind.damaged'));
+          await s.conversations.saved(id);
+        } finally {
+          letGoOf();
+        }
+      }
+      if (told.length === 0) return;
+      brokenRoots = await now.call('putDamagedApart');
+      s.log('the damaged record of a restore was put apart, and its folder goes on');
+    } catch (error) {
+      s.log(`the damaged record of a restore still holds its folder: ${wordsOf(error)}`);
+    }
   };
   /** Null: it cannot be read. It is not tried again by itself. */
   const history = (): Promise<HistoryThread | null> => {
@@ -159,7 +188,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   };
   const reopened = async (): Promise<HistoryThread> => {
     const now = await history();
-    if (now && brokenRoots.length > 0) brokenRoots = await now.call('readAgain');
+    if (now && brokenRoots.length > 0) {
+      brokenRoots = await now.call('readAgain');
+      await withoutDamaged(now);
+    }
     if (now) return now;
     thread = undefined;
     const again = await history();
@@ -358,18 +390,29 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     steered: steers.steered,
     forgetSteer: steers.forgetSteer,
     capture,
+    ready() {
+      if (!closing && gitOf(s)) void history();
+    },
     seal(id) {
       writers.observe(id);
       seal(id);
     },
     blocked: (id) => stuck(id) || admitted(id),
     async mayRemove(id) {
-      while (capturing.has(id) || admitted(id)) await (capturing.get(id) ?? left.promise);
-      const now = historyThere(s.dataDir) ? await history() : null;
-      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
-      if (!now || !(await now.call('pending', id))) return;
-      if (!(await now.call('lostFolder', id))) throw new Fail('error.rewind.deleteRecovery');
-      apart.add(id);
+      const under = (): boolean => capturing.has(id) || admitted(id);
+      let lost = false;
+      let why: Fail | null = null;
+      // A restore can begin while the history answers, and what was asked before it says nothing any more.
+      do {
+        while (under()) await (capturing.get(id) ?? left.promise);
+        const now = historyThere(s.dataDir) ? await history() : null;
+        const unread = now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering;
+        const unfinished = !unread && now !== null && (await now.call('pending', id));
+        lost = unfinished && (await now.call('lostFolder', id));
+        why = unread || (unfinished && !lost) ? new Fail('error.rewind.deleteRecovery') : null;
+      } while (under());
+      if (why) throw why;
+      if (lost) apart.add(id);
     },
     writers(conversation, sid, active, unknown) {
       writers.reported(conversation, sid, active, unknown);

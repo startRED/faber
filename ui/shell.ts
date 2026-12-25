@@ -5,21 +5,31 @@ type Unlisten = () => void;
 
 /** What the preload exposes. */
 interface ElectronShell {
+  /** The name of the test edition; undefined in the real Faber. */
+  edition?: string;
   connect(): void;
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   listen(event: string, listener: (payload: unknown) => void): Unlisten;
   /** The page's own storage changed: it goes to the disk soon. */
   stored(): void;
+  spelling: {
+    onCorrections(listener: (words: string[]) => void): void;
+    correct(word: string): void;
+  };
   window: {
     minimize(): void;
     toggleMaximize(): void;
     close(): void;
     isMaximized(): Promise<boolean>;
     onResized(listener: () => void): Unlisten;
+    onPressed(listener: (x: number, y: number) => void): void;
   };
 }
 
 const electron = (globalThis as { faberShell?: ElectronShell }).faberShell;
+
+/** The name this Faber was packed under when it is the test edition (docs/dev/dev-edition.md). */
+export const testEdition = electron?.edition;
 
 /** The commands the window answers itself (`src/desktop/main.ts`); every other one is the engine's. */
 const WINDOW_COMMANDS = new Set([
@@ -143,6 +153,12 @@ export interface ShellWindow {
   isMaximized(): Promise<boolean>;
   onResized(listener: () => void): Promise<Unlisten>;
 }
+
+/** Electron only: Tauri's title bar is part of the page, which sees the press itself. */
+export const onPressed = (listener: (x: number, y: number) => void): void => electron?.window.onPressed(listener);
+
+/** Electron only: Windows' speller, told by the main process. */
+export const spelling = electron?.spelling;
 
 export function currentWindow(): ShellWindow {
   if (!electron) throw outside();

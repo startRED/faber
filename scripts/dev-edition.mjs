@@ -4,8 +4,12 @@
 //   node scripts/dev-edition.mjs start [--keep]   opens Faber Dev as a new person (--keep: reopens the last session)
 //   node scripts/dev-edition.mjs update [--force] builds the newest green `dev` and refreshes the hub page
 //   node scripts/dev-edition.mjs hub              refreshes and opens the hub page (changes by day and every screen)
+//   node scripts/dev-edition.mjs package          builds one installer of this checkout, as it is, under the name FaberTest
 //
-// Everything lives in one folder (FABER_DEV_HOME, default F:\Apps\FaberDev): its own clone of the repository (never the
+// `package` is for trying a whole new Faber as it would ship, before it lands: an app with a name, a folder and data of its own
+// that refuses to open the installed Faber's (src/edition.ts, docs/dev/dev-edition.md). It uses nothing of what follows.
+//
+// Everything else lives in one folder (FABER_DEV_HOME, default F:\Apps\FaberDev): its own clone of the repository (never the
 // working checkout other sessions change), its own data and the hub page. It builds only commits
 // that landed on `dev`, which CI lets in only when every system is green, and a failed build keeps the last
 // working version. It runs from that clone with its own Electron. Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
@@ -323,6 +327,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementB
   return page;
 }
 
+// ------------------------------------------------------------------------------------------------------------ package
+
+const EDITION = 'FaberTest';
+
+async function pack() {
+  const root = resolve(HERE, '..');
+  if (!existsSync(join(root, 'installer', 'node_modules'))) run(process.execPath, [npmCli(), 'ci', '--prefix', join(root, 'installer'), '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
+  run(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: root, stdio: 'inherit' });
+  const { dist } = await import('./dist.mjs');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const out = join(root, 'dist-installer');
+  const { installer, megabytes } = await dist({ version, product: EDITION, edition: true, out });
+  rmSync(join(out, 'work'), { recursive: true, force: true });
+  say(`${EDITION} ${version}, ${Math.round(megabytes)} MB, sha256 ${hashOf(installer)}\n${installer}`);
+}
+
 // ------------------------------------------------------------------------------------------------------------ install
 
 function shortcuts() {
@@ -357,6 +377,7 @@ try {
   else if (command === 'start') start({ keep: flags.includes('--keep') });
   else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
   else if (command === 'hub') hub();
+  else if (command === 'package') await pack();
   else if (command === 'shortcuts') shortcuts();
   else throw new Error(`unknown command ${command}`);
 } catch (error) {

@@ -93,6 +93,8 @@ interface SetAside extends Listed {
   readonly damaged: boolean;
   readonly written: number;
 }
+/** A damaged journal under this name holds no folder any more. The 2.0 app reads only names that end in `.json`. */
+const APART = '.json.damaged';
 const RECORDS = recordsWith();
 
 export class Store {
@@ -145,9 +147,9 @@ export class Store {
   }
   /** Tries the records again that were set aside. Answers `brokenRoots`. */
   async readAgain(): Promise<string[]> {
-    const again = [...this.#setAside.values()];
-    this.#setAside.clear();
-    await this.#read(again);
+    const again = [...this.#setAside].filter(([name]) => !name.endsWith(APART));
+    for (const [name] of again) this.#setAside.delete(name);
+    await this.#read(again.map(([, one]) => one));
     return this.brokenRoots();
   }
   /**
@@ -155,8 +157,37 @@ export class Store {
    * beside it. An unfinished journal keeps its point, so one with no readable record beside it was finished, or both are damaged.
    */
   brokenRoots(): string[] {
-    const folders = new Set([...this.#setAside.values()].filter(({ kind }) => kind === 'journals').map(({ folder }) => folder));
+    return this.#rootsWith((name) => !name.endsWith(APART));
+  }
+  /** The folders with a damaged journal that was put apart: what a cut left there may have no record. */
+  protected apartRoots(): string[] {
+    return this.#rootsWith((name) => name.endsWith(APART));
+  }
+  #rootsWith(which: (name: string) => boolean): string[] {
+    const folders = new Set([...this.#setAside].filter(([name, { kind }]) => kind === 'journals' && which(name)).map(([, { folder }]) => folder));
     return [...new Set([...this.points.values(), ...this.journals.values()].filter(({ folder }) => folders.has(folder)).map(({ root }) => root))];
+  }
+  #damagedJournals(): (readonly [string, SetAside])[] {
+    return [...this.#setAside].filter(([name, { kind, damaged }]) => kind === 'journals' && damaged && !name.endsWith(APART));
+  }
+  /** The conversations with a record beside a damaged journal: one of them had that restore. */
+  damagedFor(): string[] {
+    const folders = new Set(this.#damagedJournals().map(([, { folder }]) => folder));
+    return [...new Set([...this.points.values(), ...this.journals.values()].filter(({ folder }) => folders.has(folder)).map(({ conversation }) => conversation))].sort();
+  }
+  /** Reading a damaged journal again never helps, so its folder goes on without it. The text stays as it is, under another name, and
+   * so does all its folder keeps, for as long as any other record. Answers `brokenRoots`. */
+  async putDamagedApart(): Promise<string[]> {
+    for (const [name, one] of this.#damagedJournals()) {
+      const kept = `${one.folder}/journals/${one.id}${APART}`;
+      await this.root.renameNew(name, kept);
+      this.#setAside.delete(name);
+      this.#setAside.set(kept, one);
+      const charge = this.#charges.get(name);
+      this.#charges.delete(name);
+      if (charge !== undefined) this.#charges.set(kept, charge);
+    }
+    return this.brokenRoots();
   }
   /** Something of the folder could not be read, so nobody knows which saved versions it needs. */
   #keepsAll(folder: string): boolean {
@@ -169,9 +200,10 @@ export class Store {
     let damaged = false;
     const checked = (record: Point | Journal, { folder, id }: Listed, own: string, paths: Iterable<string>): void => {
       if (own !== id || record.folder !== folder || !uuidName(record.conversation)) throw outside();
-      // What a name leads to depends on the computer as it is now: tomorrow it may be allowed again.
+      // By its name alone: what it leads to now may be a link into a folder nobody may read. Nothing opens or writes a file
+      // before asking that too. Where credentials are can change, and tomorrow the name may be allowed again.
       damaged = false;
-      for (const path of paths) if (!check.allowed(record.root, path)) throw outside();
+      for (const path of paths) if (!check.named(record.root, path)) throw outside();
     };
     for (const one of listed) {
       damaged = false;
@@ -210,6 +242,9 @@ export class Store {
         for (const name of await readdir(place)) {
           const id = name.slice(0, -5);
           if (name.endsWith('.json') && uuidName(id)) found.push({ folder, kind, id });
+          const apart = kind === 'journals' && name.endsWith(APART) ? name.slice(0, -APART.length) : '';
+          const saved = uuidName(apart) && (await unlessMissing(lstat(join(place, name))));
+          if (saved) this.#setAside.set(`${folder}/${kind}/${name}`, { folder, kind, id: apart, damaged: true, written: saved.mtimeMs });
         }
       }
     }

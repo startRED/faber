@@ -71,7 +71,7 @@ try {
   for (let i = 0; i < 5; i += 1) await rename(ours, `T2.${i}`);
   assert.equal((await ours.call('save_settings', { patch: { userName: 'Bia' } })).error, undefined);
   await assert.rejects(claimFolder(data));
-  assert.match(await refused(), /another Faber/);
+  assert.match(await refused(), /error\.store\.otherFaber/);
   await rename(ours, 'T3');
   said('after its saves both are still refused, and it goes on');
   assert.equal(await ours.stop(), 0);

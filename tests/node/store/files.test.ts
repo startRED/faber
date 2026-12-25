@@ -368,7 +368,7 @@ describe('the ledger', () => {
     const [first, second] = [await opened(dir), await opened(dir)];
     await first.ledger.claim();
     await first.ledger.claim();
-    await rejects(second.ledger.claim(), 'error.store.write');
+    await rejects(second.ledger.claim(), 'error.store.otherFaber');
     await rejects(second.ledger.change((l) => spent(l, 1)), 'error.store.write');
     await first.ledger.change((l) => spent(l, 2));
     await first.close();
