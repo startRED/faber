@@ -89,6 +89,17 @@ test('a changed backup is set aside on the next replacement', async () => {
   assert.equal(read(root, 'replacements/careful/old/SKILL.md'), NEW);
 });
 
+test('a file in place of the backup survives the next replacement', async () => {
+  const { root, store, sources } = await moved();
+  await store.replaceFrom(await store.capture('careful'), sources);
+  const old = join(root, 'replacements/careful/old');
+  rmSync(old, { recursive: true });
+  put(old, 'mine');
+  await store.replaceFrom(await store.capture('careful'), sources);
+  assert.equal(read(root, 'forgotten/careful/old'), 'mine');
+  assert.equal(read(old, 'SKILL.md'), NEW);
+});
+
 test('the next replacement saves a rejected copy', async () => {
   const { data, root, store, item, sources } = await moved(cutAt('published'));
   await assert.rejects(store.replaceFrom(await store.capture('careful'), sources), /cut/);

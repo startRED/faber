@@ -8,7 +8,8 @@ import type { Services } from '../../../src/contract/ports.ts';
 import { storageWith } from '../../../src/engine/storage.ts';
 import { allowRemovals, endRemovals } from '../../../src/store/removal.ts';
 import { locked } from '../../../src/projects/tools/depot.ts';
-import { sourceRoot } from '../../../src/projects/tools/location.ts';
+import { setAside } from '../../../src/projects/tools/fate.ts';
+import { checkRoot, sourceRoot } from '../../../src/projects/tools/location.ts';
 import { fresh, names, put, read } from './support/tool_depot.ts';
 
 const BIG = 300 * 1024;
@@ -72,6 +73,49 @@ const crash = (f: Fixture, at: MoveStep['at'], before = (): void => {}): Promise
     before();
     throw new Error('crash');
   })), /^Error: crash$/);
+
+test('a linked forgotten folder never receives a copy', async () => {
+  const f = fixture();
+  link(f.chosen, join(f.tools, 'forgotten'));
+  await assert.rejects(setAside(f.tools, join(f.tools, NOTES), 'notes'));
+  await assert.rejects(checkRoot({ data: f.data, root: f.tools }, f.tools));
+  await assert.rejects(mend(f));
+  assert.equal(read(f.tools, NOTES, 'SKILL.md'), 'notes');
+  assert.ok(!existsSync(join(f.chosen, 'notes')));
+});
+
+test('recovery reports and flushes a second held original', async () => {
+  const f = fixture();
+  const own = join(f.data, FOLDER);
+  const from = join(own, 'old', 'a'.repeat(32), VOICE);
+  put(join(own, 'held', VOICE, 'source'), 'first');
+  put(join(from, 'source'), 'second');
+  put(f.journal, '{');
+  const flushed = new Set<string>();
+  const result = await recover(f.data, disk({ flush: async (path) => void flushed.add(path) }));
+  assert.equal(result?.stopped, 'error.storage.moveUnrecovered');
+  assert.equal(read(own, 'held', VOICE, 'source'), 'first');
+  assert.equal(read(f.tools, 'forgotten/voice/source'), 'second');
+  assert.ok(flushed.has(dirname(from)) && flushed.has(join(f.tools, 'forgotten')));
+});
+
+test('a failed cleanup waits in leftovers without keeping the journal', async () => {
+  for (const published of [true, false]) {
+    const f = fixture();
+    put(join(f.to, NOTES, 'SKILL.md'), 'notes');
+    const items = [{ id: 'notes', folder: NOTES, published }];
+    put(f.journal, JSON.stringify({ attempt: 'a'.repeat(32), target: f.to, items }));
+    await recover(f.data, disk({ flush: async (path) => {
+      if (path === join(f.tools, 'plugin/skills')) throw new Error('busy');
+    } }));
+    const pending = join(f.data, FOLDER, 'leftovers.json');
+    assert.deepEqual(JSON.parse(read(pending)), [{ id: 'notes', target: f.to, folder: NOTES }]);
+    assert.ok(!existsSync(f.journal) && existsSync(join(f.to, NOTES)));
+    await mend(f);
+    await f.whole('notes', false);
+    assert.ok(!existsSync(pending));
+  }
+});
 
 test('rollback sets a changed destination aside', async () => {
   const f = fixture();

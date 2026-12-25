@@ -380,6 +380,22 @@ test('the drive for new tools may change while the store is open', async () => {
   assert.deepEqual([...(await store.hasCopies())], ['other']);
 });
 
+test('a ledger flush failure keeps the listed install on its drive', async (t) => {
+  const data = fresh();
+  const external = join(fresh(), 'Faber-storage');
+  put(join(external, '.faber-owner'), data);
+  const { item, sources } = await skill(data);
+  const store = open(data, { items: [item], newStorage: external });
+  const root = join(data, 'tools');
+  t.mock.method(realDisk, 'flush', async (folder: string) => {
+    if (folder === root && existsSync(join(root, 'installed.json'))) throw new Error('flush failed');
+  });
+  await assert.rejects(store.installFrom(item, sources), /Could not publish the catalog ledger/);
+  assert.deepEqual(JSON.parse(read(root, 'installed.json')), { careful: item.commit });
+  assert.equal(await store.sourceRoot(item.id), join(external, 'tools'));
+  assert.equal(read(external, 'tools/plugin/skills/careful/SKILL.md'), SKILL);
+});
+
 test('a first install that fails forgets the drive it was meant for', async () => {
   const base = fresh();
   const [data, external] = [join(base, 'profile'), join(base, 'Faber-storage')];

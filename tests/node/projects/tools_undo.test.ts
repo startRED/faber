@@ -26,6 +26,22 @@ test('a removed tool waits outside what sessions read, and comes back as it was'
   assert.equal(read(root, RECEIPT), receipt, 'the answer to a lost reply writes nothing');
 });
 
+test('an old drive mark spares edits but lets a fresh removal expire', async () => {
+  const { root, store, item, sources } = await shelf();
+  const mark = join(root, 'locations/careful.forgotten');
+  put(mark, '');
+  await store.remove(item.id, 'person');
+  await store.clearRemovedForCatalog();
+  assert.deepEqual(names(root, 'forgotten'), []);
+  assert.deepEqual(names(root, 'removed'), []);
+  assert.ok(existsSync(mark));
+  await store.installFrom(item, sources);
+  await store.remove(item.id, 'person');
+  put(join(root, 'removed/careful/files/SKILL.md'), 'mine');
+  await store.clearRemoved();
+  assert.equal(read(root, 'forgotten/careful/files/SKILL.md'), 'mine');
+});
+
 test('what changed while it was removed does not come back', async () => {
   const { root, store } = await shelf();
   await store.remove('careful', 'person');

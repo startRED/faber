@@ -13,9 +13,9 @@ import { smallFile } from '../kits/files.ts';
 import { external, forgottenOf, type Place, recordOf } from '../location.ts';
 import { validId } from '../names.ts';
 import { listed } from '../plain.ts';
-import { listedIds, writtenLedger, strictText } from '../stock.ts';
+import { listedIds, strictText } from '../stock.ts';
 import { exists, makeDirs, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, writeDurable } from './tree.ts';
-import { retire, setAside } from '../fate.ts';
+import { ASIDE, retire, setAside } from '../fate.ts';
 
 /** Faber's own folder for moves, inside its data folder. */
 export const FOLDER = 'storage-move';
@@ -158,12 +158,15 @@ async function setApart(place: Place, attempts: readonly string[], disk: MoveDis
         if (!validId(id) || (listed && !listed(id)) || (await livesElsewhere(await recorded(place, id), id))) continue;
         const to = join(place.data, FOLDER, HELD, parent, id);
         if (await exists(to)) {
+          await makeDirs(join(place.root, ASIDE), disk);
           await setAside(place.root, join(from, id), id);
-          continue;
+          await disk.flush(join(place.root, ASIDE));
+        } else {
+          await makeDirs(dirname(to), disk);
+          await retryBusy(() => rename(join(from, id), to));
+          await disk.flush(dirname(to));
         }
-        await makeDirs(dirname(to), disk);
-        await retryBusy(() => rename(join(from, id), to));
-        await disk.flush(dirname(to));
+        await disk.flush(from);
         held = true;
       }
     }
@@ -272,13 +275,18 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
     } else if (unswitched(record)) {
       // Looked at before the drive: with the original still set aside, the copy there is never to be deleted.
       if (await exists(join(place.data, FOLDER, OLD, attempt, folder))) continue;
-      if (published) {
-        const left = { id, target, folder };
-        if (!reachable || !(await settle(place, left, disk))) waiting.push(left);
-      } else if (reachable && (await unnoted(place, target, item))) {
-        // The original's way back is flushed first: the flush of a rollback may have failed.
-        await disk.flush(dirname(original));
-        await retire(place, id, target, copy, 'move');
+      if (!published && !(reachable && (await unnoted(place, target, item)))) continue;
+      const left = { id, target, folder };
+      try {
+        if (published) {
+          if (!reachable || !(await settle(place, left, disk))) waiting.push(left);
+        } else {
+          // The original's way back is flushed first: the flush of a rollback may have failed.
+          await disk.flush(dirname(original));
+          await retire(place, id, target, copy, 'move');
+        }
+      } catch {
+        waiting.push(left);
       }
     }
   }

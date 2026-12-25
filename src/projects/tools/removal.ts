@@ -75,12 +75,22 @@ export async function whyNotRemoveNow(depot: Depot, id: string): Promise<string 
   if (receipt === undefined || (receipt && !(await finished(depot, id, removed))) || depot.hooks?.statusOf(id) !== undefined) return ATTENTION;
   return undefined;
 }
+/** The drive mark must survive cleanup of a later install, until the original returns. */
+async function retireRemoved(depot: Depot, root: string, id: string): Promise<void> {
+  const folder = join(root, 'removed', id);
+  const item = validId(id) && (await taken(forgottenOf(depot, id))) ? itemOf(depot, id) : undefined;
+  const state = item && (await holdsExactly(folder, [RECEIPT, 'files'])) ? await receiptOf(folder) : undefined;
+  const files = join(folder, 'files');
+  const unchanged = item && state && !state.restored && !state.restoring && state.commit === item.commit
+    && (await plainFolder(files)) && (await verifyItem(depot, files, item).catch(() => false));
+  await retire(depot, id, root, folder, unchanged ? 'removed' : undefined);
+}
 /** Only the last Undo is offered: the older copies go once this removal stands. */
 async function forgetOthers(depot: Depot, kept: string): Promise<void> {
   for (const root of await fileRoots(depot)) {
     for (const name of (await listed(join(root, 'removed'))) ?? []) {
       const folder = join(root, 'removed', name);
-      if (folder !== kept) await retire(depot, name, root, folder).catch(() => {});
+      if (folder !== kept) await retireRemoved(depot, root, name).catch(() => {});
     }
   }
 }
@@ -175,7 +185,7 @@ export const clearRemovedForCatalog = (depot: Depot): Promise<void> =>
         const own = join(root, 'removed', name);
         const state = (await plainFolder(own)) ? await receiptOf(own) : undefined;
         if (!state) throw new Error('Could not read the removal receipt');
-        if (!state.agent) await retire(depot, name, root, own);
+        if (!state.agent) await retireRemoved(depot, root, name);
       }
     }
     await tell(depot);
@@ -186,7 +196,7 @@ export const clearRemoved = (depot: Depot): Promise<void> =>
     await recoverRestores(depot);
     for (const root of await fileRoots(depot)) {
       await checkRoot(depot, root);
-      for (const name of (await listed(join(root, 'removed'))) ?? []) await retire(depot, name, root, join(root, 'removed', name));
+      for (const name of (await listed(join(root, 'removed'))) ?? []) await retireRemoved(depot, root, name);
       await rmdir(join(root, 'removed')).catch(() => {});
     }
     await tell(depot);

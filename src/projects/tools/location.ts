@@ -80,7 +80,7 @@ export async function locationUnavailable(place: Place, id: string): Promise<boo
   const root = await sourceRoot(place, id);
   return validId(id) && root !== place.root && !(await external(place, root));
 }
-const FOLDERS = ['plugin', 'plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled', 'removed', 'replacements'];
+const FOLDERS = ['plugin', 'plugin/skills', 'servers', 'plugins', 'runtimes', 'disabled', 'removed', 'replacements', 'forgotten'];
 /** Throws unless a store is reachable and none of its own folders is a link. */
 export async function checkRoot(place: Place, root: string): Promise<void> {
   const own = root === place.root;

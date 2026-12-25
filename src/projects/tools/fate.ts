@@ -6,7 +6,7 @@ import { realDisk } from '../../lib/files.ts';
 import { smallFile } from './kits/files.ts';
 import { forgottenOf, type Place, recordedRoot, sameStore, usable } from './location.ts';
 import { validId } from './names.ts';
-import { discard, move } from './plain.ts';
+import { discard, move, mustBePlain } from './plain.ts';
 import { fingerprint } from './replacement/fingerprint.ts';
 import { listedIds, SHELVES, taken } from './stock.ts';
 
@@ -34,26 +34,29 @@ export async function forgottenOn(place: Place, id: string, root: string): Promi
 }
 
 /** Only the move or install rolling back its own publication can vouch for a shelf copy. */
-export async function mayDelete(place: Place, id: string, root: string, path: string, proof?: 'move' | { digest: string }): Promise<boolean> {
+export async function mayDelete(place: Place, id: string, root: string, path: string, proof?: 'move' | 'removed' | { digest: string }): Promise<boolean> {
   const listed = await listedIds(place);
   const home = await recordedRoot(place, id);
   if (!listed || home === undefined || !(await usable(place, root))) return false;
   if (typeof proof === 'object') return !listed(id) && (await sameStore(home, root)) && (await fingerprint(path).catch(() => undefined)) === proof.digest;
-  if (!proof && (SHELVES.some((shelf) => path === join(root, shelf, id)) || (await inAMove(place, id)))) return false;
+  if (proof !== 'move' && (SHELVES.some((shelf) => path === join(root, shelf, id)) || (await inAMove(place, id)))) return false;
   if (await forgottenOn(place, id, root)) return false;
+  if (proof === 'removed') return !listed(id) && path === join(root, 'removed', id) && sameStore(home, root);
   if (!listed(id)) return !(await taken(forgottenOf(place, id)));
   return (!proof || !(await sameStore(home, root))) && (await usable(place, home)) && stands(home, id);
 }
 
 /** Moves a copy into `forgotten` of its store, under a name nothing there has yet. */
 export async function setAside(root: string, path: string, id: string): Promise<void> {
-  let to = join(root, ASIDE, id);
-  for (let next = 2; await taken(to); next++) to = join(root, ASIDE, `${id}-${next}`);
-  await mkdir(dirname(to), { recursive: true });
+  const folder = join(root, ASIDE);
+  if (!(await taken(folder))) await mkdir(folder, { recursive: true });
+  await mustBePlain(folder, 'folder');
+  let to = join(folder, id);
+  for (let next = 2; await taken(to); next++) to = join(folder, `${id}-${next}`);
   await move(path, to);
 }
 /** The one way a copy leaves its folder: deleted when the rule allows, set aside when it does not. */
-export async function retire(place: Place, id: string, root: string, path: string, proof?: 'move' | { digest: string }): Promise<void> {
+export async function retire(place: Place, id: string, root: string, path: string, proof?: 'move' | 'removed' | { digest: string }): Promise<void> {
   if (!(await taken(path))) return;
   if (await mayDelete(place, id, root, path, proof)) await discard(root, path);
   else await setAside(root, path, id);

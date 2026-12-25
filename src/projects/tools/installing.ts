@@ -15,7 +15,7 @@ import { move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
 import { fingerprint } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
-import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger } from './stock.ts';
+import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger, writtenLedger } from './stock.ts';
 import { switches } from './switches.ts';
 import { forgottenOn, retire, setAside } from './fate.ts';
 
@@ -65,9 +65,12 @@ async function publish(depot: Depot, item: ToolItem, root: string, made: string,
     throw new Error(`Could not publish catalog files: ${String(e)}`, { cause: e });
   });
   await writeLedger(depot, { ...saved, [item.id]: item.commit }).catch(async (e: unknown) => {
-    // The files go out again: nothing unlisted may be loaded. Files that cannot be taken back keep their drive, where a later
-    // install finds them.
-    if (await retire(depot, item.id, root, dest, first && digest ? { digest } : undefined).then(() => true, () => false)) await forget();
+    // A directory flush can fail after the ledger rename already published this install.
+    const still = first ? await writtenLedger(depot).catch(() => undefined) : undefined;
+    if (!still || !Object.hasOwn(still, item.id)) {
+      const retired = await retire(depot, item.id, root, dest, first && digest ? { digest } : undefined).then(() => true, () => false);
+      if (retired && still) await forget();
+    }
     throw new Error(`Could not publish the catalog ledger: ${String(e)}`, { cause: e });
   });
   await tell(depot, true);
