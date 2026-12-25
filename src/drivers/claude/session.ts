@@ -3,7 +3,7 @@
 import { realpath } from 'node:fs/promises';
 import { type ConversationIdentity, type EventSink, guarded, type NativePoint, type Session } from '../contract.ts';
 import { lateSession } from '../late_session.ts';
-import type { DriverProcess } from '../process.ts';
+import { type DriverProcess, notStarted } from '../process.ts';
 import { run, systemTimers, type Timers } from '../runner.ts';
 import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
 import { claudeArgs, claudeForkArgs, leanEnv, type PointCheck, startAsked } from './args.ts';
@@ -89,7 +89,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, args: readonly string[],
       await config.remove();
       late.giveUp();
       onEvent({ type: 'unsent' });
-      return fail(`Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, true);
+      return fail(notStarted('Claude Code', error), true);
     }
     const emit: EventSink = (event) => {
       if (event.type === 'writerExit') void config.remove();
