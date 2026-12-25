@@ -735,3 +735,15 @@ test('a redo of files alone leaves the model chosen since and the messages that 
   assert.deepEqual((await s.redo(id, 4)).restored, ['file']);
   assert.deepEqual([s.saved.choice, s.saved.queued, s.saved.summary], [choice, queued, null]);
 });
+
+test('the record of a redo of files keeps the sessions of before the restore, and the conversation starts without one', async () => {
+  const s = await changed();
+  s.saved.sessions = { claude: 'the session of the CLI' };
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  const path = join(s.store, 'journals', `${id}.json`);
+  const { before, after } = json(path);
+  assert.deepEqual([before.sessions, s.saved.sessions], [{ claude: 'the session of the CLI' }, {}]);
+  await s.redo(id, 4);
+  assert.deepEqual([json(path).before, json(path).after, s.saved.sessions], [before, after, {}]);
+});

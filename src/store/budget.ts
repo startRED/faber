@@ -1,4 +1,5 @@
 // The spending ledger, in `budget.json`. One engine at a time may write it: the one that holds `budget.lock`.
+import { Fail } from '../shared/failure.ts';
 import { constants, existsSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,11 +32,18 @@ const vendors = (ledger: Ledger): VendorLedger[] => [ledger.claude, ledger.codex
 /** The detail of the failure when another Faber has the folder, which the person is told in words of its own. */
 export const IN_USE = 'another Faber has the data folder open';
 
+/** Another Faber has the folder: one key, whoever holds it and whichever lock said so. */
+export class AnotherFaber extends Fail {
+  constructor(detail?: string) {
+    super('error.store.otherFaber', detail);
+  }
+}
+
 /** Takes the whole folder for one engine. Throws when another has it: two would write over each other's changes. */
 export const claimFolder = (dataDir: string): Promise<FileHandle> =>
   // An engine that is just closing lets go in a moment.
   retryBusy(() => open(join(dataDir, 'budget.lock'), constants.O_RDWR | constants.O_CREAT | ALONE)).catch((e: unknown) => {
-    throw codeOf(e) === 'EBUSY' ? fault('write', IN_USE) : writeFault(e);
+    throw codeOf(e) === 'EBUSY' ? new AnotherFaber(IN_USE) : writeFault(e);
   });
 
 /** `owner` is the claim, when it was made already. */

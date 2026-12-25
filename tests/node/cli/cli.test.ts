@@ -62,6 +62,9 @@ test('a start that never opens the channel is not running; a greeting that never
   const clock = testClock();
   assert.deepEqual(await run(() => (clock.now() < 9000 ? Promise.reject(new ChannelError('NotFound')) : new Promise(() => {})), clock), ['cli.error.channel', START_WAIT]);
   assert.deepEqual((await run(() => Promise.reject(new ChannelError('Refused', 'error.channel.revoked'))))[0], 'error.channel.revoked');
+  // The new Faber listens a moment before its secret takes the place of the last run's.
+  const said = [new ChannelError('NotFound'), new ChannelError('Refused', 'error.channel.secret')];
+  assert.equal((await run(() => (said.length ? Promise.reject(said.shift()!) : Promise.resolve('client'))))[0], 'reached');
 });
 
 test('each verb sends its arguments as they always were', windows, async () => {

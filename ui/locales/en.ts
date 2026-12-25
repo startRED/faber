@@ -2145,6 +2145,7 @@ export const en = {
   'site.extensions.version': 'v{version}',
   'site.extensions.reloaded': 'v{version} · reloaded',
   'site.extensions.remove': 'Remove {name}',
+  'site.extensions.missing': 'Some of it may not work. Faber’s browser does not have: {list}.',
   'site.pick.stop': 'Stop pointing',
   'site.pick.hint': 'Click something on the page to ask about it. Esc stops.',
   'site.pick.noComposer': 'Nothing was added: this conversation’s message box is not open.',

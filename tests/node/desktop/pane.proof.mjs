@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { mouseOver } from '../../screen/driver/mouse.ts';
 import { end, memory, open, page, root } from './window.proof.mjs';
 
 const asked = [];
@@ -17,7 +18,7 @@ const server = createServer((request, response) => {
   if (request.url === '/drawn') return response.end('<title>Drawn</title><h1>Not yet</h1><script>requestAnimationFrame(() => requestAnimationFrame(() => { document.querySelector("h1").textContent = "Drawn now"; }))</script>');
   response.writeHead(200, { 'Content-Type': 'text/html' }).end(request.url === '/two'
     ? '<title>Second</title><h1>Second page</h1>'
-    : `<title>First</title><h1>First page</h1><a href="/two">Go on</a><button onclick="this.textContent='Pressed'">Press me</button>
+    : `<title>First</title><style>html { -webkit-app-region: drag; height: 100% }</style><h1>First page</h1><a href="/two">Go on</a><button onclick="this.textContent='Pressed'">Press me</button>
        <input aria-label="Name"><script>document.cookie = 'who=' + (document.cookie || 'nobody'); console.error('broken thing at http://127.0.0.1/x?token=abc');</script><script src="/missing.js"></script>`);
 });
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
@@ -68,6 +69,12 @@ try {
   assert.equal(await ask('site_place', { load: 7, boxId: 1, x: 600, y: 80, width: 600, height: 500 }), true);
   const site = await page(app, base);
   await until('the page took its box', () => site.run('innerWidth === 600 && innerHeight === 500'));
+  if (process.platform === 'win32') {
+    // The page says it is a title bar. Windows must take it for a page, or a click on it drags Faber's window.
+    const mouse = await mouseOver(app.child.pid);
+    await until('Windows to take the site for a page', async () => (await mouse.hit([[900, 400]]))[0] === 1, 5000);
+    mouse.close();
+  }
   assert.equal(await site.run('typeof faberShell + typeof process + typeof require'), 'undefinedundefinedundefined');
   assert.doesNotMatch(await site.run('navigator.userAgent'), /Electron|Faber/i);
   assert.match(await site.run('fetch("faber://app/index.html").then(() => "reached", String)'), /TypeError/);
