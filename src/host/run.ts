@@ -24,6 +24,7 @@ import { eventBus } from '../lib/bus.ts';
 import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
+import { named, watchLoop } from '../lib/slow.ts';
 import { workers } from '../lib/workers.ts';
 import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
@@ -105,7 +106,9 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       return undefined;
     });
   const pool = workers();
+  const unwatch = watchLoop(dataDir);
   const store = await hostStore(dataDir, pool, { claim: true }).catch(async (e: unknown) => {
+    unwatch();
     moving?.close();
     held.close();
     await pool.close();
@@ -171,7 +174,9 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   privateChat = (id) => engine.services.conversations.get(id)?.temporary === true;
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
-  const run = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: accessOf(engine.services, accessParts(engine.services, handlers)), asks, announce: tell, testHooks: test, crashed }));
+  // Whoever asks: the screen, the command line and the AIs' tools share one loop.
+  const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
   let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     // Before anything that takes time: the end of a Windows session gives a few seconds, and it is no crash.
@@ -182,6 +187,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       (await serving)?.close();
       await engine.stop();
     } finally {
+      unwatch();
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
