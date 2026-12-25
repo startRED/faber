@@ -24,6 +24,8 @@ const CLOSING_MADE = 10_000;
 
 // contract-request: this belongs to `Copies` once a warm-up in `sessions` also serves projects.
 export interface CopyPort extends Copies {
+  /** A sweep of the copies is under way: a restart would cut it. */
+  sweeping(): boolean;
   /** It will get a copy at its first message: nothing may start in the project's folder before. */
   due(conversation: string): boolean;
 }
@@ -242,6 +244,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
         if (copy && !s.conversations.get(id)) dropLater(id, copy);
       }
     },
+    sweeping: () => sweeps.running,
     sweep() {
       const stopped = (e: unknown): void => s.log(`the copy sweep stopped: ${e instanceof Fail ? e.key : (e as Error).name}`);
       // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
