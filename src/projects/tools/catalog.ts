@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Codec, def, json, list, req, str, struct } from '../../shared/codec/codec.ts';
-import { decode, encode, fromWire } from '../../shared/codec/json.ts';
+import { decode, fromWire } from '../../shared/codec/json.ts';
 import { pluginDefinition, toolItem } from '../../shared/codec/projects.ts';
 import { isRecord } from '../../lib/json.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
@@ -89,4 +89,3 @@ export function home({ runtime, repo, commit, path }: ToolItem): string {
   if (!runtime) return `https://github.com/${repo}/tree/${commit}/${path}`;
   return repo.startsWith('kenney.nl/') ? `https://kenney.nl/assets/${repo.slice('kenney.nl/'.length)}` : `https://github.com/${repo}`;
 }
-export const sameItem = (a: ToolItem, b: ToolItem): boolean => encode(toolItem, a) === encode(toolItem, b);
