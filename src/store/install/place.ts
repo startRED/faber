@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFile, lstat, mkdir, open, readFile, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
+import { missing, realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
 import { isRecord } from '../../lib/json.ts';
 import { lockFile, renameNew } from '../../native/index.ts';
 import { digestOf } from './download.ts';
@@ -44,12 +44,18 @@ interface Swap {
 const isSwap = (value: unknown): value is Swap =>
   isRecord(value) && typeof value.id === 'string' && /^[0-9a-f]{12}$/.test(value.id) && Array.isArray(value.files)
   && value.files.every((file: unknown) => isRecord(file) && typeof file.name === 'string' && typeof file.had === 'boolean' && !isAbsolute(file.name) && !file.name.split(/[\\/]/).includes('..'));
-async function noted(root: string): Promise<Swap | undefined> {
+/** Undefined only when there is none. Rejects for one that cannot be read now: what it says must not be lost. */
+async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | undefined> {
+  const text = await patiently(() => readFile(join(root, NOTE), 'utf8'), waits).catch((error: unknown) => {
+    if (missing(error)) return undefined;
+    throw error;
+  });
+  if (text === undefined) return undefined;
   try {
-    const swap: unknown = JSON.parse(await readFile(join(root, NOTE), 'utf8'));
-    return isSwap(swap) ? swap : undefined;
+    const swap: unknown = JSON.parse(text);
+    return isSwap(swap) ? swap : 'damaged';
   } catch {
-    return undefined;
+    return 'damaged';
   }
 }
 
@@ -78,6 +84,24 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
   for (const { fresh } of seen) await drop(fresh);
 }
 
+/** Undoes a swap whose note says nothing: every program put aside goes back to its place where that is empty. */
+async function undoDamaged(root: string, waits?: number): Promise<void> {
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    const [, name, kind] = /^(.+)\.[0-9a-f]{12}\.faber-(new|old)$/.exec(entry.name) ?? [];
+    if (name === undefined) continue;
+    const [from, to] = [join(entry.parentPath, entry.name), join(entry.parentPath, name)];
+    if (kind === 'new') await drop(from);
+    else if (!(await there(to))) await move(from, to, waits);
+  }
+  await rm(join(root, NOTE), { force: true });
+}
+/** Puts right what a cut install left, if there was one. */
+async function undoCut(root: string, waits?: number): Promise<void> {
+  const cut = await noted(root, waits);
+  if (cut === 'damaged') await undoDamaged(root, waits);
+  else if (cut) await undo(root, cut, waits);
+}
+
 /** Stays there, empty: once deleted, a Faber that had just opened it would hold a lock nobody else sees. */
 const LOCK = '.faber-install.lock';
 /** Runs `work` while no other Faber installs to this folder; undefined when one still does after `wait`. */
@@ -100,11 +124,7 @@ async function alone<T>(root: string, wait: number, work: () => Promise<T>): Pro
 /** Undoes the swap an earlier Faber was killed in, so the program it moved aside is found again. Costs one look when there was
  * none, waits for no install that is running, and leaves what is held for the next look. */
 export async function putBackCut(root: string): Promise<void> {
-  if (!(await noted(root))) return;
-  await alone(root, 0, async () => {
-    const swap = await noted(root);
-    if (swap) await undo(root, swap, 1);
-  }).catch(() => {});
+  if (await there(join(root, NOTE))) await alone(root, 0, () => undoCut(root, 1)).catch(() => {});
 }
 
 // ---- Placing ----
@@ -135,8 +155,8 @@ export async function place(files: readonly Placed[], options: PlaceOptions): Pr
   if (!(await alone(options.root, OTHER_INSTALL, () => placeAlone(files, options)))) throw new Error('another Faber is installing there');
 }
 async function placeAlone(files: readonly Placed[], { root, replace, moved }: PlaceOptions): Promise<void> {
-  const cut = await noted(root);
-  if (cut) await undo(root, cut);
+  // Never a note over one that still says how to undo another swap.
+  await undoCut(root);
   const id = randomBytes(6).toString('hex');
   const had: boolean[] = [];
   try {

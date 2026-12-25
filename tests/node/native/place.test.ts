@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -130,13 +130,46 @@ test('a look leaves an install that is running alone', { skip: !windows }, async
   assert.deepEqual([now(), looks.length], [WHOLE, 5]);
 });
 
+test('a note that cannot be read is waited for, and while it cannot no install starts over it', { skip: !windows }, async () => {
+  const cut = installed();
+  // The program is aside.
+  await killed(4, cut);
+  const before = cut.now();
+  const holding = await open(path.join(cut.root, '.faber-swap.json'), ALONE);
+  await putBackCut(cut.root);
+  await assert.rejects(place(cut.files, { root: cut.root, replace: true }), { code: 'EBUSY' });
+  await holding.close();
+  assert.deepEqual(cut.now(), before);
+  await putBackCut(cut.root);
+  assert.deepEqual(cut.now(), OLD);
+});
+
+test('a note with nothing to say still gives the program back, and does not stop the next install', { skip: !windows }, async () => {
+  for (const text of ['', '\0'.repeat(40), '{}', '{"id":"0123456789ab","files":[{"name":"../x","had":true}]}']) {
+    const cut = installed();
+    await killed(4, cut);
+    writeFileSync(path.join(cut.root, '.faber-swap.json'), text);
+    await putBackCut(cut.root);
+    const { 'tool.exe': tool, ...rest } = cut.now();
+    assert.equal(tool, 'old');
+    assert.deepEqual(Object.keys(rest).filter((name) => /new$|json$/.test(name)), []);
+    await place(cut.files, { root: cut.root, replace: true });
+    assert.deepEqual(cut.now(), WHOLE);
+  }
+});
+
 test('two files held at once leave a mix only until the next look', { skip: !windows }, async () => {
   const { root, files, now } = installed();
   const [tool, helper] = [path.join(root, 'tool.exe'), path.join(root, 'helper.exe')];
   // The old program cannot move aside, and then the new helper cannot leave its place.
-  const scanning = [scan(() => tool, 4500), scan(() => (statSync(helper, { throwIfNoEntry: false })?.size === NEW.length ? helper : undefined), 4500)];
-  await assert.rejects(place(files, { root, replace: true }));
-  await Promise.all(scanning);
+  const holding = await open(tool, ALONE);
+  let placed: number | undefined;
+  const moved = (): void => {
+    if (statSync(helper, { throwIfNoEntry: false })?.size === NEW.length) placed ??= openSync(helper, ALONE);
+  };
+  await assert.rejects(place(files, { root, replace: true, moved }));
+  await holding.close();
+  closeSync(placed!);
   assert.equal(now()['helper.exe'], NEW, 'it could not go back');
   await putBackCut(root);
   assert.deepEqual(now(), OLD);
