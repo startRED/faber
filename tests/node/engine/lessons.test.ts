@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Lesson, LessonState } from '../../../src/shared/store.ts';
-import { SKILL_NOTE } from '../../../src/store/lessons.ts';
+import { CAP, SKILL_NOTE } from '../../../src/store/lessons.ts';
 import { PROJECT, type Ran, type World, memoryWorld, tool } from './memory/world.ts';
 
 const PASSED: Ran = [['npm test', true]];
@@ -205,6 +205,31 @@ test('two failures in a row of work that opened a lesson turn it off', async () 
     assert.deepEqual(await count(), expected);
   }
   assert.equal(await w.carried(), '');
+  // Off by failures, it is out of use before its folder goes, which waits for its turn.
+  const { id } = await only(w);
+  await w.lessons.change(PROJECT, id, { state: 'kept' });
+  await work(w, 'More parser work', [['npm test', false]], opened('learned-tests'));
+  let free = (): void => {};
+  const held = w.lessons.skillTurn(PROJECT, () => new Promise<void>((done) => (free = done)));
+  await w.lessons.afterWork(w.finished('More parser work', [['npm test', false]], opened('learned-tests')), 'done');
+  assert.equal(await w.skillState('learned-tests'), 'off');
+  free();
+  await held;
+  await w.lessons.settled();
+  assert.equal(await w.skillState('learned-tests'), undefined);
+});
+
+test('nothing is asked for an answer that has its line, nor when there is no room for another lesson', async () => {
+  const w = await memoryWorld();
+  w.answer(CHECKED);
+  await work(w, 'Fix', PASSED, { reply: { lesson: { id: 'x', state: 'undone', say: 'Said.', when: 'Now', how: ['Do.'] } } });
+  assert.equal(w.asked.length, 0);
+  await work(w, 'Fix');
+  const lesson = await only(w);
+  await w.store.lessons.change(PROJECT, () => Array.from({ length: CAP }, (_, n) => ({ ...lesson, id: `${n}` })));
+  const id = await work(w, 'Fix again');
+  await assert.rejects(w.lessons.learn(id, 'answer'), { key: 'error.lesson.full' });
+  assert.equal(w.asked.length, 1);
 });
 
 test("the button keeps on the person's word, and says when there is nothing or nobody to ask", async () => {

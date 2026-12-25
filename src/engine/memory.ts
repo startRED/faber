@@ -13,11 +13,15 @@ import { MEMORY_SEARCH_TOOL, memorySearch } from './memory_search.ts';
 // contract-request: a port `memory` with `retried`, `skillTurn`, `offWithSkill` and `skillStaysOff` for the lanes turns and tools.
 export function buildMemory(s: Services, files?: ProjectSkillFiles): { readonly lessons: Lessons; readonly module: Omit<Built<'memory'>, 'port'> } {
   const lessons = createLessons(s, files);
-  const soft = (what: string, work: Promise<void>): void => void work.catch((e: unknown) => s.log(`${what}: ${reasonOf(e)}`));
+  const soft = (what: string, work: Promise<void>): Promise<void> => work.catch((e: unknown) => s.log(`${what}: ${reasonOf(e)}`));
+  /** The notes being written now: Faber closes after them. */
+  const notes = new Set<Promise<void>>();
   s.news.on('turnEnded', ({ conversation, end }) => {
-    soft('the lessons of a finished answer', lessons.afterWork(conversation, end));
+    void soft('the lessons of a finished answer', lessons.afterWork(conversation, end));
     // A conclusion was given in this answer: the notes about files that are gone say so.
-    if (s.conversations.get(conversation)?.messages.at(-1)?.wrapUp) soft('the notes after a conclusion', refreshNotes(s, conversation));
+    if (!s.conversations.get(conversation)?.messages.at(-1)?.wrapUp) return;
+    const work = soft('the notes after a conclusion', refreshNotes(s, conversation)).finally(() => notes.delete(work));
+    notes.add(work);
   });
   s.news.on('gone', ({ conversation }) => lessons.forget(conversation));
   return {
@@ -33,7 +37,10 @@ export function buildMemory(s: Services, files?: ProjectSkillFiles): { readonly 
         learn_from_answer: ({ id, messageId }) => lessons.learn(id, messageId),
       },
       tools: { [MEMORY_SEARCH_TOOL]: memorySearch(s) },
-      stop: lessons.stop,
+      stop: async () => {
+        await lessons.stop();
+        await Promise.all(notes);
+      },
     },
   };
 }

@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after } from 'node:test';
+import type { CommandArgs, CommandResult, CommandsOf } from '../../../../src/contract/commands.ts';
+import type { Handler } from '../../../../src/contract/handlers.ts';
 import type { Services, SideQuestion } from '../../../../src/contract/ports.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
@@ -69,7 +71,8 @@ export interface World {
   readonly services: Services;
   readonly store: Store;
   readonly lessons: Lessons;
-  readonly handlers: ReturnType<typeof buildMemory>['module']['handlers'];
+  /** Asks one of the module's commands, as the screen does. */
+  readonly run: <N extends CommandsOf<'memory'>>(name: N, args: CommandArgs[N]) => Promise<CommandResult[N]>;
   readonly tools: NonNullable<ReturnType<typeof buildMemory>['module']['tools']>;
   /** The questions asked so far. */
   readonly asked: SideQuestion[];
@@ -89,6 +92,7 @@ export interface World {
   carried(): Promise<string>;
   skillFile(name: string): string;
   skillState(name: string): Promise<ProjectSkillState | undefined>;
+  closed(): Promise<void>;
   /** Faber closed and opened again on the same folders. */
   restarted(change?: (lessons: readonly Lesson[]) => readonly Lesson[]): Promise<World>;
 }
@@ -98,6 +102,7 @@ after(() => pool.close());
 
 async function open(dataDir: string, folder: string, files: ProjectSkillFiles | undefined): Promise<World> {
   const store = (await hostStore(dataDir, pool)) as unknown as Store;
+  await store.search.start();
   const now: World['now'] = { off: new Set(), vendors: ['claude'], whyNot: null, current: new Set() };
   const asked: SideQuestion[] = [];
   const shown: string[] = [];
@@ -117,17 +122,21 @@ async function open(dataDir: string, folder: string, files: ProjectSkillFiles | 
       conversations,
       projects: () => ({ port: { get: (id: string) => (id === PROJECT ? project : undefined), folder: async () => folder } as never }),
       turns: () => ({ port: { current: (id: string) => (now.current.has(id) ? { conversation: id } : undefined), show: (id: string) => void shown.push(id), running: () => [], busy: () => false } as never }),
-      sessions: () => ({ port: { retire: () => {}, ask: (question: SideQuestion) => (asked.push(question), said(question)) } as never }),
+      sessions: () => ({ port: { retire: () => {}, ask: async (question: SideQuestion) => {
+        asked.push(question);
+        return said(question);
+      } } as never }),
       routing: () => ({ port: { vendors: () => now.vendors, whyNot: () => now.whyNot } as never }),
     },
     [(s) => (built = buildMemory(s, files)).module],
   );
   const { lessons, module } = built as ReturnType<typeof buildMemory>;
   const { conversations: records } = services;
+  const handlers = module.handlers ?? {};
   const listed = async (): Promise<{ name: string; state: ProjectSkillState }[]> => (await skillFiles.list(folder, await store.keptSkills(PROJECT))).skills;
   const skillFile = (name: string): string => join(skillsOf(folder), name, 'SKILL.md');
   return {
-    dataDir, folder, services, store, lessons, handlers: module.handlers, tools: module.tools ?? {}, asked, shown, logged, now, skillFile,
+    dataDir, folder, services, store, lessons, run: async (name, args) => (handlers[name] as Handler<typeof name>)(args, { outside: false, checkRevoked: () => {} }), tools: module.tools ?? {}, asked, shown, logged, now, skillFile,
     answer: (next) => {
       said = typeof next === 'function' ? next : async () => next;
     },
@@ -157,6 +166,7 @@ async function open(dataDir: string, folder: string, files: ProjectSkillFiles | 
       return inUse.map(({ name }) => readFileSync(skillFile(name), 'utf8')).filter((text) => text.includes(SKILL_NOTE)).join('');
     },
     skillState: async (name) => (await listed()).find((skill) => skill.name === name)?.state,
+    closed: async () => module.stop?.(),
     async restarted(change) {
       await module.stop?.();
       if (change) await store.lessons.change(PROJECT, change);
@@ -170,5 +180,7 @@ export async function memoryWorld(files: ProjectSkillFiles | null = skillFiles):
   const [dataDir, folder] = [join(root, 'data'), join(root, 'site')];
   for (const made of [dataDir, join(folder, 'src')]) mkdirSync(made, { recursive: true });
   writeFileSync(join(folder, 'src/parser.ts'), 'export {}\n');
-  return open(dataDir, folder, files ?? undefined);
+  const world = await open(dataDir, folder, files ?? undefined);
+  await world.store.projects.change(() => [{ id: PROJECT, name: 'Site', path: folder }]);
+  return world;
 }
