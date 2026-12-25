@@ -32,6 +32,8 @@ if (!process.versions.electron) {
 }
 
 const { app, BrowserWindow, webContents } = await import('electron');
+// Match desktop/main.ts: Chromium otherwise treats this off-screen window as covered and defers geolocation.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const { createLot } = await import('../../../src/desktop/pane/lot.ts');
 const { guardIdentity } = await import('../../../src/desktop/pane/identity.ts');
 const { createViews } = await import('../../../src/desktop/pane/views.ts');
@@ -223,19 +225,23 @@ async function proof() {
   const now = () => { const page = here(); return (source) => page.executeJavaScript(source, true); };
   assert.equal(await now()('Notification.requestPermission()'), 'denied', 'a site never speaks under Faber\'s name');
   const look = 'new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))';
+  assert.equal(await now()('document.visibilityState'), 'visible', 'the page can ask for location');
+  // Observe both promises from the start: if the card times out, closing the page rejects the pending request.
+  const location = async (answer) => {
+    const [result] = await Promise.all([now()(look), asked('location').then(answer)]);
+    return result;
+  };
   for (let times = 0; times < 3; times += 1) {
-    const told = now()(look);
-    await asked('location');
-    await escape();
-    assert.equal(await told, 1);
+    assert.equal(await location(escape), 1);
   }
   assert.equal(await now()(look), 1, 'closed three times, it is asked no more');
   await load('main', `https://${own}/d`);
-  const where = now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))');
-  assert.match((await asked('location')).text, new RegExp(`${own} wants to know where you are`));
-  await press('block');
-  assert.equal(await where, 1, 'refused');
-  assert.equal(await now()('new Promise((done) => navigator.geolocation.getCurrentPosition(() => done("told"), (e) => done(e.code)))'), 1, 'and it stays so, unasked');
+  const where = await location(({ text }) => {
+    assert.match(text, new RegExp(`${own} wants to know where you are`));
+    return press('block');
+  });
+  assert.equal(where, 1, 'refused');
+  assert.equal(await now()(look), 1, 'and it stays so, unasked');
   console.log('permissions: ok');
 
   // A film shown whole stays in the page's box.
