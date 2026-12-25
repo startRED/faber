@@ -135,6 +135,13 @@ test('a server switched off during the last look before a session opens is not g
   }
 });
 
+test('a setting changed during the last look before a session opens counts for it', async () => {
+  const a = await starting();
+  a.meanwhile.look = [2, () => a.store.settings.change((now) => ({ ...now, webSearch: 'off' }))];
+  const { tuning } = await a.open('codex');
+  assert.deepEqual([a.opened.length, tuning.web], [1, 'off']);
+});
+
 test('nothing changed: one session, opened at the first try with all that is on', async () => {
   const a = await starting();
   a.skill('deploy');
