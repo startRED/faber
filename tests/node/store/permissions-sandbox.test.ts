@@ -38,7 +38,7 @@ test('only what holds a say in a Store is looked at', () => {
     'settings.json': 'check', 'conversations/a.json': 'check', 'reports/x': 'evidence', 'reports/x/y': 'skip', 'child-transcripts/c': 'skip', 'copies/one': 'copy',
     'copies/one/AGENTS.md': 'checkFiles', 'copies/one/src': 'skip', 'copies/one/.faber/tmp': 'skip', 'copies/one/.faber/other': 'checkFiles', 'Tools/KITS/x': 'skip',
     'tools/kits': 'check', 'tools/locations/a': 'check', 'tools/.trash-1/a': 'skip', 'tools/removed/a': 'check', 'tools/removed/a/state.json': 'check', 'tools/removed/a/x': 'skip',
-    'storage-move/old/x': 'skip', 'storage-move/journal.json': 'check', reports: 'check',
+    'storage-move/old/x': 'skip', 'storage-move/held/x': 'skip', 'storage-move/journal.json': 'check', reports: 'check',
   };
   for (const [at, expected] of Object.entries(cases)) assert.equal(look(at.split('/')), expected, at);
 });
@@ -55,7 +55,7 @@ test('a file with a second name refuses where it could change a rule', windows, 
   const cases: [string, boolean][] = [
     ['alias.json', true], ['conversations/alias.json', true], ['attachments/c/alias.png', true], ['faber-trust/tools/alias.json', true], ['something-new/alias', true],
     ['tools/alias.json', true], ['tools/locations/alias.json', true], ['tools/something-new/alias', true], ['tools/removed/x/state.json', true], ['tools/removed/x/files/alias', false],
-    ['tools/kits/x/alias', false], ['tools/.kit-staging-1/alias', false], ['storage-move/old/1/kits/alias', false], ['storage-move/journal.json', true],
+    ['tools/kits/x/alias', false], ['tools/.kit-staging-1/alias', false], ['storage-move/old/1/kits/alias', false], ['storage-move/held/kits/alias', false], ['storage-move/journal.json', true],
     ['copies/one/.faber/verify/run/alias', false], ['copies/one/.faber/verify.local.json', true], ['copies/alias', true], ['copies/one/AGENTS.md', true],
     ['copies/one/.claude/hooks/alias', true], ['copies/two/.git/hooks/alias', true], ['copies/one/README.md', false], ['reports/x/alias', false],
   ];

@@ -20,7 +20,7 @@ function joined(over: Partial<UpdateParts> = {}) {
   };
   const updates = desktopUpdates({
     version: '3.0.0', exe: 'C:\\x\\faber.exe', dataDir: root, packaged: true, hidden: false, customData: false,
-    fetch: () => Promise.reject(new Error('no network in a test')), previews: () => false, shutDown: async () => {}, exit: () => {}, relaunch: () => {},
+    fetch: () => Promise.reject(new Error('no network in a test')), previews: () => false, shutDown: async () => {}, exit: () => {}, wanted: () => false, relaunch: () => {},
     announce: () => {}, engine: () => link as never, window: () => null, ...over,
   }, (given) => ((host = given), { status: () => ({ phase: 'none' }) } as Updater));
   return { updates, host: host!, asked, answers };

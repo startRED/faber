@@ -76,6 +76,7 @@ test('the first colour is the saved look, and the default one when the look is n
 test('the page runs its own loader and no other inline script', () => {
   const page = '<script>start()</script><script type="application/faber-module" src="x"></script>';
   assert.equal(loaderHashes(page).length, 1);
+  assert.deepEqual(loaderHashes('<script>\r\na\rb\r\n</script>'), loaderHashes('<script>\na\nb\n</script>'), 'a page with the line ends of Windows');
   const policy = screenPolicy(page);
   assert.ok(policy.includes(`script-src 'self' ${loaderHashes(page)[0]} 'strict-dynamic'`));
   assert.ok(!/unsafe-eval|https:|\*/.test(policy) && !/script-src[^;]*unsafe-inline/.test(policy), policy);
@@ -121,7 +122,7 @@ test("the window's profile is what the uninstaller's box clears, and only that",
   const id = /BUNDLEID: real \? '([^']+)'/.exec(readFileSync('scripts/dist.mjs', 'utf8'))?.[1] ?? '?';
   const script = readFileSync('installer/windows/faber.nsi', 'utf8');
   const [, cleared = ''] = /\$\{If\} \$DeleteData = 1\r?\n\s*\$\{AndIf\} \$Update <> 1\r?\n([\s\S]*?)\$\{EndIf\}/.exec(script) ?? [];
-  const folders = [...cleared.matchAll(/RMDir \/r "([^"]+)"/g)].map(([, folder = '']) => folder.replace('$LOCALAPPDATA', local).replace('${BUNDLEID}', id));
+  const folders = [...cleared.matchAll(/Push "([^"]+)"\r?\n\s*Call un\.RemoveTree/g)].map(([, folder = '']) => folder.replace('$LOCALAPPDATA', local).replace('${BUNDLEID}', id));
   assert.ok(folders.includes(path.win32.dirname(profile)), `${profile} is not in ${folders.join(', ')}`);
   assert.equal(path.dirname(hidden), path.dirname(profile));
   assert.notEqual(hidden, profile, "a hidden run never opens the person's profile");
