@@ -4,6 +4,7 @@ import { detect as piecesOf, saveValue } from '../core/pieces.ts';
 import { list as visualsOf } from '../projects/visual.ts';
 import { find as findMentions } from '../projects/mention.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
+import type { WithAdvertised } from './sessions.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
 import type { TranscriptStore } from '../store/transcript.ts';
@@ -37,16 +38,12 @@ const found = (s: Services, id: string): Promise<Read | null> =>
     throw e;
   });
 
-/** The last advertised commands: the conversation's own, else what any loaded one was told last. No CLI is started. */
-// contract-request: a list of the engine's own, kept by `sessions`, for a new conversation after the others left memory.
+/** The last advertised commands: the conversation's own, else what any session of that AI said last. No CLI is started. */
 function commandsOf(s: Services, id: string | null | undefined, vendor: Vendor | null | undefined): AgentCommand[] {
   const own = id == null ? undefined : s.conversations.get(id);
-  const latest = new Map<Vendor, Read>();
-  for (const c of s.conversations.loaded()) {
-    for (const v of VENDORS) if (c.commands?.[v]?.length && c.updatedAt >= (latest.get(v)?.updatedAt ?? 0)) latest.set(v, c);
-  }
+  const { advertised } = s.sessions as Partial<WithAdvertised>;
   return VENDORS.filter((v) => vendor == null || v === vendor).flatMap((v) =>
-    (own?.commands?.[v] ?? latest.get(v)?.commands?.[v] ?? []).map((command) => ({ ...command, vendor: v })),
+    (own?.commands?.[v] ?? advertised?.get(v) ?? []).map((command) => ({ ...command, vendor: v })),
   );
 }
 

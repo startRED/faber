@@ -404,7 +404,7 @@ Message search keeps a word index in memory and finds matching conversations new
 | `budget.json` | Quota readings, spending and requests of unknown cost. | The engine |
 | `notes-seen` | The last “what's new” entry the person saw. | `save_notes_seen` in the shell |
 | `update.log`, `startup.log`, `update-tried`, `update-failed` | Update and startup logs (a refused start and its reason included), the last attempted update, and the version and reason of the last one that was not installed. | `src/desktop/update.ts`, `src/core/startup.ts` |
-| `engine-slow.log`, `engine-slow.old.log` | Local record of each command, timer or CLI output that kept the engine's loop for 200 ms or more, by name (64 KB, then it starts over keeping the older lines once). Nothing sends it. | The engine (`src/lib/slow.ts`) |
+| `engine-slow.log`, `engine-slow.old.log` | Local record of what kept the engine busy 200 ms or more (64 KB, then it starts over keeping the older lines once). A line is a command, a timer or a CLI's output that kept the loop that long, by name (`src/lib/slow.ts`). | The engine (`src/lib/slow.ts`) |
 | `catalog-hint-seen` | Marks that Faber suggested a missing catalog item. | The engine |
 | `shell-texts.json` | Tray text in the person's language. | The tray |
 | `cache-health.jsonl` | Local record of cache misses. | The engine |

@@ -35,9 +35,32 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   const own = join(home, '.local', 'bin');
   mkdirSync(own, { recursive: true });
   writeFileSync(join(own, 'codex.exe.0123456789ab.faber-old'), 'old');
-  writeFileSync(join(own, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'codex.exe', had: true }] }));
+  writeFileSync(join(own, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'codex.exe', had: true, sha256: '0'.repeat(64) }] }));
+  const agy = join(home, 'agy', 'bin');
+  mkdirSync(agy, { recursive: true });
+  const half = join(agy, 'agy.exe.0123456789ab.faber-new');
+  writeFileSync(half, 'half');
+  writeFileSync(join(agy, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'agy.exe', had: false, sha256: '0'.repeat(64) }] }));
   await run.refresh();
-  assert.ok(!existsSync(join(own, 'codex.exe')), 'a test run leaves the person\'s folder alone');
+  assert.ok(existsSync(half) && !existsSync(join(own, 'codex.exe')), 'a test run leaves the person\'s folder alone');
   await app.refresh();
   assert.equal(app.cli('codex')?.command, join(own, 'codex.exe'));
+  assert.ok(!existsSync(half));
+});
+
+test('the CLI of every AI, and the commands Faber runs for Codex, build on the budget the whole PC shares', { skip: !windows }, async () => {
+  for (const name of ['CI', 'MAKEFLAGS', 'CARGO_MAKEFLAGS']) delete process.env[name];
+  const [{ launcher }, { codexParts }] = [await import('../../../src/host/world.ts'), await import('../../../src/host/codex.ts')];
+  const args = ['-e', 'console.log(process.env.CARGO_MAKEFLAGS)'];
+  const cli = { command: process.execPath, prefix: [] };
+  const lines: string[] = [];
+  const { process: agent } = await (await launcher({ standIns: false, changed: () => {} })).open({ cli, args, cwd: import.meta.dirname, env: {} });
+  agent.onLine((line) => void lines.push(line));
+  await new Promise<void>((done) => agent.onExit(done));
+  await agent.kill();
+  const command = await codexParts(() => false).spawn({ file: cli.command, args, cwd: import.meta.dirname });
+  for await (const piece of command.stdout) lines.push(String(piece).trim());
+  await command.exited;
+  command.close();
+  assert.deepEqual(lines, Array(2).fill('-j --jobserver-auth=faber-build-jobs'));
 });

@@ -74,7 +74,6 @@ export const localList = (s: Services, parts: PcParts) => {
       const known = [...saved.models.map((m) => m.file), ...(saved.hidden ?? [])];
       const fresh: LocalModel[] = [];
       for (const found of await s.workers.run('localModels', roots(saved), [], known, parts.home)) {
-        if (saved.models.length + fresh.length >= MAX_MODELS) break;
         const seen = checked((await made(found)).model);
         if ('model' in seen) fresh.push(seen.model);
       }

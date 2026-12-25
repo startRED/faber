@@ -3,6 +3,7 @@
 import { isUtf8 } from 'node:buffer';
 import { unlink } from 'node:fs/promises';
 import type { Finished, Git } from '../contract/ports.ts';
+import { type Clock, systemClock } from '../lib/clock.ts';
 import { withoutLineEnd } from '../lib/text.ts';
 import { spawn as nativeSpawn, type EnvChanges, type NativeChild, type SpawnOptions } from '../native/index.ts';
 import {
@@ -10,6 +11,7 @@ import {
   type Invocation,
 } from '../projects/project/git.ts';
 import { maintenanceCall } from '../projects/project/maintenance.ts';
+import { confirmTree } from '../projects/verify/run.ts';
 import { findCli, resolveCli, type Cli, type Computer } from '../store/cli.ts';
 import { WINDOWS, isAbsolute } from '../store/permissions/path.ts';
 import { exists, isFile } from '../store/permissions/disk.ts';
@@ -64,6 +66,7 @@ export interface GitParts {
   readonly env?: Env;
   /** How long git's housekeeping may take. */
   readonly housekeeping?: number;
+  readonly clock?: Clock;
 }
 
 /** Keeps what comes after `skip`, up to `limit + 1` bytes, and says when there is more than `limit`. */
@@ -96,11 +99,13 @@ interface Run {
   readonly deadline: number | undefined;
   /** Reads what the program says. `enough` stops it at once. */
   readonly read: (child: NativeChild, enough: () => void) => void;
+  /** It writes in the repository, with programs of its own: it is over only once nothing it started is left. */
+  readonly whole?: boolean;
 }
 type Ending = { readonly how: 'ended'; readonly code: number } | { readonly how: 'enough' } | { readonly how: 'late' };
 
 /** Runs one program to its end, or ends its whole tree. */
-async function run(spawn: (options: SpawnOptions) => Promise<NativeChild>, { options, deadline, read }: Run): Promise<Ending> {
+async function run({ spawn, clock }: Required<Pick<GitParts, 'spawn' | 'clock'>>, { options, deadline, read, whole }: Run): Promise<Ending> {
   if (past(deadline)) return { how: 'late' };
   const child = await spawn(options).catch(() => {
     throw new GitError('process');
@@ -119,7 +124,8 @@ async function run(spawn: (options: SpawnOptions) => Promise<NativeChild>, { opt
     child.stdin.end();
     const code = await child.exited;
     if (!stopped) await over;
-    else await child.tree.finish();
+    if (whole) await confirmTree(child.tree, clock);
+    else if (stopped) await child.tree.finish();
     return stopped ? { how: stopped } : { how: 'ended', code };
   } catch {
     throw new GitError('process');
@@ -129,7 +135,8 @@ async function run(spawn: (options: SpawnOptions) => Promise<NativeChild>, { opt
   }
 }
 
-export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME }: GitParts = {}): GitService {
+export function gitService({ spawn = nativeSpawn, find = locate, env = process.env, housekeeping = MAINTENANCE_TIME, clock = systemClock }: GitParts = {}): GitService {
+  const pc = { spawn, clock };
   // A git that is not there is remembered too, until `refresh`.
   let known: string | null | undefined;
   const look = (): string | null => {
@@ -146,7 +153,7 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
 
   const window = async (cwd: string, args: readonly string[], skip: number, limit: number, deadline: number | undefined): Promise<{ code: number | null; stdout: Buffer }> => {
     let taken = (): Buffer => Buffer.alloc(0);
-    const ending = await run(spawn, {
+    const ending = await run(pc, {
       options: { file: program(), args, cwd, env: own }, deadline,
       read: (child, enough) => {
         child.stderr.resume();
@@ -184,8 +191,8 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       // The repository's own filters and the hooks its settings declare never run on a click; those in its hooks folder do.
       const args = [...(await overrides(call, soon())), ...call.args];
       let said: (() => Buffer)[] = [];
-      const ending = await run(spawn, {
-        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline,
+      const ending = await run(pc, {
+        options: { file: program(), args, cwd: call.cwd, env: person }, deadline: call.deadline, whole: true,
         read: (child) => { said = [tailOf(child.stdout), tailOf(child.stderr)]; },
       });
       if (ending.how !== 'ended') throw new GitError('timeout');
@@ -197,8 +204,8 @@ export function gitService({ spawn = nativeSpawn, find = locate, env = process.e
       const where = await window(root, [...FIXED_ARGS, 'rev-parse', '--path-format=absolute', '--git-path', 'objects/maintenance.lock'], 0, QUERY_LIMIT, soon());
       const lock = where.code === 0 ? withoutLineEnd(where.stdout.toString()) : '';
       const theirs = lock === '' || exists(lock);
-      const ending = await run(spawn, {
-        options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + housekeeping,
+      const ending = await run(pc, {
+        options: { file: program(), args, cwd: root, env: own, memoryCap: MAINTENANCE_MEMORY }, deadline: performance.now() + housekeeping, whole: true,
         read: ({ stdout, stderr }) => { stdout.resume(); stderr.resume(); },
       });
       // Stopped half way it leaves its lock, and every housekeeping after it, the person's own too, would do nothing.

@@ -11,6 +11,7 @@
 // `{"claude":{"file":"claude/chat.jsonl","any":true}}` to answer any words with that recording, again and again.
 // With `"hold":true` it answers no turn before the case releases it; with `"credits":true` the account pays past its plan.
 // While `<world>/fake/hold-now` is there, a process that already runs holds its next turn too, and says so in `held`.
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -52,6 +53,7 @@ export function key(msg) {
 }
 
 const isTurn = (msg) => msg.type === 'user' || msg.method === 'turn/start';
+const opensThread = (msg) => msg.method === 'thread/start' || msg.method === 'thread/resume';
 const registersHooks = (msg) => msg?.type === 'control_request' && msg.request_id === 'faber-hooks' && msg.request?.subtype === 'initialize';
 
 export class Replay {
@@ -78,6 +80,11 @@ export class Replay {
       if (msg.method === 'thread/unsubscribe') return [{ id: msg.id, result: { status: 'notLoaded' } }];
     }
     if (this.any && isTurn(msg)) return this.anyTurn(msg);
+    // The recording opens a thread; one more, or a conversation that takes its own up again, is answered the same.
+    if (this.any && opensThread(msg) && recorded?.method === 'thread/start') {
+      this.at += 1;
+      return this.outputs().map((out) => (out?.id === recorded.id && !out.method ? { ...out, id: msg.id } : out));
+    }
     const wanted = recorded?._faberReportContains;
     const report = msg.result?.contentItems?.[0]?.text ?? msg.response?.response?.mcp_response?.result?.content?.[0]?.text;
     if (wanted && !report?.includes(wanted)) this.mismatches.push('helper report did not contain the recorded text');
@@ -95,7 +102,7 @@ export class Replay {
     const out = [];
     for (; this.entries[this.at]?.dir === 'out'; this.at += 1) {
       const msg = structuredClone(this.entries[this.at].msg);
-      const item = msg.params?.item;
+      const item = msg?.params?.item;
       const tag = item?.type === 'userMessage' && this.tags.get(`${msg.params.threadId} ${item.clientId}`);
       if (tag) item.clientId = tag;
       out.push(msg);
@@ -110,7 +117,33 @@ export class Replay {
     if (at < 0) at = next(0);
     const asked = this.entries[at].msg.id;
     this.at = at + 1;
-    return this.outputs().map((out) => (asked !== undefined && out.id === asked && !out.method ? { ...out, id: msg.id } : out));
+    return this.outputs().map((out) => (asked !== undefined && out?.id === asked && !out.method ? { ...out, id: msg.id } : out));
+  }
+}
+
+/**
+ * The threads of one Codex process, which answers any words in each. A recording has one thread: each further one, and one
+ * that another process opened, plays it again from its opening under an id of its own.
+ */
+export class Threads {
+  constructor(entries, first) {
+    this.entries = entries;
+    this.opening = entries.findIndex((entry) => entry.dir === 'in' && entry.msg.method === 'thread/start');
+    this.recorded = entries.find((entry) => entry.dir === 'out' && entry.msg?.result?.thread?.id)?.msg.result.thread.id;
+    this.first = first;
+    this.open = new Map();
+  }
+
+  of(msg) {
+    const asked = msg.params?.threadId;
+    if (!this.recorded || !opensThread(msg)) return this.open.get(asked) ?? this.first;
+    const id = asked ?? (this.open.size === 0 ? this.recorded : randomUUID());
+    if (!this.open.has(id)) {
+      const its = id === this.recorded && this.open.size === 0 ? this.first : new Replay(JSON.parse(JSON.stringify(this.entries).replaceAll(this.recorded, id)), true);
+      if (its !== this.first) Object.assign(its, { at: this.opening, started: true });
+      this.open.set(id, its);
+    }
+    return this.open.get(id);
   }
 }
 
@@ -237,6 +270,7 @@ async function main([world, vendor, ...args]) {
     entries = flags.every(([flag, value]) => args.some((arg, i) => arg === flag && args[i + 1] === value)) ? entries.slice(gated) : entries.slice(0, gated);
   }
   let replay = new Replay(entries, any || !!job || !file);
+  const threads = vendor === 'codex' && any && !job ? new Threads(entries, replay) : undefined;
   const acp = vendor === 'gemini' && entries.length ? antigravity(entries) : undefined;
   acp?.next();
 
@@ -269,6 +303,7 @@ async function main([world, vendor, ...args]) {
     const msg = waiting.shift();
     busy = true;
     let out;
+    let plays = replay;
     try {
       // The process that only reads the plan's limits.
       if (msg.request_id === 'limits-init') replay = new Replay(credits ? JSON.parse(JSON.stringify(load('claude/usage-control.jsonl')).replaceAll('"is_enabled":false', '"is_enabled":true')) : load('claude/usage-control.jsonl'));
@@ -278,16 +313,18 @@ async function main([world, vendor, ...args]) {
         replay.at = at;
       }
       if (vendor === 'gemini') out = acp ? acp.next(msg).value ?? [] : accountOnly(msg);
-      else out = (vendor === 'codex' && codexAccount(msg, entries)) || replay.feed(msg);
+      else out = (vendor === 'codex' && codexAccount(msg, entries)) || (plays = (!job && threads?.of(msg)) || replay).feed(msg);
       if (job && isTurn(msg)) out = reworded(out, job);
     } catch (error) {
       note({ mismatch: String(error.message), at: Date.now() });
       return leave(1);
     }
-    for (const mismatch of replay.mismatches.splice(0)) note({ mismatch, at: Date.now() });
+    for (const mismatch of plays.mismatches.splice(0)) note({ mismatch, at: Date.now() });
     if ((hold || existsSync(path.join(folder, 'hold-now'))) && !job && isTurn(msg)) await held();
     for (const answer of out) {
-      if ('faber_hold' in answer) await held();
+      // What a CLI should never say goes out too, as it was written.
+      if (answer === null || typeof answer !== 'object') say(JSON.stringify(answer));
+      else if ('faber_hold' in answer) await held();
       else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
       // It says why on its error output and ends, as a CLI does with a session it no longer has.
       else if ('faber_die' in answer) return process.stderr.write(`${answer.faber_die}\n`, () => process.exit(1));
