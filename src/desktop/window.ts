@@ -3,7 +3,7 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { log, setBuilt, shownOnce } from './startup.ts';
-import { builtOrTold, openingSize, SCREEN_ORIGIN } from './rules.ts';
+import { builtOrTold, openingSize, remakes, SCREEN_ORIGIN } from './rules.ts';
 import { BLANK, guardNavigation } from './screen.ts';
 import * as testmode from './testmode.ts';
 
@@ -37,6 +37,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
   let current: BrowserWindow | null = null;
   let revealed = false;
   let opening: Promise<void> | null = null;
+  const broke: number[] = [];
 
   function build(): BrowserWindow {
     const { width, height } = testmode.hidden ? { width: 1280, height: 800 } : openingSize(screen.getPrimaryDisplay().workAreaSize);
@@ -53,7 +54,8 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const } : {}),
       // The first paint already has the theme's own colour.
       backgroundColor: host.frame(),
-      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true } : { center: true }),
+      // Nobody drags a test's window by its edge, and with that edge Electron makes it 16 px wider than a test asks.
+      ...(testmode.hidden ? { x: -32000, y: -32000, skipTaskbar: true, thickFrame: false } : { center: true }),
       webPreferences: {
         preload: path.join(import.meta.dirname, 'preload.cjs'),
         // The preloads also run in the frames the screen draws, where the guard of drawn pages is all they do.
@@ -83,7 +85,9 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
       log(host.dataDir, 'screen', reason);
       // The engine goes on; a screen that broke is made again, as a closed one is.
       if (!window.isDestroyed()) window.destroy();
-      if (!testmode.hidden) void api.show();
+      if (testmode.hidden) return;
+      if (remakes(broke, performance.now())) void api.show();
+      else host.failed();
     });
     // Chromium writes the page's storage on a timer: words typed just before closing go to the disk now.
     window.on('close', () => webContents.session.flushStorageData());

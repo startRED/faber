@@ -12,6 +12,12 @@ import { joined } from '../projects/own_launch.ts';
 import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
+import type { WithTakenBack } from './sessions.ts';
+
+/** This item of the catalog is off, gone or another version: an open session that was given its server still has it. */
+export const serverLost = (s: Services, item: Parameters<typeof serves>[0] & Parameters<typeof launchName>[0]): void => {
+  if (serves(item)) (s.sessions as Partial<WithTakenBack>).serverGone?.(launchName(item));
+};
 
 type Read = NonNullable<ReturnType<Services['conversations']['get']>>;
 /** `[native session, catalog ids, identity of what it was started with]`. */

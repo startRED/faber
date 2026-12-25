@@ -178,8 +178,7 @@ export class History extends Reviewer {
       const now = linkStat(join(root, path));
       return now.ok && now.value.isSymbolicLink();
     });
-    const usual = async (ignored: boolean): Promise<Uint8Array> => {
-      const first = list(ignored, leaveOut);
+    const usual = async (first: Promise<Uint8Array>, ignored: boolean): Promise<Uint8Array> => {
       const slow = Promise.withResolvers<null>();
       const timer = setTimeout(slow.resolve, SLOW_MS, null);
       const soon = await Promise.race([first, slow.promise]).finally(() => clearTimeout(timer));
@@ -199,7 +198,14 @@ export class History extends Reviewer {
       leaveOut = out;
       return names;
     };
-    const names = [await usual(false), await usual(true)] as const;
+    // The two name different files, so git is asked both at once; each call still checks the repository before it lists. Only
+    // a link the first finds changes what the second is asked: then it is asked again.
+    const asked = leaveOut;
+    const kept = list(false, asked);
+    const ignoring = list(true, asked);
+    ignoring.catch(() => {});
+    const listed = await usual(kept, false);
+    const names = [listed, await usual(leaveOut === asked ? ignoring : list(true, leaveOut), true)] as const;
     return [...names, leaveOut];
   }
   /** What a link that was left out leads to outside the project is not saved, and that is told. */

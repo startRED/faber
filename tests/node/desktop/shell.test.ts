@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { regArgs } from '../../../src/desktop/autostart.ts';
+import { regArgs, startsAnother } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
 import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
-import { AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
+import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
 import { ENGLISH } from '../../../src/host/tray/decide.ts';
 import { loadTexts, saveTexts } from '../../../src/host/tray/texts.ts';
@@ -94,10 +94,27 @@ test('the registration and the settings change together or not at all', async (t
   assert.equal(await saveAutostart(refused, undefined, () => 'other setting'), 'other setting');
 });
 
+test('the screen of a new window is answered with what was asked of Windows ahead, once', async () => {
+  let [asked, now, on] = [0, 0, true];
+  const keeper = askedAhead({ registered: async () => (asked++, on), set: async (to) => void (on = to) }, () => now);
+  keeper.ahead();
+  assert.deepEqual([await keeper.registered(), await keeper.registered(), await keeper.registered(), asked], [true, true, true, 1]);
+  await keeper.set(false);
+  assert.deepEqual([await keeper.registered(), asked], [false, 2], 'a change is read back');
+  keeper.ahead();
+  on = true;
+  now = 60_000;
+  assert.deepEqual([await keeper.registered(), asked], [true, 4], 'later the system is asked again');
+});
+
 test('the Run list value is the one Faber 2.0 writes, of this user alone', () => {
   assert.deepEqual(regArgs.add('F:\\A b\\Faber.exe'), [
     'add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Faber', '/t', 'REG_SZ', '/d', '"F:\\A b\\Faber.exe" --autostart', '/f',
   ]);
+  const said = (value: string) => `\r\nHKEY_CURRENT_USER\\Software\r\n    Faber    REG_SZ    ${value}\r\n\r\n`;
+  const own = 'F:\\A b\\faber.exe';
+  assert.ok(startsAnother(said('"C:\\Old\\Faber\\faber.exe" --autostart'), own));
+  for (const kept of ['"f:\\a b\\FABER.exe" --autostart', '"C:\\tools\\other.exe" --autostart', 'nothing']) assert.ok(!startsAnother(said(kept), own), kept);
   for (const args of [regArgs.read, regArgs.remove]) assert.ok(args.includes('Faber') && args[1]?.startsWith('HKCU\\'));
 });
 
