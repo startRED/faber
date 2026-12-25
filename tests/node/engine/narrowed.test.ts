@@ -27,9 +27,10 @@ const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);
   Object.assign(live as object, { given: [...(live?.given ?? []), { kind: 'server', name }] });
 };
-/** `paths`: what is read from now on. One that cannot be read says so only to who asks what the person says now. */
+/** `paths`: what is read from now on. One that cannot be read says so only once the save is over. */
 const forbids = (w: World, paths: () => Promise<string[]>): Promise<void> => {
-  Object.assign(w.d.s.projects, { neverTouch: (_project: string, _folder: string, changed?: true) => (changed ? paths() : Promise.resolve([])) });
+  const projects = w.d.s.projects as { over?: boolean };
+  Object.assign(projects, { changing: async () => () => void (projects.over = true), neverTouch: () => (projects.over ? paths() : Promise.resolve([])) });
   return takenBack(w).neverTouch('p', async () => {});
 };
 const project = (w: World, change: object) => w.d.s.store.projects.change((all) => all.map((p) => ({ ...p, ...change })));

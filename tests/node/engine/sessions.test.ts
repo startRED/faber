@@ -447,17 +447,6 @@ test('helpers hear of a changed rule while the open conversations are still bein
   assert.equal(at.services.sessions.live('x'), undefined, 'the conversation gets the new copy with its next turn');
 });
 
-test('a change of what nobody may touch reaches the last list seen of a project with nothing open', async () => {
-  const { at } = await guarded();
-  at.services.sessions.retire('x', true);
-  const asked: unknown[][] = [];
-  Object.assign(at.services.projects, { get: (id: string) => (id === 'p' ? { path: 'F:/main' } : undefined), neverTouch: async (...what: unknown[]) => (asked.push(what), Promise.reject(new Fail('error.store.corrupt'))) });
-  await takenBack(at).neverTouch('p', async () => {});
-  assert.deepEqual(asked, [['p', 'F:/main', true]], 'so that a next start which cannot read them is refused');
-  await takenBack(at).neverTouch('gone', async () => {});
-  assert.equal(asked.length, 1);
-});
-
 test('a path added while a message is on its way to the open session has it go to another one', async () => {
   const { at, project, has } = await guarded();
   const last = holds(at.services.tools, 'own', 1, undefined);
@@ -536,6 +525,24 @@ test('nothing begins by itself while a path is being added, and a session that o
 
   const failed = takenBack(at).neverTouch('p', () => Promise.reject(new Fail('error.memory.write')));
   await assert.rejects(failed, { key: 'error.memory.write' });
+});
+
+test('the project knows of a save from before it is written until it is over, and only then are the rules read again', async () => {
+  for (const [fails, open] of [[false, true], [true, true], [false, false]] as const) {
+    const { at } = await guarded();
+    if (!open) at.services.sessions.retire('x', true);
+    const order: string[] = [];
+    Object.assign(at.services.projects, {
+      changing: async (id: string) => (await new Promise(setImmediate), order.push(`changing ${id}`), () => void order.push('over')),
+      neverTouch: async () => (order.push('read'), ['F:/one']),
+    });
+    const taking = takenBack(at).neverTouch('p', async () => {
+      order.push('save');
+      if (fails) throw new Fail('error.memory.write');
+    });
+    await (fails ? assert.rejects(taking, { key: 'error.memory.write' }) : taking);
+    assert.deepEqual(order, ['changing p', 'save', 'over', ...(open ? ['read'] : [])]);
+  }
 });
 
 test('helpers at work are told of what is taken back once it is, and one that cannot be told stops nothing', async () => {

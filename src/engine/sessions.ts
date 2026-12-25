@@ -52,7 +52,7 @@ const SHARED_TREE = 'process-tree';
 /** Starts begun again because what they were made from changed on the way, before the reply says so. */
 const MAX_AGAIN = 5;
 
-/** A start waits so long for notes that are being saved. The rules from before the save hold until it is over. */
+/** A start waits so long for notes that are being saved. After it the rules from before the save hold too, until it is over. */
 const SAVING = 10_000;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
@@ -323,13 +323,17 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         return mine;
       };
       const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
+      const projects = s.projects as Partial<WithFreshRules>;
       const before = mark();
       const over = takings.saves(project);
       const late = s.clock.after(SAVING, over);
+      let saved: (() => void) | undefined;
       try {
+        saved = await projects.changing?.(project);
         return await change();
       } finally {
         late();
+        saved?.();
         takings.notesChanged(project);
         over();
         // Beside the reads for the open conversations, never after them: a helper works on until it is told.
@@ -337,18 +341,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
         const now = mark();
         for (const [, held] of before) unmark(held);
-        // With nothing open nobody would ask, and a start that cannot read them now would be given the last ones seen.
-        const main = now.length === 0 ? s.projects.get(project)?.path : undefined;
-        const heard = main === undefined ? undefined : (s.projects as WithFreshRules).neverTouch(project, main, true).catch(() => undefined);
         await Promise.all(now.map(async ([id, held]) => {
           // Rules that cannot be read may forbid anything.
-          const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
+          const paths = await s.projects.neverTouch(project, held.folder).catch(() => undefined);
           const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
           if (more) narrow(id, held);
           unmark(held);
           (s.turns as Partial<WithAgain>).looked?.(id);
         }));
-        await heard;
         await told;
       }
     },

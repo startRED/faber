@@ -61,10 +61,6 @@ export interface WithTakenBackFromHelpers {
   /** What nobody may touch in this project may have changed. */
   neverTouch(project: string): Promise<void>;
 }
-/** contract-request: the third argument of `Projects.neverTouch`: a read that fails throws, and never answers the last list seen. */
-interface StrictRules {
-  neverTouch(project: string, folder: string, strict: boolean): Promise<readonly string[]>;
-}
 
 export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers & WithTakenBackFromHelpers } => {
   const record = records(s);
@@ -275,11 +271,11 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   const neverTouch = async (project: string): Promise<void> => {
     crew.takings.notesChanged(project);
     const folders = [...runs.values()].filter((run) => inProject(run, project)).map((run) => run.folder);
-    // One still getting ready reads the rules again by itself, but a read that fails would give it the last list seen.
+    // One still getting ready reads the rules again by itself, but only here does its lead hear that they cannot be read.
     const startsIn = (start: Start): string | undefined => (inProject(start, project) ? s.sessions.live(start.conversation)?.folder : undefined);
     for (const start of starting.values()) folders.push(startsIn(start) ?? '');
     await Promise.all([...new Set(folders)].filter((folder) => folder !== '').map(async (folder) => {
-      const now = await (s.projects as StrictRules).neverTouch(project, folder, true).catch(() => undefined);
+      const now = await s.projects.neverTouch(project, folder).catch(() => undefined);
       for (const start of starting.values()) {
         if (startsIn(start) !== folder) continue;
         if (now) delete start.refused;
