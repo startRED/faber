@@ -765,6 +765,22 @@ test('a new session hears why it gets the history: another AI answered, or Faber
   }
 });
 
+test('a turn that moved to another AI with the conversation in its text is told it once', async (t) => {
+  for (const whole of [false, true]) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat');
+    desk.says(id, { type: 'text', text: 'It is open.' });
+    ends(desk, id);
+    await settled();
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const { start } = desk.s.sessions;
+    Object.assign(desk.s.sessions, { start: async (...asked: Parameters<typeof start>) => ({ ...(await start(...asked)), fresh: true }) });
+    await desk.s.turns.dispatch({ conversation: id, reply: desk.lastOf(id).id, pick: { vendor: 'claude', model: null, effort: 'medium', reason: 'reason.moved.full', pace: null }, text: 'Summary: It is open. Now: And tomorrow?', images: [], byHand: false, ...(whole ? { whole } : {}) });
+    const words = sent(desk).at(-1) ?? '';
+    assert.deepEqual([words.split('It is open.').length - 1, words.startsWith('Summary:')], whole ? [1, true] : [2, false], words);
+  }
+});
+
 test('what is sent while a chat moves to a project waits for it, and its file is saved where a project keeps them', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working('chat');

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 import { bindBridge, type Bridge } from '../../../src/drivers/agy/bridge.ts';
-import { agyFolder, ownFolder, sweep } from '../../../src/drivers/agy/folders.ts';
+import { agyFolder, leftovers, ownFolder, sweep } from '../../../src/drivers/agy/folders.ts';
 import { inside, keptOut, localAbsolute, openFolder, readOnlyAllows, realPath } from '../../../src/drivers/agy/paths.ts';
 import { skip } from '../../../src/drivers/agy/skips.ts';
 import { FLAG, SECRET_VARIABLE, stdioMode, validSecret } from '../../../src/drivers/agy/stdio.ts';
@@ -311,10 +311,13 @@ test('it is a tool server only when started as one, with a port and the secret',
 
 test('the folders a killed Faber left go at the next start, and nothing else does', async (t) => {
   const [data, elsewhere] = [folder(t), folder(t)];
-  await sweep(data);
+  await sweep(await leftovers(data));
   assert.deepEqual(readdirSync(data), [], 'nothing is made for somebody who never used it');
   const root = await agyFolder(data);
   const [temporary, tmp] = [await ownFolder(root, 'temporary'), await ownFolder(root, 'tmp')];
+  // Faber 2.0's: one whose process is gone, and one whose number a program has now (this test's parent).
+  const [old, used] = [join(root, 'tmp', '99999996-1766620800123456789'), join(root, 'tmp', `${process.ppid}-1766620800123456789`)];
+  for (const one of [old, used, join(root, 'tmp', '99999996-12345')]) mkdirSync(one);
   const chat = join(temporary.path, 'antigravity-cli', 'conversations', 'chat.db');
   mkdirSync(dirname(chat), { recursive: true });
   writeFileSync(chat, 'private');
@@ -326,8 +329,9 @@ test('the folders a killed Faber left go at the next start, and nothing else doe
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'kept');
   }
-  await sweep(data);
-  assert.ok(!existsSync(temporary.path) && !existsSync(tmp.path));
+  await sweep(await leftovers(data));
+  assert.ok(!existsSync(temporary.path) && !existsSync(tmp.path) && !existsSync(old));
+  assert.ok(existsSync(used) && existsSync(join(root, 'tmp', '99999996-12345')), 'in use for all anyone knows, or no name of ours');
   for (const file of [...kept, join(elsewhere, 'work.txt')]) assert.equal(readFileSync(file, 'utf8'), 'kept', file);
 });
 
@@ -337,7 +341,7 @@ test('a link in the place of those folders is never followed', async (t) => {
   const theirs = join(elsewhere, '7-00000000-0000-4000-8000-000000000000');
   mkdirSync(theirs);
   symlinkSync(elsewhere, join(await agyFolder(data), 'temporary'), 'junction');
-  await sweep(data);
+  await sweep(await leftovers(data));
   assert.ok(existsSync(theirs));
   assert.equal(log.mock.callCount(), 1);
 });

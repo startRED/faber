@@ -52,6 +52,11 @@ function toolResult(tool: ToolUse): string {
 /** Said where a request was stopped, wherever it is read later: without it the request reads as one still to be done. */
 export const STOPPED_REQUEST = '[The user stopped this request before it was answered. Do not do it unless they ask for it again.]';
 const STOPPED_ANSWER = '\n[This answer was stopped here, before its end.]';
+/** Said where Faber closed or died before the answer: nobody took the request back, so it still stands. */
+export const CLOSED_REQUEST = '[Faber was closed before this request was answered. Nobody stopped it.]';
+const CLOSED_ANSWER = '\n[Faber was closed here, before the end of this answer.]';
+/** Why a request has no answer, as whoever goes on must read it. */
+export const unanswered = (reply: Readonly<Message>): string => (reply.closed ? CLOSED_REQUEST : STOPPED_REQUEST);
 
 /** Every message as `User: ...` / `Assistant: ...`, tool results shortened. */
 export function transcript(history: readonly Message[]): string {
@@ -61,7 +66,7 @@ export function transcript(history: readonly Message[]): string {
       const tools = (m.tools ?? []).map((t) => `\n[${t.name} -> ${toolResult(t)}]`).join('');
       const words = `${said(m)}${tools}`;
       if (m.role !== 'assistant' || m.status !== 'stopped') return `${who}: ${words}`;
-      return words.trim() === '' ? `${who}: ${STOPPED_REQUEST}` : `${who}: ${words}${STOPPED_ANSWER}`;
+      return words.trim() === '' ? `${who}: ${unanswered(m)}` : `${who}: ${words}${m.closed ? CLOSED_ANSWER : STOPPED_ANSWER}`;
     })
     .join('\n\n');
 }

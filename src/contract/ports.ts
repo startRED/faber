@@ -165,6 +165,8 @@ export interface Dispatch {
   readonly images: readonly Image[];
   /** The person chose this model themselves. */
   readonly byHand: boolean;
+  /** The text already carries what was said before, as a turn that moved to another AI does: nothing goes in front of it. */
+  readonly whole?: true;
 }
 
 // ---- Sessions: the CLI processes behind conversations ----
