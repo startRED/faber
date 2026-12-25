@@ -1,5 +1,5 @@
 // A small opt-in evaluation of the words Faber gives both CLIs (task 130; the idea comes from T3 Code's `evals/`). Never
-// part of `cargo t` or CI: it runs the real CLIs with the person's own sign-in and spends a little real quota.
+// part of CI: it runs the real CLIs with the person's own sign-in and spends a little real quota.
 //
 //   node scripts/persona-eval.mjs [--samples 3] [--cli claude,codex,agy] [--only <case,...>] [--old <file>] [--new <file>]
 //                                 [--claude-model sonnet] [--codex-model gpt-6-luna] [--codex-effort medium]
@@ -10,20 +10,21 @@
 // screen when a message has no words of its own; they should fail with the old words and pass with the new. The others
 // are normal use that both must pass. A case with `language` runs as a screen set to that language. Every case runs
 // `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v24.json`, the words
-// before task 454) and the new ones (default: what `engine/examples/persona_text.rs` prints now), against the same model,
+// before task 454) and the new ones (default: what `scripts/persona-eval/words.mjs` builds now), against the same model,
 // each in a fresh folder. The lead's cases (`scripts/persona-eval/lead-cases.mjs`, task 454) run with a project lead's
 // words and guides, in Claude Code, Codex and Antigravity. The grader is the plain functions below, tested in `scripts/persona-eval.test.mjs`. It prints passes per case
 // and side, and what it cost: Claude Code's own cost figure and every CLI's tokens. Every run is kept in
 // `target/persona-eval/<time>.jsonl`.
 //
 // Children start with no shell: npm's `.cmd` shim is resolved to the real program first.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readsIn } from '../ui/language.ts';
 import { LEAD_CASES, guideFiles, opened } from './persona-eval/lead-cases.mjs';
+import { currentWords } from './persona-eval/words.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -329,8 +330,8 @@ export function parseAgy(out) {
 }
 
 /** Antigravity's arguments for a case. Its words go ahead of the request in the first message, as Faber sends them to a
- * new native session (`engine-drivers/src/agy/session.rs`, `first_turn_text`), and the guide line opens the request
- * (`engine/src/engine/kits.rs`, `first_input`). Commands run without asking: in print mode nothing can ask. */
+ * new native session (`src/drivers/agy/first_turn.ts`), and the guide line opens the request
+ * (`firstInput` of `src/engine/kits.ts`). Commands run without asking: in print mode nothing can ask. */
 export function agyArgs(c, persona, models, plugin) {
   const request = plugin && persona.index ? `${persona.index.replaceAll('@GUIDE@', plugin)}\n\n${c.prompt}` : c.prompt;
   const input = persona.agy ? `${persona.agy}\n\nUser request:\n${request}` : request;
@@ -341,7 +342,7 @@ export function agyArgs(c, persona, models, plugin) {
  * screen language when the words have them (the old ones do not). */
 export function wordsFor(persona, c) {
   if (c.area === 'lead') {
-    if (!persona.lead) throw new Error(`the words of v${persona.version} have no lead: freeze them with persona_text since task 454`);
+    if (!persona.lead) throw new Error(`the words of v${persona.version} have no lead: freeze them with scripts/persona-eval/words.mjs`);
     return persona.lead;
   }
   return (c.language && persona.languages?.[c.language]) || persona;
@@ -404,7 +405,7 @@ function option(args, name, otherwise) {
 }
 
 /** A program on the PATH as `[executable, ...arguments]`: npm's `.cmd` shims need a shell, and nothing here starts one, so
- * a shim gives way to what it points to, a native `.exe` or `node script.js` (as `engine-store/src/cli.rs` does). */
+ * a shim gives way to what it points to, a native `.exe` or `node script.js` (as `src/store/cli.ts` does). */
 export function program(name) {
   const windows = process.platform === 'win32';
   for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
@@ -454,20 +455,8 @@ export function run([exe, ...pre], args, { cwd, input, env, timeout = 600_000 })
   });
 }
 
-/** The words each CLI gets, `{version, claude, codex, languages?}`: from a file, or what the engine builds now. */
-function words(file) {
-  if (file) return JSON.parse(readFileSync(file, 'utf8'));
-  const built = spawnSync(process.execPath, ['scripts/cargo.mjs', 'run', '-q', '-p', 'faber-engine', '--example', 'persona_text'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'inherit'],
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  const line = built.stdout.split('\n').findLast((l) => l.startsWith('{'));
-  if (built.status !== 0 || !line) throw new Error('could not print the current words (engine/examples/persona_text.rs)');
-  return JSON.parse(line);
-}
+/** The words each CLI gets: from a file, or what the drivers build now. */
+const words = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : currentWords());
 
 /** Claude Code's arguments for a case: nothing of the person's setup, the case's tools, and for a lead case the guide
  * folder as a plugin, as Faber loads it. */
@@ -479,7 +468,7 @@ export function claudeArgs(c, persona, models, plugin) {
 
 /** Codex's arguments for a case. A Chat case gets no shell and a read-only folder; a lead case gets a shell to read, edit
  * and run checks in its own folder, and the line that points to the guide folder after its developer instructions, as
- * Faber sends it (`engine-drivers/src/codex.rs`). */
+ * Faber sends it (`src/drivers/codex/params.ts`). */
 export function codexArgs(c, persona, models, home, plugin) {
   const lead = c.area === 'lead';
   const off = [...(lead ? [] : ['shell_tool', 'unified_exec']), 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'multi_agent'].flatMap((f) => ['--disable', f]);
@@ -559,7 +548,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(join(import.meta.dir
       effort: option(args, '--codex-effort', 'medium'),
       agy: option(args, '--agy-model', 'gemini-4-neon'),
     };
-    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v24.json'))), new: words(option(args, '--new', '')) };
+    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v24.json'))), new: await words(option(args, '--new', '')) };
     const dir = join(ROOT, 'target', 'persona-eval');
     mkdirSync(dir, { recursive: true });
     const log = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);

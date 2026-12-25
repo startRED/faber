@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
 import {
   comparisonScorecard,
-  parseCargoExecutable,
   parseFaberOutput,
   main,
+  median,
   reserveOutput,
   plainArgs,
   resolveRunMode,
@@ -153,14 +153,8 @@ test('one run exclusively reserves an empty folder and preserves existing receip
   }
 });
 
-test('cargo executable parser, faber receipt parser, and run mode resolution handle edge cases', () => {
-  const cargoOut = [
-    'non-json log line',
-    JSON.stringify({ reason: 'compiler-artifact', target: { name: 'faber-engine' }, executable: null }),
-    JSON.stringify({ reason: 'compiler-artifact', target: { name: 'done_gate_turn' }, executable: 'F:\\target\\debug\\examples\\done_gate_turn.exe' }),
-  ].join('\n');
-  assert.equal(parseCargoExecutable(cargoOut, 'done_gate_turn'), 'F:\\target\\debug\\examples\\done_gate_turn.exe');
-  assert.equal(parseCargoExecutable('nothing here', 'done_gate_turn'), null);
+test('the median, the faber receipt parser and run mode resolution handle edge cases', () => {
+  assert.deepEqual([median([5, 1, 3]), median([4, 1, 3, 2])], [3, 2.5]);
 
   const faberOut = 'warn line\n{"claimedDone":false,"needsYou":true,"proofAsks":3}\n';
   assert.deepEqual(parseFaberOutput(faberOut), { claimedDone: false, needsYou: true, proofAsks: 3 });

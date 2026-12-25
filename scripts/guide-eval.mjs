@@ -1,6 +1,6 @@
 // Does each of Faber's own guides still help (task 451)? A guide written for an older model becomes dead weight or a wrong
 // instruction, and nobody re-reads guides; running the same cases with the guide, with an emptied guide and with none
-// notices. Opt-in, never part of `cargo t` or CI: `--run` calls the real CLIs with the person's own sign-in.
+// notices. Opt-in, never part of CI: `--run` calls the real CLIs with the person's own sign-in.
 //
 //   node scripts/guide-eval.mjs --validate                      offline: every case parses, every grader has its tests
 //   node scripts/guide-eval.mjs --preview [options]             what a run would start and cost, per guide; starts nothing

@@ -30,7 +30,8 @@ import {
   runFixtureTests,
   verifyStep,
 } from '../../bench/week-test/suite.mjs';
-import { parseCargoExecutable, parseFaberOutput, windowsPlainCommand } from './done-gate.mjs';
+import { parseFaberOutput, windowsPlainCommand } from './done-gate.mjs';
+import { FABER_TURN } from './faber-turn.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -393,26 +394,6 @@ export function weekPlainArgs(prompt, { cli, model, effort, resumeSessionId = nu
   return [...args, prompt];
 }
 
-function buildFaberTurnRunner() {
-  const res = spawnSync(
-    process.execPath,
-    [join(REPO_ROOT, 'scripts', 'cargo.mjs'), 'build', '-p', 'faber-engine', '--example', 'done_gate_turn', '--message-format=json'],
-    {
-      cwd: REPO_ROOT,
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: 15 * 60_000,
-      maxBuffer: 32 << 20,
-    },
-  );
-  if (res.status !== 0) {
-    throw new Error(`Failed to build done_gate_turn (exit ${res.status}): ${(res.stderr || res.stdout || '').slice(-800)}`);
-  }
-  const exe = parseCargoExecutable(res.stdout, 'done_gate_turn');
-  if (!exe) throw new Error('Built done_gate_turn, but Cargo JSON output reported no executable path.');
-  return exe;
-}
-
 function resolvePlainCommand(cli) {
   if (process.platform === 'win32') {
     return windowsPlainCommand(cli, (process.env.PATH || '').split(';'));
@@ -422,16 +403,15 @@ function resolvePlainCommand(cli) {
 
 function defaultStepExecutor({ plain = 'claude', vendor = 'auto', model = null, effort = null, timeoutSecs = 300, perStepUsd = 2.0 }) {
   let plainCmd = null;
-  let faberExe = null;
   return ({ arm, request, prompt, folder, stateDir, sessionId, remainingBudgetUsd }) => {
     const started = performance.now();
     if (arm.id === 'layperson-faber') {
-      faberExe ??= buildFaberTurnRunner();
       mkdirSync(stateDir, { recursive: true });
       const promptFile = join(stateDir, `${request.id}.prompt.txt`);
       writeFileSync(promptFile, prompt, 'utf8');
       const stepCap = Math.max(0.05, Math.min(perStepUsd, remainingBudgetUsd));
       const args = [
+        FABER_TURN,
         '--folder', folder,
         '--prompt-file', promptFile,
         '--vendor', vendor,
@@ -442,7 +422,7 @@ function defaultStepExecutor({ plain = 'claude', vendor = 'auto', model = null, 
       if (sessionId) args.push('--conversation-id', sessionId);
       if (model && model !== 'everyday-default') args.push('--model', model);
       if (effort) args.push('--effort', effort);
-      const res = spawnSync(faberExe, args, {
+      const res = spawnSync(process.execPath, args, {
         cwd: REPO_ROOT,
         windowsHide: true,
         encoding: 'utf8',

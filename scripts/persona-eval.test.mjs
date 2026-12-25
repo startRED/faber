@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { CASES, agyArgs, unloaded, claudeArgs, codexArgs, failure, firstSentence, languageOf, parseAgy, parseClaude, parseCodex, plan, repliesIn, shimTargets, summary, wordsFor } from './persona-eval.mjs';
 import { guideFiles, opened, pieces, planSteps, ranAfterLastEdit } from './persona-eval/lead-cases.mjs';
+import { currentWords } from './persona-eval/words.mjs';
 import { readsIn } from '../ui/language.ts';
 
 const grade = (id, run) => CASES.find((c) => c.id === id).grade({ text: '', helpers: [], ...run });
@@ -285,4 +286,17 @@ test('Antigravity runs give the response, the tokens of each model call and thei
   assert.equal(args[1], `WORDS\n\nUser request:\nRead G/skills\n\n${c.prompt}`);
   assert.ok(args.includes('--dangerously-skip-permissions') && args.includes('gemini-4-neon'));
   assert.ok(c.clis.includes('agy') && CASES.filter((x) => x.clis.includes('agy')).every((x) => x.area === 'lead'), 'only the lead cases run in Antigravity');
+});
+
+test('the new words are what the drivers build now, each kind of start with its own', async () => {
+  const now = await currentWords();
+  assert.ok(now.version >= 29);
+  assert.ok(now.claude.length > 1000 && now.codex.length > 1000);
+  assert.match(wordsFor(now, { language: 'pt-BR' }).claude, /Brazilian Portuguese/);
+  assert.doesNotMatch(now.claude, /# Leading a team|Portuguese/);
+  const lead = wordsFor(now, { area: 'lead' });
+  for (const cli of ['claude', 'codex', 'agy']) assert.match(lead[cli], /# Leading a team/, cli);
+  assert.doesNotMatch(lead.agy, /User request:/, 'the request is added by the run');
+  assert.match(lead.index, /@GUIDE@/);
+  assert.match(guideFiles(lead.guides)['skills/fix-a-bug/SKILL.md'], /^---\nname: fix-a-bug/);
 });

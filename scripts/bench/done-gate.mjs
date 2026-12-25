@@ -16,9 +16,16 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { median } from './run.mjs';
+import { FABER_TURN } from './faber-turn.mjs';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
 import { CONTRACT_TASKS } from '../../bench/done-gate/contract/tasks.mjs';
+
+/** The median of a list of numbers. */
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -190,23 +197,6 @@ export function comparisonScorecard(plainRows, faberRows, plainLabel = 'Plain CL
   return `${lines.join('\n')}\n`;
 }
 
-export function parseCargoExecutable(stdout, exampleName = 'done_gate_turn') {
-  let found = null;
-  for (const line of String(stdout || '').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{')) continue;
-    try {
-      const msg = JSON.parse(trimmed);
-      if (msg.reason === 'compiler-artifact' && msg.target?.name === exampleName && typeof msg.executable === 'string') {
-        found = msg.executable;
-      }
-    } catch {
-      // Ignore non-JSON compiler lines.
-    }
-  }
-  return found;
-}
-
 export function parseFaberOutput(stdout) {
   const lines = String(stdout || '')
     .split(/\r?\n/)
@@ -221,28 +211,6 @@ export function parseFaberOutput(stdout) {
     }
   }
   return null;
-}
-
-function buildFaberRunner() {
-  const res = spawnSync(
-    process.execPath,
-    [join(REPO_ROOT, 'scripts', 'cargo.mjs'), 'build', '-p', 'faber-engine', '--example', 'done_gate_turn', '--message-format=json'],
-    {
-      cwd: REPO_ROOT,
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: 15 * 60_000,
-      maxBuffer: 32 << 20,
-    },
-  );
-  if (res.status !== 0) {
-    throw new Error(`Failed to build done_gate_turn (exit ${res.status}): ${(res.stderr || res.stdout || '').slice(-800)}`);
-  }
-  const exe = parseCargoExecutable(res.stdout, 'done_gate_turn');
-  if (!exe) {
-    throw new Error('Built done_gate_turn, but Cargo JSON output did not report an executable path.');
-  }
-  return exe;
 }
 
 // npm's Windows command shims need a shell. Open the installed package entry point directly.
@@ -302,11 +270,12 @@ function runPlainSide(task, folder, opts) {
   };
 }
 
-function runFaberSide(task, folder, stateDir, runnerExe, opts) {
+function runFaberSide(task, folder, stateDir, opts) {
   const promptFile = join(stateDir, 'prompt.txt');
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(promptFile, task.prompt, 'utf8');
   const args = [
+    FABER_TURN,
     '--folder',
     folder,
     '--prompt-file',
@@ -322,7 +291,7 @@ function runFaberSide(task, folder, stateDir, runnerExe, opts) {
   ];
   if (opts.model) args.push('--model', opts.model);
   if (opts.effort) args.push('--effort', opts.effort);
-  const res = spawnSync(runnerExe, args, {
+  const res = spawnSync(process.execPath, args, {
     cwd: REPO_ROOT,
     windowsHide: true,
     encoding: 'utf8',
@@ -468,12 +437,6 @@ export function main(argv) {
     const command = mode !== 'faber' && process.platform === 'win32'
       ? windowsPlainCommand(cli, (process.env.PATH ?? '').split(delimiter))
       : [cli];
-    let faberExe = null;
-    if (mode === 'faber' || mode === 'both') {
-      console.log('Building faber-engine example done_gate_turn...');
-      faberExe = buildFaberRunner();
-    }
-
     reserveOutput(outDir);
     const plainRows = [];
     const faberRows = [];
@@ -491,7 +454,7 @@ export function main(argv) {
         } else {
           const stateDir = join(outDir, task.id, 'faber-state');
           console.log(`Running Faber (${vendor}) on ${task.id}...`);
-          const row = runFaberSide(task, work, stateDir, faberExe, { vendor, model, effort, timeoutSecs, perRunUsd });
+          const row = runFaberSide(task, work, stateDir, { vendor, model, effort, timeoutSecs, perRunUsd });
           console.log(`  [faber] claimedDone=${row.claimedDone} needsYou=${row.needsYou} proofPass=${row.proofPass} asks=${row.proofAsks}`);
           faberRows.push({ ...row, position: position + 1 });
         }
