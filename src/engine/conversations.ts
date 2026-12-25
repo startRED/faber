@@ -11,7 +11,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
-import type { WithClose } from './helpers.ts';
+import type { WithAsking, WithClose } from './helpers.ts';
 import { installHold } from './install_gate.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
@@ -299,6 +299,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
   const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
+    // A helper or a question on the side would end with it, also in an archived one, which is on no running list.
+    if (unlessMissing(() => s.helpers.running(id).length > 0 || (s.helpers as unknown as WithAsking).asking(id), false)) return false;
     if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
