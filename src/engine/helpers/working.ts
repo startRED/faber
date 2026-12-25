@@ -10,7 +10,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { withLanguageNote } from '../reply_language.ts';
 import type { WithChildPages } from '../turns/child_pages.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from '../waits/next.ts';
-import { type Crew, type Ending, type Held, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
+import { commandsOf, type Crew, type Ending, type Held, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
 import type { Team } from './team.ts';
 
 const OWN_TURN = 'A background command you started has ended. Read its result and go on with the task.';
@@ -97,7 +97,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
 
   const commandEnded = (run: Run): void => {
     const { held } = run;
-    if (run.commands.size > 0 || run.stopping !== undefined || run.waiting.length !== run.early.length || held?.wait !== 'command') return;
+    if (commandsOf(s).running(run.hsid) || run.stopping !== undefined || run.waiting.length !== run.early.length || held?.wait !== 'command') return;
     run.wakes += 1;
     const wake = run.wakes;
     held.wait = { wake };
@@ -106,7 +106,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
   const wakeUp = (run: Run, wake: number): void => {
     const { held } = run;
     if (typeof held?.wait !== 'object' || held.wait.wake !== wake) return;
-    if (run.waiting.length > run.early.length || run.commands.size > 0) return void (held.wait = 'command');
+    if (run.waiting.length > run.early.length || commandsOf(s).running(run.hsid)) return void (held.wait = 'command');
     // Its CLI begins that turn by itself; a second one sent now could cross with it, so the lead gets the work back.
     const why = whyNotAgain(run) ?? (run.vendor === 'claude' ? "the command ended but the helper's CLI did not start a follow-up" : null);
     if (why !== null) return end(run, false, why, null, held.incomplete);
@@ -147,13 +147,13 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     const { cost, whole } = priced(run, event);
     const incomplete = event.incomplete || cost === null || (run.unpriced && !whole);
     const ended = (wait: Held['wait'], price: number | null): Held => ({ ok: event.ok, ...(event.ok ? {} : { error: event.reason }), cost: price, incomplete, wait });
-    if (event.ok && run.stopping === undefined && run.commands.size > 0) {
+    if (event.ok && run.stopping === undefined && commandsOf(s).running(run.hsid)) {
       Object.assign(run, { newBlock: true, unpriced: incomplete, held: ended('command', null) });
       if (cost !== null) {
         run.spent = (run.spent ?? 0) + cost;
         s.plans.spend(conversation, cost);
       }
-      return;
+      return commandsOf(s).turnOver(conversation, run.hsid);
     }
     // A message is still on its way: this end waits to see whether another turn follows.
     if (run.waiting.length > 0 && run.stopping === undefined) return void Object.assign(run, { newBlock: true, unpriced: true, held: ended('message', cost) });
@@ -165,13 +165,9 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     switch (event.type) {
       case 'teamCall':
         return team().fromHelper(run, event.id, event.input);
-      case 'background': {
-        // contract-request: `sessions` keeps the list of what runs (waits/background.ts); a helper's commands belong there too.
-        const { update } = event;
-        if (update.kind === 'start') run.commands.add(update.id);
-        if (update.kind !== 'end' || !run.commands.delete(update.id)) return;
-        return commandEnded(run);
-      }
+      case 'background':
+        if (commandsOf(s).heard(conversation, run.hsid, run.vendor, session, event.update) && event.update.kind === 'end') commandEnded(run);
+        return;
       case 'ownTurn': {
         if (!waitsForCommand(run)) return;
         const why = whyNotAgain(run);
@@ -307,6 +303,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     const { conversation, call, vendor, model, startedAt, stopping, refused } = run;
     runs.delete(call);
     for (const cancel of run.timers) cancel();
+    commandsOf(s).turnOver(conversation, run.hsid);
     run.session.close();
     run.release();
     if (cost !== null) s.plans.spend(conversation, cost);

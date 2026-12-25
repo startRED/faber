@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
+import type { WithCommands } from '../../../src/engine/sessions.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { newMessage } from '../../../src/core/model.ts';
@@ -294,6 +295,24 @@ for (const known of [true, false])
     if (known) assert.equal(Math.round((d.s.conversations.get(id)?.spentUsd ?? 0) * 100) / 100, total);
     assert.equal(d.lastOf(id).incomplete === true, !known && h0?.vendor !== 'claude');
   });
+
+forBoth('the commands of a helper are on the list of the conversation until its process is gone', 1, async (d, id, h0) => {
+  const list = () => (d.s.sessions as unknown as WithCommands).commands.list().items.map(({ conversationId, vendor, state }) => [conversationId, vendor, state]);
+  const row = (state: string) => [id, h0?.vendor, state];
+  h0?.says(start('check'));
+  h0?.says(start('server'));
+  h0?.says(ended('check'));
+  assert.deepEqual(list(), [row('done'), row('running')]);
+  await d.pass(SECOND);
+  assert.deepEqual((d.told.findLast((e) => e.type === 'background') as unknown as { items: unknown[] }).items.length, 2, 'the screen is told');
+  h0?.done();
+  assert.deepEqual(list(), [row('running')], 'its turn is over');
+  d.s.helpers.stop(id, 'an explicit stop request');
+  h0?.says(start('late'));
+  assert.deepEqual(list(), [row('running')], 'still there while its process is');
+  h0?.says({ type: 'writerExit', confirmed: true });
+  assert.deepEqual(list(), []);
+});
 
 forBoth('a stop while it waits for its command ends it, and nothing wakes it later', 1, async (d, id, h0) => {
   waited(d, id, h0);
