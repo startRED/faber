@@ -354,7 +354,7 @@ test('a copy that is nowhere, or in two places, is not replaced', async () => {
   rmSync(join(root, 'plugin/skills/careful'), { recursive: true });
   await assert.rejects(store.capture('careful'), /needs attention/);
   put(join(root, 'installed.json'), 'damaged');
-  await assert.rejects(store.capture('careful'), /ledger/);
+  await assert.rejects(store.capture('careful'), /not installed/);
   put(join(root, 'installed.json'), '{}');
   await assert.rejects(store.capture('careful'), /not installed/);
   put(join(root, 'removed/careful/state.json'), '{}');

@@ -2,7 +2,7 @@
 // catalog's servers, without the ones switched off for the project.
 import { statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { extname, isAbsolute, join } from 'node:path';
+import { extname, isAbsolute, join, posix, win32 } from 'node:path';
 import type { Permissions, ServerLaunch } from '../contract/driver.ts';
 import { fullName, withinLimits } from '../core/own_servers.ts';
 import { withoutLast } from '../lib/text.ts';
@@ -89,7 +89,8 @@ export function nodeTool(name: string, pathVar: string, windows: boolean, exists
   if (name !== 'npm' && name !== 'npx') return null;
   const slash = windows ? '\\' : '/';
   const script = ['node_modules', 'npm', 'bin', `${name}-cli.js`].join(slash);
-  for (const entry of pathVar.split(windows ? ';' : ':').filter(Boolean)) {
+  // A folder said from the current one (`.`) would start a program of the project's.
+  for (const entry of pathVar.split(windows ? ';' : ':').filter((dir) => (windows ? win32 : posix).isAbsolute(dir))) {
     const dir = withoutLast(entry, windows ? '\\' : '/');
     const node = `${dir}${slash}${windows ? 'node.exe' : 'node'}`;
     // A Unix install keeps the package beside the prefix: <prefix>/bin/npm and <prefix>/lib/node_modules/npm.

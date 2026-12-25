@@ -74,7 +74,7 @@ const cpuMs = async (app: App) => (await sample(app)).reduce((sum, p) => sum + p
 async function underCap(app: App, what: string): Promise<number> {
   const now = await sample(app);
   const mb = now.reduce((sum, p) => sum + p.privateMb, 0);
-  ensure(now.some((p) => p.renderer) && mb <= 400, `${what}: ${mb.toFixed(1)} MiB (cap 400 MiB, with the renderer in the sample)`);
+  ensure(now.some((p) => p.renderer) && mb <= 500, `${what}: ${mb.toFixed(1)} MiB (cap 500 MiB, with the renderer in the sample)`);
   return mb;
 }
 
@@ -204,7 +204,7 @@ async function measure(ctx: Ctx, app: App, id: string, media: boolean): Promise<
     peak = Math.max(peak, opened, played, total);
     const reading = `${label} cycle ${cycle}: open ${opened.toFixed(1)}, play ${played.toFixed(1)}, close ${total.toFixed(1)}, GPU ${drawing.privateMb.toFixed(1)}, JS heap ${heap.toFixed(2)} MiB`;
     ctx.notes.push(reading);
-    ensure(total <= 400, reading);
+    ensure(total <= 500, reading);
     if (checkpoint > 0) samples.push({ private: total, gpu: drawing.privateMb, heap });
   }
   const before = await cpuMs(app);

@@ -260,7 +260,11 @@ export async function run(data: string, target: string, step: OnStep = () => {},
   if (!(await external(place, to))) return { ...outcome, stopped: UNREACHABLE };
   // What an earlier attempt left there never counts against the room this one needs.
   await removeTree(join(target, STAGING));
+  // One kept out by a copy of it already there is said to have stayed, not passed over.
   const planned = await plan(data, target);
+  for (const { id } of await plan(data)) {
+    if (!planned.some((item) => item.id === id) && (await onAnyShelf(to, id))) outcome.left.push({ id, reason: FAILED });
+  }
   if (planned.length === 0) return outcome;
   await makeDirs(to, disk);
   await mustBePlainRoot(to);

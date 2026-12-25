@@ -57,6 +57,20 @@ pub(crate) fn later<T: ToNapiValue + TypeName + Send + 'static>(work: impl FnOnc
     AsyncTask::new(Job(Some(Box::new(work))))
 }
 
+/// The same on a thread of its own, for what may take seconds: it begins at once, and libuv's few threads stay free for the
+/// engine's own file work.
+pub(crate) fn apart(env: &Env, work: impl FnOnce() -> io::Result<()> + Send + 'static) -> Result<Object<'_>> {
+    let (promise, answer) = env.create_deferred()?;
+    std::thread::Builder::new()
+        .name("faber-long-work".into())
+        .spawn(move || match work() {
+            Ok(()) => promise.resolve(|_| Ok(())),
+            Err(error) => promise.reject(fail(error)),
+        })
+        .map_err(fail)?;
+    Ok(answer)
+}
+
 /// An owned object JavaScript may close at any moment. Calls already running keep it alive until they end.
 pub(crate) struct Slot<T>(Mutex<Option<Arc<T>>>);
 

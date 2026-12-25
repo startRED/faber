@@ -8,7 +8,7 @@ import { testClock } from '../../../src/lib/clock.ts';
 import { budgetTokens, onBudget, wantsBudget } from '../../../src/projects/verify/budget.ts';
 import { KEEP, KEEP_FOR, ledger, proofKey } from '../../../src/projects/verify/ledger.ts';
 import { createLog, KEPT_LOGS, logKind, noLog, openLog } from '../../../src/projects/verify/log.ts';
-import { Capture, check, confirmTree, programFor, type Runner, type Started } from '../../../src/projects/verify/run.ts';
+import { Capture, check, checkEnv, confirmTree, programFor, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { shorten } from '../../../src/projects/verify/shorten.ts';
 import { Stopped } from '../../../src/projects/verify/waiting.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -279,6 +279,12 @@ test('the build budget is about half the processor, never none, and never where 
   assert.deepEqual(['3', '9999', '0', '-2', 'many', ''].map((set) => budgetTokens(16, set)), [3, 256, 6, 6, 6, 6]);
   assert.ok(wantsBudget({}) && wantsBudget({ CI: 'false' }));
   for (const env of [{ CARGO_MAKEFLAGS: '-j' }, { MAKEFLAGS: '-j4' }, { CI: 'true' }]) assert.ok(!wantsBudget(env), JSON.stringify(env));
+});
+
+test('a check sets its own variables and gets none a conversation speaks to Faber with', () => {
+  const env = checkEnv({ CARGO_MAKEFLAGS: '-j2', CI: null }, [['CI', '1']]);
+  assert.deepEqual([env['CARGO_MAKEFLAGS'], env['CI'], env['CLAUDECODE']], ['-j2', '1', null]);
+  for (const name of ['FABER_AGENT_TOKEN', 'FABER_AGENT_AUTH', 'FABER_CONVERSATION']) assert.equal(env[name], null, name);
 });
 
 test('an agent holds the budget from its start to its end, and what one start sets itself wins', async () => {
