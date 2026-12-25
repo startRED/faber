@@ -16,7 +16,7 @@ test('an engine whose start fails after it began is closed, and its data folder 
   const outside = { shell: async () => null, tell: () => {}, show: () => {} } as unknown as Outside;
   for (let time = 0; time < 2; time++) {
     seen.length = 0;
-    await assert.rejects(startHost({ dataDir, test: true, version: '0' }, parts, outside), /a defect/);
+    await assert.rejects(startHost({ dataDir, test: true, installedDataDir: null, version: '0' }, parts, outside), /a defect/);
     assert.ok(seen.includes('siblings starts') && seen.includes('siblings stops'), String(seen));
   }
 });

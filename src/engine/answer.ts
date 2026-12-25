@@ -308,15 +308,15 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     return { ...(isRecord(input) ? input : {}), mode, modeRevision: levels.revision(id) ?? null, ...(shown ? { shown: true } : {}) };
   };
   /** A place nobody may touch: the credential folders, and in Full access the CLIs' own sign-ins and Faber's records. */
-  const forbidden = (tool: string, input: unknown, folder: string | null, full: boolean): boolean => {
+  const forbidden = async (tool: string, input: unknown, folder: string | null, full: boolean): Promise<boolean> => {
     // A Codex card carries its explanation beside the action; only the action decides a refusal.
     const action = tool === 'command' || tool === 'fileChange' ? (field(input, 'command') ?? field(input, 'changes') ?? input) : input;
     if (!full) return touchesCredentials(action, folder, environment);
     // A command that names its own working folder runs there.
     const own = asText(field(input, 'cwd'));
-    return touchesSignIn(action, folder, environment) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment));
+    return (await touchesSignIn(action, folder, environment)) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment));
   };
-  const decide = (turn: TurnRef, live: LiveSession, request: Permission, folder: string | null): void => {
+  const decide = (turn: TurnRef, live: LiveSession, request: Permission, folder: string | null, refused: boolean): void => {
     const { conversation: id } = turn;
     const { requestId, tool } = request;
     const deny = (): void => void live.session.answer(requestId, false);
@@ -331,7 +331,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     }
     // A yes after Stop is stale, also one a rule would give: the process has not heard of the Stop yet.
     if (!question && s.conversations.get(id)?.stopped) return deny();
-    if (!question && forbidden(tool, input, folder, full)) return deny();
+    if (!question && refused) return deny();
     // The person chose a stricter level and this process is about to end: what it still asks gets no answer of the old one.
     if (!question && strictness(levels.mode(id)) > strictness(live.permissions)) return deny();
     if (held(turn, { requestId, tool, input }, folder)) return;
@@ -367,11 +367,13 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     }
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
+    // A check that fails refuses, never allows.
+    const refused = !isQuestion(tool) && (await forbidden(tool, withoutMarks(tool, request.input), folder, live.permissions === 'dontAsk').catch(() => true));
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;
     if (sessionOf(id, reply)?.live !== live || replyOf(id, reply)?.status !== 'streaming') return deny();
-    decide(turn, live, request, folder);
+    decide(turn, live, request, folder, refused);
   };
 
   return {
