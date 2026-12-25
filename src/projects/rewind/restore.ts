@@ -665,18 +665,14 @@ export class Restorer extends Store {
         operation.applied &&= this.#toUndo(operation, now);
         continue;
       }
-      if (now === undefined) {
-        journal.partial = true;
-        operation.applied = false;
-        operation.after_identity = null;
-        continue;
-      }
-      operation.applied = !this.#differs(now, operation.after);
+      if (now === undefined) journal.partial = true;
+      operation.applied = this.#toUndo(operation, now);
       // Nobody noted which file it became, so undoing asks before it touches it.
       if (!journal.files_done) operation.after_identity = null;
     }
   }
-  /** A redo still has this file to give back; one that cannot be read, or that somebody changed, stays asked for. */
+  /** There is this file to give back, now or by a later redo: also one that cannot be read, or that somebody saved over since.
+   * Asking for the text that the restore left would drop the version from before from every redo. */
   #toUndo(operation: FileOperation, now: Current | null | undefined): boolean {
     return now === undefined || this.#differs(now, operation.before);
   }
@@ -711,7 +707,7 @@ export class Restorer extends Store {
     }
     const now = await this.#left(root, path, desired);
     if (now === undefined) journal.partial = true;
-    if (!journal.redo) operation.applied = now !== undefined && !this.#differs(now, operation.after);
+    if (!journal.redo) operation.applied = this.#toUndo(operation, now);
     else {
       operation.applied &&= this.#toUndo(operation, now);
       // The swap had this very version aside: back under its name it is still the one that the redo replaces.
