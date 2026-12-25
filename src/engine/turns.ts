@@ -19,9 +19,11 @@ import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Choice, Conversation, Image, Message, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
 import { titleOf } from './conversations/title.ts';
+import { around, sentTexts } from './sent.ts';
 import { isCliCommand, sessionWasLost, withHistory } from './turns/history.ts';
 import { naming } from './turns/naming.ts';
 import { edited, first, firstToJoin, joins, MAX_QUEUED, moved, nextQueued, timed } from './turns/queue.ts';
+import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
 import { turnScreen } from './turns/screen.ts';
@@ -62,6 +64,9 @@ export const turns: ModuleFactory<'turns'> = (s) => {
   /** Turns whose checks hold their end. */
   const ending = new Map<string, Turn>();
   const names = naming(s);
+  const texts = sentTexts(s.dataDir);
+  /** Records of what was sent that are still being written. */
+  const recording = new Set<Promise<void>>();
 
   /** A step of another module that must not keep this conversation from going on. */
   const soft = <T>(what: string, ask: () => T, otherwise: T): T => {
@@ -105,6 +110,21 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const before = said.slice(0, Math.max(0, at - 1));
     return before.length === 0 ? work.text : withHistory(before, work.text, c.temporary ?? false, placeOf(c));
   };
+  /** Keeps what Faber added around the person's words, without holding the turn: the reply shows it once it is on the disk. */
+  const record = ({ conversation, reply }: Pick<TurnRef, 'conversation' | 'reply'>, body: string): void => {
+    const c = s.conversations.get(conversation);
+    if (!c || c.temporary) return;
+    const at = c.messages.findLastIndex((m) => m.id === reply);
+    const asked = c.messages.slice(0, Math.max(0, at)).findLast((m) => m.role === 'user');
+    const kept = texts
+      .keep(conversation, around(asked?.wake ? undefined : asked?.text, body))
+      .then((sent) => {
+        if (sent.length > 0 && s.conversations.message(conversation, reply, (m) => void (m.sent = sent))) screen.show(conversation, reply);
+      })
+      .catch((e: unknown) => s.log(`what was sent for a reply was not kept: ${wordsOf(e)}`))
+      .finally(() => recording.delete(kept));
+    recording.add(kept);
+  };
   const dispatch = async (work: Dispatch): Promise<void> => {
     const { conversation, reply, pick } = work;
     const before = open.get(conversation);
@@ -133,7 +153,9 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     turn.sid = live.sid;
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
-    live.session.send({ text: textFor(turn, work, fresh), images: work.images });
+    const text = textFor(turn, work, fresh);
+    live.session.send({ text, images: work.images });
+    record(turn, text);
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
     s.news.say('work', { conversation });
     show(turn, true);
@@ -152,10 +174,15 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const pick = await s.routing.route({ conversation, text: asked.text, attached: (asked.images?.length ?? 0) + (asked.attachments?.length ?? 0), fileBytes: 0 }).catch(() => null);
     return pick ?? fallback;
   };
+  /** Research runs in Plan mode, which lane waits brings: without it, it would run with more access than the person gave. */
+  const refuseResearch = (text: string): void => {
+    if (researchQuestion(text) !== undefined) throw new Fail('error.host.notPorted', 'send with /research');
+  };
   /** Puts the message and its reply in the record, on the disk, and starts it. A save that fails leaves nothing behind. */
   const begin = async (id: string, asked: Asked, fallback: ModelPick, keepChoice = false): Promise<void> => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
+    refuseResearch(asked.text);
     const at = s.clock.now();
     const auto = asked.choice.vendor === 'auto';
     const before = { choice: c.choice, updatedAt: c.updatedAt, stopped: c.stopped, waitingOn: c.waitingOn, title: c.title, count: c.messages.length };
@@ -710,6 +737,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     s.conversations.append(conversation, [question, reply]);
     Object.assign(turn, { reply: reply.id, answerStarted: false, breakPending: false, settled: false });
     if (turn.work) turn.work = { ...turn.work, reply: reply.id, text: withFiles(c, item.text, item.attachments), images: item.images ?? [], ...(item.wake ? { byHand: false } : {}) };
+    record(turn, withFiles(c, item.text, item.attachments));
     s.news.say('listed', { conversation });
     screen.showQueue(conversation);
     screen.show(conversation, question.id, true);
@@ -783,7 +811,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, now, item);
+    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, now, item);
     screen.showQueue(id);
   };
 
@@ -837,6 +865,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
         if (projectId === undefined) throw new Fail('error.projectGone');
         await s.projects.folder(projectId);
       }
+      refuseResearch(req.text);
       // The names of attached files are checked against the folder's rules, which are not here yet.
       if (req.files.length > 0) throw new Fail('error.host.notPorted', 'send with files');
       const pick = s.routing.fallback(req.choice, area);
@@ -884,10 +913,11 @@ export const turns: ModuleFactory<'turns'> = (s) => {
 
   s.news.on('listed', screen.refresh);
   s.news.on('work', screen.refresh);
-  s.news.on('gone', ({ conversation }) => {
+  s.news.on('gone', ({ conversation, removed }) => {
     open.delete(conversation);
     ending.delete(conversation);
     names.forget(conversation);
+    if (removed) void texts.forget(conversation);
     screen.refresh();
   });
 
@@ -905,6 +935,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       if (access !== null && access !== undefined) throw new Fail('error.host.notPorted', 'send with an access level');
       return port.send(req);
     },
+    sent_text: ({ id, text }) => texts.read(id, text),
     async remove_queued({ id, turnId }) {
       const c = await loaded(id).catch(() => undefined);
       const queued = c?.queued ?? [];
@@ -949,6 +980,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
     handlers,
     async stop() {
       for (const turn of open.values()) turn.steering.length = 0;
+      await Promise.all(recording);
     },
   };
 };

@@ -6,6 +6,7 @@ import type { LiveSession } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { QueuedTurn } from '../../shared/model.ts';
+import { researchQuestion } from './research.ts';
 
 export const MAX_QUEUED = 10;
 export { queueWaits };
@@ -24,7 +25,8 @@ export const nextQueued = (c: Read): number => {
 const JOINING = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.recalled']);
 /** Whether the message at the head may go into the running turn: same vendor, model and effort, or Auto on a turn Auto chose. */
 export const joins = (c: Read, q: QueuedTurn, live: LiveSession): boolean => {
-  if (q.wake && !JOINING.has(q.wake.why)) return false;
+  // Research runs at a level of its own, so it never joins a turn of another.
+  if ((q.wake && !JOINING.has(q.wake.why)) || researchQuestion(q.text) !== undefined) return false;
   const { vendor, model, effort } = q.choice;
   if (vendor === 'auto') {
     // One that names another model than the running one waits for its own turn, on that model.
