@@ -1,6 +1,8 @@
 // Settings > General > Storage, "Move tools here". The screen saves a request; the move itself runs at the next start, before
 // the engine exists, so nothing that uses a tool runs while it moves. The result stays for Storage to show, and the originals
 // stay until the person removes them.
+import { AnotherFaber } from '../../store/budget.ts';
+export { AnotherFaber };
 import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -196,14 +198,6 @@ export async function claimData(data: string, quit?: AbortSignal, claim: (data: 
   }
 }
 
-/** Another Faber holds the move's lock while this one has the folder: the first engine takes it before the folder itself,
- * so it is in the middle of a move. Nothing opens beside it. */
-export class AnotherFaber extends Fail {
-  constructor() {
-    super('error.store.otherFaber');
-  }
-}
-
 /** Before the engine opens. Answers the lock the host keeps for its life. */
 export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover, quit?: AbortSignal): Promise<{ close(): void }> {
   await realPath(folder(data));
@@ -214,6 +208,8 @@ export async function atStart(data: string, choice: Choice, shell: MoveShell | u
     console.error('faber: waiting for another Faber to close before this one opens');
     held = await hold(lock, WAIT_MS, quit);
   }
+  // Another Faber holds the move's lock while this one has the folder: the first engine takes it before the folder itself,
+  // so it is in the middle of a move. Nothing opens beside it.
   if (!held) throw new AnotherFaber();
   await startMove(data, choice, shell, mover, quit).catch((e: unknown) => {
     held.close();
