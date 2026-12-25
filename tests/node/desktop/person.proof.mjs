@@ -27,7 +27,7 @@ function start(env = {}) {
   return { child, port, ended, running: () => code === undefined, output: () => '' };
 }
 /** The programs of Faber that are no part of another one. */
-const mains = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='${path.basename(program)}'\" | ? { $_.CommandLine -notmatch '--type=' } | % { $_.ProcessId }"], { encoding: 'utf8' })
+const mains = () => execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='${path.basename(program)}'" | ? { $_.CommandLine -notmatch '--type=' } | % { $_.ProcessId }`], { encoding: 'utf8' })
   .split(/\s+/).filter(Boolean).map(Number);
 const until = async (what, look, ms = 60_000) => {
   for (const over = performance.now() + ms; !(await look()); await wait(100)) if (performance.now() > over) throw new Error(`never happened: ${what}`);

@@ -1,9 +1,17 @@
 // What the engine asks of the disk (src/store). Every write is atomic and answers once it is on the disk; a failure is a
 // `Fail` with the key of the fault (`error.save.*`). The small whole files (settings, projects, groups) are read once at the
 // start and answered from memory after that; whole conversations are read and written off the main loop's critical path.
-import type { AutoLearned, ChatGroup, ConversationHeaders, Ledger, Lesson, LocalModels, Recents } from '../shared/store.ts';
+import type { AutoLearned, ChatGroup, ConversationHeaders, ExportWords, Lesson, LocalModels, Recents } from '../shared/store.ts';
 import type { KeptDecision } from '../shared/kept.ts';
-import type { Conversation, Message, OwnServer, Project, Settings, Summary } from '../shared/model.ts';
+import type { Conversation, Message, OwnServer, Project, SentinelChecks, Settings, Summary } from '../shared/model.ts';
+import type { Codec } from '../shared/codec/codec.ts';
+import type { LedgerFile } from '../store/budget.ts';
+import type { Conversations as SavedConversations } from '../store/conversations.ts';
+import type { Exported } from '../store/export.ts';
+import type { KeptFile } from '../store/kept.ts';
+import type { Search } from '../store/search.ts';
+import type { TranscriptStore } from '../store/transcript.ts';
+import type { Trust } from '../store/trust.ts';
 
 /** Which bytes of a conversation were read: another one means the file changed since. */
 export interface Version {
@@ -68,19 +76,50 @@ export interface ConversationFiles {
   temporaryIds(): Promise<readonly string[]>;
 }
 
-export interface Store {
+/** What a saved conversation can be asked beyond `ConversationFiles`, on the same files. */
+export interface ConversationArchive
+  extends Pick<SavedConversations, 'nextGeneration' | 'historySelected' | 'historyHeaders' | 'mentioning' | 'clearGrants' | 'startScan' | 'childOnStart'> {
+  /** The pages of helpers and long steps, kept beside the record. */
+  readonly transcripts: TranscriptStore;
+}
+
+/** The person's approvals of a project's memory, skills and rules (`Trust`) are asked of the store itself. */
+export interface Store extends Omit<Trust, 'lessons' | 'decisions'> {
   readonly dataDir: string;
   readonly settings: Kept<Settings>;
-  readonly projects: Kept<readonly Project[]>;
+  /** A list that cannot be read is empty for `now` and throws for `checked`: grants are in it, so nobody may take it for an empty one. */
+  readonly projects: KeptFile<readonly Project[]>;
   readonly groups: Kept<readonly ChatGroup[]>;
-  readonly recents: Kept<Recents>;
+  readonly recents: KeptFile<Recents>;
   readonly ownServers: Kept<readonly OwnServer[]>;
   readonly localModels: Kept<LocalModels>;
-  readonly ledger: Kept<Ledger>;
+  readonly ledger: LedgerFile;
   readonly learned: Kept<AutoLearned>;
   readonly lessons: KeptByProject<readonly Lesson[]>;
   readonly decisions: KeptByProject<readonly KeptDecision[]>;
+  /** What each tool's last version broke of Faber's. */
+  readonly toolChecks: KeptFile<SentinelChecks>;
   readonly conversations: ConversationFiles;
+  readonly archive: ConversationArchive;
+  /** The words of every conversation, and what the person wrote before. */
+  readonly search: Search;
+  /**
+   * Saves a chat as a project's conversation and takes it out of its group, both or neither. `ready` runs before anything is
+   * written and may refuse. False: a newer save of it was written meanwhile.
+   */
+  moveChatToProject(conversation: Conversation, generation: number, ready?: () => Promise<void>): Promise<boolean>;
+  /**
+   * A saved conversation as Markdown, for a person to read. `workingFolder` and `home` go out by name alone. Save it first: the
+   * file is what is exported, or `unsaved` when it could not be written. Throws `error.export.read`.
+   */
+  exported(id: string, words: ExportWords, workingFolder: string, home: string, unsaved?: Conversation): Promise<Exported>;
+  /** The side chat kept with a conversation: none when it has no file or a damaged one. An empty one removes its file. */
+  sideChat<T>(id: string, turn: Codec<T>): Promise<T[]>;
+  saveSideChat<T>(id: string, turn: Codec<T>, turns: readonly T[]): Promise<void>;
+  /** Answers the id it made for it: a caller's text never chooses a path. */
+  saveCreativeReview(value: unknown): Promise<string>;
+  /** Adds a line to a local log that nothing reads back for sending. */
+  logCacheHealth(line: unknown): Promise<void>;
   /** A file of the data folder with a shape of its own (side chats, journals, records), named from that folder. */
   readJson(name: string): Promise<unknown>;
   writeJson(name: string, value: unknown): Promise<void>;

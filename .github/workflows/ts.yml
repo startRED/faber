@@ -30,6 +30,14 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npx tsc --noEmit -p tsconfig.node.json
+      # The three below are ci.yml's too (its `checks` job on ts/retire-final, which drops this file).
+      - run: npm run test:scripts
+        if: ${{ !cancelled() }}
+      # The app loads the committed addon; the hosted machine has Rust, so its crate is tested too.
+      - run: node scripts/native-build.mjs --check
+        if: ${{ !cancelled() }}
+      - run: cargo test -p faber-winproc
+        if: ${{ !cancelled() }}
       - run: npm run docs
         if: ${{ !cancelled() }}
       - run: npm run build

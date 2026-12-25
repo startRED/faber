@@ -118,14 +118,14 @@ try {
   const sizes = await agent({ kind: 'sizes', sizes: [{ width: 390, height: 844, scale: 3, screen: 'phone' }, { width: 1440, height: 900, scale: 1, screen: 'pc' }] });
   assert.equal(sizes.looks.length, 2);
 
+  at("A page nobody ever saw draws itself before it is read");
+  assert.match((await agent({ kind: 'open', url: `${base}/drawn` }, 'c4', 't1')).text, /Drawn now/);
+
   at("Another conversation gets a profile of its own");
   const other = await agent({ kind: 'open', url: `${base}/` }, 'c2', 't1');
   assert.equal(other.title, 'First');
   const fresh = await page(app, base);
   assert.equal(await fresh.run('document.cookie'), 'who=nobody', 'no cookie of the first conversation');
-
-  at("A page nobody ever saw draws itself before it is read");
-  assert.match((await agent({ kind: 'open', url: `${base}/drawn` }, 'c4', 't1')).text, /Drawn now/);
 
   at("A picture of a local app, and none of anything else");
   assert.ok((await timed('capture', () => ask('capture', { url: `${base}/two` }))) > 1000);
