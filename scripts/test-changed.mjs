@@ -33,7 +33,7 @@ const CUT_S = 44;
 /** What a file nobody measured yet is taken to need. */
 const UNKNOWN_S = 3;
 /** Seconds of checks a window may take, what one check is taken to need, and the windows ui-suite opens. */
-const SCREEN_S = 30;
+const SCREEN_S = 22;
 const CHECK_S = 0.3;
 const WINDOWS = 2;
 /** The checks of what every language must keep, asked by any change to the words. */

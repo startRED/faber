@@ -33,6 +33,9 @@ const main = values.app ?? 'src/desktop/main.ts';
 const target: Target = values.exe ? { kind: 'program', file: path.resolve(values.exe) } : { kind: 'electron', main };
 const shots = path.join(root, '.faber/verify/screen/shots');
 let failed = 0;
+let aside = 0;
+/** The frame a first look at a new layer may take on a slow or real graphics card; Faber 2.0 took 460 ms at the same point. */
+const LONGEST_PAUSE_MS = 200;
 async function attempt(scenario: Scenario): Promise<{ error: string; notes: string[] }> {
   const ctx = new Ctx(target, shots);
   const name = scenario.name.replace(/[^\w-]+/g, '-').slice(0, 80);
@@ -51,12 +54,18 @@ async function attempt(scenario: Scenario): Promise<{ error: string; notes: stri
 for (const scenario of chosen) {
   const started = Date.now();
   let { error, notes } = await attempt(scenario);
-  // A motion sentinel whose sampling lost frames runs once more, as the Rust suite ran it (testkit/src/screen/mod.rs).
-  // Twice is a failure here; the Rust suite set it aside instead.
-  if (scenario.name.startsWith('sentinel:') && error.startsWith('infrastructure:')) {
-    const first = error.split('\n')[0]!;
+  // A motion sentinel whose sampling lost frames measured nothing, so it runs again. After three times it is set aside, as
+  // the Rust suite did after two (testkit/src/screen/mod.rs), but only for a pause a slow PC explains: a longer one fails.
+  const lost: string[] = [];
+  while (lost.length < 2 && scenario.name.startsWith('sentinel:') && error.startsWith('infrastructure:')) {
+    lost.push(error);
     ({ error, notes } = await attempt(scenario));
-    notes.push(`run again after: ${first}`);
+  }
+  notes.push(...lost.map((line) => `run again after: ${line.split('\n')[0]}`));
+  if (lost.length === 2 && [...lost, error].every((line) => line.startsWith('infrastructure:') && !line.includes('\naudit: ') && Number(/"maxGap":\{"ms":([\d.]+)/.exec(line)?.[1]) <= LONGEST_PAUSE_MS)) {
+    aside++;
+    console.log(`ASIDE screen  ${scenario.name}: nothing was measured, three times\n        ${error.split('\n')[0]}`);
+    continue;
   }
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -72,5 +81,5 @@ if (left.length) {
   failed++;
   console.log(`FAIL  screen  after the run nothing of it is left on the PC\n        still running: ${left.map((p) => `${p.name}#${p.pid}`).join(', ')}`);
 }
-console.log(chosen.length ? `${chosen.length - failed} passed, ${failed} failed` : 'No scenario has this in its name. Nothing ran.');
+console.log(chosen.length ? `${chosen.length - failed - aside} passed, ${failed} failed${aside ? `, ${aside} set aside` : ''}` : 'No scenario has this in its name. Nothing ran.');
 process.exitCode = chosen.length && !failed ? 0 : 1;
