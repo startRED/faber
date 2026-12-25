@@ -3,13 +3,13 @@ import type { KeptDecision } from '../../shared/kept.ts';
 import type { LearningKind, MemoryEdit, MemoryEntry } from '../../shared/store.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { revision } from '../../lib/ids.ts';
-import { byteLength, isBlank, trim, trimEnd } from '../../lib/text.ts';
+import { byteLength, isBlank, trim, trimEnd, withoutLineEnd } from '../../lib/text.ts';
 import type { HeldFile } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { MAX_ENTRIES, STALE, entries, isDecisions, mark, source, unmarked } from './entries.ts';
 import { CHANGED, MAX_BYTES, Project, READ, READ_ONLY, REFUSED, holdsFile, orFail, privateRoots, readUpTo, refused, textOf } from './folder.ts';
 import { keptOf } from './kept.ts';
-import { codeSpans } from './markdown.ts';
+import { codeSpans } from '../../lib/markdown.ts';
 import { codexFile } from './scan.ts';
 import { replaceNote, writing } from './write.ts';
 
@@ -35,7 +35,7 @@ const replacement = (bytes: Buffer, entry: MemoryEntry, text: string): string =>
   const old = bytes.toString('utf8', entry.start, entry.end);
   const first = /^[^\n]*\n/.exec(old)?.[0] ?? /^[^\n]*\n/.exec(bytes.toString('utf8'))?.[0];
   const words = text.replaceAll('\r\n', '\n').replaceAll('\n', first?.endsWith('\r\n') ? '\r\n' : '\n');
-  return words.replace(/[\r\n]+$/, '') + (/\r?\n$/.exec(old)?.[0] ?? '');
+  return withoutLineEnd(words) + (/\r?\n$/.exec(old)?.[0] ?? '');
 };
 const checkText = (text: string): void => {
   if (isBlank(text) || text.includes('\0') || byteLength(text) > MAX_BYTES) throw refused();

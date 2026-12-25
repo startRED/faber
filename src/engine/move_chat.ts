@@ -1,0 +1,95 @@
+// Moving a Chat into a project. Its next turn starts a project session with the visible history.
+import { copyFile, mkdir, open, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { writeFault } from '../lib/files.ts';
+import { checkedFolder, hostWriteAllowed } from '../store/permissions.ts';
+import { insideFolder } from '../store/workspace.ts';
+import type { Services } from '../contract/ports.ts';
+import type { Read } from '../contract/state.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Conversation, Message } from '../shared/model.ts';
+import { folderOf } from './library/folder.ts';
+
+const fault = (e: unknown): never => {
+  throw writeFault(e);
+};
+
+/** Copies referenced attachments before a move or branch publishes their new project locations; the originals stay. */
+export async function copyProjectAttachments(s: Services, source: Read, id: string, messages: readonly Readonly<Message>[]): Promise<void> {
+  const chat = source.area === 'chat';
+  const root = chat ? (folderOf(s, source) as string) : s.dataDir;
+  const target = join(s.dataDir, 'attachments', id);
+  for (const name of new Set(messages.flatMap((m) => m.attachments ?? []))) {
+    const from = await insideFolder(root, chat ? `attachments/${name}` : `attachments/${source.id}/${name}`);
+    const relative = `attachments/${id}/${name}`;
+    if (from === undefined || !hostWriteAllowed(s.dataDir, relative)) throw new Fail('error.projectSandbox');
+    await mkdir(target, { recursive: true }).catch(fault);
+    const temporary = join(target, `${s.newId()}.tmp`);
+    try {
+      await copyFile(from, temporary).catch(() => {
+        throw new Fail('error.store.read');
+      });
+      const file = await open(temporary, 'r+').catch(fault);
+      await file.sync().finally(() => file.close()).catch(fault);
+      await mkdir(dirname(join(s.dataDir, relative)), { recursive: true }).catch(fault);
+      await rename(temporary, join(s.dataDir, relative)).catch(fault);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+}
+
+const busy = (s: Services, c: Read): boolean =>
+  s.turns.busy(c.id) || s.turns.current(c.id) !== undefined || Boolean(c.queued?.length) || Boolean(c.keepGoing) || c.messages.some((m) => m.status === 'streaming') || s.changes.writing(c.id);
+
+/** Wired by the lane of turns as the `move_to_project` command. Its second argument is checked as it was. */
+export async function moveToProject(s: Services, id: string, projectId: string): Promise<Read> {
+  let record = await s.conversations.open(id);
+  if (record.temporary || record.area !== 'chat' || record.archivedAt !== undefined) throw new Fail('error.moveChat.unavailable');
+  if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
+  if (busy(s, record)) throw new Fail('error.moveChat.busy');
+  const project = s.store.projects.now().find((p) => p.id === projectId);
+  if (!project) throw new Fail('error.projectGone');
+  if ((await checkedFolder(project.path)) === null) throw new Fail('error.workingFolder');
+  // contract-request: `Store.moveChatToProject` and the generation of the next write.
+  const store = s.store as unknown as {
+    readonly archive: { nextGeneration(id: string): number };
+    moveChatToProject(c: Conversation, generation: number, ready: () => Promise<void>): Promise<boolean>;
+  };
+  // What is in memory is on disk before the new record is written over it.
+  await s.conversations.saved(id);
+  for (let attempt = 0; ; attempt++) {
+    const generation = store.archive.nextGeneration(id);
+    record = await s.conversations.open(id);
+    const source = record;
+    const moved = { ...record, messages: [...record.messages] } as unknown as Conversation;
+    change(moved, project.id);
+    if (await store.moveChatToProject(moved, generation, () => copyProjectAttachments(s, source, id, source.messages))) break;
+    if (attempt === 1) throw new Fail('error.store.write');
+  }
+  s.sessions.retire(id, true);
+  s.conversations.edit(id, 'conversations', (c) => change(c as unknown as Conversation, project.id));
+  // Written last, so nothing saved meanwhile from the old record stands over the move.
+  await s.conversations.saved(id);
+  s.news.say('listed', { conversation: id });
+  return s.conversations.get(id) as Read;
+}
+
+/** The old folder stays for file cards; project sessions resolve their folder by themselves. */
+function change(c: Conversation & { commands?: unknown; reported?: unknown }, projectId: string): void {
+  c.area = 'project';
+  c.projectId = projectId;
+  c.projectStartPending = true;
+  c.sessions = {};
+  delete c.sessionKits;
+  delete c.tentative;
+  if (c.nativeFork !== undefined) {
+    delete c.nativeFork;
+    c.rewindNotice = 'note.rewind.savedMessages';
+  }
+  delete c.costBase;
+  delete c.commands;
+  delete c.context;
+  delete c.reported;
+  delete c.commandGate;
+}

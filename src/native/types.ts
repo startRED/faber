@@ -151,6 +151,12 @@ export interface DetachedOptions {
   readonly args?: readonly string[];
   readonly cwd?: string;
   readonly env?: EnvChanges;
+  /**
+   * Windows only, instead of `args`: the rest of the command line exactly as written, for a program with quoting rules of its own
+   * (`cmd /c start`). Nothing is quoted or escaped here: the caller checks every piece it puts in. `InvalidInput` with a zero byte,
+   * a line end, or `args` beside it.
+   */
+  readonly verbatim?: string;
 }
 
 export interface ProcessApi {
@@ -359,6 +365,18 @@ export interface FileApi {
   openRegular(path: string): Promise<HeldFile>;
   /** Whether the regular file at `path` has no second name, without opening its contents or keeping anyone out. */
   unlinked(path: string): Promise<boolean>;
+  /**
+   * Removes a folder and everything in it, or with `keepRoot` (Windows only) everything in it. A link in it is removed, never
+   * followed, also when it takes a folder's place while this runs. `path` that is itself a link: the link goes, and `keepRoot`
+   * refuses it (`NotADirectory`). Links above `path` are followed: the caller answers for those. Stops at the first thing that
+   * will not go. `InvalidInput` for a path Windows would read as another one (relative, `..`, a final dot or space) or a drive.
+   */
+  removeTree(path: string, options?: { keepRoot?: boolean }): Promise<void>;
+  /**
+   * Takes the exclusive lock Faber 2.0 takes on the same file (made when missing, in a folder that exists), without waiting: null
+   * while anyone holds it, this process included. Held until `close()` or the end of this process, also when forgotten.
+   */
+  lockFile(path: string): Promise<Closable | null>;
   /** Makes `dest` new and shares `input`'s blocks with it where the drive can. When not `cloned`, it is empty. */
   createCloned(input: HeldFile, dest: string): Promise<{ file: HeldFile; cloned: boolean }>;
   /** Renames a file or folder without ever replacing anything. */

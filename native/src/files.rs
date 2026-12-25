@@ -487,6 +487,92 @@ pub fn unlinked(path: String) -> Later<bool> {
     later(move || faber_winproc::unlinked(Path::new(&path)))
 }
 
+/// Whether Windows reads this path as it is written: a final dot, a final space or `..` would name something else.
+fn exact(path: &Path) -> io::Result<()> {
+    if path.is_absolute() && path.parent().is_some() && std::path::absolute(path)? == path {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "not the exact path of a folder"))
+    }
+}
+
+/// Empties a folder that keeps its place. It is held open meanwhile, so neither it nor a folder above it can be exchanged, and
+/// what is in it is reached through the path of the held folder, where no link is left to change.
+#[cfg(windows)]
+fn empty(path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+    const LIST_AND_READ_ATTRIBUTES: u32 = 0x81;
+    const SHARE_READ_WRITE: u32 = 3;
+    const BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT: u32 = 0x0220_0000;
+    const REPARSE_POINT: u32 = 0x400;
+    let mut open = File::options();
+    open.access_mode(LIST_AND_READ_ATTRIBUTES).share_mode(SHARE_READ_WRITE).custom_flags(BACKUP_SEMANTICS_AND_OPEN_REPARSE_POINT);
+    let held = open.open(path)?;
+    let meta = held.metadata()?;
+    if !meta.is_dir() || meta.file_attributes() & REPARSE_POINT != 0 {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    let real = rewind::resolved_path(&held)?.ok_or(io::ErrorKind::NotFound)?;
+    for entry in std::fs::read_dir(real)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        // Each of these removes a link itself, whatever took the entry's place since it was listed.
+        let removed = if kind.is_dir() {
+            std::fs::remove_dir_all(entry.path())
+        } else if kind.is_symlink_dir() {
+            std::fs::remove_dir(entry.path())
+        } else {
+            std::fs::remove_file(entry.path())
+        };
+        match removed {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+#[cfg(unix)]
+fn empty(_: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[napi]
+pub fn remove_tree(path: String, keep_root: bool) -> Later<()> {
+    later(move || {
+        let path = Path::new(&path);
+        exact(path)?;
+        if keep_root { empty(path) } else { std::fs::remove_dir_all(path) }
+    })
+}
+
+/// A lock file held by this process: closing the file, or the process ending, lets it go.
+#[napi]
+pub struct RawLock {
+    file: Mutex<Option<File>>,
+}
+
+#[napi]
+impl RawLock {
+    #[napi]
+    pub fn close(&self) {
+        let file = crate::lock(&self.file).take();
+        drop(file);
+    }
+}
+
+/// The lock of `hold` in `host/src/storage_choice/storage_move.rs`, by the same calls: either engine keeps the other out.
+#[napi]
+pub fn lock_file(path: String) -> Later<Option<RawLock>> {
+    later(move || {
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(&path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(RawLock { file: Mutex::new(Some(file)) })),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
+        }
+    })
+}
+
 #[napi]
 pub struct RawCloned {
     file: Mutex<Option<File>>,
