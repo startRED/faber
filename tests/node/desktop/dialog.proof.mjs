@@ -30,8 +30,10 @@ const answer = (folder) => {
     if (-not $found) { throw 'no dialog came' }
     Start-Sleep -Milliseconds 800
     ${folder === null ? '' : `$edit = New-Object System.Windows.Automation.AndCondition((& $is $E::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)), (& $is $E::AutomationIdProperty '1152'))
+    if (-not $found.FindFirst($all, $edit)) { throw 'the dialog has no field for the folder' }
     $found.FindFirst($all, $edit).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('${folder}')`}
-    $button = New-Object System.Windows.Automation.AndCondition((& $is $E::ClassNameProperty 'Button'), (& $is $E::AutomationIdProperty '${folder === null ? 2 : 1}'))
+    $button = New-Object System.Windows.Automation.AndCondition((& $is $E::IsInvokePatternAvailableProperty $true), (& $is $E::AutomationIdProperty '${folder === null ? 2 : 1}'))
+    if (-not $found.FindFirst($all, $button)) { $found.FindAll($all, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.ClassName + '|' + $_.Current.AutomationId + '|' + $_.Current.Name + '|' + $_.Current.ControlType.ProgrammaticName }; throw 'the dialog has no such button' }
     $found.FindFirst($all, $button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()`;
   execFileSync(`${SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'inherit', timeout: 60_000 });
 };
