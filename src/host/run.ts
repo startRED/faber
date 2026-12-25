@@ -18,6 +18,7 @@ import { installGate } from '../engine/install_gate.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
+import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
@@ -34,6 +35,7 @@ import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
 import { atStart, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
+import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
 import { accessOf, accessParts, loadedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
@@ -162,8 +164,10 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,
+      gemini: antigravityParts(),
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      pluginsOff: () => pluginsOff(store.toolChecks),
       localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
