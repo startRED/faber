@@ -33,17 +33,29 @@ export class PathCheck {
   readonly #moved: Moved;
   /** By the exact root and path as written, so two spellings never share an answer. */
   readonly #seen = new Map<string, Map<string, boolean>>();
+  readonly #named = new Map<string, Map<string, boolean>>();
+  /** The answers that had to be worked out. */
   resolved = 0;
 
   constructor(read: Var = environment) {
     this.#moved = movedCredentials(read);
   }
   allowed(root: string, path: string): boolean {
-    const own = this.#seen.get(root) ?? new Map<string, boolean>();
-    this.#seen.set(root, own);
+    return this.#once(this.#seen, root, path, () => this.#check(root, path));
+  }
+  /** The same of the name as written, wherever it leads. */
+  named(root: string, path: string): boolean {
+    return this.#once(this.#named, root, path, () => {
+      const joined = join(root, path);
+      return safe(path) && !secret(joined, true) && !credential(written(joined), this.#moved);
+    });
+  }
+  #once(answers: Map<string, Map<string, boolean>>, root: string, path: string, ask: () => boolean): boolean {
+    const own = answers.get(root) ?? new Map<string, boolean>();
+    answers.set(root, own);
     const seen = own.get(path);
     if (seen !== undefined) return seen;
-    const answer = this.#check(root, path);
+    const answer = ask();
     this.resolved++;
     own.set(path, answer);
     return answer;

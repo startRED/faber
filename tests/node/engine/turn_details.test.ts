@@ -136,7 +136,8 @@ for (const where of ['its files are looked through', 'its CLI starts'] as const)
     // The next one is sent while the stopped start is still under way.
     await send('Say pong', id);
     gate.resolve();
-    await settled();
+    // `send` answers before the turn begins.
+    for (let left = 100; left > 0 && !words().some((text) => text.endsWith('Say pong')); left -= 1) await settled();
     assert.equal(starts, where === 'its CLI starts' ? 2 : 1, 'no process is opened for a reply stopped before it');
     // What was stopped goes along with the next one as history only.
     assert.deepEqual([words().filter((text) => text.endsWith('Write an essay')).length, words().filter((text) => text.endsWith('Say pong')).length], [0, 1]);
@@ -211,4 +212,33 @@ test('a question handed over as Faber was killed goes along with the next one, u
     assert.ok(sent.endsWith('Go on.'));
     assert.equal(/may not have reached you:\s+[^]*Why is the sky blue\?/.test(sent), along, sent);
   }
+});
+
+test('the screen is answered before the copy of a project is made, and a start that was stopped never answers for the next message', async (t) => {
+  const desk = await deskOf(t);
+  const copied = Promise.withResolvers<void>();
+  Object.assign(desk.s.copies, { ready: () => copied.promise });
+  const send = desk.engine.handlers.send as NonNullable<typeof desk.engine.handlers.send>;
+  const says = (text: string, conversationId?: string): Promise<string> => {
+    const { conversationId: _, ...req } = asks(text, '');
+    return send({ req: { ...req, area: 'project', projectId: 'p', ...(conversationId ? { conversationId } : {}) }, access: null } as never, { outside: false, checkRevoked: () => {} } as never) as Promise<string>;
+  };
+  let answered = false;
+  void says('First').then(() => void (answered = true));
+  await settled();
+  const early = answered;
+  const id = [...desk.s.conversations.loaded()][0]?.id ?? '';
+  assert.equal(desk.lastOf(id).status, 'streaming');
+  await desk.call('interrupt', { id });
+  await settled();
+  // The stopped start goes on while the next message is still being saved, which then fails.
+  const [saving, saved] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  Object.assign(desk.s.conversations, { appendSaved: () => (saving.resolve(), saved.promise) });
+  const second = keyOf(says('Second', id));
+  await saving.promise;
+  copied.resolve();
+  await settled();
+  saved.reject(new Fail('error.chat.saveFailed'));
+  assert.equal(await second, 'error.chat.saveFailed');
+  assert.ok(early);
 });

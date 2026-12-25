@@ -65,7 +65,7 @@ try {
   assert.equal(title(), 'T3');
   await rename(first, 'T4');
   said('closed: the first one opens over whole files');
-  assert.match(await refused('ts'), /another Faber/);
+  assert.match(await refused('ts'), /error\.store\.otherFaber/);
   await rename(first, 'T5');
   assert.equal(await first.stop(), 0);
   said('the first one open, this one refused, and the first goes on');

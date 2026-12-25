@@ -260,6 +260,12 @@ async function measure(which, note, { rounds, trace }) {
   await shot('start');
   add('memory at rest (MB)', (await memory(app)).total);
   if (which === 'before' || !trace) parts.push({ which, at: 'rest', ...(await memory(app)) });
+  // V8 gives back what the start left only after half a minute in which little is made.
+  if (!short) {
+    await sleep(55_000);
+    add('memory at rest, a minute later (MB)', (await memory(app)).total);
+    parts.push({ which, at: 'rest, a minute later', ...(await memory(app)) });
+  }
 
   await during('at rest', () => sleep(short ? 2000 : 10_000));
 

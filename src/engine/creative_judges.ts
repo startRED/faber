@@ -7,6 +7,7 @@ import { takeChars } from '../lib/text.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { Store as OpenStore } from '../store/store.ts';
 import { codexIds } from './helpers/choice.ts';
+import { installHold } from './install_gate.ts';
 import { unlessMissing } from './not_ported.ts';
 
 const INSTRUCTIONS =
@@ -31,11 +32,12 @@ export const judgesOf = (rows: readonly Profile[], economy: boolean): readonly [
 
 export const creativeJudges = (s: Services): CallAnswerer => {
   const under = new Set<string>();
+  const held = installHold(s);
   return async (turn, { id, input }, answer) => {
     const { conversation } = turn;
     const refuse = (words: string): void => answer(false, words);
     const active = (): boolean => s.turns.stands(turn) && !s.tools.busy() && s.conversations.get(conversation)?.stopped !== true;
-    if (s.switches.off('creative-judge') || !active() || s.conversations.get(conversation)?.area !== 'project' || (s.sessions.live(conversation)?.permissions ?? 'isolated') === 'isolated')
+    if (s.switches.off('creative-judge') || held() || !active() || s.conversations.get(conversation)?.area !== 'project' || (s.sessions.live(conversation)?.permissions ?? 'isolated') === 'isolated')
       return refuse('Creative judging requires an active project agent.');
     const request = parseRequest(input);
     if (!request) return refuse('Supply only bounded nonempty request, rubric, first and second text fields.');

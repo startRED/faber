@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atOnce, closure, DURABILITY, importsOf, leftOut, ordered, PARTIAL, pool, select } from './test-changed.mjs';
+import { atOnce, closure, DURABILITY, importsOf, leftOut, ordered, PARTIAL, pool, READERS, select } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -34,6 +34,14 @@ test('a changed file picks the tests that import it, however far', () => {
 test('a file no test imports may be read by path, so every Node test runs', () => {
   const every = ['tests/node/a.test.ts', 'tests/node/b.test.ts'];
   for (const file of ['src/guide.md', 'tests/fixtures/x.jsonl', 'native/prebuilt/x.node']) assert.deepEqual(select([file], graph).node, every, file);
+});
+
+test('a test that reads sources by path is picked although it imports none of them', () => {
+  const scan = 'tests/node/slow_patterns.test.ts';
+  const graph = new Map([[scan, new Map([[scan, 0]])], ['tests/node/a.test.ts', new Map([['src/projects/crash.ts', 1]])]]);
+  assert.deepEqual(select(['src/projects/crash.ts'], graph).node, ['tests/node/a.test.ts', scan]);
+  assert.deepEqual(select(['docs/a.md'], graph).node, []);
+  for (const test of Object.keys(READERS)) assert.ok(existsSync(new URL(`../${test}`, import.meta.url)), `${test} is gone: take it out of READERS`);
 });
 
 test('the screen asks for the screen checks, pages for nothing', () => {

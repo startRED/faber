@@ -15,7 +15,7 @@ export interface Call {
 export function environment(world: string, clis: readonly string[]): Record<string, string | undefined>;
 export function calls(world: string): Call[];
 export class Engine {
-  constructor(kind: 'ts' | 'rust', world: string, clis: readonly string[], site?: string);
+  constructor(kind: 'ts' | 'rust', world: string, clis: readonly string[], site?: string, more?: Readonly<Record<string, string | undefined>>);
   readonly said: Said[];
   readonly running: readonly { readonly conversationId: string; readonly state: string; readonly [name: string]: any }[];
   readonly child: import('node:child_process').ChildProcess;

@@ -2,6 +2,7 @@
 // `edit`, `message`, `tool` and `append`, which also save it. What a change means belongs to the module that asked for it.
 //
 // A conversation is written from its first message on: one still being typed is only in memory, and goes with its session.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { runState } from '../core/conversation_state.ts';
@@ -65,12 +66,35 @@ export interface WithTemporary {
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
 }
+// contract-request: `Conversations.savedBy`.
+export interface WithSavedBy {
+  /**
+   * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
+   * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
+   * tried again by itself, and the screen hears of the first one.
+   */
+  savedBy<T>(work: () => Promise<T>): Promise<T>;
+}
+
+// contract-request: `patient` in `write` of the store's conversations.
+interface WithPatience {
+  /** `patient` false does not wait for a file another program holds. */
+  write(conversation: Conversation, patient?: boolean): Promise<void>;
+}
+
+// contract-request: `Conversations.leaving`.
+export interface WithLeaving {
+  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
+  leaving(id: string): boolean;
+}
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
   const memory = new Map<string, Entry>();
   const reading = new Map<string, Promise<Read>>();
   /** The ones whose last save failed: the screen hears of the first, and of another only once all of them were saved. */
   const failing = new Set<string>();
+  /** The ones whose file was not replaced at the last try. Known before anybody hears of the failure. */
+  const refused = new Set<string>();
   const retries = new Map<string, () => void>();
   /** What the CLIs of one that left memory said their commands are: only a session hears it, and the file never has it. */
   const commandsOf = new Map<string, LiveConversation['commands']>();
@@ -87,7 +111,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const write = async (id: string): Promise<void> => {
     const entry = memory.get(id);
     if (!entry?.kept) return void failing.delete(id);
-    await s.store.conversations.write(entry.record);
+    // One that failed already is not waited for at each change: whoever clicks would wait for nothing. The retry comes by itself.
+    const patient = !refused.has(id);
+    refused.add(id);
+    await (s.store.conversations as WithPatience).write(entry.record, patient);
+    refused.delete(id);
     failing.delete(id);
     stopRetry(id);
   };
@@ -108,14 +136,20 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
+  /** The conversations changed by the work that runs now, for `savedBy`. */
+  const changedBy = new AsyncLocalStorage<Set<string>>();
   const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
-    if (entry.kept) saves.mark(entry.record.id, wait);
+    if (!entry.kept) return;
+    saves.mark(entry.record.id, wait);
+    changedBy.getStore()?.add(entry.record.id);
   };
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
     if (!entry) return;
+    // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
+    if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
     changed();
     saves.mark(id);
@@ -125,6 +159,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       saveFailed(id, e);
       throw new Fail(saveKey(e));
     }
+  };
+
+  const savedBy: WithSavedBy['savedBy'] = async (work) => {
+    const mine = new Set<string>();
+    const answer = await changedBy.run(mine, work);
+    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    return answer;
   };
 
   for (const name of ['listed', 'turnStarted', 'turnEnded', 'running'] as const) s.news.on(name, changed);
@@ -219,6 +260,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     memory.delete(id);
     changed();
     failing.delete(id);
+    refused.delete(id);
     stopRetry(id);
     if (deleted) removed.add(id);
     if (deleted) commandsOf.delete(id);
@@ -239,6 +281,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     };
   };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
+  const leaving = new Set<string>();
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
@@ -255,7 +298,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
-      // A restore may have begun while git looked and the app ended.
+      // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
+      leaving.add(id);
       await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
@@ -264,6 +308,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       await s.store.conversations.remove(id);
     } catch (e) {
+      leaving.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -274,6 +319,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       throw e instanceof Fail && KEPT_WHY.has(e.key) ? e : new Fail('error.chat.deleteFailed');
     }
     forget(id, true);
+    leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
     // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
@@ -323,7 +369,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary & WithLater = {
+  const port: Conversations & WithTemporary & WithLater & WithSavedBy & WithLeaving = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -337,6 +383,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       for (const { record } of memory.values()) yield record;
     },
     listed: list,
+    leaving: (id) => leaving.has(id),
     hold(id) {
       const entry = memory.get(id);
       if (!entry) throw gone();
@@ -408,6 +455,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       }
     },
     saved: saveNow,
+    savedBy,
     create(first) {
       const now = s.clock.now();
       const userName = cleanName(s.store.settings.now().userName ?? '');

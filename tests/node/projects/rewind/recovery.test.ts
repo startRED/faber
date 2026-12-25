@@ -465,3 +465,13 @@ test('a redo cut at any write offers the version of the person only of a file it
   });
   assert.ok(replaced > 1 && untouched > 3, `${replaced} ${untouched}`);
 });
+
+test('a cut before any file moved is not told as files that went back, also when somebody wrote in one since', async () => {
+  const s = await start();
+  const { ended } = await endsAt('prepared', () => s.restore('m1', 'both', 3));
+  assert.ok(ended);
+  s.write('file', 'written since');
+  await s.reopen(4);
+  assert.equal(await s.recover(), false);
+  assert.deepEqual([s.read('file'), leftovers(s)], ['written since', []]);
+});
