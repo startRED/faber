@@ -6,6 +6,7 @@ import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Conversation, Message, ToolUse } from '../../../src/shared/model.ts';
+import { settle } from '../../../src/store/messages.ts';
 import { transcriptStore } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled, until } from './support/desk.ts';
@@ -58,6 +59,20 @@ test('a conversation from before keeps its long steps as previews too, once the 
   assert.deepEqual(await whole('c', 'old'), tool.input);
   await s.conversations.saved('c');
   assert.ok(disk.get('c')?.messages[1]?.tools?.[0]?.detail, 'the file is lighter as well');
+});
+
+test('every long step of one earlier reply becomes a preview, not only its first', async (t) => {
+  const inputs = ['one', 'two', 'three'].map((name) => ({ file_path: `${name}.txt`, content: name + LONG }));
+  const tools = inputs.map((input, i) => ({ id: `old${i}`, name: 'Write', input, ok: true })) as ToolUse[];
+  const words = (id: string): Message => ({ id, role: 'user', text: id, at: 3 });
+  const messages = [{ id: 'a', role: 'assistant', text: 'Done', at: 2, status: 'done', tools }, words('then'), words('and'), words('last')] as Message[];
+  const disk = new Map([['c', { id: 'c', title: 'Old', area: 'chat', createdAt: 1, updatedAt: 2, sessions: {}, messages } as unknown as Conversation]]);
+  const { call, step, whole, s } = await opened(t, { disk });
+  // As the store gives it: what no longer changes is frozen, and changing it makes a copy.
+  settle((await s.conversations.open('c')).messages as Message[]);
+  await call('open', { id: 'c' });
+  await until(() => step('c', 'old2')?.detail);
+  assert.deepEqual(await Promise.all(['old0', 'old1', 'old2'].map((id) => whole('c', id))), inputs);
 });
 
 test('a page the turn wrote is kept with its reply, as it was, and the folder is let go at the end', async (t) => {

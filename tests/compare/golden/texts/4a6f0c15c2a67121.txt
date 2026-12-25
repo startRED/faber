@@ -1,0 +1,361 @@
+[
+  {
+    "id": "bakery",
+    "name": "Bakery",
+    "path": "<world>\\site",
+    "separateCopies": false,
+    "disabledMcpServers": [
+      "disabledMcpServers 0",
+      "disabledMcpServers 1",
+      "disabledMcpServers 2"
+    ],
+    "paused": true,
+    "limits": {
+      "maxConcurrent": 3,
+      "proposeBeforeStart": true,
+      "maxPendingReviews": 3,
+      "requirePublishApproval": true
+    },
+    "starts": {
+      "choice": {
+        "vendor": "claude",
+        "model": "model 0",
+        "effort": "low"
+      },
+      "access": "ask"
+    },
+    "goals": {
+      "auto": false,
+      "capSeen": true,
+      "day": {
+        "fixed": 3,
+        "n": 3,
+        "passed": 3,
+        "reviewed": 3,
+        "started": 3,
+        "usd": 3
+      },
+      "items": [
+        {
+          "check": "check 0",
+          "conversation": "conversation 0",
+          "crashes": {
+            "fixed": [
+              {
+                "commit": "5feceb66ffc86f38d952786c6d696c79c2dbc239",
+                "sig": "sig 0",
+                "version": "version 0"
+              },
+              {
+                "commit": "6b86b273ff34fce19d6b804eff5a3f5747ada4ea",
+                "sig": "sig 1",
+                "version": "version 1"
+              },
+              {
+                "commit": "d4735e3a265e16eee03f59718b9b5d03019c07d8",
+                "sig": "sig 2",
+                "version": "version 2"
+              }
+            ],
+            "since": 3
+          },
+          "failed": {
+            "at": 1700000000000,
+            "sig": "sig 0"
+          },
+          "id": "id 0",
+          "lastRun": 3,
+          "reason": "reason 0",
+          "state": "holding",
+          "woke": "woke 0",
+          "words": "words 0"
+        },
+        {
+          "check": "check 1",
+          "conversation": "conversation 1",
+          "crashes": {
+            "fixed": [
+              {
+                "commit": "6b86b273ff34fce19d6b804eff5a3f5747ada4ea",
+                "sig": "sig 1",
+                "version": "version 1"
+              },
+              {
+                "commit": "d4735e3a265e16eee03f59718b9b5d03019c07d8",
+                "sig": "sig 2",
+                "version": "version 2"
+              },
+              {
+                "commit": "4e07408562bedb8b60ce05c1decfe3ad16b72230",
+                "sig": "sig 3",
+                "version": "version 3"
+              }
+            ],
+            "since": 4
+          },
+          "failed": {
+            "at": 1700000060000,
+            "sig": "sig 1"
+          },
+          "id": "id 1",
+          "lastRun": 4,
+          "reason": "reason 1",
+          "state": "broke",
+          "woke": "woke 1",
+          "words": "words 1"
+        },
+        {
+          "check": "check 2",
+          "conversation": "conversation 2",
+          "crashes": {
+            "fixed": [
+              {
+                "commit": "d4735e3a265e16eee03f59718b9b5d03019c07d8",
+                "sig": "sig 2",
+                "version": "version 2"
+              },
+              {
+                "commit": "4e07408562bedb8b60ce05c1decfe3ad16b72230",
+                "sig": "sig 3",
+                "version": "version 3"
+              },
+              {
+                "commit": "4b227777d4dd1fc61c6f884f48641d02b4d121d3",
+                "sig": "sig 4",
+                "version": "version 4"
+              }
+            ],
+            "since": 5
+          },
+          "failed": {
+            "at": 1700000120000,
+            "sig": "sig 2"
+          },
+          "id": "id 2",
+          "lastRun": 5,
+          "reason": "reason 2",
+          "state": "needsYou",
+          "woke": "woke 2",
+          "words": "words 2"
+        }
+      ]
+    },
+    "notKnownYet": {
+      "deep": [
+        1,
+        "two",
+        null
+      ]
+    },
+    "schedules": {
+      "entries": [
+        {
+          "cursor": 3,
+          "runs": [
+            {
+              "conversation": "conversation 0",
+              "due": 3,
+              "id": "id 0",
+              "reason": "reason 0",
+              "started": 1700000000000,
+              "state": "done"
+            },
+            {
+              "conversation": "conversation 1",
+              "due": 4,
+              "id": "id 1",
+              "reason": "reason 1",
+              "started": 1700000060000,
+              "state": "skipped"
+            },
+            {
+              "conversation": "conversation 2",
+              "due": 5,
+              "id": "id 2",
+              "reason": "reason 2",
+              "started": 1700000120000,
+              "state": "failed"
+            }
+          ],
+          "schedule": {
+            "enabledByPerson": true,
+            "graceMs": 60000,
+            "id": "schedule-0",
+            "paused": true,
+            "prompt": "prompt 0",
+            "recurrence": {
+              "at": 1700000000000,
+              "kind": "once"
+            },
+            "target": "target 0",
+            "title": "title 0"
+          }
+        },
+        {
+          "cursor": 4,
+          "runs": [
+            {
+              "conversation": "conversation 1",
+              "due": 4,
+              "id": "id 1",
+              "reason": "reason 1",
+              "started": 1700000060000,
+              "state": "skipped"
+            },
+            {
+              "conversation": "conversation 2",
+              "due": 5,
+              "id": "id 2",
+              "reason": "reason 2",
+              "started": 1700000120000,
+              "state": "failed"
+            },
+            {
+              "conversation": "conversation 3",
+              "due": 6,
+              "id": "id 3",
+              "reason": "reason 3",
+              "started": 1700000180000,
+              "state": "done"
+            }
+          ],
+          "schedule": {
+            "enabledByPerson": true,
+            "graceMs": 60000,
+            "id": "schedule-1",
+            "paused": true,
+            "prompt": "prompt 1",
+            "recurrence": {
+              "from": 4,
+              "kind": "every",
+              "minutes": 60
+            },
+            "target": "target 1",
+            "title": "title 1"
+          }
+        },
+        {
+          "cursor": 5,
+          "runs": [
+            {
+              "conversation": "conversation 2",
+              "due": 5,
+              "id": "id 2",
+              "reason": "reason 2",
+              "started": 1700000120000,
+              "state": "failed"
+            },
+            {
+              "conversation": "conversation 3",
+              "due": 6,
+              "id": "id 3",
+              "reason": "reason 3",
+              "started": 1700000180000,
+              "state": "done"
+            },
+            {
+              "conversation": "conversation 4",
+              "due": 7,
+              "id": "id 4",
+              "reason": "reason 4",
+              "started": 1700000240000,
+              "state": "skipped"
+            }
+          ],
+          "schedule": {
+            "enabledByPerson": true,
+            "graceMs": 60000,
+            "id": "schedule-2",
+            "paused": true,
+            "prompt": "prompt 2",
+            "recurrence": {
+              "hour": 5,
+              "kind": "localTime",
+              "minute": 5,
+              "weekdays": 5
+            },
+            "target": "target 2",
+            "title": "title 2"
+          }
+        }
+      ],
+      "version": 1
+    },
+    "workflows": {
+      "runs": [],
+      "version": 1,
+      "workflows": [
+        {
+          "id": "id 0",
+          "revision": 3,
+          "steps": [
+            {
+              "kind": "agent",
+              "prompt": "prompt 0",
+              "title": "title 0"
+            },
+            {
+              "confirmed": "confirmed 1",
+              "kind": "check",
+              "title": "title 1"
+            },
+            {
+              "kind": "approval",
+              "question": "question 2",
+              "title": "title 2"
+            }
+          ],
+          "title": "title 0"
+        },
+        {
+          "id": "id 1",
+          "revision": 4,
+          "steps": [
+            {
+              "confirmed": "confirmed 1",
+              "kind": "check",
+              "title": "title 1"
+            },
+            {
+              "kind": "approval",
+              "question": "question 2",
+              "title": "title 2"
+            },
+            {
+              "kind": "review",
+              "title": "title 3"
+            }
+          ],
+          "title": "title 1"
+        },
+        {
+          "id": "id 2",
+          "revision": 5,
+          "steps": [
+            {
+              "kind": "approval",
+              "question": "question 2",
+              "title": "title 2"
+            },
+            {
+              "kind": "review",
+              "title": "title 3"
+            },
+            {
+              "kind": "agent",
+              "prompt": "prompt 4",
+              "title": "title 4"
+            }
+          ],
+          "title": "title 2"
+        }
+      ]
+    }
+  },
+  {
+    "id": "gone",
+    "name": "Moved away",
+    "path": "<world>\\moved",
+    "separateCopies": true
+  }
+]

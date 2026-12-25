@@ -68,8 +68,12 @@ export const longInputs = (s: Services): LongInputs => {
       during(conversation, async () => {
         for (const [n, { message, tool }] of old.entries()) {
           if (n % AT_ONCE === 0) await breath();
-          if (closing || !s.conversations.get(conversation)) return;
-          if (mayBeLong(tool)) await page(conversation, message, tool);
+          const c = s.conversations.get(conversation);
+          if (closing || !c) return;
+          if (!mayBeLong(tool)) continue;
+          // Taken fresh: the preview of a step before it made a copy of the message, with every step in it.
+          const now = toolIn(c.messages.find((m) => m.id === message), tool.id);
+          if (now && !now.detail) await page(conversation, message, now);
         }
       });
     },

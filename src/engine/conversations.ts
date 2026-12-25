@@ -146,10 +146,17 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     }
   };
 
-  const savedBy: Conversations['savedBy'] = async (work) => {
+  const savedBy: Conversations['savedBy'] = async (work, atMost) => {
     const mine = new Set<string>();
     const answer = await changedBy.run(mine, work);
-    await Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    const saved = Promise.all([...mine].map((id) => saves.flush(id).catch((e: unknown) => saveFailed(id, e))));
+    if (atMost === undefined) await saved;
+    else {
+      const late = Promise.withResolvers<void>();
+      const cancel = s.clock.after(atMost, late.resolve);
+      await Promise.race([saved, late.promise]);
+      cancel();
+    }
     return answer;
   };
 

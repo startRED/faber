@@ -451,6 +451,7 @@ test('what a close cut off reports at the next start, and a quiet team leaves it
   ]);
   const desk = await open(t, { disk });
   assert.deepEqual([...port(desk).quietTeams()], [['quiet-lead', ['quiet']]]);
+  assert.ok(!desk.wasRead.includes('quiet'), 'a start reads no chat that has nothing to say');
   // The person sees it as Faber opens; what is paid waits for the accounts.
   for (const lead of ['cut-lead', 'owed-lead']) assert.deepEqual([desk.s.conversations.get(lead)?.queued?.length, desk.s.turns.current(lead)], [1, undefined], lead);
   assert.deepEqual([desk.s.conversations.get('owed-lead')?.waitingOn, desk.s.conversations.get('owed')?.pendingParentReport], [undefined, undefined]);

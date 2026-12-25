@@ -79,11 +79,14 @@ export const loadedFirst = ({ conversations }: Pick<Services, 'conversations'>, 
 };
 
 /**
- * These act at once and the person waits for that alone, so they never stand behind the disk. Stop: what it ended is saved a
- * moment later, and a reply cut before that is found as interrupted. Everything else is told by what it changed (`savedBy`),
- * so a new command needs no entry anywhere: one that changes no conversation, as a key typed in a terminal, waits for none.
+ * The person presses Stop and waits for that alone, so a slow disk holds its answer no longer than this many milliseconds. It
+ * does wait: a conversation that was to go on by itself, or whose waiting messages are now held, must not go on after Faber is
+ * ended at that moment. That a person stopped the reply itself is not in the file, as in 2.0: when Faber ends before the CLI
+ * confirms, the next one finds a reply that was cut and carries on with it. Everything else is told by what it changed
+ * (`savedBy`), so a new command needs no entry anywhere: one that changes no conversation, as a key typed in a terminal,
+ * waits for none.
  */
-const AT_ONCE: ReadonlySet<string> = new Set<CommandName>(['interrupt']);
+const AT_MOST: ReadonlyMap<string, number> = new Map<CommandName, number>([['interrupt', 250]]);
 /**
  * A command answers once what it changed in the conversations is on the disk: what the person was told is done is not lost when
  * Faber is ended right after. A file that cannot be written now does not hold the answer: the screen hears of the first such
@@ -91,5 +94,5 @@ const AT_ONCE: ReadonlySet<string> = new Set<CommandName>(['interrupt']);
  */
 export const savedFirst = ({ conversations }: Pick<Services, 'conversations'>, dispatch: Dispatch): Dispatch => (caller, command, args, sending) => {
   const work = (): Promise<unknown> => dispatch(caller, command, args, sending);
-  return AT_ONCE.has(command) ? work() : conversations.savedBy(work);
+  return conversations.savedBy(work, AT_MOST.get(command));
 };

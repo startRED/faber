@@ -121,9 +121,10 @@ export interface Conversations {
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
-   * tried again by itself, and the screen hears of the first one.
+   * tried again by itself, and the screen hears of the first one. With `atMost` the answer waits no longer than that for the
+   * disk, and the save goes on.
    */
-  savedBy<T>(work: () => Promise<T>): Promise<T>;
+  savedBy<T>(work: () => Promise<T>, atMost?: number): Promise<T>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
   remove(id: string): Promise<void>;
   /** Its deletion is past the last look, so nothing may begin in it that changes files. */

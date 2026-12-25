@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { appKey, ownAccess } from '../core/model.ts';
 import { allows } from '../store/permissions.ts';
 import type { Services } from '../contract/ports.ts';
+import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
 import type { Conversation, Message, WorkCopy } from '../shared/model.ts';
@@ -46,7 +47,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const at = source.messages.findIndex((m) => m.id === req.messageId);
   if (at < 0) throw new Fail('error.messageGone');
   const id = s.newId();
-  const messages = structuredClone(source.messages.slice(0, here ? at + 1 : at)) as Message[];
+  const messages = cloned(source.messages.slice(0, here ? at + 1 : at)) as Message[];
   const tools = messages.flatMap((m) => m.tools ?? []);
   const { transcripts } = s.store.archive;
   const calls = tools.flatMap((t): [string, number][] => (t.transcript ? [[t.id, t.transcript.pages]] : []));

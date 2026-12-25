@@ -11,6 +11,8 @@ import type { Services } from '../../../../src/contract/ports.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
+import { message as messageCodec } from '../../../../src/shared/codec/model.ts';
+import { later, laterKept } from '../../later.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
 import { quietSessions } from '../support/quiet.ts';
@@ -42,6 +44,13 @@ test('only a whole answer with a valid point is forked, and a branch never takes
   inherit(source, target, 'claude');
   assert.ok(available(target, 'claude') && target.sessionKits?.claude && target.userName === 'Ana');
   assert.ok(target.sessions === undefined && target.allowAlways === undefined);
+});
+
+test('a branch keeps what a later Faber wrote in the messages it copies', async () => {
+  const { s } = await world();
+  s.conversations.create({ id: 'later', area: 'chat', title: 'Trip', messages: [said('q', 'user'), later(messageCodec, answered('a'))] });
+  const made = s.conversations.get(await branchHere(s, 'later', 'a'))!;
+  assert.equal(laterKept(messageCodec, made.messages[1] as Message), 1);
 });
 
 test('branch here keeps the messages up to the answer, without what belongs to the source', async () => {

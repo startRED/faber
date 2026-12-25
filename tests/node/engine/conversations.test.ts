@@ -351,7 +351,7 @@ test('a change that cannot be saved is no failure of the command: the screen hea
 });
 
 test('a command waits for what it changed itself, named or not, and for nothing else', async (t) => {
-  const { files, port } = await opened(t);
+  const { files, port, clock, saved } = await opened(t);
   const [writing, lead] = ['Writing', 'Lead'].map((title) => port.create({ area: 'chat', title }).id) as [string, string];
   for (const id of [writing, lead]) await port.appendSaved(id, [says('one')]);
   const { write } = files;
@@ -360,7 +360,7 @@ test('a command waits for what it changed itself, named or not, and for nothing 
   const run = savedFirst({ conversations: port }, async (_caller, command) => {
     await new Promise(setImmediate);
     if (command === 'rename') port.edit(lead, 'conversations', (c) => void (c.title = 'Changed'));
-    if (command === 'interrupt') port.edit(writing, 'turns', (c) => void (c.stopped = true));
+    if (command === 'interrupt') port.edit(writing, 'waits', (c) => void delete c.keepGoing);
     if (command === 'archive') throw new Fail('error.projectGone');
     return command;
   });
@@ -369,15 +369,27 @@ test('a command waits for what it changed itself, named or not, and for nothing 
   // A reply is being written, and the disk is slow.
   port.append(writing, [says('two')]);
   assert.equal(await early(command('terminal_write')), 'terminal_write', 'a key changes no conversation');
-  assert.equal(await early(command('interrupt')), 'interrupt', 'Stop acts at once');
   await assert.rejects(command('archive'), { key: 'error.projectGone' });
   assert.equal(disk.length, 0);
+  const stop = command('interrupt');
+  assert.equal(await early(stop), 'waits', 'Stop is lost with Faber until it is on the disk');
+  clock.tick(249);
+  assert.equal(await early(stop), 'waits');
+  clock.tick(1);
+  assert.equal(await early(stop), 'interrupt', 'a slow disk holds it no longer');
+  disk.shift()?.();
+  await until(() => saved(writing).messages.length === 2);
   const rename = command('rename');
   assert.equal(await early(rename), 'waits', 'it changed a conversation that no argument names');
   assert.equal(disk.length, 1);
   disk[0]?.();
   assert.equal(await rename, 'rename');
   files.write = write;
+  port.edit(writing, 'waits', (c) => void (c.keepGoing = { turns: 1, failed: 0 } as never));
+  await port.saved(writing);
+  assert.ok(saved(writing).keepGoing);
+  assert.equal(await command('interrupt'), 'interrupt');
+  assert.equal(saved(writing).keepGoing, undefined, 'a disk that answers has it before the person does');
 });
 
 test('a file that already failed is not waited for at each change, and is again once it was saved', async (t) => {

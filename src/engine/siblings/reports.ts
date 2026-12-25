@@ -219,6 +219,7 @@ export const reports = (s: Services) => {
     await send(lead, all);
   };
 
+  /** From the index of the saved chats: at a start no chat is read to learn who owes a report or is still at work. */
   const readTeams = async (): Promise<void> => {
     const teams = new Map<string, { woken: boolean; readonly members: string[] }>();
     const rows = s.store.conversations.list();

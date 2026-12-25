@@ -88,6 +88,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     };
   };
   const projects: Project[] = [{ id: 'p', name: 'Project', path: project, separateCopies: true }];
+  /** The saved conversations read whole, by id. */
+  const wasRead: string[] = [];
   const store = {
     dataDir,
     settings: kept<Settings>(settings, () => failing.settings),
@@ -104,8 +106,8 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       startScan: async () => ({ keepGoing: [...disk.values()].filter((c) => c.keepGoing).map((c) => c.id), waitingOn: [...disk.values()].filter((c) => c.waitingOn).map((c) => c.id) }),
       keepList: async () => {},
       exists: (id: string) => disk.has(id),
-      read: async (id: string) => (disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
-      head: async (id: string) => structuredClone(disk.get(id)) ?? null,
+      read: async (id: string) => (wasRead.push(id), disk.has(id) ? { conversation: structuredClone(disk.get(id)), version: { length: 0, modifiedNs: 0n } } : null),
+      head: async (id: string) => (wasRead.push(id), structuredClone(disk.get(id)) ?? null),
       async projectHistoryRecord(id: string, project: string) {
         const complete = structuredClone(disk.get(id));
         return complete?.projectId === project ? { history: { complete }, version: { length: 0, modifiedNs: 0n } } : null;
@@ -281,6 +283,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     s, engine, around, clock, told, logged, failing, disk, files, heard, commands, script, live, mode, retired, stopped, loose, project, dataDir, call, lastOf,
     approvals: s.approvals,
     waits: s.waits as WaitsPlus,
+    wasRead,
     /** What the live sessions leave running, as `sessions` hears it. */
     background,
     /** A conversation whose turn runs now. */
