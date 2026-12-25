@@ -118,7 +118,8 @@ async function proof() {
         assert.ok(performance.now() < over, 'the page loaded');
         for (const one of webContents.getAllWebContents()) {
           if (pressed.has(one.id) || one.getURL() !== 'about:blank') continue;
-          const said = await one.executeJavaScript('(() => { const send = document.getElementById("send"); if (!globalThis.faberCard || !send || send.disabled) return false; document.querySelector("input[type=radio]").checked = true; setTimeout(() => send.click()); return true; })()').catch(() => false);
+          // A card that is closing never answers.
+          const said = await Promise.race([wait(1000, false), one.executeJavaScript('(() => { const send = document.getElementById("send"); if (!globalThis.faberCard || !send || send.disabled) return false; document.querySelector("input[type=radio]").checked = true; setTimeout(() => send.click()); return true; })()').catch(() => false)]);
           if (said) shown += 1, pressed.add(one.id);
         }
       }

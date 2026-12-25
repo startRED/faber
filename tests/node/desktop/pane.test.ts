@@ -548,3 +548,14 @@ test('the window commands answer with the shapes the screen reads', async () => 
   assert.deepEqual(await handlers.site_errors!({ id: 'd' }, call), []);
   assert.deepEqual(await handlers.site_extensions!({}, call), []);
 });
+
+test('a page that crashes while its agent\'s call is on its way is said too', async () => {
+  const world = makeWorld();
+  world.tabs.set('c', { tabs: [{ id: 't1', url: A }], front: 't1' } as never);
+  await world.open('c', 't1', A);
+  world.own['Emulation.setFocusEmulationEnabled'] = () => {
+    world.news({ kind: 'gone', crashed: true });
+    throw new Error('gone');
+  };
+  await assert.rejects(world.wait(world.agent('c', 't1', { kind: 'read' })), /^Error: the page crashed; open it again with its address$/);
+});
