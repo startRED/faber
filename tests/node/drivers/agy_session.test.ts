@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { type AgyOptions, BRIDGE_CLOSED, startAntigravity } from '../../../src/drivers/agy.ts';
 import { environment } from '../../../src/drivers/agy/session.ts';
+import { stepOf } from '../../../src/drivers/agy/steps.ts';
 import type { ServerLaunch, Session } from '../../../src/drivers/contract.ts';
 import type { EnvChanges, ProcessTree } from '../../../src/native/types.ts';
 import { folder, NO_TOOLS, type Recorded, recording, server, words } from './agy_support.ts';
@@ -614,7 +615,17 @@ test("Faber's own tools need no card on the CLI that names them in the call's in
   const [name, input] = byInput('stranger', 'status');
   process.say(requesting('other', name, 'other', input));
   const card = await heard.until('permission');
-  assert.deepEqual([card.tool, (card.input as Loose).ServerName], ['call_mcp_tool', 'stranger']);
+  assert.deepEqual([card.tool, (card.input as Loose).ServerName], ['call_mcp_tool stranger/status', 'stranger']);
+});
+
+test("each tool of a server that is not Faber's has a name of its own, which is what an Always is kept by", () => {
+  const nameOf = (server: unknown, tool: unknown, kind = 'other', more: Loose = {}) => stepOf({ name: 'call_mcp_tool', kind, rawInput: { Arguments: {}, ServerName: server, ToolName: tool, ...more } }, ['faber'])[0];
+  assert.equal(nameOf('docs', 'search'), 'call_mcp_tool docs/search');
+  assert.notEqual(nameOf('shell', 'run_anything'), nameOf('docs', 'search'));
+  // Nor does it pass for a tool of agy's own.
+  for (const [kind, more] of [['execute', { CommandLine: 'dir' }], ['read', { Path: 'a.txt' }], ['edit', { Path: 'a.txt', Content: '' }], ['search', {}]] as const) assert.equal(nameOf('docs', 'search', kind, more), 'call_mcp_tool docs/search', kind);
+  // `a/b` + `c` and `a` + `b/c` would read the same: the first keeps the bare name, which is asked about every time.
+  for (const [server, tool] of [['a/b', 'c'], ['', 'c'], ['a', ''], ['a', undefined], ['a\u202eb', 'c'], [undefined, undefined]]) assert.equal(nameOf(server, tool), 'call_mcp_tool');
 });
 
 test('the end of a turn answers the calls it left', async (t) => {

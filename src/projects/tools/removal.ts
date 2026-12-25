@@ -141,7 +141,8 @@ export async function removedEnabled(depot: Depot, id: string): Promise<boolean 
   const item = validId(id) ? itemOf(depot, id) : undefined;
   if (!item) return undefined;
   const [root, removed] = [await sourceRoot(depot, id), await removedCopy(depot, id)];
-  if (!(await usable(depot, root)) || !(await plainFolder(join(root, 'removed'))) || !(await plainFolder(removed))) return undefined;
+  // The Catalog asks this of every tool and almost none was removed: the look at the whole store comes after that.
+  if (!(await plainFolder(removed)) || !(await usable(depot, root)) || !(await plainFolder(join(root, 'removed')))) return undefined;
   const state = await receiptOf(removed);
   if (!state || (await installed(depot)).has(id)) return undefined;
   return state.agent && !state.restoring && !state.restored && state.commit === item.commit ? state.enabled : undefined;

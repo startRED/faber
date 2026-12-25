@@ -29,6 +29,7 @@ import { isTable, parseToml } from '../../store/project_rules/toml.ts';
 import { canonicalizeLater } from '../../store/permissions/disk.ts';
 import { fileName, join, parent, relative, samePath, WINDOWS } from '../../store/permissions/path.ts';
 import { home, validConversation } from './copy/names.ts';
+import { removeTree } from './copy/tree.ts';
 import { isReal, leadsAway } from './lease.ts';
 
 /** How far seeding goes, in bytes: never a folder above `largest`, never below `keepFree` left on the drive. */
@@ -317,7 +318,7 @@ function owned(name: string, own: ReadonlySet<string>): boolean {
   const [, stem = ''] = /^(.*)-[0-9A-Za-z]+$/s.exec(name.split('.', 1)[0] ?? '') ?? [];
   return stem !== '' && (own.has(stem) || (stem.startsWith('lib') && own.has(stem.slice(3))));
 }
-const removed = async (path: string): Promise<void> => ((await plainDir(path)) ? native.removeTree(path) : unlink(path));
+const removed = async (path: string): Promise<void> => ((await plainDir(path)) ? removeTree(path) : unlink(path));
 /**
  * Removes from a copied `target` what the project's own crates left in each profile folder: at its top everything but the four
  * folders that hold the dependencies' pieces, and in those the entries of its own crates. A profile is any folder that holds a
@@ -399,7 +400,7 @@ export async function run(whole: Plan, limits: Limits, free: Free): Promise<[fol
   try {
     if (await there(staging)) {
       if (!(await plainDir(staging))) return failed;
-      await native.removeTree(staging);
+      await removeTree(staging);
     }
     await mkdir(staging);
   } catch {
@@ -410,9 +411,9 @@ export async function run(whole: Plan, limits: Limits, free: Free): Promise<[fol
     const staged = join(staging, String(index));
     results.push([item.to, await seedOne(whole, item, staged, limits, free).catch(outcomeOf)]);
     // A folder that did not move in gives its room back before the next one is counted.
-    await native.removeTree(staged).catch(() => {});
+    await removeTree(staged).catch(() => {});
   }
-  await native.removeTree(staging).catch(() => {});
+  await removeTree(staging).catch(() => {});
   return results;
 }
 
@@ -427,7 +428,7 @@ export async function seedCopy(data: string, id: string, root: string, copy: str
  * Removes staging folders a seeding cut by a crash or a quit left beside the copies. While a seeding holds the lock, in this
  * Faber or another, nothing is removed; with no lock file no seeding ever ran, so nothing was left.
  */
-export async function sweepLeftovers(data: string, erase: (path: string) => Promise<void> = native.removeTree): Promise<void> {
+export async function sweepLeftovers(data: string, erase: (path: string) => Promise<void> = removeTree): Promise<void> {
   const copies = home(data);
   const lock = await lockIn(copies, false);
   if (!lock) return;

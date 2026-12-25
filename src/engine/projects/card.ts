@@ -12,9 +12,13 @@ import type { Store } from '../../store/store.ts';
 
 const isGone = (path: string): Promise<boolean> => lstat(path).then(() => false, missing);
 
-export interface Cards {
+// contract-request: the third argument on `Projects.neverTouch`.
+export interface WithFreshRules {
+  /** `changed`: the person may have just changed them, so what was read before is no answer when they cannot be read. */
+  neverTouch(project: string, folder: string, changed?: true): Promise<readonly string[]>;
+}
+export interface Cards extends WithFreshRules {
   card(conversation: string): Promise<{ readonly text?: string; readonly stacks: readonly string[] }>;
-  neverTouch(project: string, folder: string): Promise<readonly string[]>;
   /** The rules files being written now are whole. */
   settled(): Promise<unknown>;
 }
@@ -40,6 +44,7 @@ export function cards(s: Services): Cards {
 
   /** The last rules read of each project. */
   const seen = new Map<string, readonly string[]>();
+  let changes = 0;
   s.news.on('projects', ({ project, removed }) => void (removed && project !== undefined && seen.delete(project)));
   /** The person's own "never touch", read in the folder of the work; a copy without the notes follows the project's. */
   const forbidden = async (id: string, folder: string): Promise<readonly string[]> => {
@@ -76,10 +81,16 @@ export function cards(s: Services): Cards {
       ]);
       return { text: cardWithContext(known, decisions, taste, map, preferences), stacks: known.stacks };
     },
-    async neverTouch(project, folder) {
+    async neverTouch(project, folder, changed) {
+      if (changed) {
+        seen.delete(project);
+        changes += 1;
+      }
+      const at = changes;
       const names = await forbidden(project, folder).then(
         (read) => {
-          seen.set(project, read);
+          // One that began before a change may bring what was true then.
+          if (at === changes) seen.set(project, read);
           return read;
         },
         (e: unknown) => {

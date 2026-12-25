@@ -370,7 +370,7 @@ Conversation saves are collected and published after the core lock is released (
 
 The data folder is `%APPDATA%\Faber` or `FABER_DATA_DIR`. Windows validates its directory chain at startup; JSON files use temporary files and rename (`workspace::DataDirectory`, `engine/tests/engine.rs`).
 
-Message search keeps a word index in memory and finds matching conversations newest first (`engine-store/src/search.rs`, `engine-store/src/store.rs`).
+Message search keeps a word index in memory and finds matching conversations newest first; one still being saved is looked up in its file and enters the index after 5 quiet seconds (`engine-store/src/search.rs`, `engine-store/src/store.rs`).
 
 | Where | What | Written by |
 | :--- | :--- | :--- |

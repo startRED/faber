@@ -5,6 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import type { Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { connect as tlsConnect, createSecureContext, getCACertificates, type SecureContext } from 'node:tls';
+import { namesReady } from './names.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 const first = (env: Env, name: string): string => env[name.toUpperCase()] ?? env[name] ?? '';
@@ -122,7 +123,7 @@ export interface PublicAsk {
 export async function publicFetch(url: string, { headers = {}, signal }: PublicAsk = {}, trusts: () => Promise<SecureContext> = trust): Promise<Response> {
   const address = new URL(url);
   if (address.protocol !== 'https:') throw new Error('only https is asked');
-  const [secureContext, proxy] = await Promise.all([trusts(), routeTo(address)]);
+  const [secureContext, proxy] = await Promise.all([trusts(), routeTo(address), namesReady()]);
   signal?.throwIfAborted();
   // Said here because NODE_TLS_REJECT_UNAUTHORIZED=0, which developers leave set, turns the check off where nothing is said.
   const secure: Secure = { secureContext, rejectUnauthorized: true };

@@ -35,7 +35,12 @@ export async function consoles() {
   looking.stdout.on('data', (text) => { out += text; });
   const ended = new Promise((done) => looking.once('close', done));
   await eventually('The look for windows did not start', () => out.includes('ready'), 60_000);
-  return { async seen() { looking.stdin.end('stop\n'); await ended; return out.split(/\r?\n/).filter((line) => line && line !== 'ready'); } };
+  const lines = () => out.split(/\r?\n/).filter((line) => line && line !== 'ready');
+  return {
+    async seen() { looking.stdin.end('stop\n'); await ended; return lines(); },
+    /** Until one shows up. */
+    one: () => eventually('The look saw no console window', () => lines().length > 0, 60_000),
+  };
 }
 
 export async function eventually(label, check, ms = 120_000) {
