@@ -21,8 +21,6 @@ const QUOTA = new Set(['error.quotaOut', 'error.quotaWait']);
 const MOVED = 'act.recovery.moved';
 const ALONE = { userTurn: { byHand: false } } as const;
 
-/** contract-request: `whole` on `Dispatch`. The text already carries the conversation: nothing said before goes in front of it. */
-type Work = Dispatch & { readonly whole?: true };
 /** contract-request: these two on `Waits`, whose record of "Keep going" counts the moves. */
 interface Moves {
   anotherMove(conversation: string): boolean;
@@ -174,7 +172,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     if (byHand) alone.delete(id);
     else alone.set(id, t.reply);
     const c = s.conversations.get(id);
-    const work: Work = { conversation: id, reply: t.reply, pick, text, images: (c && questionOf(c, t.reply)?.images) ?? [], byHand, ...(whole ? { whole } : {}) };
+    const work: Dispatch = { conversation: id, reply: t.reply, pick, text, images: (c && questionOf(c, t.reply)?.images) ?? [], byHand, ...(whole ? { whole } : {}) };
     const consent = consents.get(id);
     allowing = consent?.reply === t.reply && !consent.sent ? consent.vendor : undefined;
     let started: Promise<void>;
