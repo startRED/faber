@@ -1,4 +1,4 @@
-// Drives the real dictation worker (engine/src/dictation/worker.py) the way the engine does, on real clips, and prints what it
+// Drives the real dictation worker (src/engine/dictation/worker.py) the way the engine does, on real clips, and prints what it
 // answers, how long each clip took and (on Windows) the memory of the whole process tree. By hand: it needs the installed speech
 // kit's interpreter and a model folder; nothing in the test suites does.
 //
@@ -22,7 +22,7 @@ if (!python || !model || !clips || wavs.length === 0) {
   console.error('usage: node scripts/dictation-worker-check.mjs <python> <model-folder> <clips-folder> <clip.wav> [...]');
   process.exit(2);
 }
-const worker = fileURLToPath(new URL('../engine/src/dictation/worker.py', import.meta.url));
+const worker = fileURLToPath(new URL('../src/engine/dictation/worker.py', import.meta.url));
 
 /** Working set and peak working set, in MB, of a process and everything it started. */
 function memory(pid) {

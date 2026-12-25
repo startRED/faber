@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { ARC, bornAt, type Cell, DISK, frame, Hole, hole, holeRuns, lightSpeed, RIM, rippleTint, STAR, veil } from '../../ui/Hole.tsx';
 import { check, equal, ok } from './check.ts';
 

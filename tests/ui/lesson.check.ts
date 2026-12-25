@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { closeMenu, menu } from '../../ui/contextmenu.ts';
 import { api, type Lesson, type LessonChange, type LessonList, type LessonNote, type Message } from '../../ui/api.ts';
 import { LANGUAGES, t, useLanguage } from '../../ui/i18n.ts';

@@ -11,10 +11,6 @@ interface Entry { id: string; job: string; tier?: string; chatSafe?: boolean }
 const file = JSON.parse(source) as Record<'skills' | 'servers' | 'plugins' | 'runtimes', Entry[]> & { kits: object[] };
 const entries = [...file.skills, ...file.servers, ...file.plugins, ...file.runtimes];
 
-test('this engine offers the same catalog as the first one', () => {
-  assert.equal(source, readFileSync(join(repo, 'engine-projects/src/tools.json'), 'utf8'));
-});
-
 test('the goals name items of the catalog', () => {
   assert.deepEqual(goalKits().map(({ id }) => id), ['site', 'game', 'video', 'voice']);
   for (const kit of goalKits()) {
