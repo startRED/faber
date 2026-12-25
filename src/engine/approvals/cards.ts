@@ -2,7 +2,7 @@
 // asked, the grants epoch it was made under, and the input as it was drawn. A card on the reply with nothing known here (from
 // before a restart, or put there by a session that was replaced) can never be answered with a yes.
 import { isDeepStrictEqual } from 'node:util';
-import type { Services } from '../../contract/ports.ts';
+import type { OwnCard, Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Permission } from '../../shared/model.ts';
@@ -10,27 +10,7 @@ import type { Permission } from '../../shared/model.ts';
 export const STALE = 'error.permission.stale';
 export const stale = (): Fail => new Fail(STALE);
 
-/** The person's answer to a card of Faber's own. */
-export interface OwnAnswer {
-  readonly allow: boolean;
-  /** "Always" was picked and holds: not in Plan, and the grants are still those of when the card was drawn. */
-  readonly always: boolean;
-  /** For a question: what was picked. */
-  readonly answers?: unknown;
-}
-/** A card no CLI asked for: an install, a setting, another conversation. Nothing about it is written to the CLI's own list. */
-export interface OwnCard {
-  readonly requestId: string;
-  readonly tool: string;
-  readonly input: unknown;
-  /** It stays when the turn ends, until another one starts. */
-  readonly outlives?: boolean;
-  /** Called once, when the card is already off the reply. A thrown `Fail` is what the person hears. Never called for a stale one. */
-  answered(answer: OwnAnswer): void | Promise<void>;
-  /** It went away with no answer: the turn ended, or another one began. */
-  dropped?(): void;
-}
-interface Known {
+export interface Known {
   readonly reply: string;
   readonly sid: number;
   readonly card: Permission;

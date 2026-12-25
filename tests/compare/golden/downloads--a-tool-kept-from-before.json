@@ -1,0 +1,32 @@
+{
+"steps":[
+{"command":"tools_list","ok":"<the whole catalog, compared elsewhere>"},
+{"command":"tools_inventory","ok":[{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[{"catalogId":"stageshow","enabled":true,"kind":"skill","location":"https://github.com/benjitaylor/skills/tree/299140fafd08df55a9c234e610c3f64af3f45531/stageshow","name":"stageshow","source":"catalog","status":"error.tools.update"}],"vendor":"claude"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[{"catalogId":"stageshow","enabled":true,"kind":"skill","location":"https://github.com/benjitaylor/skills/tree/299140fafd08df55a9c234e610c3f64af3f45531/stageshow","name":"stageshow","source":"catalog","status":"error.tools.update"}],"vendor":"codex"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[{"catalogId":"stageshow","enabled":true,"kind":"skill","location":"https://github.com/benjitaylor/skills/tree/299140fafd08df55a9c234e610c3f64af3f45531/stageshow","name":"stageshow","source":"catalog","status":"error.tools.update"}],"vendor":"gemini"}]},
+{"command":"tools_prepare_replacement","ok":{"enabled":true,"from":"0000000000000000000000000000000000000000","plan":{"disabled_location":false,"enabled":true,"item":{"chatSafe":false,"commit":"<commit 1>","digest":"3e3ed3b317a94cab6f7027c199f2a899a562d8abe89e66e5bbad13b007b97444","id":"stageshow","job":"design","license":"MIT","path":"stageshow","repo":"benjitaylor/skills","tier":"more"},"old_commit":"0000000000000000000000000000000000000000","old_digest":"1fa78943f478cf87a67c3ea527903d6d57af1f3ae927afa3082933549c3da238","plugin":null,"previous_receipt":null,"selection":null},"to":"299140fafd08df55a9c234e610c3f64af3f45531"}},
+{"command":"tools_replace","error":"error.tools.install"},
+{"command":"tools_set_enabled","ok":null},
+{"command":"tools_set_enabled","error":"error.tools.toggle"},
+{"command":"tools_install","error":"error.tools.install"},
+{"command":"tools_install","error":"error.tools.unknown"},
+{"command":"tools_remove","ok":null},
+{"command":"tools_restore","error":"error.tools.restore"},
+{"command":"tools_inventory","ok":[{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"claude"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"codex"},{"issues":[{"kind":"skill","reason":"unsupported","source":"user"},{"kind":"plugin","reason":"unsupported","source":"user"}],"rows":[],"vendor":"gemini"}]},
+{"command":"tools_clear_removed","ok":null}
+],
+"says":{
+"everywhere":[{"kind":"catalog"},{"kind":"list"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/self-changes.jsonl":"{\"at\":<time>,\"conv\":\"\",\"from\":\"\",\"how\":\"catalog\",\"id\":\"stageshow\",\"kind\":\"tools.remove\",\"result\":\"removed\",\"to\":null}\n",
+"data/tools/.kits-lock":"",
+"data/tools/installed.json":"{\n  \"stageshow\": \"0000000000000000000000000000000000000000\"\n}\n",
+"data/tools/plugin/.claude-plugin/plugin.json":"{\"name\":\"faber\",\"description\":\"Skills Faber installed from its catalog, each from its own repository.\",\"version\":\"1.0.0\"}",
+"data/tools/selection.json":"{\"disabled\":[\"stageshow\"],\"always\":[]}",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

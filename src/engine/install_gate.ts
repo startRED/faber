@@ -6,6 +6,7 @@
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
+import type { WithWorkWaits } from './worker_memory.ts';
 import { cutWhileResumingWait, needsSend } from './wait/rules.ts';
 
 /** The conversations to bring back after the restart, in the data folder: each with its last message. */
@@ -26,7 +27,11 @@ export interface InstallGate {
   /** Right before that restart: writes down what it cuts and "Keep going" does not bring back by itself. */
   noteResume(): Promise<void>;
   /** At start: what the restart cut goes on after a short wait. The list is read once, so a crash never repeats it. */
-  resumeAfterUpdate(): Promise<void>;
+  resumeAfterUpdate(): Promise<unknown>;
+}
+interface OwnGate extends InstallGate {
+  /** It answers the conversations it brings back, for `resumeCut` to leave alone. */
+  resumeAfterUpdate(): Promise<readonly string[]>;
 }
 /**
  * Whether an install or an update holds new work now. For whoever starts work: ask it right before, and refuse with
@@ -38,7 +43,7 @@ export const installHold = (s: Pick<Services, 'news'>): (() => boolean) => {
   return () => held;
 };
 /** `resumeWait` sends a saved return that waits at the head of the queue: null when there is none. */
-export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): InstallGate => {
+export const installGate = (s: Services, resumeWait: (id: string) => Promise<boolean | null>): OwnGate => {
   let held = false;
   const close = (): (() => void) => {
     held = true;
@@ -64,7 +69,8 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
   return {
     admit() {
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length);
-      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued) throw refused();
+      const forMemory = (s.sessions as WithWorkWaits).workWaits?.() ?? false;
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory) throw refused();
       return close();
     },
     admitStopping() {
@@ -79,12 +85,13 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
     async resumeAfterUpdate() {
       const found = await s.store.readJson(RESUME_FILE).catch(() => undefined);
       const cut = Array.isArray(found) ? found.filter(isPair) : [];
-      if (cut.length === 0) return;
+      if (cut.length === 0) return [];
       // Not emptied, not resumed: a list that stays would send the same work again at every start.
       await s.store.writeJson(RESUME_FILE, []);
       s.clock.after(RESUME_WAIT, () => {
         for (const [id, last] of cut) resumeOne(id, last).catch(() => s.log('a conversation an update cut did not go on by itself'));
       });
+      return cut.map(([id]) => id);
     },
   };
 };

@@ -16,6 +16,11 @@ test('the committed binary was built from these sources', only, () => {
   assert.equal(staleness(prebuiltFolder('win32-x64')), null);
 });
 
+test('the binary names no folder of the PC that built it', only, () => {
+  const text = readFileSync(path.join(prebuiltFolder('win32-x64'), 'faber-native.node'), 'latin1');
+  assert.deepEqual(text.match(/[A-Z]:[\\/][ -~]{0,120}\.rs/g) ?? [], []);
+});
+
 test('the binary is stale after a change that reaches it, and not after a new version number', (t) => {
   const copy = folder(t);
   const root = path.resolve(import.meta.dirname, '..', '..', '..');

@@ -83,6 +83,7 @@ export const usable = (place: Place, root: string): Promise<boolean> => checkRoo
 /** Every store that can be used now, Faber's own first. */
 export async function fileRoots(stock: Stock): Promise<string[]> {
   const roots = [stock.root];
-  for (const root of new Set([...(await moved(stock)).values(), ...(stock.newRoot === undefined ? [] : [stock.newRoot])])) if (root !== stock.root && (await usable(stock, root))) roots.push(root);
+  const chosen = await stock.newRoot();
+  for (const root of new Set([...(await moved(stock)).values(), ...(chosen === undefined ? [] : [chosen])])) if (root !== stock.root && (await usable(stock, root))) roots.push(root);
   return roots;
 }

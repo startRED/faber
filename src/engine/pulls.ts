@@ -1,23 +1,16 @@
 // The pull requests conversations follow: the timers that read them (`pr_watch.ts`) and the PR tab (`pr_view.ts`).
 import type { ModuleFactory, Pulls, Services } from '../contract/ports.ts';
-import type { WaitPr } from '../shared/model.ts';
 import { type Gh, ghOver, look } from '../projects/project/remote.ts';
 import { join } from '../store/permissions/path.ts';
 import { followedIn, spendBlocker, watched, watcher } from './pr_watch.ts';
 import { prTab } from './pr_view.ts';
 import { NONE, type PullNeeds } from './pulls/needs.ts';
 
-// contract-request: these belong to `Pulls` in src/contract/ports.ts. `waits` uses the first four, and putting finished
-// conversations away (lane chats) the fifth.
+// contract-request: `following` belongs to `Pulls` when lane chats puts finished conversations away. `waits` has its own
+// `spendBlocker` (waits/room.ts): one of the two goes.
 export interface PullPort extends Pulls {
   /** Why Faber may not start a turn of its own in this conversation, or null. */
   spendBlocker(conversation: string): string | null;
-  /** The followed pull request as last read, saved with a wait that starts now. */
-  waitPr(conversation: string): WaitPr | undefined;
-  /** Right after a wait was recorded: a pull request that already ended answers it at once. */
-  waitStarted(conversation: string): void;
-  /** For each wait found on the disk at the start. */
-  waitRestored(conversation: string): void;
   /** A timer reads its pull request. */
   following(conversation: string): boolean;
 }

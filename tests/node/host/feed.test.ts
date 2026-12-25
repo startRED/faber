@@ -11,6 +11,11 @@ const messageOf = (event: AppEvent): HeardMessage => {
   return event.message;
 };
 
+test('what the model on this PC is doing carries its numbers as Rust sent them', () => {
+  const event = feed().shrink({ type: 'localModel', status: { id: 'm', state: 'reading', progress: 0.7, read: 11.003 } });
+  assert.deepEqual(event, { type: 'localModel', status: { id: 'm', state: 'reading', progress: 0.699999988079071, read: 11.003000259399414 } });
+});
+
 test('a streaming reply sends only the steps that changed after its first update', () => {
   const { shrink } = feed();
   const [a, b, c] = [tool('a', '1'), tool('b', '2'), tool('c', '')];

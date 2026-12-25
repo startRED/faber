@@ -1,0 +1,154 @@
+// What closing Faber cut goes on by itself at the next start. Ported from `engine/tests/resume_cut.rs`. Left out: what the
+// resumed CLI reads on its wire, which the drivers' tests prove; and a return held by a lost permission, in wait.test.ts.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { CONTINUE_CLOSED, CONTINUES } from '../../../src/engine/closed.ts';
+import { RESUME_WAIT } from '../../../src/engine/install_gate.ts';
+import type { BroughtBack } from '../../../src/engine/resume_cut.ts';
+import type { Conversation, Message, QueuedTurn } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
+import { type Desk, type DeskOptions, openDesk, settled } from './support/desk.ts';
+
+const root = temporaryFolder('resume-cut');
+let desks = 0;
+const desk = (options: Partial<DeskOptions> = {}): Promise<Desk> => openDesk({ folder: join(root, `${(desks += 1)}`), ...options });
+const nobody: BroughtBack = { updated: [], leaders: new Set() };
+/** Faber closes, by force: what was saved is all that is left. */
+const restart = async (d: Desk): Promise<Desk> => {
+  for (const c of d.s.conversations.loaded()) await d.s.conversations.saved(c.id);
+  return desk({ disk: d.disk, start: d.clock.now() });
+};
+const cut = async (more: Partial<Conversation> = {}): Promise<{ d: Desk; id: string }> => {
+  const d = await desk();
+  const { id } = await d.working('project', more);
+  return { d: await restart(d), id };
+};
+const wakes = (d: Desk, id: string): (string | undefined)[] => (d.s.conversations.get(id)?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.wake?.why).slice(1);
+const goes = async (d: Desk, id: string, back = nobody): Promise<(string | undefined)[]> => {
+  await d.waits.resumeCut(back);
+  await d.s.conversations.open(id);
+  d.clock.tick(RESUME_WAIT);
+  for (let n = 0; n < 4; n += 1) await settled();
+  return wakes(d, id);
+};
+
+test('cut work goes on once, after the accounts were read, and a pick-up that was itself cut waits for the person', async () => {
+  const { d, id } = await cut();
+  await d.waits.resumeCut(nobody);
+  assert.equal(d.s.conversations.get(id)?.ended?.kind, 'interrupted');
+  d.clock.tick(RESUME_WAIT - 1);
+  await settled();
+  assert.deepEqual(wakes(d, id), []);
+  d.clock.tick(1);
+  for (let n = 0; n < 4; n += 1) await settled();
+  assert.deepEqual(wakes(d, id), ['wake.resumed']);
+  assert.equal(d.s.conversations.get(id)?.messages.at(-2)?.text, CONTINUE_CLOSED);
+  for (let n = 1; n < CONTINUES; n += 1) {
+    assert.equal(d.waits.closed.spent(id), false);
+    d.waits.closed.count(id);
+  }
+  assert.equal(d.waits.closed.spent(id), true, 'it was one of the few Faber may send');
+  const next = await restart(d);
+  assert.deepEqual(await goes(next, id), ['wake.resumed']);
+  assert.equal(next.s.conversations.get(id)?.ended?.kind, 'interrupted');
+});
+
+test('a turn cut long after an earlier pick-up goes on again', async () => {
+  const { d, id } = await cut();
+  await goes(d, id);
+  d.done(id);
+  await settled();
+  await d.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  assert.deepEqual(await goes(await restart(d), id), ['wake.resumed', 'wake.asked', 'wake.resumed']);
+});
+
+test('the setting off leaves the mark of the end and sends nothing, also when it is turned off meanwhile', async () => {
+  for (const early of [true, false]) {
+    const { d, id } = await cut();
+    const off = () => d.s.store.settings.change((now) => ({ ...now, resumeInterrupted: false }));
+    if (early) await off();
+    await d.waits.resumeCut(nobody);
+    await off();
+    d.clock.tick(RESUME_WAIT);
+    for (let n = 0; n < 4; n += 1) await settled();
+    assert.deepEqual([wakes(d, id), d.s.conversations.get(id)?.ended?.kind], [[], 'interrupted']);
+  }
+});
+
+test('what is away, on Keep going, brought back by an update or a quiet leader is left to them', async () => {
+  const archived = await cut();
+  const row = archived.d.disk.get(archived.id) as Conversation;
+  row.archivedAt = 1;
+  assert.deepEqual(await goes(archived.d, archived.id), []);
+  assert.equal(archived.d.s.conversations.get(archived.id)?.ended, undefined);
+  const updated = await cut();
+  assert.deepEqual(await goes(updated.d, updated.id, { ...nobody, updated: [updated.id] }), []);
+  assert.equal(updated.d.s.conversations.get(updated.id)?.ended, undefined);
+  const leader = await cut();
+  assert.deepEqual(await goes(leader.d, leader.id, { ...nobody, leaders: new Set([leader.id]) }), []);
+  assert.equal(leader.d.s.conversations.get(leader.id)?.ended?.kind, 'interrupted');
+  const going = await desk();
+  const { id } = await going.working('project');
+  await going.call('keep_going', { id, on: true });
+  const next = await restart(going);
+  await next.waits.resumeCut(nobody);
+  assert.equal(next.s.conversations.get(id)?.ended, undefined);
+});
+
+test('one that ended well, or is at work now, is not touched', async () => {
+  const d = await desk();
+  const done = await d.working('project');
+  d.done(done.id);
+  await settled();
+  const next = await restart(d);
+  const working = await next.working('project');
+  await next.waits.resumeCut(nobody);
+  assert.equal(next.s.conversations.get(done.id), undefined, 'nor even read');
+  assert.equal(next.s.conversations.get(working.id)?.ended, undefined);
+});
+
+test('whatever happened to it in the wait keeps Faber out of it', async () => {
+  const cases: [string, (d: Desk, id: string) => unknown][] = [
+    ['stopped', (d, id) => d.s.conversations.edit(id, 'turns', (c) => void (c.stopped = true))],
+    ['archived', (d, id) => d.s.conversations.edit(id, 'conversations', (c) => void (c.archivedAt = 1))],
+    ['compacting', (d, id) => d.s.conversations.edit(id, 'sessions', (c) => void (c.compacting = true))],
+    ['a new message in the queue', (d, id) => d.s.conversations.edit(id, 'turns', (c) => void (c.queued = [{ id: 'q', text: 'Mine', at: 1, choice: { vendor: 'auto' }, held: true } as QueuedTurn]))],
+    ['the person continued it', (d, id) => d.call('continue_closed', { id, turnId: d.lastOf(id).id })],
+    ['too many', (d, id) => { for (let n = 0; n < CONTINUES; n += 1) d.waits.closed.count(id); }],
+    ['Faber closes', (d) => d.engine.stop()],
+  ];
+  for (const [name, make] of cases) {
+    const { d, id } = await cut();
+    await d.waits.resumeCut(nobody);
+    await make(d, id);
+    d.clock.tick(RESUME_WAIT);
+    for (let n = 0; n < 4; n += 1) await settled();
+    assert.ok(!wakes(d, id).includes('wake.resumed'), name);
+    assert.ok(!d.s.conversations.get(id)?.queued?.some((q) => q.wake), `${name}: nor in the queue`);
+  }
+});
+
+test('a saved return in the queue is the only continuation, and one cut while it resumed waits', async () => {
+  const d = await desk();
+  const { id } = await d.working('project');
+  d.s.conversations.edit(id, 'turns', (c) => void (c.queued = [{ id: 'wait-1-2', text: 'Look.', choice: { vendor: 'auto' }, at: 1, wake: { why: 'wake.wait' } } as QueuedTurn]));
+  const next = await restart(d);
+  assert.deepEqual(await goes(next, id), ['wake.wait']);
+  assert.equal(next.s.conversations.get(id)?.messages.at(-2)?.id, 'wait-1-2');
+  assert.deepEqual(next.s.conversations.get(id)?.queued ?? [], []);
+});
+
+test('one that cannot be read, or refuses its turn, keeps nobody else from going on', async () => {
+  const d = await desk();
+  const [bad, good] = [await d.working('project'), await d.working('project')];
+  const next = await restart(d);
+  const { open } = next.s.conversations;
+  (next.s.conversations as { open: typeof open }).open = (id) => (id === bad.id ? Promise.reject(new Error('unreadable')) : open(id));
+  assert.deepEqual(await goes(next, good.id), ['wake.resumed']);
+  assert.ok((next.lastOf(good.id) as Message).status === 'streaming');
+  const paused = await cut();
+  await paused.d.s.store.projects.change((all) => all.map((p) => ({ ...p, paused: true })));
+  assert.deepEqual(await goes(paused.d, paused.id), []);
+  assert.equal(paused.d.waits.closed.spent(paused.id), false);
+});

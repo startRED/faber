@@ -11,7 +11,7 @@ type Kind = 'update' | 'repair';
 const MOVED = 'The turn or its permission changed.';
 
 export function replacement(s: Services, desk: Desk): (turn: TurnRef, call: string, kind: Kind, id: unknown, answer: Answer) => Promise<void> {
-  const { kits, installer } = desk;
+  const { installer } = desk;
   /** The conversations with one under way. */
   const running = new Set<string>();
 
@@ -50,7 +50,6 @@ export function replacement(s: Services, desk: Desk): (turn: TurnRef, call: stri
       });
       await desk.record({ ...change, result: failed === undefined ? 'replaced' : 'failed' });
       if (failed !== undefined) return answer(false, failed);
-      await kits.changed(true).catch(() => s.log('the catalog could not be read again after a change'));
       answer(true, `${kind === 'repair' ? 'Repaired' : 'Updated'} ${plan.item.id} to the catalog pin. The prior files were retained. New conversations receive the change; this conversation keeps its tools.`);
     } finally {
       running.delete(conversation);

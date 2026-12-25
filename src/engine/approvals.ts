@@ -3,27 +3,23 @@
 // Three kinds of card: a request of the CLI (answer.ts), a finished plan (approvals/plan_card.ts) and one of Faber's own (an
 // install, a setting, another conversation), whose answer goes to the module that put it there and never to the CLI.
 import type { HandlersOf } from '../contract/handlers.ts';
-import type { Approvals, Built, Services } from '../contract/ports.ts';
+import type { Approvals, Built, OwnCard, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { FORM_TOOL } from '../contract/driver.ts';
 import { field } from '../lib/json.ts';
 import { answering } from './answer.ts';
 import { levels as levelsOf } from './approvals/access.ts';
-import { cards as cardsOf, type OwnCard, stale } from './approvals/cards.ts';
+import { cards as cardsOf, stale } from './approvals/cards.ts';
 import { planCards } from './approvals/plan_card.ts';
 import { installHold } from './install_gate.ts';
 import { parking } from './parked.ts';
 import { childProposals } from './project_guard.ts';
 import { settingsChange } from './settings_change.ts';
 
-/** contract-request: these belong in the port. Until then a caller narrows `services.approvals` to this. */
+/** contract-request: these belong in the port once a caller is here: `plans` for the first, `siblings` for the second. */
 export interface ApprovalsPlus extends Approvals {
-  /** Puts a card of Faber's own on the reply. False when the turn is over or stopped. */
-  own(turn: TurnRef, card: OwnCard): boolean;
   /** The plan covers more now: what waits for it is decided again. */
   again(conversation: string): void;
-  /** An "Always" the person gave on a card of Faber's own. */
-  remember(conversation: string, tool: string): void;
   /** Asks the person before an agent starts another conversation. Answers what the agent hears now. */
   readonly proposals: ReturnType<typeof childProposals>;
 }
@@ -55,7 +51,7 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
   /** Answers false when the card is the CLI's. */
   const answerOwn = async (id: string, reply: string, request: string, given: { readonly allow: boolean; readonly always: boolean; readonly answers?: unknown }): Promise<boolean> => {
     const shown = cards.shown(id, reply, request);
-    if (!shown || !(shown.tool.startsWith('faber.') || field(shown.input, 'bigger') === true)) return false;
+    if (!shown || !(shown.tool.startsWith('faber.') || (shown.tool === 'AskUserQuestion' && field(shown.input, 'bigger') === true))) return false;
     const known = cards.known(id, reply, request);
     const card = known?.own;
     const stands = known !== undefined && ownStands(id, reply, known.sid, card?.outlives ?? false);

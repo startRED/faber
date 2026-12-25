@@ -1,4 +1,4 @@
-// What only the screen's checks may ask. The commands the window answers by itself never come here with one; without a window
+// What only the screen's checks may ask (the pane's own are `browser`'s). The commands the window answers never come here with one; without a window
 // they say there is none, as the first engine did.
 import { rename, writeFile } from 'node:fs/promises';
 import { extname } from 'node:path';

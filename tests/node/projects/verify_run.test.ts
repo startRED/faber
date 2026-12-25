@@ -1,5 +1,5 @@
 // One check as a process, its log, the ledger of passes, the build budget and the short form of the AI's own test runs. No
-// process starts here; scripts/node/verify-proof.ts runs a real one.
+// process starts here; verify_proof.ts runs real ones.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

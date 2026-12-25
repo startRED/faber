@@ -1,0 +1,27 @@
+{
+"steps":[
+{"command":"search_local_models","ok":[{"downloads":5,"likes":2,"repo":"maker/Tiny-1B-GGUF"}]},
+{"command":"local_model_versions","ok":[{"best":true,"fit":"good","name":"Q8_0","size":140},{"best":false,"fit":"good","name":"Q4_K_M","size":103}]},
+{"command":"local_model_versions","error":"error.localModel.gated"},
+{"command":"local_model_versions","error":"error.localModel.search"},
+{"command":"download_local_model","error":"error.localModel.noVersions"},
+{"command":"download_local_model","ok":null},
+{"command":"local_models","ok":{"about":{"<model 1>":{"context":32768,"experts":false,"size":103}},"chosen":"<world>\\engine\\llama-server.exe","downloads":[],"driver":false,"engine":"<world>\\engine\\llama-server.exe","folder":"<world>\\data\\local-models","found":[],"models":[{"batch":null,"cacheK":"q8_0","cacheV":"q8_0","checkpoints":null,"context":32768,"cpuExperts":null,"draft":null,"expertCache":false,"extra":"","file":"<world>\\data\\local-models\\maker\\Tiny-1B-GGUF\\Tiny-1B-Q4_K_M.gguf","gpuLayers":null,"id":"<model 1>","idleMinutes":10,"minP":null,"name":"Tiny-1B","parallel":1,"repeatPenalty":null,"temperature":null,"thinking":null,"threads":null,"topK":null,"topP":null}],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}},
+{"command":"download_local_model","error":"error.localModel.already"},
+{"command":"local_models","ok":{"about":{"<model 1>":{"context":32768,"experts":false,"size":103}},"chosen":"<world>\\engine\\llama-server.exe","downloads":[],"driver":false,"engine":"<world>\\engine\\llama-server.exe","folder":"<world>\\data\\local-models","found":[],"models":[{"batch":null,"cacheK":"q8_0","cacheV":"q8_0","checkpoints":null,"context":32768,"cpuExperts":null,"draft":null,"expertCache":false,"extra":"","file":"<world>\\data\\local-models\\maker\\Tiny-1B-GGUF\\Tiny-1B-Q4_K_M.gguf","gpuLayers":null,"id":"<model 1>","idleMinutes":10,"minP":null,"name":"Tiny-1B","parallel":1,"repeatPenalty":null,"temperature":null,"thinking":null,"threads":null,"topK":null,"topP":null}],"ownEngine":{"here":false,"old":false,"size":"<size>","used":false},"status":null,"testing":null}}
+],
+"says":{
+"everywhere":[{"kind":"list"},{"download":{"done":103,"engine":false,"id":"<id 1>","name":"Tiny-1B Q4_K_M","size":103,"speed":0,"state":"done"},"kind":"localDownload"}]
+},
+"calls":[
+
+],
+"files":{
+"data/budget.json":{"$text":"97cd2b5262fa3839"},
+"data/chat-workspace.json":"{\"version\":1,\"data_parent\":\"<folder number>\",\"workspace_parent\":\"<folder number>\",\"workspace_leaf\":\"data-chat-work\",\"root\":\"<folder number>\"}",
+"data/local-models.json":"{\n  \"engine\": \"<world>\\\\engine\\\\llama-server.exe\",\n  \"models\": [\n    {\n      \"id\": \"<model 1>\",\n      \"name\": \"Tiny-1B\",\n      \"file\": \"<world>\\\\data\\\\local-models\\\\maker\\\\Tiny-1B-GGUF\\\\Tiny-1B-Q4_K_M.gguf\",\n      \"context\": 32768,\n      \"parallel\": 1,\n      \"thinking\": null,\n      \"idleMinutes\": 10,\n      \"gpuLayers\": null,\n      \"cpuExperts\": null,\n      \"expertCache\": false,\n      \"threads\": null,\n      \"batch\": null,\n      \"cacheK\": \"q8_0\",\n      \"cacheV\": \"q8_0\",\n      \"checkpoints\": null,\n      \"draft\": null,\n      \"temperature\": null,\n      \"topP\": null,\n      \"topK\": null,\n      \"minP\": null,\n      \"repeatPenalty\": null,\n      \"extra\": \"\"\n    }\n  ]\n}",
+"data/local-models/maker/Tiny-1B-GGUF/Tiny-1B-Q4_K_M.gguf":"bytes 103 7ab33ca4bafbf2fab5739977d669e85cb6a58fdd0b21390da11a6440372cd9f6",
+"engine/llama-server.exe":"not run",
+"home/.gitconfig":"[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n"
+}
+}

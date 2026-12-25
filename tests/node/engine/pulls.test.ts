@@ -42,9 +42,10 @@ const setup = async (): Promise<Setup> => {
     if (said === undefined || said instanceof Fail) throw said ?? new Fail('reason.remote.unreachable');
     return { code: 0, stdout: said, stderr: '' };
   };
+  Object.assign(w.services, { waits: { goBack: async (id: string, cause: string) => void returned.push(`${id}: ${cause}`) } });
   const built = pullsWith({
     gh: () => gh,
-    needs: () => ({ returnFromWait: (id, cause) => void returned.push(`${id}: ${cause}`), goalCapped: (id) => void capped.push(id), archiveFinished: async (id) => void archived.push(id) }),
+    needs: () => ({ goalCapped: (id) => void capped.push(id), archiveFinished: async (id) => void archived.push(id) }),
   })(w.services);
   w.projects.set('p', { id: 'p', name: 'Project', path: base });
   return { ...w, port: built.port as Pulls as PullPort, handlers: built.handlers as Required<HandlersOf<'pulls'>>, calls, returned, capped, archived, answers, start: async () => built.start?.(), stop: async () => built.stop?.() };
