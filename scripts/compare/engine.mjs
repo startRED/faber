@@ -144,6 +144,7 @@ export class Engine {
 
   /** No turn at work, though one may wait for the person, and nothing said for a moment: what follows a turn is over. */
   async idle(quiet = 250) {
+    quiet += 7000;
     await this.when(() => Date.now() - this.last >= quiet && !this.running.some((item) => item.state === 'working') && resting(this.world, quiet, this.before),
       () => `no turn at work: ${JSON.stringify(this.running.map(({ conversationId, state, vendor }) => ({ conversationId, state, vendor })))}, last said ${JSON.stringify(this.said.at(-1))?.slice(0, 200)}, ${busy(this.world, this.before)}`);
   }

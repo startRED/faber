@@ -255,6 +255,8 @@ export async function play(test, kind, world, { keep = false } = {}) {
   let says;
   try { says = folded(said); } catch (error) { problems.push(error.message); }
   const answers = steps.map((step) => normal.value(step));
+  for (const [name, bytes] of found) if (/conversations.[^\\/]+\.json$/.test(name)) try { const c = JSON.parse(bytes.toString('utf8')); console.log(`TITLE ${kind} ${test.name} | ${c.title}`); } catch { /* damaged */ }
+  answers.forEach((step, i) => { if (typeof step.ok?.title === 'string' && Array.isArray(step.ok?.messages)) console.log(`READ ${kind} ${test.name} ${i} ${step.command} | ${step.ok.title}`); });
   const speech = {};
   for (const name of Object.keys(says ?? {}).sort((a, b) => normal.text(a).localeCompare(normal.text(b), 'en', { numeric: true }))) speech[normal.text(name)] = normal.value(says[name]);
   const transcript = { steps: answers, says: speech, calls: started(world, normal, stops), files: files(found, normal) };

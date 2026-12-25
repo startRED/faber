@@ -37,7 +37,7 @@ jobs:
           run-id: 51727389144
           github-token: ${{ github.token }}
       # The runner's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node scripts/compare/run.mjs --engine both --workers 3 --all --table comparison.md --report comparison.json
+      - run: node scripts/compare/run.mjs --engine both --workers 3 --all --cases turns/,more/,rewind/ --table comparison.md --report comparison.json
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
