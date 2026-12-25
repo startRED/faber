@@ -205,6 +205,25 @@ test('a file the person changed between two turns stays too, also when the last 
   assert.deepEqual((await s.restore('m1', 'files', 6, ['page'])).restored, ['page'], 'chosen, it goes back');
 });
 
+test('a shared ending cannot claim an edit already present at the next start', async () => {
+  const s = await Desk.start();
+  s.git.names = ['file', 'mixed', 'other'];
+  s.write('file', 'before');
+  s.write('mixed', 'before');
+  s.write('other', 'before');
+  await s.capture('m1', 1);
+  s.history.recordWriters(CONVERSATION, ['process-tree']);
+  s.write('file', 'mine');
+  s.write('mixed', 'mine');
+  await s.capture('m2', 2);
+  s.write('mixed', 'mine and the second turn');
+  s.write('other', 'second turn');
+  await s.seal(3);
+  await s.reopen(4);
+  const result = await s.restore('m1', 'files', 5);
+  assert.deepEqual([result.kept, result.restored, s.read('file')], [['file', 'mixed'], ['other'], 'mine']);
+});
+
 test('two turns closed together are no change by the person', async () => {
   const s = await Desk.start();
   s.git.names = ['file'];

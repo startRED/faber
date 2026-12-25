@@ -63,6 +63,7 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
     // The log goes in the conversation's own folder, never in one the CLI names.
     ...(hooked(launch) && { shorten: (command: string, output: string) => opts.shorten(command, output, cwd, timers.unix()) }),
     ...(process.descendants && { descendants: process.descendants }),
+    ...(process.named && { named: process.named }),
   };
 };
 

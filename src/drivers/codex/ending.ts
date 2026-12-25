@@ -109,6 +109,7 @@ export const drain = async (svc: Service, inbox: Inbox): Promise<void> => {
     }
     const event = inbox.take(false);
     if (!event) await inbox.wait(watching ? recheck - now(svc) : undefined);
+    else if (event.kind === 'tree') event.done();
     else if (event.kind === 'command') await lateCommand(svc, event.command);
     else if (event.kind === 'commandDone') {
       const t = svc.threads.get(event.key);

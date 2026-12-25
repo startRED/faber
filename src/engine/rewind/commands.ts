@@ -26,7 +26,11 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
   const { writers, admission } = rewind;
   /** `history` when anything was ever kept here: asking never makes an empty one. */
   const existing = async (): Promise<HistoryThread | null> => (historyThere(s.dataDir) ? rewind.history() : null);
-  const runningIn = (folder: string) => writers.located(() => writers.running(folder));
+  const runningIn = async (folder: string) => {
+    const checked = await writers.recheck(folder);
+    const running = await writers.located(() => writers.running(folder));
+    return checked || running.length ? running : [{ conversationId: '', writers: ['process-tree'], unknown: true }];
+  };
   /** A restore was left half done here, or may have been. */
   const unfinished = (id: string, folder: string | null): boolean => rewind.waitsFor(id, folder) !== null;
   const taken = (folder: string): boolean => [...admission].some((other) => overlap(other, folder));
@@ -52,11 +56,12 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     try {
       const folder = await writers.locate(id);
       const now = await rewind.history();
+      const checked = await writers.recheck(folder);
       await writers.located(() => {
         const waits = rewind.waitsFor(id, folder);
         if (waits) throw waits;
         if (taken(folder) || leaving(id)) throw new Fail('error.rewind.busy');
-        if (writers.running(folder).length > 0) throw new Fail('error.rewind.running');
+        if (!checked || writers.running(folder).length > 0) throw new Fail('error.rewind.running');
         if (!now) throw new Fail('error.rewind.unavailable');
         admission.add(folder);
       });
@@ -125,6 +130,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
     const folders = [...(own === null ? [] : [own]), ...rootsOf(journals)];
     // The folder is gone and only messages went back: nobody can be writing.
     if (folders.length === 0) return;
+    if (!(await Promise.all(folders.map((folder) => writers.recheck(folder)))).every(Boolean)) throw new Fail('error.rewind.running');
     await writers.located(() => {
       for (const folder of folders) {
         if (taken(folder)) throw new Fail('error.rewind.busy');
@@ -141,6 +147,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       else found.push(one);
     }
     for (const root of await now.call('cleanupRoots')) {
+      if (!(await writers.recheck(root))) continue;
       const free = await writers.located(() => !taken(root) && writers.running(root).length === 0 && admission.add(root));
       if (!free) continue;
       try {

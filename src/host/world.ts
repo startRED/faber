@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
 import { driverProcess } from '../drivers/native_process.ts';
 import { systemClock } from '../lib/clock.ts';
-import { processes, spawn, type NativeChild } from '../native/index.ts';
+import { processProgram, spawn, type NativeChild } from '../native/index.ts';
 import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Vendor } from '../shared/model.ts';
@@ -78,6 +78,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
       if (moved.length > 0) changed(moved);
     },
     async open({ cli, args, cwd, env, belowNormal = false }) {
+      const script = (cli === found.get('claude') || cli === found.get('local')) && cli.prefix.length === 1 ? cli.prefix[0] : undefined;
       let child: NativeChild;
       try {
         child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env, belowNormal });
@@ -85,7 +86,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;
       }
-      return { process: driverProcess(child, processes), tree: child.tree };
+      return { process: driverProcess(child, processProgram, undefined, script), tree: child.tree };
     },
   };
 };

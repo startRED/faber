@@ -1,10 +1,12 @@
 // A real child process as the drivers see one. The child and its tree come from `src/native`, which starts the unmodified CLI
 // inside its own job and never through a shell.
+import { win32 } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { named } from '../lib/slow.ts';
-import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
+import type { NativeChild, ProcessApi, ProcessIdentity } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './process.ts';
+import { systemTimers, type Timers, within } from './runner.ts';
 
 /** The part of a native child this file uses. */
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
@@ -13,8 +15,7 @@ const LF = 10;
 const QUEUE_BYTES = 1024 * 1024;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
-/** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
-const SEARCHES_ITSELF = 'claude.exe';
+type Program = ProcessApi['processProgram'];
 
 /** What writes the CLI's input. A stream that was already closed took nothing; any other failure may have cut a line. */
 const writer =
@@ -61,41 +62,93 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('close', end);
 };
 
-/**
- * What the CLI started, without what does no work of its own and lives as long as the CLI: a session that counted those would
- * never be seen at rest, so no change could be taken back and its process would never close. They are the console Windows gives
- * every program that has none (`conhost.exe`), and the copy of itself Claude Code answers its file searches with from the first
- * Glob or Grep on (`rg --ant-search-server`, seen on 2.1.357), which only reads. Only the ones the CLI itself started: another
- * program may have those names, and what such a copy started counts. A process counts until its name is known; ending the tree
- * ends them all.
- */
-const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
+// All CLI trees share the native query slot.
+let tail: Promise<void> | undefined;
+const workersOf = (child: Child, program: Program | undefined, timers: Pick<Timers, 'after'>, script?: string) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
-  const asked = new Set<string>();
-  const idle = new Set<string>();
-  const ask = async (unknown: readonly string[]): Promise<void> => {
-    for (const one of unknown) asked.add(one);
+  const known = new Map<string, 'idle' | 'writer'>();
+  const pending = new Map<string, PromiseWithResolvers<void>>();
+  const idle = async (one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<boolean | undefined> => {
+    const info = await program?.(one, undefined, script ?? '');
+    if (!info || !win32.isAbsolute(info.path)) return undefined;
+    const root = child.tree.root;
+    if (!root.created || info.parent !== root.pid || one.created < root.created) return false;
+    const { matches: systemConsole } = info;
+    if (systemConsole) return true;
+    if (!info.searchServer) return false;
+    const image = win32.basename(info.path).toLowerCase();
+    if (script === undefined ? image !== 'claude.exe' : !win32.isAbsolute(script) || !['node.exe', 'bun.exe'].includes(image)) return false;
+    // Claude Code's own search server only reads files and lives as long as the CLI.
+    if (pending.get(key(one)) !== job) return undefined;
+    const cli = await program?.(root, info.path);
+    return cli?.matches;
+  };
+  const lookup = async (id: string, one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const verified = await idle(one, job).catch(() => undefined);
+      if (pending.get(id) !== job) return;
+      if (verified === undefined) continue;
+      known.set(id, verified ? 'idle' : 'writer');
+      break;
+    }
+    pending.delete(id);
+    job.resolve();
+  };
+  const forget = (id: string): void => {
+    pending.get(id)?.resolve();
+    pending.delete(id);
+  };
+  const list = (): readonly ProcessIdentity[] => {
+    const all = child.tree.descendants();
+    if (process.platform !== 'win32' || !program) return all;
+    const members = new Map(all.map((one) => [key(one), one]));
+    for (const id of known.keys()) if (!members.delete(id)) known.delete(id);
+    for (const id of pending.keys()) if (!members.delete(id)) forget(id);
+    for (const [id, one] of members) {
+      const job = Promise.withResolvers<void>();
+      pending.set(id, job);
+      const start = (): Promise<void> => {
+        if (pending.get(id) !== job) return job.promise;
+        // Release the queue, but do not ask twice about a process that is still being identified.
+        const cancel = timers.after(1_000, job.resolve);
+        void lookup(id, one, job);
+        return job.promise.finally(cancel);
+      };
+      tail = tail ? tail.then(start) : start();
+      const last = tail;
+      void last.then(() => {
+        if (tail === last) tail = undefined;
+      });
+    }
+    return all.filter((member) => known.get(key(member)) !== 'idle');
+  };
+  const named = async (): Promise<void> => {
     try {
-      const listed = await processes();
-      const nameOf = ({ name }: ProcessInfo): string => name.toLowerCase();
-      const root = listed.find((one) => key(one) === key(child.tree.root));
-      const names = ['conhost.exe', ...(root && nameOf(root) === SEARCHES_ITSELF ? [SEARCHES_ITSELF] : [])];
-      for (const found of listed) if (names.includes(nameOf(found)) && found.parent === child.tree.root.pid && asked.has(key(found))) idle.add(key(found));
+      list();
     } catch {
-      for (const one of unknown) asked.delete(one);
+      return;
+    }
+    if (pending.size) {
+      const done = Promise.all([...pending.values()].map((job) => job.promise));
+      await within(done, 1_000, [], timers);
     }
   };
-  return () => {
-    const all = child.tree.descendants();
-    const unknown = all.map(key).filter((one) => !asked.has(one));
-    if (unknown.length > 0 && process.platform === 'win32') void ask(unknown);
-    return all.filter((member) => !idle.has(key(member)));
+  return {
+    list, named,
+    close() {
+      for (const id of pending.keys()) forget(id);
+    },
   };
 };
 
-/** Without `processes` every descendant counts as work. */
-export const driverProcess = (child: Child, processes: () => Promise<readonly ProcessInfo[]> = async () => []): DriverProcess => {
-  const workers = workersOf(child, processes);
+/** Without a program lookup every descendant counts as work. */
+export const driverProcess = (
+  child: Child,
+  program?: Program,
+  timers: Pick<Timers, 'after'> = systemTimers,
+  script?: string,
+): DriverProcess => {
+  const workers = workersOf(child, program, timers, script);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];
@@ -109,6 +162,7 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
   child.stdin.on('error', () => {});
   const code = child.exited.then(String, () => 'unknown');
   let reading = false;
+  let spoke = false;
   let queued = 0;
   return {
     stdin: { write: writer(child.stdin) },
@@ -131,7 +185,12 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
       reading = true;
       readLines(
         child.stdout,
-        (line) => lineListeners.forEach((tell) => tell(line)),
+        (line) => {
+          // Its console is there by now, and has its name long before the first turn ends.
+          if (!spoke) void workers.named();
+          spoke = true;
+          lineListeners.forEach((tell) => tell(line));
+        },
         () => exitListeners.forEach((tell) => tell()),
       );
     },
@@ -143,6 +202,7 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
       child.stdin.destroy();
       gone = await child.tree.finish();
       if (!gone) return false;
+      workers.close();
       // Closing the handle before the code arrived would lose why the CLI ended.
       const waited = new AbortController();
       await Promise.race([code, delay(CODE_MS, undefined, { signal: waited.signal }).catch(() => {})]);
@@ -151,7 +211,8 @@ export const driverProcess = (child: Child, processes: () => Promise<readonly Pr
       return true;
     },
     ended: async () => ({ code: await code, stderr }),
-    descendants: () => (gone ? [] : workers()),
+    descendants: () => (gone ? [] : workers.list()),
+    named: async () => (gone ? undefined : workers.named()),
     tree: child.tree,
   };
 };

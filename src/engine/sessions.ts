@@ -466,10 +466,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (event.type === 'background') return heardCommand(conversation, from, event.update);
     if (event.type === 'writers') {
       background.writers(conversation, sid, event.active);
-      unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown), undefined);
+      unlessMissing(() => s.changes.writers(conversation, sid, event.active, event.unknown, event.recheck), undefined);
       const live = open.get(conversation);
       if (live?.sid !== sid) return;
-      s.turns.heard(conversation, sid, event);
+      s.turns.heard(conversation, sid, { type: 'writers', active: event.active, unknown: event.unknown });
       const writing = event.unknown || event.active.length > 0;
       const peers = live.vendor === 'codex' && event.active.length === 1 && event.active[0] === SHARED_TREE;
       if (writing === live.writing && peers === live.peers) return;

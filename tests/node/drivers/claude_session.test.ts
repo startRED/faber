@@ -818,6 +818,174 @@ test('neither the end of the output nor a deadline confirms a background command
   }
 });
 
+test('checking the writers after a turn waits for the name and counts only the real program', async () => {
+  for (const [name, writes] of [['conhost.exe', false], ['node.exe', true]] as const) {
+    const played = play(launch('project'));
+    const { process, session, heard } = played;
+    const naming = Promise.withResolvers<void>();
+    let known = false;
+    // It began during the turn, so nobody had looked at it before its end.
+    let started = false;
+    process.descendants = () => (started && !(known && name === 'conhost.exe') ? [{ pid: 7, created: 1n }] : []);
+    process.named = () => naming.promise;
+    await registered(played);
+    session.send({ text: 'search' });
+    await process.read();
+    started = true;
+    process.say(result({}));
+    await settle();
+    assert.equal(heard.of('done').length, 1);
+    const recheck = heard.of('writers').at(-1)?.recheck;
+    assert.ok(recheck);
+    let ready = false;
+    const checked = recheck().then(() => { ready = true; });
+    await settle();
+    assert.equal(ready, false, 'authorship waits for the name');
+    known = true;
+    naming.resolve();
+    await checked;
+    const last = heard.of('writers').at(-1);
+    assert.deepEqual([last?.active, last?.unknown], writes ? [['process-tree:7'], true] : [[], false], name);
+  }
+});
+
+test('a quiet Claude session can report a hook that began after the reply', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let busy = false;
+  process.descendants = () => busy ? [{ pid: 7, created: 1n }] : [];
+  process.named = async () => {};
+  await registered(played);
+  session.send({ text: 'read' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  busy = true;
+  await recheck();
+  assert.deepEqual(heard.of('writers').at(-1)?.active, ['process-tree:7']);
+});
+
+test('a recheck waits for the busy runner to publish writers', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let known = false;
+  process.descendants = () => known ? [] : [{ pid: 7, created: 1n }];
+  process.named = async () => { known = true; };
+  await registered(played);
+  process.say(system('init'));
+  const { recheck } = await heard.until('writers', (e) => !!e.recheck);
+  assert.ok(recheck);
+  const write = Promise.withResolvers<void>();
+  process.stdin.write = () => write.promise;
+  session.contextUsage();
+  await settle();
+  let ready = false;
+  const checked = recheck().then(() => { ready = true; });
+  await settle();
+  assert.equal(known, true);
+  assert.equal(ready, false);
+  write.resolve();
+  await checked;
+  assert.deepEqual(heard.of('writers').at(-1), { type: 'writers', active: [], unknown: false });
+});
+
+test('an unconfirmed exit drops queued rechecks and offers no more', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  let calls = 0;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = async () => { calls++; };
+  process.confirms = () => false;
+  await registered(played);
+  process.say(system('init'));
+  const { recheck } = await heard.until('writers', (e) => !!e.recheck);
+  assert.ok(recheck);
+  const ending = Promise.withResolvers<typeof process.ending>();
+  process.ended = () => ending.promise;
+  process.exit();
+  await settle();
+  const checked = recheck();
+  await settle();
+  ending.resolve(process.ending);
+  assert.equal((await heard.until('writerExit')).confirmed, false);
+  await checked;
+  const last = () => heard.of('writers').at(-1);
+  assert.deepEqual(last(), { type: 'writers', active: ['process-tree:7'], unknown: true });
+  await recheck();
+  assert.equal(calls, 1);
+  session.interrupt();
+  assert.equal((await heard.until('writerExit')).confirmed, false);
+  assert.equal(last()?.recheck, undefined);
+});
+
+test('a late recheck restarts the tree timer', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard, clock } = played;
+  const naming = Promise.withResolvers<void>();
+  let pid = 7;
+  process.descendants = () => pid ? [{ pid, created: 1n }] : [];
+  process.named = () => naming.promise;
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  const checked = recheck();
+  pid = 0;
+  await clock.advance(1_000);
+  assert.deepEqual(heard.of('writers').at(-1)?.active, []);
+  pid = 8;
+  naming.resolve();
+  await checked;
+  await settle();
+  assert.deepEqual(heard.of('writers').at(-1)?.active, ['process-tree:8']);
+  pid = 0;
+  await clock.advance(1_000);
+  assert.deepEqual(heard.of('writers').at(-1)?.active, []);
+});
+
+test('a name that never comes still counts as a writer after a second', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard, clock } = played;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = () => new Promise(() => {});
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(result({}));
+  await settle();
+  assert.equal(heard.of('done').length, 1);
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  void recheck();
+  await clock.advance(1_000);
+  assert.ok(heard.of('writers').at(-1)?.active.includes('process-tree:7'), 'what nobody could name still counts');
+});
+
+test('Stop passes background results and a stalled writer check without advancing the clock', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  process.descendants = () => [{ pid: 7, created: 1n }];
+  process.named = () => new Promise(() => {});
+  await registered(played);
+  session.send({ text: 'search' });
+  await process.read();
+  process.say(system('task_started', { task_type: 'local_agent', is_backgrounded: true, run_id: 'r', parent_tool_use_id: null }));
+  process.say(result({ parent_tool_use_id: null }), result({ parent_tool_use_id: null }));
+  await settle();
+  assert.equal(heard.of('done').length, 0);
+  const recheck = heard.of('writers').at(-1)?.recheck;
+  assert.ok(recheck);
+  void recheck();
+  session.interrupt();
+  await settle();
+  assert.equal(process.written.at(-1)?.request?.subtype, 'interrupt');
+});
+
 test('a failed look at the processes is kept until a stop retries the same ones', async () => {
   const played = play(launch('project'), undefined, {
     spawn: async () => played.process,

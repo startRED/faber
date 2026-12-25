@@ -61,9 +61,10 @@ export class Writers {
     this.#tree = [];
     this.#interrupted = this.#lost = this.#treeUnknown = false;
   }
-  snapshot(): EngineEvent {
+  snapshot(recheck?: () => Promise<void>): EngineEvent {
     return {
       type: 'writers',
+      ...(recheck && { recheck }),
       active: [
         ...sorted(this.#calls).map((id) => `tool:${id}`),
         ...sorted(this.#tasks.keys()).map((id) => `task:${id}`),

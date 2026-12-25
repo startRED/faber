@@ -16,6 +16,63 @@ test('every conversation of one Codex server reports that server’s process tre
   assert.equal(two.session.tree, tree);
 });
 
+test('Codex rechecks a console after either completion without holding another conversation', async () => {
+  for (const child of [false, true]) {
+    const tree = new FakeTree();
+    const b = bench({ area: 'project' }, tree);
+    const naming = Promise.withResolvers<void>();
+    Object.assign(b.wire, { named: () => naming.promise });
+    await greet(b.wire);
+    const a = await conversation(b, 'a', threadOf());
+    const peer = await conversation(b, 'peer', threadOf());
+    await work(b.wire, a, 'a');
+    if (child) {
+      const item = { type: 'subAgentActivity', kind: 'started', id: 'helper-call', agentThreadId: 'child' };
+      b.wire.emit({ method: 'item/started', params: { threadId: 'a', turnId: 'a', item } });
+    }
+    tree.workers = 1;
+    b.wire.emit(turnEnded(child ? 'child' : 'a', 'a'));
+    await flush();
+    const recheck = a.heard.of('writers').at(-1)?.recheck;
+    assert.ok(recheck);
+    const checked = recheck();
+    await work(b.wire, peer, 'peer');
+    tree.workers = 0;
+    naming.resolve();
+    await checked;
+    assert.deepEqual(a.heard.of('writers').at(-1)?.active, child ? ['turn:a'] : []);
+    assert.equal(a.heard.of('writers').at(-1)?.unknown, false);
+  }
+});
+
+test('a late Codex recheck wakes the tree poll after it went idle', async () => {
+  const tree = new FakeTree();
+  const b = bench({ area: 'project' }, tree);
+  const naming = Promise.withResolvers<void>();
+  Object.assign(b.wire, { named: () => naming.promise });
+  await greet(b.wire);
+  const a = await conversation(b, 'a', threadOf());
+  assert.ok(a.heard.of('writers').at(-1)?.recheck, 'a warm thread can already have hooks');
+  await work(b.wire, a, 'a');
+  tree.workers = 1;
+  b.wire.emit(turnEnded('a', 'a'));
+  await flush();
+  const last = () => a.heard.of('writers').at(-1);
+  const checked = last()?.recheck?.();
+  assert.ok(checked);
+  tree.workers = 0;
+  await b.clock.advance(1_001);
+  assert.equal(last()?.unknown, false);
+  tree.workers = 1;
+  naming.resolve();
+  await checked;
+  assert.equal(last()?.unknown, true);
+  tree.workers = 0;
+  await b.clock.advance(1_001);
+  assert.equal(last()?.unknown, false);
+  assert.ok(last()?.recheck);
+});
+
 test('a second interrupt never pushes back the five seconds a turn has to stop', () => {
   const watch = new TurnWatch();
   watch.begin();
