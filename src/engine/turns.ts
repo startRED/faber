@@ -1751,7 +1751,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     cuts.delete(conversation);
     open.delete(conversation);
     ending.delete(conversation);
-    names.forget(conversation);
+    names.forget(conversation, removed);
     watch.over(conversation);
     writers.delete(conversation);
     undone.delete(conversation);
