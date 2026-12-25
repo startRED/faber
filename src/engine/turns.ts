@@ -24,6 +24,7 @@ import type { Choice, Conversation, Image, Message, PermissionMode, Pick as Mode
 import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { validPoint } from './native_fork.ts';
+import { messageLater } from './conversations/later.ts';
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
@@ -885,7 +886,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const c = s.conversations.get(conversation);
       // The end of a long failure is what a lead and a check read.
       const failureTail = !event.ok && !event.declined && c?.area === 'project' && !c.temporary && !tool.interrupted ? retainedFailureTail(event.text) : undefined;
-      s.conversations.message(conversation, owner.id, (m) => endStep(m, event, parts, folder, s.clock.now(), failureTail));
+      const end = (m: Message): void => void endStep(m, event, parts, folder, s.clock.now(), failureTail);
+      if (tool.parent === undefined) s.conversations.message(conversation, owner.id, end);
+      else messageLater(s, conversation, owner.id, end);
       screen.show(conversation, owner.id);
       s.news.say('toolEnded', { conversation, reply: owner.id, call: event.id, ok: event.ok, output: event.text });
       watch.ended(conversation, event.id);
@@ -942,16 +945,19 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const content = (turn: Turn, event: EngineEvent, runsOn?: RunsOn): void => {
     if (event.type === 'tool' && event.name === 'Helper' && (event.input as { to?: unknown } | null)?.to !== undefined) return;
     const now = s.clock.now();
-    change(turn, (m) => {
+    const ofChild = event.type === 'childWords' || (event.type === 'tool' && event.parent !== undefined);
+    const work = (m: Message): void => {
       const moves = event.type === 'text' || event.type === 'thinking' || event.type === 'tool' || event.type === 'childWords';
       if (moves) {
         m.movedAt = now;
         delete m.overloadRetry;
-        if (event.type !== 'childWords' && !(event.type === 'tool' && event.parent !== undefined)) delete m.finishedAt;
+        if (!ofChild) delete m.finishedAt;
       }
       take(m, turn, event, now);
       if (runsOn && event.type === 'tool') changeTool(m, event.id, (tool) => ({ ...tool, runsOn }));
-    });
+    };
+    if (ofChild) messageLater(s, turn.conversation, turn.reply, work);
+    else change(turn, work);
     if (event.type === 'tool') watch.started(turn.conversation, event.id);
     if (event.type === 'settled') handOver(turn);
     if (event.type !== 'break') show(turn, event.type === 'settled');
