@@ -3,10 +3,14 @@ import { transcript } from '../../core/handover.ts';
 import { contextMessages, resumable, vendorDriver } from '../../core/model.ts';
 import { isAlphanumeric, isBlank } from '../../lib/text.ts';
 import type { Read } from '../../contract/state.ts';
-import type { Conversation, Message, Vendor } from '../../shared/model.ts';
+import type { Area, Conversation, Message, Vendor } from '../../shared/model.ts';
 
 /** `/compact` and the like are the CLI's own: nothing may stand before them. */
 export const isCliCommand = (vendor: Vendor, text: string): boolean => vendorDriver(vendor) === 'claude' && text.startsWith('/') && isAlphanumeric(Array.from(text)[1] ?? '');
+
+/** The files that go with the words, as the CLI finds them. */
+export const withAttachments = (text: string, area: Area, shown: readonly string[]): string =>
+  shown.length === 0 ? text : `${text}\n\nAttached files${area === 'chat' ? ' (in your working folder)' : ''}:\n${shown.map((file) => `- ${file}`).join('\n')}`;
 
 const attached = (m: Message, place: (file: string) => string): string => {
   const files = (m.attachments ?? []).map((file) => `\n[attached file: ${place(file)}]`).join('');

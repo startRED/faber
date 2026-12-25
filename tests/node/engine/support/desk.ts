@@ -105,6 +105,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       },
       remove: async (id: string) => void disk.delete(id),
       temporaryIds: async () => [],
+      branches: () => [...disk.values()].flatMap((c): [string, string][] => (c.branchOf ? [[c.id, c.branchOf.conversationId]] : [])),
     },
     readJson: async (name: string) => structuredClone(files.get(name)),
     writeJson: async (name: string, value: unknown) => void files.set(name, structuredClone(value)),
