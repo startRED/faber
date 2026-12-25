@@ -248,6 +248,8 @@ export interface Waits {
   carryOn(conversation: string): boolean;
   /** Parks the conversation until the others end, a pull request moves or a time comes. */
   wait(conversation: string, on: { readonly conversations?: readonly string[]; readonly pr?: number; readonly until?: number }, note?: string): void;
+  /** Sends a saved return that waits at the head of the queue. Null when there is none. */
+  resumeQueued(conversation: string): Promise<boolean | null>;
   /** Whether the vendor has room for work nobody asked for just now. */
   whyNoRoom(vendor: Vendor, model?: string): string | null;
 }

@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { AllHandlers, Handler } from '../../../src/contract/handlers.ts';
+import type { CommandArgs } from '../../../src/contract/commands.ts';
+import type { Launcher, Net, Services } from '../../../src/contract/ports.ts';
+import { installError, installOrigins } from '../../../src/engine/tools/commands.ts';
+import { type SetupParts, type TerminalCommand, vendorOf } from '../../../src/engine/tools/setup.ts';
+import { InstallRefused } from '../../../src/projects/tools/kits.ts';
+import { Fail } from '../../../src/shared/failure.ts';
+import type { CheckResult, OpenHit, PreparedReplacement, ToolRow } from '../../../src/shared/host.ts';
+import type { ToolInventoryList } from '../../../src/shared/projects.ts';
+import { item, NODE, server, shop } from '../projects/support/tool_store.ts';
+import { temporaryFolder } from '../temp.ts';
+import { keyOf } from './support/desk.ts';
+import { fakeInstaller } from './support/installer.ts';
+import { toolsBench } from './support/tools.ts';
+
+// Nobody's own folders are read.
+process.env['USERPROFILE'] = process.env['HOME'] = temporaryFolder('home');
+
+const caller = (handlers: AllHandlers) => <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], checkRevoked = (): void => {}): Promise<unknown> => {
+  const handler = handlers[name] as Handler<N> | undefined;
+  assert.ok(handler, `nobody answers ${name}`);
+  return Promise.resolve().then(() => handler(args, { outside: false, checkRevoked }));
+};
+/** The shell's part of an install: what was held and let go. */
+const holding = () => {
+  const held: string[] = [];
+  const shell = (async (name: string) => void held.push(name)) as unknown as Services['shell'];
+  return { held, shell };
+};
+const catalog = async (net?: Net) => {
+  const runtime = { kind: 'file', source: 'https://github.com/x/y', sha256: 'aa', size: 3, weights_license: '', capability: 'computer', command: 'control.exe' } as const;
+  const store = await shop([
+    [item('careful'), { 'SKILL.md': 'x' }],
+    [item('pages', 'browser', { server: server() }), { 'run.js': '' }],
+    [item('computer-control', 'computer', { runtime }), { 'SKILL.md': 'x' }],
+  ]);
+  const fake = fakeInstaller(store);
+  const { held, shell } = holding();
+  const computer: string[] = [];
+  const use = { withheld: async () => true, why: async () => undefined, launch: () => undefined, revoke: () => void computer.push('revoke'), endAll: () => void computer.push('end') };
+  const bench = await toolsBench({ shop: () => ({ kits: store.kits, installer: fake.installer, node: () => NODE, vram: async () => null }), computer: use }, {}, { shell, ...(net ? { net } : {}) });
+  return { ...bench, ...fake, shop: store, held, computer, call: caller(bench.engine.handlers) };
+};
+
+test('the list says what ships, what is here, and who put it here', async () => {
+  const a = await catalog();
+  await a.shop.remove('pages');
+  writeFileSync(join(a.data, 'self-changes.jsonl'), '{"kind":"tools.install","id":"careful","how":"full_access","result":"installed","conv":"c1"}\n');
+  const rows = (await a.call('tools_list', {})) as ToolRow[];
+  const { careful, pages, control } = { careful: rows[0]!, pages: rows[1]!, control: rows[2]! };
+  assert.deepEqual([careful.id, careful.installed, careful.enabled, careful.installedBy, careful.home], ['careful', true, true, { conv: 'c1', fullAccess: true }, 'https://github.com/test/fixture/tree/pin/skills']);
+  assert.deepEqual([pages.installed, pages.enabled, pages.hasCopy, pages.server, pages.requiresNode, pages.version, pages.nodeAvailable], [false, false, false, true, true, '1', true]);
+  assert.deepEqual([control.server, control.requiresNode, control.runtimeFits, control.runtimeDownloadSize], [true, false, true, 5]);
+});
+
+test('an install by hand holds off an update, says "by you", and a refusal reaches the screen in its own words', async () => {
+  const a = await catalog();
+  await a.call('tools_install', { id: 'careful' });
+  assert.deepEqual([a.did, a.held], [['install careful person'], ['holdInstall', 'releaseInstall']]);
+  assert.deepEqual((await installOrigins(a.data)).get('careful'), { fullAccess: false });
+  a.state.refusal = new InstallRefused('failed', 'error.tools.digest');
+  assert.equal(await keyOf(a.call('tools_install', { id: 'careful' })), 'error.tools.digest');
+  assert.equal(a.held.length, 4, 'let go after a failure too');
+  assert.equal(await keyOf(a.call('tools_install', { id: 'no-such' })), 'error.tools.unknown');
+  const taken = (): void => {
+    throw new Fail('error.channel.revoked');
+  };
+  for (const [name, args] of [['tools_install', { id: 'careful' }], ['tools_remove', { id: 'careful' }], ['tools_set_enabled', { id: 'careful', enabled: false }], ['tools_restore', { id: 'careful' }]] as const) assert.equal(await keyOf(a.call(name, args, taken)), 'error.channel.revoked');
+  assert.equal(a.did.length, 2);
+});
+
+test('only refusals the screen has words for keep them', () => {
+  for (const key of ['error.tools.integrity', 'error.tools.vram', 'error.storage.unreachable']) assert.equal(installError(new InstallRefused('failed', key)).key, key);
+  assert.equal(installError(new InstallRefused('failed', 'C:\\people\\ana')).key, 'error.tools.install');
+  assert.equal(installError(new Error('error.tools.digest')).key, 'error.tools.install');
+  assert.equal(installError(new InstallRefused('node')).key, 'error.tools.node');
+});
+
+test('switching, removing and undoing reach the store, and whoever has the computer lets go', async () => {
+  const a = await catalog();
+  await a.call('tools_set_enabled', { id: 'careful', enabled: false });
+  assert.equal(((await a.call('tools_list', {})) as ToolRow[])[0]?.enabled, false);
+  await a.call('tools_remove', { id: 'careful' });
+  assert.equal(((await a.call('tools_list', {})) as ToolRow[])[0]?.installed, false);
+  assert.deepEqual(a.computer, ['revoke', 'revoke']);
+  await a.call('tools_remove', { id: 'computer-control' });
+  assert.deepEqual(a.computer.slice(2), ['end', 'revoke']);
+  await a.call('tools_restore', { id: 'careful' });
+  await a.call('tools_clear_removed', {});
+  assert.deepEqual(a.did, ['disable careful person', 'remove careful person', 'remove computer-control person', 'restore careful', 'clear']);
+  a.state.refusal = new InstallRefused('failed', 'no');
+  assert.equal(await keyOf(a.call('tools_remove', { id: 'pages' })), 'error.tools.remove');
+  assert.equal(await keyOf(a.call('tools_set_enabled', { id: 'pages', enabled: true })), 'error.tools.toggle');
+  assert.equal(await keyOf(a.call('tools_restore', { id: 'pages' })), 'error.tools.restore');
+});
+
+test('a replacement goes from the confirmed copy to today’s pin, and a changed copy stops it before the download', async () => {
+  const a = await catalog();
+  const { plan, from, to } = (await a.call('tools_prepare_replacement', { id: 'careful' })) as PreparedReplacement;
+  assert.deepEqual([from, to, a.did], ['older', 'pin', []]);
+  a.state.moved = true;
+  assert.equal(await keyOf(a.call('tools_replace', { plan })), 'error.tools.install');
+  a.state.moved = false;
+  await a.call('tools_replace', { plan });
+  assert.deepEqual(a.did, ['download careful', 'replace careful', 'discard careful']);
+  await a.call('tools_replace', { plan: ((await a.call('tools_prepare_replacement', { id: 'computer-control' })) as PreparedReplacement).plan });
+  assert.deepEqual(a.computer, ['end']);
+});
+
+test('the inventory lists the catalog’s tools beside each CLI’s own, also with no catalog', async () => {
+  const a = await catalog();
+  const own = join(a.project, '.claude', 'skills', 'mine');
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, 'SKILL.md'), '---\nname: mine\ndescription: x\n---\n');
+  const lists = (await a.call('tools_inventory', { projectId: 'p' })) as ToolInventoryList[];
+  const claude = lists.find((list) => list.vendor === 'claude')!.rows;
+  assert.ok(claude.some((row) => row.name === 'mine' && row.source === 'project'));
+  assert.deepEqual(claude.filter((row) => row.source === 'catalog').map((row) => [row.name, row.kind, row.enabled]), [['computer-control', 'server', true], ['pages', 'server', true], ['careful', 'skill', true]]);
+  assert.equal(await keyOf(a.call('tools_inventory', { projectId: 'gone' })), 'error.project.gone');
+  const bare = await toolsBench();
+  assert.equal(((await caller(bare.engine.handlers)('tools_inventory', {})) as ToolInventoryList[]).length, 3);
+  assert.equal(bare.engine.handlers.tools_install, undefined, 'no shop, no command that pretends');
+});
+
+test('a public search leaves this computer only while live web search is on', async () => {
+  const asked: string[] = [];
+  const net: Net = {
+    async fetch(address) {
+      asked.push(address);
+      if (address.includes('skills.sh')) return Buffer.from(JSON.stringify({ skills: [{ id: 'a/b/zebra', skillId: 'zebra', name: 'zebra', installs: 5, source: 'a/b' }] }));
+      throw new Error('down');
+    },
+  };
+  const a = await catalog(net);
+  await a.store.settings.change((settings) => ({ ...settings, webSearch: 'cached' }));
+  assert.equal(await keyOf(a.call('tools_search', { query: 'zebra' })), 'error.tools.searchOff');
+  assert.deepEqual(asked, []);
+  await a.store.settings.change((settings) => ({ ...settings, webSearch: 'live' }));
+  assert.deepEqual(((await a.call('tools_search', { query: 'zebra' })) as OpenHit[]).map((hit) => hit.source), ['a/b']);
+  const down = await catalog({ fetch: async () => Promise.reject(new Error('down')) });
+  assert.equal(await keyOf(down.call('tools_search', { query: 'zebra' })), 'error.tools.searchUnavailable');
+});
+
+test('the record names the conversation and Full access, a later removal clears it, and only its newest part is read', async () => {
+  const dir = temporaryFolder('origins');
+  const path = join(dir, 'self-changes.jsonl');
+  assert.equal((await installOrigins(dir)).size, 0);
+  const line = (kind: string, id: string, result: string, conv: string, how = 'once'): string => JSON.stringify({ kind: `tools.${kind}`, id, how, result, conv });
+  const filler = `${'x'.repeat(1023)}\n`.repeat(260);
+  writeFileSync(path, [
+    line('install', 'old', 'installed', 'c0'), filler + line('install', 'a', 'allowed', 'c1'), line('install', 'a', 'installed', 'c1'), line('install', 'b', 'installed', 'c2', 'full_access'),
+    line('install', 'c', 'failed', 'c3'), line('install', 'd', 'installed', 'c4'), line('remove', 'd', 'removed', 'c4'), 'not json', '{"kind":"tools.install","id":',
+  ].join('\n'));
+  assert.deepEqual([...(await installOrigins(dir))], [['a', { conv: 'c1', fullAccess: false }], ['b', { conv: 'c2', fullAccess: true }]]);
+  const folder = temporaryFolder('origins');
+  mkdirSync(join(folder, 'self-changes.jsonl'));
+  assert.equal((await installOrigins(folder)).size, 0, 'a folder in its place is not read');
+});
+
+// ---- The setup guide ----
+
+const guided = async ({ installed = true, account = 'signedIn' as 'signedIn' | 'signedOut', windows = true, net = async (): Promise<Uint8Array> => Promise.reject(new Error('offline')) } = {}) => {
+  const did: string[] = [];
+  const opened: TerminalCommand[] = [];
+  const parts: SetupParts = {
+    accounts: { check: async () => account, signedIn: async (vendor) => void did.push(`signed in ${vendor}`), gone: (vendor) => void did.push(`gone ${vendor}`), loginArgs: () => ['auth', 'login'] },
+    breaks: () => [{ vendor: 'claude', kind: 'guide', version: '2.1.401', saw: 'faber-guide not listed' }],
+    async terminal(command) {
+      if (command.command.includes('&')) throw new Error('a shell character');
+      opened.push(command);
+    },
+    install: { fetch: net, download: async () => '', register: async () => void did.push('PATH') },
+    windows,
+  };
+  const { held, shell } = holding();
+  const launcher: Partial<Launcher> = { cli: (vendor) => (installed ? { command: vendor === 'codex' ? 'a & b' : `C:\\cli\\${vendor}.exe`, prefix: ['run'] } : undefined), refresh: async () => void did.push('look') };
+  const bench = await toolsBench({ setup: parts }, {}, { shell, launcher: launcher as Launcher });
+  return { ...bench, did, opened, held, call: caller(bench.engine.handlers) };
+};
+
+test('the check looks for the program again, asks its account, and says what an update broke', async () => {
+  const a = await guided();
+  assert.deepEqual(await a.call('setup_check', { vendor: ' Claude ' }), { vendor: 'claude', installed: true, account: 'signedIn', canInstall: true, broken: [{ vendor: 'claude', kind: 'guide', version: '2.1.401', saw: 'faber-guide not listed' }] } satisfies CheckResult);
+  assert.deepEqual(a.did, ['look', 'signed in claude']);
+  assert.ok(a.told.some(({ type }) => type === 'list'));
+  const none = await guided({ installed: false, windows: false });
+  assert.deepEqual(await none.call('setup_check', { vendor: 'antigravity' }), { vendor: 'gemini', installed: false, account: 'unknown', canInstall: false });
+  assert.deepEqual(none.did, ['look', 'gone gemini'], 'nothing of a CLI that is gone is trusted');
+  assert.equal(await keyOf(a.call('setup_check', { vendor: 'other' })), 'error.setup.check');
+  assert.deepEqual([vendorOf('ChatGPT'), vendorOf('local')], ['codex', undefined]);
+});
+
+test('signing in opens the CLI’s own sign-in in a terminal the person sees, and nothing with a shell character', async () => {
+  const a = await guided();
+  await a.call('setup_sign_in', { vendor: 'claude' });
+  assert.deepEqual([a.opened[0]?.command, a.opened[0]?.args], ['C:\\cli\\claude.exe', ['run', 'auth', 'login']]);
+  assert.equal(await keyOf(a.call('setup_sign_in', { vendor: 'codex' })), 'error.setup.signIn');
+  assert.equal(await keyOf((await guided({ installed: false })).call('setup_sign_in', { vendor: 'claude' })), 'error.setup.signIn');
+  assert.equal(a.opened.length, 1);
+});
+
+test('an install says how it goes, holds off an update, and a failure keeps its key', async () => {
+  const a = await guided();
+  const key = await keyOf(a.call('setup_install', { vendor: 'claude' }));
+  assert.match(key, /^(error|reason)\.setup\./);
+  const last = a.told.findLast((event) => event.type === 'setup') as { vendor: string; step: string; error?: string };
+  assert.deepEqual([last.vendor, last.step, last.error], ['claude', 'failed', key]);
+  assert.deepEqual([a.held, a.did], [['holdInstall', 'releaseInstall'], []]);
+  assert.equal(await keyOf((await guided({ windows: false })).call('setup_install', { vendor: 'claude' })), 'error.setup.unsupported');
+  assert.equal(await keyOf(a.call('setup_install', { vendor: 'other' })), 'error.setup.unsupported');
+});

@@ -5,16 +5,16 @@ import type { CallAnswerer, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { faberTrust } from '../core/model.ts';
 import { isRecord } from '../lib/json.ts';
-import { openSearch } from '../projects/open_search.ts';
 import { home } from '../projects/project_settings.ts';
 import { nativeInventory, type patientReader } from '../projects/tool_inventory.ts';
 import * as box from '../projects/toolbox.ts';
 import { type Installer, InstallRefused, isComputer, type Kits, type Refused } from '../projects/tools/kits.ts';
+import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
 import type { ApprovalsPlus } from './approvals.ts';
 import { stale } from './approvals/cards.ts';
-import { decisionLog } from './approvals/decision_log.ts';
+import type { decisionLog } from './approvals/decision_log.ts';
 import type { ComputerUse } from './kits.ts';
 import { replacement } from './toolbox_replace.ts';
 
@@ -25,15 +25,23 @@ export type How = 'trust' | 'always' | 'full_access' | 'once';
 export interface Shop {
   readonly kits: Kits;
   readonly installer: Installer;
+  /** Where Node is, when it is installed. */
+  readonly node: () => string | undefined;
+  /** Free memory of the graphics card, in megabytes. */
+  readonly vram: () => Promise<number | null>;
 }
 export interface ToolboxParts extends Shop {
   readonly computer?: ComputerUse;
+  /** The record of these changes, one for all who write in it. */
+  readonly log: ReturnType<typeof decisionLog>;
+  /** The public directories. The caller grants live access. */
+  readonly search: (query: string) => Promise<OpenHit[]>;
   readonly reader: ReturnType<typeof patientReader>;
   /** The servers a CLI listed in this folder that Faber did not give it. */
   readonly outside: (project: string, vendor: Vendor, folder: string) => readonly string[];
 }
 /** What an install, a switch, a removal and a replacement share. */
-export interface Desk extends Shop {
+export interface Desk extends Pick<Shop, 'kits' | 'installer'> {
   /** The item this turn may change now, or the sentence that says why not. The area and the mode are read from the process in
    * use: Codex keeps the tool list of a thread, so being offered the tool proves nothing. */
   target(turn: TurnRef, id: unknown): ToolItem | string;
@@ -100,12 +108,9 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
 }
 
 export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
-  const { kits, installer, computer, reader, outside } = parts;
+  const { kits, installer, computer, log, reader, search, outside } = parts;
   const { store } = kits;
   const approvals = s.approvals as ApprovalsPlus;
-  const log = decisionLog(s.dataDir);
-  let words: ReadonlyMap<string, string> = new Map();
-  const directories = openSearch({ net: s.net, clock: s.clock, checked: () => ({ items: store.resources, nameOf: (id) => words.get(`catalog.name.${id}`) }) });
   let running = 0;
   let restarting = false;
   s.news.on('held', ({ on }) => void (restarting = on));
@@ -248,7 +253,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     const c = s.conversations.get(conversation);
     const live = s.sessions.live(conversation);
     const project = c?.area === 'project' ? c.projectId : undefined;
-    words = await box.english();
+    const words = await box.english();
     const online = project !== undefined && live?.sid === sid && live.permissions !== 'isolated' && (s.store.settings.now().webSearch ?? 'live') === 'live';
     const rows = async (): Promise<(readonly [string, string])[]> => {
       if (project === undefined || !live) return [];
@@ -256,7 +261,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       const own = lists.find((list) => list.vendor === live.vendor)?.rows ?? [];
       return [...outside(project, live.vendor, live.folder).map((name) => [name, 'server'] as const), ...own.map((row) => [row.name, row.kind] as const)];
     };
-    const [open, native] = await Promise.all([online ? directories.search(query).catch(() => undefined) : [], rows()]);
+    const [open, native] = await Promise.all([online ? search(query).catch(() => undefined) : [], rows()]);
     const [installed, { disabled }] = await Promise.all([kits.installed(), kits.selection()]);
     const entries = store.items.map((item) => {
       const here = installed.has(item.id);

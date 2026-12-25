@@ -7,7 +7,7 @@ import type { Services } from '../contract/ports.ts';
 import { isBlank } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Message } from '../shared/model.ts';
-import { levels } from './approvals/access.ts';
+import { levels, stopLooserHelpers } from './approvals/access.ts';
 import { researchQuestion } from './turns/research.ts';
 
 /** Refuses a request for research that asks nothing, or that has no web to search. Any other message passes. */
@@ -44,7 +44,7 @@ export const planResearch = (s: Services, conversation: string, text: string): P
   return {
     undo: change.undo,
     applied() {
-      s.helpers.stopLooser(s.store.settings.now().webSearch ?? 'live');
+      stopLooserHelpers(s, s.store.settings.now().webSearch ?? 'live');
       // Plan is the strictest level, so no "Always allow" is left.
       s.tell({ type: 'access', conversationId: conversation, level: 'plan', own: true, always: [] });
     },

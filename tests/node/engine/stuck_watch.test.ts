@@ -11,6 +11,7 @@ import type { QuietSearchInterrupt } from '../../../src/contract/driver.ts';
 import type { TurnRef } from '../../../src/contract/state.ts';
 import { QUIET, QUIET_COMMAND } from '../../../src/core/stuck.ts';
 import { BOUND, saidOf, type TurnHooks } from '../../../src/engine/silence.ts';
+import { turnsWith } from '../../../src/engine/turns.ts';
 import { asksAbout, turnWatch } from '../../../src/engine/stuck_watch.ts';
 import type { Permission, Stall, StuckSign, ToolUse, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -38,16 +39,7 @@ interface Bed {
   sign(call: string): StuckSign | undefined;
 }
 const bed = async (vendor: Vendor = 'claude', { watch: on = true } = {}): Promise<Bed> => {
-  const d = await openDesk({ folder: join(root, `${(desks += 1)}`), vendor, settings: { permissions: 'ask' } });
-  if (on) d.around.automatic.add('watch');
-  const { id, turn } = await d.working('project');
-  const start = d.clock.now();
   const hooks: Bed['hooks'] = { steering: false, writers: 'unsure' };
-  const searches: QuietSearchInterrupt[] = [];
-  const live = d.live.get(id);
-  const { session } = live as NonNullable<typeof live>;
-  if (live) d.live.set(id, { ...live, session: { ...session, interruptQuietSearch: (search) => void searches.push(search) } });
-  const reply = () => d.s.conversations.get(id)?.messages.find((m) => m.id === turn.reply);
   const stalls: (Stall | undefined)[] = [];
   const asked: TurnHooks = {
     openTools: () => hooks.open ?? (reply()?.tools ?? []).filter((t) => t.ok === undefined && t.parent === undefined).map((t) => t.id),
@@ -56,24 +48,29 @@ const bed = async (vendor: Vendor = 'claude', { watch: on = true } = {}): Promis
     stalled: () => void stalls.push(reply()?.stall),
     looked: () => {},
   };
-  const watch = turnWatch(d.s, asked);
-  watch.listen(turn);
+  let watch = undefined as unknown as Bed['watch'];
+  // The engine's own turns drive the watch; the test only answers for them.
+  const turns = turnsWith((s) => (watch = turnWatch(s, asked)));
+  const d: Desk = await openDesk({ folder: join(root, `${(desks += 1)}`), vendor, settings: { permissions: 'ask' }, replaced: { turns } });
+  if (on) d.around.automatic.add('watch');
+  const { id, turn } = await d.working('project');
+  const start = d.clock.now();
+  const searches: QuietSearchInterrupt[] = [];
+  const live = d.live.get(id);
+  const { session } = live as NonNullable<typeof live>;
+  if (live) d.live.set(id, { ...live, session: { ...session, interruptQuietSearch: (search) => void searches.push(search) } });
+  const reply = () => d.s.conversations.get(id)?.messages.find((m) => m.id === turn.reply);
   return {
     d, id, turn, watch, hooks, stalls, searches,
     stops: () => d.commands.filter(({ command }) => command.kind === 'interrupt').length,
     step(call, name, input = {}, parent) {
       d.says(id, { type: 'tool', id: call, name, input, ...(parent === undefined ? {} : { parent }) });
-      watch.hear(id, turn.sid);
-      watch.started(id, call);
     },
     result(call, ok = true) {
       d.says(id, { type: 'toolResult', id: call, ok, declined: false, text: '', parts: [] });
-      watch.hear(id, turn.sid);
-      watch.ended(id, call);
     },
     text(words = 'still here') {
       d.says(id, { type: 'text', text: words });
-      watch.hear(id, turn.sid);
     },
     async walk(secs) {
       d.clock.tick(start + secs * 1000 - d.clock.now());
