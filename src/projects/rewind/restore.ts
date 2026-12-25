@@ -14,7 +14,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import { FILE_LIMIT, RETENTION, isKey } from './budget.ts';
-import { CapturePolicy, PathCheck, allowed, fileAbove } from './policy.ts';
+import { CapturePolicy, PathCheck, allowed, fileAbove, linkedTo, sharedFolder } from './policy.ts';
 import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
 
@@ -213,7 +213,7 @@ export class Restorer extends Store {
       return above === undefined || gone.has(above) ? now : undefined;
     } catch {
       try {
-        return under(path, gone) && onlyHolds(folder, path, gone) ? null : undefined;
+        return onlyHolds(folder, path, gone) ? null : undefined;
       } catch {
         return undefined;
       }
@@ -227,11 +227,11 @@ export class Restorer extends Store {
   #gone(journal: Journal): Set<string> {
     return new Set(journal.operations.filter(({ applied, before, after }) => (journal.redo ? !applied && before === null : applied && after === null)).map(({ path }) => path));
   }
-  /** Where a folder took the place of the file, it goes once what the turns put in it did: also the versions moved aside there. */
-  async #makeRoom(root: ProtectedRoot, journal: Journal, path: string): Promise<void> {
-    if (!onDisk(join(journal.root, path))?.isDirectory() || !under(path, this.#gone(journal))) return;
-    for (const [index, operation] of journal.operations.entries()) if (under(path, [operation.path])) await this.#recoverOperation(root, journal, index);
-    clearFolder(journal.root, path);
+  /** A folder took the place of the file and holds nothing any more, once the versions moved aside in it are saved. */
+  async #emptied(root: ProtectedRoot, journal: Journal, path: string): Promise<boolean> {
+    if (!onDisk(join(journal.root, path))?.isDirectory()) return false;
+    if (under(path, this.#gone(journal))) for (const [index, operation] of journal.operations.entries()) if (under(path, [operation.path])) await this.#recoverOperation(root, journal, index);
+    return onlyHolds(journal.root, path, new Set());
   }
   /** Opens the folder a record was made in, only while it is still that very folder. */
   async #inFolder<T>(record: { readonly root: string; readonly root_identity: Bytes }, work: (root: ProtectedRoot) => Promise<T>): Promise<T> {
@@ -302,6 +302,10 @@ export class Restorer extends Store {
     const later = own.filter((point) => point.conversation === first.conversation).sort((a, b) => a.sequence - b.sequence);
     // A file another conversation may have written since has no certain author.
     const unknown = own.length > later.length || later.some((point) => point.unknown_author || !point.after);
+    // Also one that is open on a folder inside this one, or around it.
+    const others = new Set([...this.points.values()].filter((point) => point.folder !== first.folder && point.conversation !== first.conversation && point.info.at >= first.info.at).map(({ root }) => root));
+    const shared = [...others].map((other) => sharedFolder(first.root, other)).filter((folder) => folder !== null);
+    const inShared = (path: string): boolean => shared.some((folder) => folder === '' || path.toLowerCase().startsWith(`${folder}/`));
     const paths = new Set<string>();
     for (const { before, after } of later) for (const snapshot of [before, after]) if (snapshot) for (const path of [...snapshot.files.keys(), ...snapshot.absent]) paths.add(path);
     const changes = new Map<string, Change>();
@@ -311,9 +315,28 @@ export class Restorer extends Store {
       let post: Image | null | undefined;
       for (const { after } of later) if (after) post = known(after, path);
       if (post !== undefined && sameBytes(target, post)) continue;
-      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
+      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || inShared(path) || changedBetween(later, path) });
     }
     return WINDOWS ? joinRenamed(first.root, first.before, changes) : changes;
+  }
+  /** The same in order, with one doubt more: a folder that was moved and left a link in its place cannot come back through the
+   * link, and removing the files from where they are now would leave them in neither place. */
+  async #changesOf(root: ProtectedRoot, first: Point): Promise<(Change & { readonly path: string })[]> {
+    const changes = [...this.#changesFrom(first)].map(([path, change]) => ({ path, ...change }));
+    const going = new Set(changes.flatMap(({ target, post }) => (target === null && post ? post.oid : [])));
+    if (going.size === 0) return changes;
+    const gone = new Set(changes.filter(({ target }) => target === null).map(({ path }) => path));
+    const lost = new Set<string>();
+    // Where the names that have a version to bring back lead to now: the turn may have edited the file besides moving it.
+    const led = new Set<string>();
+    for (const { path, target } of changes) {
+      if (!target) continue;
+      const leads = linkedTo(first.root, path);
+      if (leads !== null) led.add(leads);
+      if (!going.has(target.oid) || lost.has(target.oid)) continue;
+      if (!allowed(first.root, path) || (await this.#found(root, first.root, path, gone)) === undefined || !(await this.#readable(first.folder, target))) lost.add(target.oid);
+    }
+    return changes.map((change) => (change.target === null && change.post && (lost.has(change.post.oid) || led.has(change.path.toLowerCase())) ? { ...change, unknown: true } : change));
   }
   /** Is the file no longer what the turns left? */
   #differs(now: Current | null, post: Image | null): boolean {
@@ -332,7 +355,7 @@ export class Restorer extends Store {
     preview.coverage = this.coverageFrom(point);
     const check = new PathCheck();
     await this.#inFolder(point, async (root) => {
-      const changes = [...this.#changesFrom(point)].map(([path, change]) => ({ path, ...change }));
+      const changes = await this.#changesOf(root, point);
       const gone = new Set<string>();
       const rows = new Map<string, () => void>();
       for (const { path, target, post, unknown } of foldersLast(point.root, changes)) {
@@ -363,7 +386,8 @@ export class Restorer extends Store {
   redos({ id, saved }: Conversing, at: number): RewindRedoInfo[] {
     return [...this.journals.values()]
       .filter((journal) => journal.conversation === id && (!journal.conversation_done || (offered(journal, at) && (journal.redo || sameMessages(journal.after.messages, saved.messages)))))
-      .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at)
+      // What a redo left comes before the offer the same redo made, which has its time.
+      .sort((a, b) => Number(a.conversation_done) - Number(b.conversation_done) || b.at - a.at || Number(b.redo) - Number(a.redo) || b.expires - a.expires)
       .map((journal) => {
         const { before, after, operations } = journal;
         const guessed = sameMessages(before.messages, after.messages) ? 'files' : operations.length === 0 ? 'conversation' : 'both';
@@ -468,7 +492,7 @@ export class Restorer extends Store {
       // The messages are in the journal even when every file is kept.
       await this.#commit(journal);
       if (root && point) {
-        const changes = [...this.#changesFrom(point)].map(([path, change]) => ({ path, ...change, unknown: change.unknown || gap }));
+        const changes = (await this.#changesOf(root, point)).map((change) => ({ ...change, unknown: change.unknown || gap }));
         for (const change of foldersLast(point.root, changes)) await this.#restoreFile(root, journal, result, change.path, change, request.savedVersions);
         const places = new Map(changes.map(({ path }, at) => [path, at]));
         for (const names of [result.restored, result.kept, result.failed]) names.sort((a, b) => (places.get(a) ?? 0) - (places.get(b) ?? 0));
@@ -483,9 +507,10 @@ export class Restorer extends Store {
     const name = `.faber-rewind-${journal.id}-${index}`;
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
-      if (target) await this.#makeRoom(root, journal, path);
-      const now = await this.#toReplace(root, path);
+      const emptied = target !== null && (await this.#emptied(root, journal, path));
+      const now = emptied ? null : await this.#toReplace(root, path);
       if ((change.unknown || this.#differs(now, change.post)) && !chosen.includes(path)) return void result.kept.push(path);
+      if (emptied) clearFolder(journal.root, path);
       const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
       journal.operations.push({
         path, before: saved, after: target, applied: false, after_identity: null,
@@ -562,35 +587,58 @@ export class Restorer extends Store {
       // The second time counts by itself: what the first one kept may all be back after it.
       Object.assign(journal, { partial: journal.partial && !journal.redo, redo: true, files_done: false, conversation_done: false });
       await this.#commit(journal);
-      return this.#redoFiles(root, journal, request.savedVersions);
+      // What the person had written in the files they choose to give back can be had again, as after a restore. It has the time
+      // of that one, so it never stands before the files this redo leaves, nor before a newer restore.
+      const saved = taken(journal.before);
+      const theirs: Journal = {
+        ...journal, id: newId(), mode: 'files', expires: at + RETENTION, operations: [], before: saved, after: saved, files_done: true, conversation_done: true, redo: false, retained: [], partial: false,
+      };
+      return this.#redoFiles(root, journal, request.savedVersions, theirs);
     };
     return journal.operations.length ? this.#inFolder(journal, work) : work(null);
   }
-  async #redoFiles(root: ProtectedRoot | null, journal: Journal, chosen: readonly string[]): Promise<Restored> {
+  async #redoFiles(root: ProtectedRoot | null, journal: Journal, chosen: readonly string[], offer: Journal | null = null): Promise<Restored> {
     const result: RewindResult = { id: journal.id, restored: [], kept: [], failed: [], partial: false, recovery: false, notice: SAVED_MESSAGES };
     const order = journal.operations.map((_operation, index) => index).reverse();
-    if (root) for (const { index } of foldersLast(journal.root, order.map((index) => ({ index, path: (journal.operations[index] as FileOperation).path })))) await this.#redoFile(root, journal, result, index, chosen);
+    if (root) for (const { index } of foldersLast(journal.root, order.map((index) => ({ index, path: (journal.operations[index] as FileOperation).path })))) await this.#redoFile(root, journal, result, index, chosen, offer);
+    if (offer && offer.operations.length > 0) {
+      offer.operations = offer.operations.filter(({ applied }) => applied);
+      if (offer.operations.length === 0) offer.expires = 0;
+      await this.#commit(offer).catch(() => {});
+    }
     return this.#finish(journal, result);
   }
-  async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[]): Promise<void> {
+  async #redoFile(root: ProtectedRoot, journal: Journal, result: RewindResult, index: number, chosen: readonly string[], offer: Journal | null): Promise<void> {
     const operation = journal.operations[index] as FileOperation;
     const { path, before } = operation;
     if (!operation.applied) return;
+    let theirs: FileOperation | undefined;
     const name = `.faber-rewind-${journal.id}-redo-${index}`;
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
-      if (before) await this.#makeRoom(root, journal, path);
-      const now = await this.#toReplace(root, path);
-      if (this.#changedSince(operation, now) && !chosen.includes(path)) return void result.kept.push(path);
+      const emptied = before !== null && (await this.#emptied(root, journal, path));
+      const now = emptied ? null : await this.#toReplace(root, path);
+      const changed = this.#changedSince(operation, now);
+      if (changed && !chosen.includes(path)) return void result.kept.push(path);
+      if (emptied) clearFolder(journal.root, path);
       // Also a version nobody expected is saved before it is replaced or removed.
-      if (now) journal.retained.push([path, await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity)]);
+      const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
+      if (saved) journal.retained.push([path, saved]);
+      if (saved && changed && offer) {
+        // On the disk before the file goes: a cut must not lose it either.
+        theirs = { path, before: saved, after: before, applied: true, after_identity: null, temporary: null, displaced: null, installing: false };
+        offer.operations.push(theirs);
+        await this.#commit(offer);
+      }
       await this.#commit(journal);
       const desired = await this.#desired(journal.folder, before);
       Object.assign(operation, { temporary: before && { path: swapPaths(path, name).prepared, identity: null }, displaced: null, installing: false });
       await this.#commit(journal);
       await root.mutate(asOnDisk(root, path), expectedOf(now), desired, name, (stage, file) => this.#recordSwap(journal, index, name, stage, file));
       if (now?.readOnly && desired) await this.#lock(root, path);
+      if (theirs) theirs.after_identity = (await this.current(root, path).catch(() => null))?.identity ?? null;
     } catch {
+      if (theirs) theirs.applied = false;
       return void result.failed.push(path);
     }
     operation.applied = false;
@@ -645,6 +693,7 @@ export class Restorer extends Store {
         mixed ||= result.kept.length > 0 || result.failed.length > 0;
         if (!conversation) throw new Fail('error.rewind.recovery');
         changed = conversation;
+        await this.#dropUnmoved(journal).catch(() => {});
         continue;
       }
       if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
@@ -657,6 +706,22 @@ export class Restorer extends Store {
       await this.#commit(journal);
     }
     return { conversation: changed, mixed };
+  }
+  /** A cut came between the offer of the person's version and the step that was to replace it: nothing is to be had again of a
+   * file that is still that version. */
+  async #dropUnmoved(redone: Journal): Promise<void> {
+    for (const one of [...this.journals.values()]) {
+      if (one.id === redone.id || one.conversation !== redone.conversation || one.at !== redone.at || one.folder !== redone.folder || one.mode !== 'files' || one.redo) continue;
+      const offer = copyOf(one);
+      await this.#inFolder(offer, async (root) => {
+        for (const operation of offer.operations) if (operation.applied && operation.after_identity === null) operation.applied = this.#toUndo(operation, await this.#left(root, operation.path, operation.after));
+      });
+      const left = offer.operations.filter(({ applied }) => applied);
+      if (left.length === offer.operations.length) continue;
+      offer.operations = left;
+      if (left.length === 0) offer.expires = 0;
+      await this.#commit(offer);
+    }
   }
   async #classify(root: ProtectedRoot, journal: Journal): Promise<void> {
     for (const operation of journal.operations) {
