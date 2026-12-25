@@ -734,7 +734,13 @@ async function prove() {
     expected.push('R0 old');
     await begin(older, 'R1 old');
     const twice = [await quit(['-Asked', '-Then', older.exe])];
-    await answers(TWO.version, older);
+    // The second 2.0 may still find the first one, hand over to it and end with it: 2.0 against itself, with no new Faber open.
+    // Whoever saw no window opens it again.
+    await answers(TWO.version, older).catch(() => {
+      twice.push('the 2.0 opened at once ended with the one that was closing, and was opened again');
+      older.open();
+      return answers(TWO.version, older);
+    });
     await older.say('R2 old', both);
     expected.push('R2 old');
     twice.push(await quit(['-Then', here.exe]));

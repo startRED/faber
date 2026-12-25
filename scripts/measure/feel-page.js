@@ -51,8 +51,8 @@
       return {
         ms: round(performance.now() - from), frames: frames.length,
         dropped: frames.reduce((sum, ms) => sum + Math.max(0, Math.round(ms / refresh) - 1), 0),
-        worstFrame: round(Math.max(0, ...frames)),
-        longTasks: tasks.length, longTasksMs: round(tasks.reduce((a, b) => a + b, 0)), worstTask: round(Math.max(0, ...tasks)),
+        worstFrame: round(frames.reduce((a, b) => Math.max(a, b), 0)),
+        longTasks: tasks.length, longTasksMs: round(tasks.reduce((a, b) => a + b, 0)), worstTask: round(tasks.reduce((a, b) => Math.max(a, b), 0)),
         slow: slowest(slow, 12),
       };
     },
