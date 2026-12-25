@@ -42,4 +42,7 @@ test('a request that was stopped says so wherever the record is read, and an ans
   assert.equal(stopped, `User: delete it\n\nAssistant: ${handover.STOPPED_REQUEST}`);
   assert.match(handover.transcript([message('assistant', 'half', { status: 'stopped' })]), /^Assistant: half\n\[.*stopped.*\]$/);
   assert.equal(handover.transcript([message('assistant', 'all', { status: 'done' })]), 'Assistant: all');
+  // Faber closing is nobody's Stop: the request still stands.
+  assert.equal(handover.transcript([message('assistant', '', { status: 'stopped', closed: true })]), `Assistant: ${handover.CLOSED_REQUEST}`);
+  assert.match(handover.transcript([message('assistant', 'half', { status: 'stopped', closed: true })]), /^Assistant: half\n\[Faber was closed here.*\]$/);
 });

@@ -29,7 +29,7 @@ async function lockPath(native: Services['native']): Promise<{ close(): void } |
 export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = openTerminalWindow): SetupParts {
   const source = testSource(s);
   const reach: Reach = { version: s.version, loopback: source ?? null };
-  // contract-request: `account` and `checkPlans` belong in the port.
+  // contract-request: `account`, `checkPlans` and `renewModels` belong in the port.
   const routing = (): RoutingPlus => s.routing as RoutingPlus;
   let dropped = false;
   return {
@@ -37,9 +37,13 @@ export function ownSetup(s: Services, openTerminal: SetupParts['terminal'] = ope
       check: (vendor) => routing().account(vendor),
       // Antigravity's plan came with its check.
       async signedIn(vendor) {
-        if (vendor === 'gemini' || routing().snap(vendor).billing !== 'unknown') return;
-        let cancel = (): void => {};
-        await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
+        if (vendor === 'gemini') return;
+        if (routing().snap(vendor).billing === 'unknown') {
+          let cancel = (): void => {};
+          await Promise.race([routing().checkPlans(), new Promise<void>((done) => void (cancel = s.clock.after(PLAN_LIMIT, done)))]).finally(() => cancel());
+        }
+        // The guide checks again on every focus and step, so the models are asked for only when they are missing or old.
+        routing().renewModels();
       },
       // The routing drops what it knew of an Antigravity that is not there, and says so to the screen: once, until it knows
       // something of it again. The others are asked nothing.
