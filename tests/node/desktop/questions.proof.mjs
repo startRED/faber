@@ -4,7 +4,7 @@
 // `--first` ends after the first question of a fresh start and says how long its card took.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
 import path from 'node:path';
@@ -15,9 +15,12 @@ if (!process.versions.electron) {
   rmSync(place, { recursive: true, force: true });
   mkdirSync(place, { recursive: true });
   const { SystemRoot = 'C:\\Windows' } = process.env;
-  // A certificate no computer trusts, made for this run (Git for Windows brings openssl).
-  execFileSync(process.env.OPENSSL ?? 'C:/Program Files/Git/mingw64/bin/openssl.exe', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
-    '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: 'C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' } });
+  // A certificate no computer trusts, made for this run. Git for Windows brings the program, not always in one place.
+  const openssl = ['Git/mingw64/bin', 'Git/usr/bin', 'OpenSSL/bin'].map((folder) => `C:/Program Files/${folder}/openssl.exe`).find((file) => existsSync(file));
+  const config = path.join(place, 'openssl.cnf');
+  writeFileSync(config, '[req]\ndistinguished_name = name\nx509_extensions = more\n[name]\n[more]\nsubjectAltName = IP:127.0.0.1\n');
+  execFileSync(process.env.OPENSSL ?? openssl, ['req', '-x509', '-config', config, '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+    '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: config } });
   const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename, ...process.argv.slice(2)], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
   });

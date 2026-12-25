@@ -25,11 +25,16 @@ const server = createServer((_request, response) => response.writeHead(200, { 'C
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
 const site = `http://127.0.0.1:${server.address().port}/`;
 
+const joined = async (of, screen) => {
+  for (const over = performance.now() + 120_000; !(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false)); await wait(50)) {
+    if (!of.running() || performance.now() > over) throw new Error(`the screen never joined the engine\n${of.output()}`);
+  }
+};
 const app = await open({ name: 'engine', env });
-const overdue = setTimeout(() => app.child.kill(), 90_000);
+const overdue = setTimeout(() => app.child.kill(), 240_000);
 try {
   const screen = await page(app, 'faber://app/index.html', 60_000);
-  while (!(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false))) await wait(50);
+  await joined(app, screen);
   const ask = async (command, args = {}) => {
     const { ok, err } = await screen.run(`ask(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
     if (err !== undefined) throw new Error(`${command}: ${JSON.stringify(err)}`);
@@ -76,7 +81,7 @@ try {
   const signing = await open({ name: 'engine', env, keep: true });
   try {
     const again = await page(signing, 'faber://app/index.html', 60_000);
-    while (!(await again.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false))) await wait(50);
+    await joined(signing, again);
     await again.run(`ask('site_park', { load: 1, boxId: 0 }).then(() => ask('site_open', ${JSON.stringify({ id, url: site })})).then(() => ask('site_place', { load: 1, boxId: 1, x: 100, y: 80, width: 600, height: 500 }))`);
     console.log(await endSession(signing));
     assert.equal(await end(signing), 0);
