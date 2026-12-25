@@ -1,0 +1,245 @@
+// What a point saves and leaves out, and what stays on the disk when a step of it is cut.
+import assert from 'node:assert/strict';
+import { closeSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { openRoot, type ProtectedRoot } from '../../../../src/native/index.ts';
+import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
+import { recordsWith } from '../../../../src/projects/rewind/records.ts';
+import { decode, encode } from '../../../../src/shared/codec/json.ts';
+import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
+import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
+
+test('only unchanged files that were checked are reused, and never after a restart', async (t) => {
+  const s = await Desk.start();
+  // Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all.
+  const root = await openRoot(s.folder);
+  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
+  const { openCaptured } = volume;
+  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
+    const captured = await openCaptured.call(this, path);
+    return { ...captured, token: captured.token ?? captured.fingerprint };
+  });
+  root.close();
+  s.write('source', 'original');
+  s.git.names = ['source'];
+  await s.capture('first', 1);
+  s.history.resetWork();
+  await s.seal(2);
+  assert.deepEqual([s.history.work.filesReused, s.history.work.filesRead, s.history.work.objectFlushes], [1, 0, 0], 'an unchanged project only publishes its record');
+
+  const { atime, mtime } = statSync(s.path('source'));
+  const file = openSync(s.path('source'), 'r+');
+  writeSync(file, 'changed!');
+  closeSync(file);
+  utimesSync(s.path('source'), atime, mtime);
+  s.history.resetWork();
+  await s.capture('second', 3);
+  assert.deepEqual([s.history.work.filesRead, s.history.work.filesReused], [1, 0], 'an edit of the same size with its old time put back is read');
+  await s.seal(4);
+  await s.reopen(5);
+  s.history.resetWork();
+  await s.capture('third', 6);
+  assert.deepEqual([s.history.work.filesRead, s.history.work.filesReused], [1, 0]);
+  await s.seal(7);
+
+  // A file that got a second name is refused before anything is reused.
+  linkSync(s.path('source'), s.path('alias'));
+  s.history.resetWork();
+  const { coverage } = await s.capture('fourth', 8);
+  assert.deepEqual([coverage.saved, coverage.incomplete, s.history.work.filesRead, s.history.work.filesReused], [0, true, 0, 0]);
+});
+
+test('a pack that no point names yet is removed at the next start', async () => {
+  const s = await Desk.start();
+  s.write('source', 'original bytes');
+  s.git.names = ['source'];
+  await s.capture('first', 1);
+  await s.seal(2);
+  const kept = s.packs();
+  assert.ok(kept.length > 0);
+  // The record cannot be written after the pack was: its folder is a file now.
+  const [points, held] = [join(s.store, 'points'), join(s.store, 'held-points')];
+  renameSync(points, held);
+  writeFileSync(points, 'this is no folder');
+  s.write('source', 'different bytes');
+  s.history.resetWork();
+  await assert.rejects(s.capture('second', 3));
+  assert.equal(s.history.work.objectFlushes, 1, 'the pack was durable before the record failed');
+  assert.equal(s.history.list(CONVERSATION).length, 1);
+  assert.ok(s.packs().length > kept.length);
+  rmSync(points);
+  renameSync(held, points);
+  await s.reopen(4);
+  assert.equal(s.history.list(CONVERSATION).length, 1);
+  assert.deepEqual(s.packs(), kept);
+  assert.equal(s.read('source'), 'different bytes');
+});
+
+test('sign-ins, repositories inside the project, hard links and links are left out, whatever the names say', async () => {
+  const s = await Desk.start();
+  for (const path of ['safe', '.codex/auth.json', '.claude/token', '.env', '.git/config', 'nested/.git/config', 'nested/source', 'ignored']) s.write(path, 'private marker');
+  linkSync(s.path('safe'), s.path('hardlink'));
+  s.write('ordinary', 'safe source');
+  s.write('directory/file', 'not listed');
+  const outside = newFolder('outside');
+  writeFileSync(join(outside, 'theirs'), 'not of this project');
+  symlinkSync(outside, s.path('junction'), 'junction');
+  s.git.names = ['ordinary', 'hardlink', 'directory', '.codex/auth.json', '.claude/token', '.env', '.git/config', 'nested/source', '../outside', 'junction', 'junction/theirs'];
+  const { coverage } = await s.capture('m1', 1);
+  assert.equal(coverage.saved, 1);
+  // Folders, links and secret names are no gap; what may be the person's own file but cannot be saved is one.
+  assert.deepEqual([coverage.skipped, coverage.incomplete], [2, true]);
+  const { before } = json(join(s.store, 'points', readdirSync(join(s.store, 'points'))[0] as string));
+  assert.deepEqual(Object.keys(before.files), ['ordinary']);
+  assert.deepEqual(before.skipped, ['hardlink', 'junction/theirs']);
+  assert.ok(!readFileSync(join(s.store, 'objects/pack', s.packs().find((name) => name.endsWith('.pack')) as string), 'latin1').includes('private marker'));
+});
+
+test('a file that is too large makes the point partial, and a listing that fails is an error', async () => {
+  const s = await Desk.start();
+  s.write('safe', 'before');
+  const large = openSync(s.path('large'), 'w');
+  ftruncateSync(large, FILE_LIMIT + 1);
+  closeSync(large);
+  s.git.names = ['safe', 'large'];
+  const { coverage } = await s.capture('m1', 1);
+  assert.deepEqual([coverage.saved, coverage.skipped, coverage.incomplete], [1, 1, true]);
+  s.git.fail = true;
+  await assert.rejects(s.capture('m1', 2));
+  assert.equal(s.read('safe'), 'before');
+});
+
+test('a folder that is no repository is listed through the history\'s own, and gets none', async () => {
+  const s = await Desk.start();
+  s.write('safe', 'before');
+  s.git.names = ['safe'];
+  s.git.noRepository = true;
+  assert.equal((await s.capture('m1', 1)).coverage.saved, 1);
+  const own = s.git.calls.flatMap((call) => call.args).find((arg) => arg.startsWith('--git-dir='))?.slice('--git-dir='.length) ?? '';
+  assert.equal(dirname(own), join(s.data, 'rewind'));
+  assert.ok(!s.has('.git'));
+});
+
+test('a hundred open points refuse another capture instead of passing the limit', async () => {
+  const s = await Desk.start();
+  for (let at = 1; at <= 100; at++) await s.capture(`m${at}`, at);
+  assert.equal(s.history.list(CONVERSATION).length, 100);
+  await assert.rejects(s.capture('overflow', 101), key('budget'));
+  assert.equal(s.history.list(CONVERSATION).length, 100);
+});
+
+test('open points and restores to finish are kept however old, and names of others are left alone', async () => {
+  const s = await Desk.start();
+  s.write('file', 'before');
+  s.git.names = ['file'];
+  await s.capture('m1', 1);
+  writeFileSync(join(s.data, 'rewind/keep-user-file'), 'keep');
+  await s.history.cleanup(RETENTION + 2);
+  assert.equal(s.history.list(CONVERSATION).length, 1);
+  s.write('file', 'after');
+  await s.seal(2);
+  const restored = await s.restore('m1', 'both', 3);
+  await s.history.cleanup(RETENTION + 4);
+  assert.ok(s.history.recoveryFor(CONVERSATION), 'a restore to finish never expires');
+  assert.equal(s.history.list(CONVERSATION).length, 1);
+  await s.history.acknowledge(restored.id);
+  await s.history.cleanup(RETENTION + 5);
+  assert.deepEqual(s.history.list(CONVERSATION), []);
+  assert.equal(readFileSync(join(s.data, 'rewind/keep-user-file'), 'utf8'), 'keep');
+});
+
+test('a record that names a path of the repository itself closes the history', async () => {
+  for (const kind of ['points', 'journals']) {
+    const s = await Desk.start();
+    s.write('file', 'before');
+    s.git.names = ['file'];
+    await s.capture('m1', 1);
+    s.write('file', 'after');
+    await s.seal(2);
+    await s.restore('m1', 'both', 3);
+    const saved = join(s.store, kind, readdirSync(join(s.store, kind)).find((name) => name.endsWith('.json')) as string);
+    const record = json(saved);
+    if (kind === 'points') record.before.absent.push('.git/config');
+    else record.operations[0].path = '.git/config';
+    writeFileSync(saved, JSON.stringify(record));
+    await assert.rejects(s.reopen(4), key('path'));
+  }
+});
+
+test('a record that is damaged, or under another name than its own, closes the history', async () => {
+  const s = await Desk.start();
+  await s.capture('m1', 1);
+  await s.seal(2);
+  const points = join(s.store, 'points');
+  const [name] = readdirSync(points) as [string];
+  const text = readFileSync(join(points, name), 'utf8');
+  for (const [other, bytes] of [[name, text.slice(0, -3)], ['c4718dc3-5227-43ef-a205-868144f79dca.json', text]] as const) {
+    rmSync(join(points, name), { force: true });
+    writeFileSync(join(points, other), bytes);
+    await assert.rejects(s.reopen(3));
+    rmSync(join(points, other));
+  }
+  writeFileSync(join(points, name), text);
+  assert.equal((await s.reopen(3)).list(CONVERSATION).length, 1);
+});
+
+test('a folder of the history that a cut left half made does not close it', async () => {
+  const s = await Desk.start();
+  mkdirSync(join(s.data, 'rewind', 'a'.repeat(64)));
+  await s.reopen(2);
+  s.git.names = ['file'];
+  s.write('file', 'before');
+  assert.equal((await s.capture('m1', 3)).coverage.saved, 1);
+});
+
+test('names that are no text, or look like numbers or parts of an object, are kept apart', async () => {
+  const s = await Desk.start();
+  s.git.names = ['b', '7', '10', '__proto__', 'constructor', 'Zz', 'é'];
+  for (const name of s.git.names) s.write(name, `of ${name}`);
+  await s.capture('m1', 1);
+  const [name] = readdirSync(join(s.store, 'points')) as [string];
+  const text = readFileSync(join(s.store, 'points', name), 'utf8');
+  const order = [...text.matchAll(/"([^"]+)":\{"oid"/g)].map((match) => match[1]);
+  assert.deepEqual(order, ['10', '7', 'Zz', '__proto__', 'b', 'constructor', 'é'], 'in the order of their bytes, as Rust writes them');
+  for (const file of s.git.names) s.write(file, 'after');
+  await s.seal(2);
+  await s.reopen(3);
+  const preview = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.equal(preview.replacements, 7);
+});
+
+test('points and journals are the text the shared format writes', async () => {
+  const s = await Desk.start();
+  s.write('a', 'before');
+  s.write('b/c', 'before');
+  s.git.names = ['a', 'b/c', 'gone'];
+  s.git.ignored = ['node_modules/'];
+  await s.capture('m1', 1);
+  s.write('a', 'after');
+  await s.seal(2);
+  await s.restore('m1', 'both', 3);
+  const own = recordsWith();
+  const read = (kind: string): string => readFileSync(join(s.store, kind, readdirSync(join(s.store, kind))[0] as string), 'utf8');
+  const [point, journal] = [read('points'), read('journals')];
+  assert.equal(encode(rewindSavedPoint, decode(rewindSavedPoint, point)), point);
+  assert.equal(encode(own.point, decode(own.point, point)), point);
+  assert.equal(encode(rewindJournal, decode(rewindJournal, journal)), journal);
+  assert.equal(encode(own.journal, decode(own.journal, journal)), journal);
+});
+
+test('the turn of the AI\'s own session goes on the point only for the session that was there before', async () => {
+  const s = await Desk.start();
+  s.saved = { ...emptySaved(), sessions: { codex: 'thread' } };
+  await s.capture('m1', 1);
+  s.history.turnCursor(CONVERSATION, 'turn-m1', { entry: 'e', turn: 'native-turn' }, 'thread');
+  await s.seal(2);
+  await s.capture('m2', 3);
+  s.history.turnCursor(CONVERSATION, 'turn-m2', { entry: null, turn: 'other-turn' }, 'another thread');
+  await s.seal(4);
+  await s.reopen(5);
+  const [first, second] = s.history.list(CONVERSATION);
+  assert.deepEqual([first?.sealed, first?.cursor, second?.cursor.turn], [true, { entry: 'e', turn: 'native-turn' }, 'other-turn']);
+  const natives = readdirSync(join(s.store, 'points')).map((name) => json(join(s.store, 'points', name))).sort((a, b) => a.sequence - b.sequence).map((point) => point.saved.native);
+  assert.deepEqual(natives, [{ thread: 'thread', before_turn: 'native-turn' }, undefined]);
+});

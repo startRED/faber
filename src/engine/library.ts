@@ -10,6 +10,7 @@ import type { TranscriptStore } from '../store/transcript.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AgentCommand, Conversation, Vendor } from '../shared/model.ts';
 import { groupsPart } from './groups.ts';
+import { autoArchive } from './auto_archive.ts';
 import { partsOf } from './parts.ts';
 import { pickUpPart } from './pick_up.ts';
 import { exportPart } from './library/export.ts';
@@ -53,6 +54,7 @@ export const library: LeafFactory<'library'> = (s) => {
   const listing = latestOnly(false);
   const searching = latestOnly(true);
   const reads = promptReads();
+  const archive = autoArchive(s);
 
   const savePieceValue = async (id: string, messageId: string, block: number, value: unknown): Promise<void> => {
     const record = await s.conversations.open(id);
@@ -79,6 +81,11 @@ export const library: LeafFactory<'library'> = (s) => {
     // The words of every conversation are read once, in the background; until then the answers say they are not all there.
     async start() {
       void (searchOf(s) as Search | undefined)?.start();
+      archive.start();
+    },
+    // contract-request: `pulls` calls `autoArchive(s).finished(id)` through its `archiveFinished`.
+    async stop() {
+      archive.stop();
     },
     handlers: {
       ...groupsPart(s).handlers,
