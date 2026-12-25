@@ -8,6 +8,28 @@ permissions:
   contents: read
 
 jobs:
+  memory:
+    name: Memory (${{ matrix.run }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+      - shell: bash
+        run: |
+          for name in "long session" "streaming: a long reply into" "a long answer streaming hundreds" "warm" "a thousand messages" "thirty-two capped"; do node tests/screen/run.ts "$name" || true; done
   frozen:
     name: Finished steps never change in place
     runs-on: windows-latest
@@ -25,7 +47,7 @@ jobs:
       - name: Every engine and store test, as it is
         if: always()
         shell: bash
-        run: node --test "tests/node/**/*.test.ts" > asis.log 2>&1 || true; grep -E "^ *✖|^ℹ (pass|fail)" asis.log | sort | uniq | head -40
+        run: node --test "tests/node/**/*.test.ts" > asis.log 2>&1 || true; grep -E "^ *✖|^ℹ (pass|fail)|changed in place" asis.log | sort | uniq | head -40
       - name: The same with each finished step frozen to the bottom
         if: always()
         shell: bash
@@ -36,4 +58,58 @@ jobs:
           fs.writeFileSync(f, t.replace(from, 'const deep = (v: unknown): void => { if (typeof v !== \"object\" || v === null || Object.isFrozen(v)) return; Object.freeze(v); Object.values(v).forEach(deep); }; message.tools?.forEach(deep);'));
           const g = 'src/engine/conversations.ts'; const u = fs.readFileSync(g, 'utf8'); const at = 'return Object.freeze(next);'; if (!u.includes(at)) throw new Error('not there');
           fs.writeFileSync(g, u.replace(at, 'const holder = { tools: [next] } as Message; freezeTools(holder); return next;'));"
-          node --test "tests/node/**/*.test.ts" > deep.log 2>&1 || true; grep -E "^ *✖|^ℹ (pass|fail)|read only|not extensible" deep.log | sort | uniq | head -60
+          node --test "tests/node/**/*.test.ts" > deep.log 2>&1 || true; grep -E "^ *✖|^ℹ (pass|fail)|read only|not extensible|changed in place" deep.log | sort | uniq | head -60
+  feel:
+    name: Before and after the three gains, one after the other
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - shell: bash
+        run: node scripts/native-build.mjs --check || node scripts/native-build.mjs
+      - run: node node_modules/vite/bin/vite.js build --logLevel warn
+      - shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - shell: bash
+        run: |
+          cp -r "$PWD" "$RUNNER_TEMP/before"
+          (cd "$RUNNER_TEMP/before" && git apply before.patch && git status --short && test ! -e src/host/heap.ts)
+          test -e src/host/heap.ts
+          for i in 1 2 3 4 5; do
+            order="after before"; [ $((i % 2)) = 0 ] && order="before after"
+            for which in $order; do
+              from="$PWD"; [ $which = before ] && from="$RUNNER_TEMP/before"
+              node scripts/measure/feel.mjs --try "$from" --full --rounds 20 --out "$RUNNER_TEMP/ab/$which-$i" > "$RUNNER_TEMP/$which-$i.log" 2>&1 || { echo "$which-$i failed"; tail -20 "$RUNNER_TEMP/$which-$i.log"; }
+              date -u +"%H:%M $which-$i"
+            done
+          done
+      - if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/table.mjs" <<'EOF'
+          import fs from 'node:fs'; import path from 'node:path';
+          const root = process.argv[2]; const got = { before: [], after: [] };
+          for (const name of fs.readdirSync(root).sort()) { const f = path.join(root, name, 'feel.json'); if (fs.existsSync(f)) for (const run of JSON.parse(fs.readFileSync(f, 'utf8')).all) got[name.split('-')[0]].push(run.metrics); }
+          const median = (v) => { const s = [...v].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+          const names = [...new Set([...got.before, ...got.after].flatMap((m) => Object.keys(m)))]; const r = (x) => Math.round(x * 10) / 10;
+          console.log('| What | before (median of each run) | after | median before | median after | worst before | worst after |');
+          for (const n of names) { const of = (w) => got[w].filter((m) => m[n]?.length).map((m) => median(m[n])); const worst = (w) => Math.max(...got[w].flatMap((m) => m[n] ?? []));
+            const [b, a] = [of('before'), of('after')]; if (b.length && a.length) console.log('| ' + [n, b.map(r).join(' '), a.map(r).join(' '), r(median(b)), r(median(a)), r(worst('before')), r(worst('after'))].join(' | ') + ' |'); }
+          EOF
+          node "$RUNNER_TEMP/table.mjs" "$RUNNER_TEMP/ab"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ab
+          path: |
+            ${{ runner.temp }}/ab/*/feel.*
+            ${{ runner.temp }}/ab/*/failed*
+            ${{ runner.temp }}/*.log
