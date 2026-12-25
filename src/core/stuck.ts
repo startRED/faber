@@ -3,7 +3,8 @@
 // and the signs of a stuck one are the same step started again and again, the same check failing after a retry with nothing
 // changed in between, or no step at all for longer than its kind of work allows. Pure: the engine feeds steps and time.
 import type { StuckSign as Sign, ToolUse } from '../shared/model.ts';
-import { edited, inputHash } from './pending_a.ts';
+import { inputHash } from './model.ts';
+import { edited } from './nudge.ts';
 
 export type { Sign };
 
