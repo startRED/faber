@@ -534,6 +534,25 @@ test('a yes is only for where the files led when the card was drawn: a folder th
   }
 });
 
+test('a read is only for where its file led when the card was drawn, as an edit is', { skip: process.platform !== 'win32' }, async () => {
+  for (const [tool, input] of [['Read', { file_path: 'conf/id' }], ['Grep', { pattern: 'x', path: 'conf' }]] as const) {
+    for (const [to, then] of [['other', 'card'], ['.ssh', 'no'], [undefined, 'yes']] as const) {
+      const d = await desk();
+      const { id, turn } = await d.working('chat');
+      const place = await d.s.conversations.folder(id);
+      for (const name of ['conf', 'other', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+      await d.asks(id, 'one', tool, input);
+      if (to !== undefined) {
+        rmdirSync(join(place, 'conf'));
+        symlinkSync(join(place, to), join(place, 'conf'), 'junction');
+      }
+      assert.equal(await answer(d, id, turn.reply, 'one'), then === 'yes' ? 'ok' : STALE, `${tool} ${to}`);
+      await until(() => (then === 'card' ? d.waiting(id).includes('one') : d.answers().length === 1));
+      assert.deepEqual(d.answers(), then === 'card' ? [] : [`one:${then}`], `${tool} ${to}`);
+    }
+  }
+});
+
 test('the clicked card is looked at last, after the others an Always answers', { skip: process.platform !== 'win32' }, async (t) => {
   const d = await desk();
   const { id, turn } = await d.working('chat');
