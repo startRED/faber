@@ -55,6 +55,7 @@ const played = (options: DeskOptions, run: (played: Played) => Promise<void>) =>
       helpers: port({ running: () => [] }),
       waits: port({ waitingCommand: () => null }),
       changes: port({ writers: () => {}, blocked: () => false }),
+      copies: port({ guarded: () => null }),
     };
     const { services, handlers } = buildModules(world as never, ports as { readonly [N in PortName]?: ModuleFactory<N> });
     // The local models ask the real sessions which agents run on them.

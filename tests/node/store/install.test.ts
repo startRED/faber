@@ -40,8 +40,9 @@ const folder = (t: TestContext): string => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
+/** Every file under a folder but the lock an install leaves, empty. */
 const tree = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).sort() : [];
+  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== '.faber-install.lock').map((e) => path.relative(dir, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).sort() : [];
 
 /** A ZIP as releases publish it. `bend` spoils the record of one file. */
 function zipOf(files: [name: string, bytes: string][], bend: (central: Buffer, local: Buffer) => void = () => {}): Buffer {
@@ -322,7 +323,7 @@ test('a Codex that an earlier Faber was killed over is back before anything is d
   const program = path.join(r.destination, 'codex.exe');
   writeFileSync(`${program}.${id}.faber-old`, 'old');
   writeFileSync(`${program}.${id}.faber-new`, 'new');
-  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true }] }));
+  writeFileSync(path.join(r.destination, '.faber-swap.json'), JSON.stringify({ id, files: [{ name: 'codex.exe', had: true, sha256: sha(Buffer.from('new')) }] }));
   delete r.responses[RELEASE];
   await r.failing();
   assert.deepEqual([tree(r.destination), readFileSync(program, 'utf8')], [['codex.exe'], 'old']);
@@ -534,7 +535,9 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
 test('a folder already on the PATH asks for no lock, and one that is not waits for it a bounded time', async (t) => {
   const held = (lock: UserPath['lock']): UserPath => ({ read: async () => ({ text: 'C:\\x', kind: 'plain' }), change: () => assert.fail('nothing to change'), lock });
   await registerPath('C:\\X\\', held(() => assert.fail('the lock was asked for')));
-  await assert.rejects(registerPath('C:\\y', held(() => Promise.reject(new Error('no such folder')))), /no such folder/);
+  let kept: PathValue = { text: 'C:\\x', kind: 'plain' };
+  await registerPath('C:\\y', { read: async () => kept, change: async (_seen, value) => ((kept = value), true), lock: () => Promise.reject(new Error('the lock is read-only')) });
+  assert.equal(kept.text, 'C:\\x;C:\\y', 'the CLI is in place: no lock at all does not fail its install');
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   // Each try takes a while on a busy PC.
