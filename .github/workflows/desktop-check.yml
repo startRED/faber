@@ -1,0 +1,34 @@
+# Throwaway: the real window's proof of one change, with it and without it.
+name: desktop check
+on:
+  push:
+    branches: ['check/ts-desktop-*']
+permissions:
+  contents: read
+jobs:
+  kill:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: [with, without]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - if: matrix.fix == 'without'
+        run: node -e "const f=require('fs');const p='src/desktop/main.ts';const s=f.readFileSync(p,'utf8');const t=s.replace(/ *else if \(action === 'stored'\)[^\n]*\n/,'');if(s===t)throw new Error('nothing taken out');f.writeFileSync(p,t)"
+      - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+      - shell: bash
+        run: |
+          bad=0
+          for i in 1 2 3 4 5; do node tests/screen/run.ts "a hard kill preserves the answer" || bad=$((bad+1)); done
+          echo "RESULT ${{ matrix.fix }}: $bad of 5 failed"
+          [ $bad -eq 0 ]
