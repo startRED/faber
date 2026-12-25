@@ -672,3 +672,17 @@ test('a view is drawn, updated and removed by its id, and one that cannot be dra
   const [ok, guide] = await call('ViewGuide', {});
   assert.ok(ok && guide.length > 500);
 });
+
+test('a chat whose agent waits for something does not move to a project', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  ends(desk, id);
+  await settled();
+  desk.s.conversations.edit(id, 'waits', (c) => void (c.waitingOn = { note: 'the build', since: desk.clock.now(), until: desk.clock.now() + 60_000 }));
+  desk.s.news.say('work', { conversation: id });
+  const move = () => desk.engine.handlers.move_to_project?.({ id, projectId: 'nowhere' }, { outside: false, checkRevoked: () => {} });
+  await assert.rejects(async () => move(), { key: 'error.moveChat.busy' });
+  desk.s.conversations.edit(id, 'waits', (c) => void delete c.waitingOn);
+  desk.s.news.say('work', { conversation: id });
+  await assert.rejects(async () => move(), { key: 'error.projectGone' });
+});
