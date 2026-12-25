@@ -1,6 +1,6 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
-import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
+import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -23,7 +23,7 @@ import { installScreen, registerSchemes } from './screen.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
-import { noUpdater, type Updater } from './updates.ts';
+import { desktopUpdates } from './updates.ts';
 import { type AppCsp, createPages } from './visual-page.ts';
 import { createFaberWindow } from './window.ts';
 
@@ -79,7 +79,6 @@ let engine: EngineProcess | null = null;
 let tray: FaberTray | null = null;
 let pendingConversation: string | null = null;
 let quitting: 'no' | 'stopping' | 'done' = 'no';
-const updater: Updater = noUpdater;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
@@ -115,6 +114,29 @@ const window = createFaberWindow({
     await dialog.showMessageBox({ type: 'error', title: 'Faber', message: said.window ?? '', buttons: [said.close ?? ''], noLink: true });
   }),
   made: () => {},
+});
+
+const updates = desktopUpdates({
+  version: app.getVersion(),
+  exe: process.execPath,
+  dataDir,
+  packaged: app.isPackaged,
+  hidden: testmode.hidden,
+  customData: !!process.env.FABER_DATA_DIR,
+  fetch: (url, init) => net.fetch(url, init),
+  previews: () => settings.previews === true,
+  engine: () => engine?.link ?? null,
+  window: () => {
+    const own = window.current();
+    return own && { revealed: window.revealed(), visible: own.isVisible(), minimized: own.isMinimized() };
+  },
+  shutDown: windDown,
+  exit: () => endNow(),
+  relaunch: (inTray) => {
+    app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
+    endNow();
+  },
+  announce: (shown) => window.current()?.webContents.send('faber:update', shown),
 });
 
 const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
@@ -184,10 +206,28 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
   }
 }
 
+/** How this Faber was started, without the flag of a start with the system. */
+const startArgs = (): string[] => process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG);
+
 /** Closes Faber the usual way and opens it again. A start with the system becomes a start with a window. */
 function relaunch(): void {
-  app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG) });
+  app.relaunch({ args: startArgs() });
   app.quit();
+}
+
+/** Saves and stops everything behind the window: all that quitting does before the process may end. */
+async function windDown(): Promise<void> {
+  quitting = 'stopping';
+  session.defaultSession.flushStorageData();
+  awake.shutdown();
+  await engine?.stop(ENGINE_STOP_MS);
+  quitting = 'done';
+}
+
+/** After `windDown`: the installer waits for this process to be gone. An icon left behind would stay in the tray. */
+function endNow(): void {
+  tray?.destroy();
+  app.exit(0);
 }
 
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
@@ -237,7 +277,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   settings: (now) => {
     settings = now;
     awake.setEnabled(now.keepAwake !== false);
-    updater.settings(now);
+    updates.settingsChanged();
   },
   autostartRegistered: () => autostart.registered(),
   autostartSet: ({ on }) => autostart.set(on),
@@ -254,15 +294,15 @@ const shellHandlers: HandlersOf<ShellCalls> = {
     tray?.setTexts(texts);
     lastTexts = tray?.texts() ?? null;
   },
-  updateStatus: () => updater.status(),
-  updateCheck: () => updater.check(),
-  updateRestart: () => updater.restart(),
-  holdInstall: ({ hold }) => void holds.set(hold, updater.holdInstall()),
+  updateStatus: () => updates.status(),
+  updateCheck: () => updates.check(),
+  updateRestart: () => updates.restart(),
+  holdInstall: ({ hold }) => void holds.set(hold, updates.holdInstall()),
   releaseInstall: ({ hold }) => {
     holds.get(hold)?.();
     holds.delete(hold);
   },
-  draftDirty: ({ dirty }) => updater.draftDirty(dirty),
+  draftDirty: ({ dirty }) => updates.draftDirty(dirty),
   // The test build never waits for a game, as the screen's own reading never changes there.
   gameInFront: async () => !testmode.testing && gameNow(frontReads(), process.pid),
   relaunch,
@@ -331,12 +371,9 @@ app.on('before-quit', (event) => {
   if (quitting === 'done') return;
   event.preventDefault();
   if (quitting === 'stopping') return;
-  quitting = 'stopping';
-  session.defaultSession.flushStorageData();
-  awake.shutdown();
   // The window goes first, so quitting is felt at once; the engine saves behind it.
   window.current()?.hide();
-  void (engine?.stop(ENGINE_STOP_MS) ?? Promise.resolve()).finally(() => {
+  void windDown().finally(() => {
     quitting = 'done';
     tray?.destroy();
     window.current()?.destroy();
@@ -386,4 +423,5 @@ void app.whenReady().then(async () => {
   }
   if (createsWindow(args)) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
+  updates.keep();
 });
