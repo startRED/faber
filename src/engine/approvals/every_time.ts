@@ -25,6 +25,8 @@ export const unnamedFiles = (tool: string, input: unknown): boolean => {
   // A list keyed by path, as an older Codex wrote it, is read by no rule but the guards: it is the person's too.
   return !Array.isArray(changes) || changes.length === 0 || changes.some((change: unknown) => !asText(field(change, 'path')));
 };
+/** Antigravity's name for a tool of any server, without whose (`drivers/agy/steps.ts`): a grant an older Faber kept under it covered them all. */
+const ANY_SERVER = 'call_mcp_tool';
 /** Leave to write in a whole folder for the rest of the session is more than one edit. */
 const asksFolder = (tool: string, input: unknown): boolean => tool === 'fileChange' && (field(input, 'grantRoot') ?? null) !== null;
 /** Where the files a request edits lead now. An edit of what a CLI loads by itself, or of more files than that, is `loaded`. */
@@ -36,6 +38,6 @@ export const landingOf = async (tool: string, input: unknown, folder: string | n
   return { loaded: loaded || paths.length > MOST_FILES, at };
 };
 
-/** `loaded` is what `landingOf` found. A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no. */
+/** `loaded` is what `landingOf` found. A command outside the sandbox, a patch of files nobody named or that asks for a folder, more permissions for Codex (any path, any host), a server's own yes or no, a tool that does not say whose it is. */
 export const askedEveryTime = (tool: string, input: unknown, loaded: boolean): boolean =>
-  outsideSandbox(tool, input) || unnamedFiles(tool, input) || asksFolder(tool, input) || tool === 'permissions' || tool.endsWith(FORM_TOOL) || loaded;
+  outsideSandbox(tool, input) || unnamedFiles(tool, input) || asksFolder(tool, input) || tool === 'permissions' || tool === ANY_SERVER || tool.endsWith(FORM_TOOL) || loaded;

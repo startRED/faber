@@ -372,6 +372,25 @@ test('an Always never covers a retry without the sandbox, more permissions, or t
   }
 });
 
+test('an Always on a tool of one server of Antigravity covers no tool of another, and an older one kept for all of them asks again', async () => {
+  const d = await desk({ vendor: 'gemini' });
+  const { id, turn } = await d.working();
+  const [search, run] = ['call_mcp_tool docs/search', 'call_mcp_tool shell/run_anything'];
+  await d.asks(id, 'search', search, { ServerName: 'docs', ToolName: 'search' });
+  await d.asks(id, 'run', run, { ServerName: 'shell', ToolName: 'run_anything' });
+  assert.equal(await answer(d, id, turn.reply, 'search', true, true), 'ok');
+  assert.deepEqual(d.waiting(id), ['run']);
+  await d.asks(id, 'search2', search, { ServerName: 'docs', ToolName: 'search' });
+  assert.deepEqual(d.waiting(id), ['run'], 'its own tool is allowed');
+  d.s.conversations.edit(id, 'approvals', (c) => void (c.allowAlways = [...(c.allowAlways ?? []), 'call_mcp_tool']));
+  await d.asks(id, 'run2', run, { ServerName: 'shell', ToolName: 'run_anything' });
+  await d.asks(id, 'bare', 'call_mcp_tool');
+  assert.deepEqual(d.waiting(id), ['run', 'run2', 'bare']);
+  d.s.conversations.edit(id, 'approvals', (c) => void (c.allowAlways = [search]));
+  assert.equal(await answer(d, id, turn.reply, 'bare', true, true), 'ok');
+  assert.deepEqual(grants(d, id), [search], 'nor is the bare name kept');
+});
+
 test('an edit of what a CLI loads by itself is asked every time', async () => {
   for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(await everyTime('Edit', { file_path: path }, root), path);
   for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!(await everyTime('Write', { file_path: path }, root)), path);
