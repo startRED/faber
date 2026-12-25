@@ -119,13 +119,16 @@ export const levels = (s: Services): Levels => {
       s.log(`a turn could not be stopped for a stricter level: ${e instanceof Fail ? e.key : 'unknown'}`);
     }
   };
+  /** What a conversation started is never looser than it. Only a loaded one can run, and an agent never drives a looser one. */
+  const lowerChildren = async (id: string, now: PermissionMode): Promise<void> => {
+    const looser = [...s.conversations.loaded()].filter((c) => c.startedBy === id && c.id !== id && strictness(level(c.id)) < strictness(now)).map((c) => c.id);
+    await Promise.all(looser.map((child) => set(child, now).catch(() => s.log('a conversation started by another kept a looser level: it could not be saved'))));
+  };
   const applied: Levels['applied'] = async (id, { level: now, stricter }, keepTurn = false) => {
     tell(id);
     if (!stricter) return;
     if (!keepTurn) stopSafely(id);
-    // What it started is never looser than it. Only a loaded one can run, and an agent never drives a looser one.
-    const looser = [...s.conversations.loaded()].filter((c) => c.startedBy === id && c.id !== id && strictness(level(c.id)) < strictness(now)).map((c) => c.id);
-    await Promise.all(looser.map((child) => set(child, now).catch(() => s.log('a conversation started by another kept a looser level: it could not be saved'))));
+    await lowerChildren(id, now);
     stopLooserHelpers(s, s.store.settings.now().webSearch ?? 'live');
   };
   const set: Levels['set'] = async (id, own) => {
@@ -221,6 +224,7 @@ export const levels = (s: Services): Levels => {
           });
         }
         if (lessWeb || follows) stopSafely(c.id);
+        if (stricter && follows) void lowerChildren(c.id, defaultOf(after));
       }
       stopLooserHelpers(s, web);
     },
