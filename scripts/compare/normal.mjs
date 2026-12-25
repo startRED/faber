@@ -120,6 +120,8 @@ export class Normal {
       // A server a case starts takes any free port.
       .replace(/(127\.0\.0\.1|localhost):\d{4,5}(?!\d)/g, '$1:<port>')
       .replace(/process-tree:\d+/g, 'process-tree:<pid>')
+      // How many a CLI had started, its console among them, depends on when each one was seen: whether there was any is compared.
+      .replace(/(?:"process-tree:<pid>",\s*)+(?="process-tree:<pid>")/g, '')
       .replace(/local-[0-9a-f]{12}(?![0-9a-f])/g, (id) => this.named('model', id))
       .replace(/"build":"[^"]*"/g, '"build":"<the program>"')
       .replace(/Build commit: (?:[0-9a-f]{7,40}|unknown)/g, 'Build commit: <the program>')

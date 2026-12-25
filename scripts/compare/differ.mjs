@@ -59,6 +59,26 @@ function openText(a, b) {
   }
   return text;
 }
+const only = (one, wanted) => Object.entries(wanted).every(([name, value]) => one[name] === value);
+/**
+ * A preview asked while the AI only waits for its next message: Rust names that console as the only thing running and, its last
+ * point being open, lists every file it saved as a conflict and none that the turn made. Null when anything else differs.
+ */
+function waitingAsRust(a, b) {
+  const waits = (one) => one.unknown === true && one.writers.length > 0 && one.writers.every((name) => /^process-tree(:|$)/.test(name));
+  if (![a.running, b.running, a.files, b.files].every(Array.isArray) || !a.running.length || !a.running.every(waits) || b.running.length) return null;
+  const [mine, theirs] = [b, a].map(({ files }) => new Map(files.map((file) => [file.path, file])));
+  const more = a.files.every((file) => mine.has(file.path) || only(file, { action: 'replace', conflict: true, unavailable: false }));
+  const same = b.files.every((file) => {
+    const other = theirs.get(file.path);
+    return other ? other.conflict && other.action === file.action && other.unavailable === file.unavailable : only(file, { action: 'remove', conflict: false, unavailable: false });
+  });
+  const counted = [a, b].every(({ files, conflicts, ...counts }) => conflicts === files.filter((file) => file.conflict).length &&
+    [['replace', 'replacements'], ['recreate', 'recreations'], ['remove', 'removals']].every(([action, count]) => counts[count] === files.filter((file) => file.action === action).length));
+  if (!more || !same || !counted) return null;
+  const { running, files, conflicts, replacements, recreations, removals } = a;
+  return { ...b, running, files, conflicts, replacements, recreations, removals };
+}
 /**
  * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
  * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
@@ -67,6 +87,8 @@ function openText(a, b) {
 export function openAsRust(a, b) {
   if (typeof a === 'string' && typeof b === 'string') return a === b ? b : openText(a, b);
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
+  const waiting = waitingAsRust(a, b);
+  if (waiting) return waiting;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
   return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
