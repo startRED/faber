@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { change, fresh, listening, names, open, put, read, refuseWrites, shelf } from './support/tool_depot.ts';
+import { openCatalogFile } from '../../../src/native/index.ts';
+import { change, fresh, listening, names, open, put, read, refuseWrites, shelf, skill } from './support/tool_depot.ts';
 import { pinnedTree, saved, SKILL } from './support/tool_files.ts';
 
 const RECEIPT = 'removed/careful/state.json';
@@ -98,7 +99,65 @@ test('a removal that cannot write the ledger puts the files back', async () => {
   await assert.rejects(store.remove('careful', 'person'), /error\.store/);
   free();
   assert.deepEqual([...(await store.prune())!], ['careful']);
-  assert.deepEqual(names(root, 'removed/careful'), ['state.json']);
+  assert.deepEqual(names(root, 'removed'), [], 'a receipt left there would refuse the next update');
+});
+
+test('a tool in use stays installed, and can be updated after the removal that failed', { skip: process.platform !== 'win32' && 'only Windows refuses to move a file that is open' }, async () => {
+  const { root, store } = await shelf();
+  for (const by of ['person', 'agent'] as const) {
+    const file = await openCatalogFile(join(root, 'plugin/skills/careful'), 'SKILL.md');
+    await assert.rejects(store.remove('careful', by));
+    file.close();
+    assert.deepEqual(names(root, 'removed'), []);
+    await store.capture('careful');
+  }
+});
+
+test('a switch that cannot be saved changes nothing', async () => {
+  const { store } = await shelf();
+  for (const on of [false, true]) {
+    if (on) await store.setEnabled('careful', false, 'person');
+    const free = refuseWrites('selection.json');
+    await assert.rejects(store.setEnabled('careful', on, 'person'));
+    free();
+    assert.equal(await store.enabled('careful'), !on);
+  }
+});
+
+test('a list that cannot be read costs the person no tool', async () => {
+  const { data, root, store, item, sources } = await shelf();
+  const both = open(data, { items: [item, { ...item, id: 'other' }] });
+  await both.installFrom({ ...item, id: 'other' }, sources);
+  const right = read(root, 'installed.json');
+  for (const wrong of ['\0'.repeat(right.length), '', '{"careful":']) {
+    put(join(root, 'installed.json'), wrong);
+    assert.equal(await both.prune(), undefined);
+    await assert.rejects(both.remove('other', 'person'));
+    assert.deepEqual(names(root, 'plugin/skills'), ['careful', 'other']);
+    assert.equal(read(root, 'installed.json'), wrong);
+  }
+  put(join(root, 'installed.json'), right);
+  assert.deepEqual([...(await both.prune())!].sort(), ['careful', 'other']);
+  assert.deepEqual([...(await store.installed()).keys()], ['careful']);
+});
+
+test('a tool on another drive survives a record nobody can read', async () => {
+  const base = fresh();
+  const [data, external] = [join(base, 'profile'), join(base, 'Faber-storage')];
+  put(join(external, '.faber-owner'), data);
+  mkdirSync(data);
+  const { item, sources } = await skill(base);
+  const store = open(data, { items: [item], newStorage: external });
+  await store.installFrom(item, sources);
+  const record = join(data, 'tools/locations/careful.json');
+  const right = read(record);
+  for (const wrong of ['', '\0\0\0', '{}']) {
+    put(record, wrong);
+    await store.prune();
+    assert.deepEqual(names(external, 'tools/plugin/skills'), ['careful'], JSON.stringify(wrong));
+  }
+  put(record, right);
+  assert.deepEqual([...(await store.prune())!], ['careful']);
 });
 
 // Each cut leaves the wish in the receipt; the files either waited or had moved already.
