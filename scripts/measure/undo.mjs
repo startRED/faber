@@ -127,12 +127,15 @@ if (options.engines) {
           let page;
           for (const late = Date.now() + 90_000; ;) {
             page = await openPage(9333, late, () => child.exitCode !== null);
-            const ready = await page.run(`new Promise((done) => { const look = () => document.querySelector('.app .composer textarea') ? done(true) : setTimeout(look, 50); look(); })`).catch((error) => { if (Date.now() > late) throw error; });
+            // The window's own frame is enough: the commands need no message box.
+            const ready = await page.run(`new Promise((done) => { const end = Date.now() + 20000; const look = () => document.querySelector('.app') ? done(true) : Date.now() > end ? done(false) : setTimeout(look, 50); look(); })`).catch(() => false);
             if (ready) break;
+            if (Date.now() > late) throw new Error(`no window: ${await page.run('location.href + " " + document.body.innerHTML.slice(0, 1500)').catch(String)}`);
             page.close();
             await sleep(500);
           }
           await sleep(10_000);
+          await page.call('Page.captureScreenshot', { format: 'png' }).then(({ data: png }) => writeFileSync(`${options.out}-${app.replaceAll(' ', '-')}.png`, Buffer.from(png, 'base64'))).catch((error) => console.log(`no picture: ${error.message}`));
           await page.run(PAGE.replace('ASK_PORT', () => askPort()));
           const seen = await measure(async (command, given) => {
             await page.run(`window.__undo(${JSON.stringify(command)}, ${JSON.stringify(given)})`);
@@ -150,6 +153,7 @@ if (options.engines) {
           console.log(`FAILED ${app} ${count} ${run}: ${error.message}`);
           process.exitCode = 1;
           fill(site, count, 'after');
+          if (rows.length === 0 && run === 0 && app === 'new') throw error;
         } finally {
           spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
           await sleep(3000);
