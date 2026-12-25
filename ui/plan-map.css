@@ -58,7 +58,7 @@
 /* Equal columns: a flex basis of 0 would give the padded pile its padding on top of a card's width. */
 .plan-map-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; gap: var(--map-gap); }
 .plan-map-blocks > * { min-width: 0; position: relative; }
-.plan-map-blocks > * + *::before {
+.plan-map-blocks > :where(:not(:first-child))::before {
   content: '';
   position: absolute;
   inset-inline-end: 100%;
@@ -183,7 +183,7 @@
 }
 @container (max-width: 640px) {
   .plan-map-blocks { grid-auto-flow: row; align-items: stretch; }
-  .plan-map-blocks > * + *::before {
+  .plan-map-blocks > :where(:not(:first-child))::before {
     inset-inline: 15px auto;
     top: auto;
     bottom: 100%;
