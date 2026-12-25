@@ -1,9 +1,9 @@
 // Where a path really leads, before anything is allowed in it: no network, no stream, no link out of the folder.
-import { MAX_PATH, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
+import { MAX_PATH, NUL, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
 import { absolute, inside, normal, onThisPc, secret, unified } from './places.ts';
 import { storeRoots } from './ports.ts';
-import { asciiLower, bare, sameAscii, unspaced } from './text.ts';
+import { asciiLower, bare, sameAscii, trimEndOf, unspaced } from './text.ts';
 
 /** What a place is a link to, or null: `linkTarget`, or a stand-in for it in a test. */
 export type Probe = (path: string) => Asked<string | null>;
@@ -111,6 +111,30 @@ export function landsAt(path: string, folder: string | null, trips: number = MAX
   }
   const place = throughParents(whole);
   return place === null ? null : unified(place);
+}
+/**
+ * `landsAt` for the files of one request, which mostly share their folders: each folder is followed once, and of a plain name
+ * in it the disk is only asked whether it is a link itself.
+ */
+export function lander(folder: string | null): (path: string) => string | null {
+  const known = new Map<string, string | null>();
+  const base = folder === null ? null : unified(folder);
+  return (path) => {
+    const text = unified(path);
+    const whole = absolute(text) || base === null ? text : `${trimEndOf(base, '/')}/${text}`;
+    const cut = whole.lastIndexOf('/');
+    const name = whole.slice(cut + 1);
+    if (!absolute(whole) || whole.startsWith('//') || cut < 3 || !/^[\w-](?:[\w. -]*[\w-])?$/.test(name) || NUL.test(name)) return landsAt(path, folder);
+    const dir = whole.slice(0, cut);
+    const way = known.has(dir) ? (known.get(dir) ?? null) : landsAt(dir, null);
+    known.set(dir, way);
+    if (way === null) return null;
+    const place = `${trimEndOf(way, '/')}/${name}`;
+    // What lies on a network is not asked.
+    if (way.startsWith('//')) return place;
+    const own = linkStat(place);
+    return own.ok ? (own.value.isSymbolicLink() ? landsAt(path, folder) : place) : own.why === 'missing' ? place : null;
+  };
 }
 /** A name Windows reads as another: `lnk.` may be there beside `lnk`, and a program can open it. */
 export const misread = (name: string): boolean => WINDOWS && name !== '.' && name !== '..' && bare(name) !== name;

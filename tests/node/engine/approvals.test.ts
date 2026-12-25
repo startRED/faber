@@ -10,10 +10,13 @@ import { test, type TestContext } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { realDisk } from '../../../src/lib/files.ts';
-import { askedEveryTime, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+import { askedEveryTime, editsLoaded, outsideSandbox } from '../../../src/engine/approvals/every_time.ts';
+/** Whether no Always answers it, once the disk was asked where its files are. */
+const everyTime = async (tool: string, input: unknown, folder: string | null): Promise<boolean> => askedEveryTime(tool, input, await editsLoaded(tool, input, folder));
 import { snap } from '../../../src/core/budget.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { PermissionMode, Settings, Vendor } from '../../../src/shared/model.ts';
+import { held } from '../store/permissions_support.ts';
 import { temporaryFolder } from '../temp.ts';
 import { covered, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
@@ -369,17 +372,17 @@ test('an Always never covers a retry without the sandbox, more permissions, or t
   }
 });
 
-test('an edit of what a CLI loads by itself is asked every time', () => {
-  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(askedEveryTime('Edit', { file_path: path }, root), path);
-  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!askedEveryTime('Write', { file_path: path }, root), path);
-  assert.ok(!askedEveryTime('Read', { file_path: '.claude/settings.json' }, root));
+test('an edit of what a CLI loads by itself is asked every time', async () => {
+  for (const path of ['C:\\repo\\.claude\\skills\\x\\SKILL.md', '/repo/.Claude/settings.json', '../.mcp.json', '.claude./agents/a.md']) assert.ok(await everyTime('Edit', { file_path: path }, root), path);
+  for (const path of ['src/a.ts', 'docs/claude/settings.json', 'my.claude/x']) assert.ok(!(await everyTime('Write', { file_path: path }, root)), path);
+  assert.ok(!(await everyTime('Read', { file_path: '.claude/settings.json' }, root)));
   for (const input of [
     { changes: [{ path: 'a.rs' }, { path: 'x/.claude/skills/a/SKILL.md', kind: { type: 'add' } }] },
     { changes: [{ path: 'a.rs', kind: { type: 'update', move_path: '.codex/config.toml' } }] },
     { changes: { 'C:\\p\\.mcp.json': { type: 'add' } } },
     { changes: { 'a.rs': { type: 'update', move_path: '.agents/skills/a.md' } } },
-  ]) assert.ok(askedEveryTime('fileChange', input, root), JSON.stringify(input));
-  assert.ok(!askedEveryTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }, root));
+  ]) assert.ok(await everyTime('fileChange', input, root), JSON.stringify(input));
+  assert.ok(!(await everyTime('fileChange', { changes: [{ path: 'src/a.rs', kind: { type: 'update' } }] }, root)));
 });
 
 test('an Always for a model on this PC leaves what deletes, publishes or goes outside', async () => {
@@ -478,12 +481,35 @@ test('a file is known by where its name leads, also past an Always', { skip: pro
     symlinkSync(join(place, to), join(place, at), 'junction');
   }
   for (const path of ['.mcp.json::$DATA', '.agents::$INDEX_ALLOCATION/s.md', 'conf/s.md', 'conf/new/s.md', 'nope/../conf/s.md', 'away/settings.json', join(place, 'conf', 's.md')]) {
-    assert.ok(askedEveryTime('fileChange', patch(path), place), path);
-    assert.ok(askedEveryTime('Edit', { file_path: path }, place), path);
-    assert.ok(askedEveryTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);
+    assert.ok(await everyTime('fileChange', patch(path), place), path);
+    assert.ok(await everyTime('Edit', { file_path: path }, place), path);
+    assert.ok(await everyTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), place), path);
   }
-  for (const path of ['a.md', 'src/a.md', 'src/new/a.md', 'nope/../src/a.md']) assert.ok(!askedEveryTime('fileChange', patch(path), place), path);
-  assert.ok(askedEveryTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
+  for (const path of ['a.md', 'src/a.md', 'src/new/a.md', 'nope/../src/a.md']) assert.ok(!(await everyTime('fileChange', patch(path), place)), path);
+  assert.ok(await everyTime('Edit', { file_path: 'a.md' }, null), 'a name with no folder to count from');
+});
+
+test('a patch of many files, and an Always over many such cards, hold nothing else in Faber', async (t) => {
+  const project = temporaryFolder('approvals-many');
+  mkdirSync(join(project, 'src', 'deep', 'er'), { recursive: true });
+  const files = (name: string, count: number) => ({ changes: Array.from({ length: count }, (_, i) => ({ path: join(project, 'src', 'deep', 'er', `${name}${i}.ts`), kind: { type: 'update', move_path: null }, diff: '-a\n+b' })) });
+  const times: Record<string, number> = {};
+  const seen = await desk({ settings: { permissions: 'ask' } });
+  const one = await seen.working('chat', { allowAlways: ['fileChange'] });
+  times.asked = (await held(async () => {
+    await seen.asks(one.id, 'big', 'fileChange', files('a', 250));
+    await until(() => seen.answers().length === 1);
+  })).most;
+  assert.deepEqual(seen.answers(), ['big:yes']);
+  const d = await desk({ settings: { permissions: 'ask' } });
+  const { id, turn } = await d.working('project', covered);
+  for (let i = 0; i < 10; i++) await d.asks(id, String(i), 'fileChange', files(`b${i}`, 200));
+  await until(() => d.waiting(id).length === 10);
+  times.clicked = (await held(async () => assert.equal(await answer(d, id, turn.reply, '0', true, true), 'ok'))).most;
+  assert.equal(d.answers().length, 10);
+  t.diagnostic(JSON.stringify(times));
+  // Sixteen is the rule, which is also the step Windows counts in; a busy PC and the collector get more.
+  for (const [what, most] of Object.entries(times)) assert.ok(most < 100, `${what} held the main loop for ${most} ms`);
 });
 
 test('a CLI cannot draw a card under a name of Faber, nor mark its own', async () => {
@@ -545,7 +571,7 @@ test('a stricter level ends the turn, forgets the grants and reaches what the co
 test('a patch that names no file waits for the person in Full access and past an Always, and one that does goes on', async () => {
   const named = { changes: [{ path: 'src/a.rs', kind: { type: 'update', move_path: null }, diff: '-a\n+b' }] };
   const unnamed = [{}, { changes: [] }, { changes: null }, { changes: [{ kind: { type: 'add' } }] }, { reason: 'fix', grantRoot: 'src' }, { changes: { 'a.rs': { type: 'add' } } }];
-  for (const input of unnamed) assert.ok(askedEveryTime('fileChange', input, root), JSON.stringify(input));
+  for (const input of unnamed) assert.ok(await everyTime('fileChange', input, root), JSON.stringify(input));
   for (const [settings, always] of [[{ permissions: 'dontAsk' }, []], [{ permissions: 'ask' }, ['fileChange']]] as const) {
     const d = await desk({ settings });
     const { id } = await d.working('chat', { allowAlways: [...always] });

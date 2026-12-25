@@ -37,7 +37,7 @@ export const approvals = (s: Services): Omit<Built<'approvals'>, 'port'> & { rea
     const c = s.conversations.get(id);
     const running = c?.messages.some((m) => m.id === reply && m.status === 'streaming') ?? false;
     if (!running || c?.stopped || !s.turns.stands(turn) || s.sessions.live(id)?.sid !== turn.sid || cards.shown(id, reply, card.requestId)) return false;
-    cards.put(turn, { requestId: card.requestId, tool: card.tool, input: card.input, askedAt: s.clock.now() }, levels.epoch(id), card);
+    cards.put(turn, { requestId: card.requestId, tool: card.tool, input: card.input, askedAt: s.clock.now() }, levels.epoch(id), { own: card });
     return true;
   };
   /** Whether a card of Faber's own may still be answered: its conversation goes on as it was when it was drawn. */

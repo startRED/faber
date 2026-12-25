@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
   absolute, administrativeShare, claudeRulePath, credentialPiece, inside, leavesFolder, normal, relocatedCredentials, relocatedSignIns, resolve, secret, unified,
 } from '../../../src/store/permissions/places.ts';
 import { deniesDataWrite, editsOwnCopy, namesProtected, namesRecord, storeEditRules, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
+import { lander, landsAt } from '../../../src/store/permissions/links.ts';
 import { connectStoreRoots } from '../../../src/store/permissions/ports.ts';
 import { words } from '../../../src/store/permissions/words.ts';
 import { folder, link, make, put, stores, windows } from './permissions_support.ts';
@@ -95,6 +96,21 @@ test('a file field is a credential by where it leads too: a link, a stream, a fi
     for (const input of asks(at)) assert.ok(touchesCredentials(input, root, none), JSON.stringify(input));
   }
   for (const at of ['notes/a.txt', 'notes/new/a.txt', 'a.txt', 'a.txt::$DATA', 'nope/../notes/a.txt', 'keys/../a.txt', `${share}\\notes\\new.txt`]) for (const input of asks(at)) assert.ok(!touchesCredentials(input, root, none), JSON.stringify(input));
+});
+
+test('the files of one request lead where each leads alone, though a folder is followed once', windows, (t) => {
+  const root = folder(t);
+  link(make(root, 'home/.ssh'), path.join(root, 'keys'));
+  link(path.join(root, 'nowhere'), path.join(root, 'dangling'));
+  make(root, 'src/in');
+  writeFileSync(path.join(root, 'src/a.txt'), '');
+  const names = ['a.txt', 'src/a.txt', 'src/A.TXT', 'src/new.txt', 'src/in', 'src/in/', 'src/in/.', 'src/in/..', 'keys/id', 'keys', 'src/../keys/new/id', 'nope/../keys/id', 'nope/b', 'src/a.txt.', 'src/a.txt::$DATA', 'src/nul', 'src/a b.txt',
+    'src/ a.txt', 'src/caf\u00e9.txt', 'src/a.txt/b', 'dangling', 'dangling/x', 'C:', '/', '', '//host/share/a.txt', `\\\\127.0.0.2\\${root.charAt(0)}$${root.slice(2)}\\keys\\id`];
+  const place = (found: string | null): string | null => found && normal(found);
+  for (const cwd of [root, `${root}\\`, null]) {
+    const land = lander(cwd);
+    for (const name of [...names, ...names.map((at) => `${root}\\${at}`), ...names]) assert.equal(place(land(name)), place(landsAt(name, cwd)), `${cwd}: ${name}`);
+  }
 });
 
 test('full access keeps one refusal: the sign-in files themselves', () => {

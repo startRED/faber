@@ -2,7 +2,7 @@
 // touch" rules. Best effort for a command line: a shell can build a name from pieces that no reading of the text can follow.
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
-import { landsAt, misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -228,8 +228,9 @@ export function touchesCredentials(input: unknown, cwd: string | null, read: Var
   if (here !== null && (credential(here) || here.split('/').some(recordPiece))) return true;
   if (namesRecord(input)) return true;
   // A field that names a file is also read as Windows opens it: without a stream's name, and where its links lead.
+  const land = lander(worked);
   const opens = (path: string): boolean => {
-    const place = landsAt(path, worked);
+    const place = land(path);
     return normal(path).split('/').some((piece) => credentialPiece(pieceName(piece))) || (place !== null && credential(normal(place)));
   };
   if ([...new Set(pathTexts(input, false))].some(opens)) return true;
@@ -259,10 +260,19 @@ function full(path: string): string {
 }
 
 /** The texts under path-shaped keys, without what the request writes. */
-function pathTexts(value: unknown, isPath: boolean): string[] {
+export function pathTexts(value: unknown, isPath: boolean): string[] {
   if (typeof value === 'string') return isPath ? [value] : [];
   if (Array.isArray(value)) return value.flatMap((inner) => pathTexts(inner, isPath));
   return isObject(value) ? Object.entries(value).flatMap(([key, inner]) => (CONTENTS.includes(key) ? [] : pathTexts(inner, isPath || isPathKey(key)))) : [];
+}
+/** Whether a file is one a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
+ * runs. So is one nobody can tell the place of. */
+const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
+export function leadsToLoaded(paths: readonly string[], cwd: string | null): boolean {
+  // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
+  const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
+  const land = lander(cwd);
+  return paths.some(loaded) || paths.some((path) => loaded(land(path) ?? '.claude'));
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;
