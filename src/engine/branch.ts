@@ -17,7 +17,6 @@ import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 import { copyProjectAttachments } from './move_chat.ts';
 import { researchPhase } from './research.ts';
-import type { RoutingPlus } from './routing.ts';
 import { lessonsOf } from './lessons.ts';
 import { inherit } from './native_fork.ts';
 import { partsOf } from './parts.ts';
@@ -156,8 +155,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   if (wake && !resend) throw new Fail('error.host.notPorted', 'retry of an approved research');
   const sent = await (wake && resend ? resend(request, wake) : s.turns.send(request));
   const answer = source.messages[at + 1];
-  // contract-request: `redone` in the port `routing`.
-  if (picked.role === 'user' && answer?.role === 'assistant') (s.routing as Partial<RoutingPlus>).redone?.(answer, at === 0 && req.text === picked.text, req.choice);
+  if (picked.role === 'user' && answer?.role === 'assistant') s.routing.redone(answer, at === 0 && req.text === picked.text, req.choice);
   // The same request asked again says the answer was not the one to learn from.
   if (answer?.lesson) void lessonsOf(s).retried(source.id, answer.id).catch(() => s.log('a lesson was not taken back'));
   return sent;

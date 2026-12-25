@@ -12,6 +12,7 @@ import { server } from '../drivers/agy_support.ts';
 import { launcherOf, NOTHING } from '../drivers/open_support.ts';
 import { FakeProcess, settle } from '../drivers/replay.ts';
 import { type DeskOptions, keyOf, type LocalDesk, until, withDesk } from './support/local_desk.ts';
+import { quietWaits } from './support/quiet.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
 
@@ -53,7 +54,7 @@ const played = (options: DeskOptions, run: (played: Played) => Promise<void>) =>
       turns: port({ busy: (id: string) => desk.working.has(id), current: desk.services.turns.current, heard: () => {} }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
-      waits: port({ waitingCommand: () => null }),
+      waits: port({ ...quietWaits, waitingCommand: () => null }),
       changes: port({ writers: () => {}, blocked: () => false }),
       copies: port({ guarded: () => null }),
     };

@@ -94,7 +94,7 @@ async function open(dataDir: string, folder: string): Promise<World> {
         asked.push(question);
         return said(question);
       } } as never }),
-      routing: () => ({ port: { vendors: () => now.vendors, whyNot: () => now.whyNot } as never }),
+      routing: () => ({ port: { vendors: () => now.vendors, whyNot: () => now.whyNot, redone: () => {} } as never }),
     },
     [memory],
   );

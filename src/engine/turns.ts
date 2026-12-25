@@ -34,7 +34,6 @@ import { IDLE_RESUME_UNCONFIRMED, TURN_START_FAILURE } from '../drivers/codex.ts
 import { interrupted, reasonHeard } from './agy.ts';
 import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
-import type { RoutingPlus } from './routing.ts';
 import { hasTakenBack, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
@@ -159,16 +158,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const written = writtenFiles(s);
   /** Messages of the queue that the person never timed: Faber says when they join. */
   const timedByFaber = new Map<string, string>();
-  // contract-request: the calls of `RoutingPlus` belong in the port.
-  const router = (): Partial<RoutingPlus> => s.routing as Partial<RoutingPlus>;
   /** The queue changed: what is read of its messages follows it, and then the screen. */
   const showQueue = (id: string): void => {
     const queued = s.conversations.get(id)?.queued ?? [];
     for (const [message, owner] of timedByFaber) if (owner === id && !queued.some((q) => q.id === message)) timedByFaber.delete(message);
     soft('routing.queued', () => {
-      const reads = router().queued;
-      reads?.tidy(id);
-      const other = new Set(reads?.apart(id, new Set(timedByFaber.keys())));
+      const reads = s.routing.queued;
+      reads.tidy(id);
+      const other = new Set(reads.apart(id, new Set(timedByFaber.keys())));
       if (other.size) s.conversations.edit(id, 'turns', (c) => void (c.queued = (c.queued ?? []).map((q) => (other.has(q.id) ? marked(q, !q.after) : q))));
     }, undefined);
     screen.showQueue(id);
@@ -430,7 +427,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const fallbackOf = (choice: Choice, area: Area, project: string | undefined, text: string, level: () => PermissionMode): ModelPick => {
     const pick = s.routing.fallback(choice, area, project);
     if (choice.vendor !== 'auto') return pick;
-    return router().offAntigravity?.(researchQuestion(text) === undefined ? level() : 'plan', pick) ?? pick;
+    return s.routing.offAntigravity(researchQuestion(text) === undefined ? level() : 'plan', pick);
   };
   /** Puts the message and its reply in the record, on the disk, and starts it. A save that fails leaves nothing behind. */
   const begin = async (id: string, asked: Asked, fallback: ModelPick, keepChoice = false): Promise<void> => {
@@ -504,7 +501,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const pick = auto ? await routed(turn, asked, fallback) : fallback;
       if (!stands(turn)) return;
       const words = withFiles(c, researchQuestion(asked.text) ?? asked.text, asked.attachments);
-      await dispatch({ conversation: id, reply: reply.id, pick, text: router().noted?.(id, reply.id, words) ?? words, images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
+      await dispatch({ conversation: id, reply: reply.id, pick, text: s.routing.noted(id, reply.id, words), images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
     };
     // The reply never got a CLI: it ends with the error instead of staying at work for good.
     const failed = (e: unknown): void => void (stands(turn) && fail(turn, keyOf(e)));
@@ -769,7 +766,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     soft('plans.spend', () => s.plans.spend(conversation, cost ?? null), undefined);
     // Claude Code runs a line it was handed and had not read as its next turn: that turn goes on instead of this one.
     const unread = live?.vendor === 'claude' && turn.steering.length > 0;
-    if (!ok && !byPerson && !unread && soft('routing.overloaded', () => router().overloaded?.(refOf(turn), why) ?? false, false)) {
+    if (!ok && !byPerson && !unread && soft('routing.overloaded', () => s.routing.overloaded(refOf(turn), why), false)) {
       Object.assign(turn, { breakPending: true, settled: false });
       return watch.listen(refOf(turn));
     }
@@ -781,7 +778,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     finish(turn);
   };
   /** It had moved here from another AI, and its reply is ended as it was there. */
-  const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => router().moveBroke?.(turn, limit) ?? false, false);
+  const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => s.routing.moveBroke(turn, limit), false);
   /** The plan's limit ended it: it moves to another vendor, waits for the reset, or says that it cannot go on. */
   const limited = (turn: Turn, words: string): void => {
     const { conversation, reply } = turn;
@@ -1210,7 +1207,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     saving.delete(turnId);
     if (putAway) s.news.say('listed', { conversation: id });
     if (!wake) timedByFaber.set(turnId, id);
-    soft('routing.queued', () => router().queued?.sent(id), undefined);
+    soft('routing.queued', () => s.routing.queued.sent(id), undefined);
     showQueue(id);
     const turn = open.get(id);
     // With only helpers left at work no step will end: it goes in now. And the turn may have ended while it was saved.
@@ -1312,7 +1309,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       ...newMessage(item.id, 'user', item.text, now),
       ...(item.images ? { images: item.images } : {}),
       ...(item.attachments ? { attachments: item.attachments } : {}),
-      ...(item.wake ? { wake: item.wake, acts: [wakeAct(item.wake, item.text)] } : held || soft('routing.queued', () => router().queued?.newSubject(item.id) ?? false, false) ? {} : { joins: true }),
+      ...(item.wake ? { wake: item.wake, acts: [wakeAct(item.wake, item.text)] } : held || soft('routing.queued', () => s.routing.queued.newSubject(item.id), false) ? {} : { joins: true }),
       ...(point ? { rewind: point } : {}),
     };
     const model = s.sessions.live(conversation)?.model;
@@ -1528,7 +1525,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     m.status = 'stopped';
     for (const field of ['waitUntil', 'error', 'recovery', 'permissions', 'openingSession', 'overloadRetry'] as const) delete m[field];
   };
-  const stopWaiting = (id: string): boolean => soft('routing.stopWaiting', () => router().stopWaiting?.(id) ?? false, false);
+  const stopWaiting = (id: string): boolean => soft('routing.stopWaiting', () => s.routing.stopWaiting(id), false);
   /** Stop with no turn open: the last reply may wait for its quota, or move to another AI. Nothing of it is sent any more. */
   const endWaiting = (id: string): void => {
     const c = s.conversations.get(id);
@@ -1551,7 +1548,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(id);
     const next = starting.get(id);
     if (next && byPerson) next.cut = true;
-    const rested = soft('routing.stopRest', () => router().stopRest?.(id) ?? false, false);
+    const rested = soft('routing.stopRest', () => s.routing.stopRest(id), false);
     if (turn) change(turn, (m) => delete m.overloadRetry);
     if (byPerson) {
       s.conversations.edit(id, 'turns', (r) => {
@@ -1891,7 +1888,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await loaded(id);
       if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
-      soft('routing.queued', () => router().queued?.drop(turnId), undefined);
+      soft('routing.queued', () => s.routing.queued.drop(turnId), undefined);
       edits.set(turnId, text);
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       // Its new words are read again, unless the person told it to wait.

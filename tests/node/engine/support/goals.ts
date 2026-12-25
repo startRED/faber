@@ -11,6 +11,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Message, Pick as ModelPick, Wake } from '../../../../src/shared/model.ts';
 import type { GoalRow, GoalsView } from '../../../../src/shared/projects.ts';
 import { type ProjectsBench, projectsBench } from './projects.ts';
+import { quietWaits } from './quiet.ts';
 
 export const HEAD = '1'.repeat(40);
 export const WORDS = 'every check passes';
@@ -136,7 +137,7 @@ export async function goalsBench({ goal = 'check' as 'check' | 'crash' | 'none',
           s.news.say('turnStarted', { conversation: id, reply: `${receipt}-reply`, sid: 1, vendor: 'claude' });
         },
       }),
-      waits: fixed({ whyNoRoom: () => w.room }),
+      waits: fixed({ ...quietWaits, whyNoRoom: () => w.room }),
       routing: fixed({ vendors: () => ['claude'], whyNot: () => w.why, pickFor: () => w.pick, mayWorkAlone: () => w.alone }),
       checks: fixed({ running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier }),
     },

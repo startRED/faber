@@ -15,6 +15,7 @@ import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
+import { quietWaits } from './support/quiet.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
   const record = { sessions: { claude: 'a', codex: 'b' }, tentative: { claude: 'c', codex: 'd' } };
@@ -68,7 +69,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
       projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
-      waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
+      waits: port({ ...quietWaits, waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
   );

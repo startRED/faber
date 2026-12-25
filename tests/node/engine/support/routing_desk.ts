@@ -14,6 +14,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import { newLedger } from '../../../../src/store/ledger.ts';
 import { fakeProcess } from './fake_process.ts';
 import { routingWith } from '../../../../src/engine/routing.ts';
+import { quietWaits } from './quiet.ts';
 
 export const DAY = 86_400;
 /** Unix seconds. */
@@ -125,7 +126,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     git: { missing: () => !git.seen, refresh: () => void (git.seen = git.installed) },
     tools: { busy: () => false, computer: { unattended: (id: string) => void unattended.push(id) } },
     store: { settings: { now: () => settings }, projects: { now: () => projects }, ledger: kept('ledger'), learned: kept('learned'), localModels: { now: () => ({ models: [] }) } },
-    waits: { anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
+    waits: { ...quietWaits, anotherMove: () => (moves.left -= 1) >= 0, switched: () => void (moves.switched += 1) },
     goals: { outOfMoney: () => moves.outOfMoney, watched: () => watching.project, reviewed: (id: string) => void watching.reviewed.push(id) },
     conversations: {
       async open(id: string) {

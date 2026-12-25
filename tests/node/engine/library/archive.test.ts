@@ -8,6 +8,7 @@ import { autoArchive } from '../../../../src/engine/auto_archive.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { libraryWorld, type LibraryWorld } from './world.ts';
+import { quietWaits } from '../support/quiet.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -18,7 +19,7 @@ const world = async (): Promise<{ w: LibraryWorld; s: Services; merged: string }
   const s = Object.assign(Object.create(w.services) as Services, {
     switches: { automatic: () => true, off: () => false },
     checks: { stop: () => {} },
-    waits: { off: () => {} },
+    waits: { ...quietWaits, off: () => {} },
     turns: { busy: (id: string) => busy.has(id), current: () => undefined, showQueue: () => {} },
     pulls: { followed: (id: string) => followed.get(id) ?? null },
   });
@@ -79,7 +80,7 @@ test('the person brings one back as new, and archiving drops what Faber queued a
 test('one that could not be put away, or brought back, is as it was, and nothing of it reaches the disk later', async () => {
   const { w, s } = await world();
   const ended: string[] = [];
-  Object.assign(s, { checks: { stop: () => ended.push('checks') }, waits: { off: () => ended.push('waits') }, turns: { ...s.turns, showQueue: () => ended.push('queue') } });
+  Object.assign(s, { checks: { stop: () => ended.push('checks') }, waits: { ...quietWaits, off: () => ended.push('waits') }, turns: { ...s.turns, showQueue: () => ended.push('queue') } });
   const item = (id: string, more: object = {}) => ({ id, text: id, choice: { vendor: 'auto' }, at: 0, ...more });
   done(s, 'c', { updatedAt: 5, pinnedAt: 1, waitingOn: { note: 'a build', since: 1, until: 2 }, queued: [item('mine'), item('report', { wake: { why: 'wake.keepGoing' } }), item('last')] as never }, { follow: follow('merged') });
   await s.conversations.saved('c');

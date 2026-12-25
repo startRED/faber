@@ -76,10 +76,8 @@ export interface Accounts {
   close(): Promise<void>;
 }
 
-// contract-request: `Routing.mayWorkAlone`.
-export type WithAlone = Pick<Accounts, 'mayWorkAlone'>;
 /** Asked by everything that starts work by itself. Who cannot say it is known says no. */
-export const mayWorkAlone = (s: Services): boolean => (s.routing as Partial<WithAlone>).mayWorkAlone?.() === true;
+export const mayWorkAlone = (s: Services): boolean => s.routing.mayWorkAlone();
 
 const localOffset = (ms: number): number => -new Date(ms).getTimezoneOffset() * 60;
 

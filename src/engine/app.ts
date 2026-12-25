@@ -7,7 +7,6 @@ import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
 import type { LocalPlus } from './local.ts';
-import type { RoutingPlus } from './routing.ts';
 import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
@@ -92,7 +91,7 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
 const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
-  const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
+  const antigravity = orWhenMissing(() => s.routing.antigravityModels(), undefined);
   // A window opened while a model loads, or after it failed, hears it here: the news of it went out before.
   const localStatus = orWhenMissing(() => (s.local as Partial<LocalPlus>).status?.(), undefined);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
@@ -109,13 +108,11 @@ const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppSt
     ...(localStatus && { localStatus }),
     settings,
     running: s.turns.running(),
-    // contract-request: `quotas` on the port.
-    quotas: orWhenMissing(() => (s.routing as Partial<RoutingPlus>).quotas?.() ?? [], []),
+    quotas: orWhenMissing(() => s.routing.quotas(), []),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
     ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
     models: orWhenMissing(() => [...s.routing.codexModels()], []),
-    // contract-request: `antigravityModels` on the port.
     ...(antigravity && { antigravityModels: [...antigravity] }),
     profiles: [...PROFILES],
     version: s.version,

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { SideQuestion } from '../../../src/contract/ports.ts';
+import type { Routing, SideQuestion } from '../../../src/contract/ports.ts';
 import { moveToProject } from '../../../src/engine/move_chat.ts';
-import { routingWith, type RoutingPlus } from '../../../src/engine/routing.ts';
+import { routingWith } from '../../../src/engine/routing.ts';
 import type { Conversation, Vendor } from '../../../src/shared/model.ts';
 import { newLedger } from '../../../src/store/ledger.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -18,7 +18,7 @@ let desks = 0;
 const folder = (): string => join(root, String((desks += 1)));
 const HOUR = 3600;
 const nothing = { code: 1, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
-type World = Desk & { readonly routing: RoutingPlus; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
+type World = Desk & { readonly routing: Routing; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
 
 const world = async (folder: string, disk = new Map<string, Conversation>(), start = NOW * 1000): Promise<World> => {
   const kept = <T>(first: T) => {
@@ -48,7 +48,7 @@ const world = async (folder: string, disk = new Map<string, Conversation>(), sta
   await settled();
   // The store in memory has no move of its own.
   Object.assign(d.s.store, { archive: { nextGeneration: () => 1 }, moveChatToProject: async (c: Conversation, _: number, ready: () => Promise<void>) => (await ready(), d.disk.set(c.id, structuredClone(c)), true) });
-  const routing = d.s.routing as RoutingPlus;
+  const routing = d.s.routing;
   for (const vendor of ['claude', 'codex'] as const) routing.signals(vendor, { billing: 'subscription', paidFallback: false, plan: 'max' });
   return { ...d, routing, asked, answer: (said) => answers.shift()?.(said) };
 };
