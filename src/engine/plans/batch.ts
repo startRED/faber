@@ -33,7 +33,6 @@ export const groundOf = async (s: Services, id: string): Promise<Ground> => {
 export const batchOf = (s: Services, id: string, plan: Plan, ground: Ground): Batch | null => {
   const batch = plan.contract?.batch;
   if (!batch) return null;
-  const items = Object.entries(batch.items);
   const projectId = s.conversations.get(id)?.projectId;
   const project = projectId === undefined ? undefined : s.projects.get(projectId);
   const done = new Set(plan.steps.filter((step) => step.state === 'done').map((step) => step.id));

@@ -6,6 +6,7 @@ import type { CallEvent, EngineEvent, Session } from '../../../src/drivers/contr
 import { WriteError } from '../../../src/drivers/process.ts';
 import { after, drive, launch, NEWER, openChecks, options, play, type Played, world } from './claude_support.ts';
 import { type Entry, FakeProcess, fixture, Heard, heldClock, type Loose, settle, visible } from './replay.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 
 const SKY = 'In one sentence: why is the sky blue?';
 const WRITES = "Create a.txt containing 'one'. Then create b.txt containing 'two'. Use the Write tool for each, one at a time.";
@@ -794,6 +795,15 @@ test('a CLI that cannot start is a fatal error, and what waited for it is droppe
   assert.ok((await heard.until('writerExit')).confirmed);
   assert.equal(await early.value, undefined);
   assert.equal(await session.answer('y', true).value, undefined);
+});
+
+test('a start refused with a key says only the key, which the screen has words for', async () => {
+  const heard = new Heard();
+  const refuse = async (): Promise<never> => {
+    throw new Fail('error.notConnected');
+  };
+  startClaude(options(new FakeProcess(), heldClock(), launch('chat'), { spawn: refuse }), heard.sink);
+  assert.deepEqual(await heard.until('error'), { type: 'error', message: 'error.notConnected', fatal: true });
 });
 
 test('what is sent while the process starts goes in order once it runs', async () => {
