@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { Services } from '../../../src/contract/ports.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { Area, Vendor } from '../../../src/shared/model.ts';
+import type { Area, BackgroundList, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { openDesk, settled, until } from './support/desk.ts';
 
@@ -85,4 +85,21 @@ test('a session cut off in its first turn is resumed after a crash, never replac
   assert.deepEqual(record()?.sessions, {});
   await w.send();
   assert.equal(w.opened.at(-1)?.launch.resume, 'thread-1');
+});
+
+test('a background command that a retired process announces late is listed and stopped there, not on the new one', async () => {
+  const w = await world('claude', 'chat');
+  await w.send();
+  await w.done();
+  w.d.s.sessions.retire(w.id, false);
+  await w.send();
+  assert.equal(w.opened.length, 2);
+  w.opened[0]?.sink({ type: 'background', update: { kind: 'start', id: 'native', command: 'npm run dev', stoppable: true, turnEnded: true } });
+  await settled();
+  const about = { outside: false, checkRevoked: () => {} };
+  const { items } = w.d.engine.handlers.background_commands?.({}, about) as BackgroundList;
+  assert.deepEqual(items.map((one) => [one.command, one.state]), [['npm run dev', 'running']]);
+  void Promise.resolve(w.d.engine.handlers.stop_background?.({ id: items[0]?.id ?? '' }, about)).catch(() => {});
+  await settled();
+  assert.deepEqual(w.opened.map((one) => one.heard.includes('stopBackground')), [true, false]);
 });
