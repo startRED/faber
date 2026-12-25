@@ -397,7 +397,8 @@ async function measure(which, note, { rounds, trace }) {
     await click(ROW(USED.title), SHOWS(USED.marker));
     await during('use', async () => {
       for (let i = 0; i < rounds; i += 1) {
-        const open = [...SHORT, ...LONG][(i * 7) % 76];
+        // Not the first long chat: the scrolling above left it far from its end, and it opens again where it was left.
+        const open = [...SHORT, ...LONG.slice(1)][(i * 7) % 75];
         await click(ROW(open.title), SHOWS(open.marker));
         if (i % 4 === 3) {
           await click(area('projects'), PRESSED('projects'));

@@ -101,6 +101,14 @@ export class Sandbox {
   }
 
   dispose(): void {
-    rmSync(this.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    // Windows can hold the folder of a program for a moment after it ended, and Node does not try again for every such refusal.
+    for (const until = Date.now() + 5000; ;) {
+      try {
+        return rmSync(this.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch (error) {
+        if (Date.now() >= until) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      }
+    }
   }
 }

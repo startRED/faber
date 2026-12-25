@@ -87,6 +87,7 @@ export const scenarios: Scenario[] = [
       equal(await page.eval('parseFloat(getComputedStyle(document.body).fontSize)'), 18, 'the text size');
       for (const [width, height] of SIZES) {
         await setSize(page, width, height);
+        await pause(0.45); // As below: the layout moves for a moment after its size changed.
         const at = `${width}x${height} at 18 px`;
         checkShell(at, await shell(page), width, false);
         await runButton(page);

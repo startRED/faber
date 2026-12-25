@@ -62,8 +62,9 @@ async function watch(ctx: Ctx, name: string, page: Page, names: string[], act: (
   writeFileSync(path.join(ctx.shots, `trace-${name.replace(/[^a-z0-9]/gi, '-')}.json`), JSON.stringify(out));
   const problem = sx.coverageProblem(out, names);
   if (problem) {
-    const detail = names.includes('tutorial.card') ? ` ${JSON.stringify(tutorialTiming(out))}` : '';
-    throw new Error(`infrastructure: incomplete sampling for ${name}: ${problem}${detail}`);
+    const longest = Math.max(0, ...names.flatMap((n) => (out.samples[n] ?? []).map((row, i, rows) => (i ? row[0]! - rows[i - 1]![0]! : 0))));
+    const detail = names.includes('tutorial.card') ? tutorialTiming(out) : { maxGap: { ms: Math.round(longest) } };
+    throw new Error(`infrastructure: incomplete sampling for ${name}: ${problem} ${JSON.stringify(detail)}`);
   }
   return { samples: names.map((n) => out.samples[n] ?? []), anims: out.animations ?? [], elsewhere: out.elsewhere ?? [] };
 }
