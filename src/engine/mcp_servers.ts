@@ -274,7 +274,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     for (const reading of readings.values()) {
       if (reading.conversation !== conversation || reading.sid !== sid) continue;
       reading.servers = servers;
-      reading.readAt = s.clock.now();
+      reading.readAt = s.clock.now() / 1000;
     }
   };
   /** Codex says how its servers are when asked; the session that is open is asked, and never one started for it. */

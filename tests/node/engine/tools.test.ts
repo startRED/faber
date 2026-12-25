@@ -147,7 +147,8 @@ test('the list of servers is what the CLI said of its open session, with where e
   live.set('c', liveCodex(7, project, [{ name: 'faber-context7', status: 'ready' }, { name: 'own-docs' }, { name: 'repo' }, { name: 'mine' }]));
   const lists = await engine.handlers.mcp_servers!({ projectId: 'p' }, call);
   assert.deepEqual(lists.map((one) => one.vendor), ['claude', 'codex']);
-  assert.equal(typeof lists[1]?.readAt, 'number');
+  // In seconds, as the screen reads it: milliseconds showed a date in the year 58952.
+  assert.ok(Math.abs((lists[1]?.readAt ?? 0) - engine.services.clock.now() / 1000) < 60, String(lists[1]?.readAt));
   assert.deepEqual(lists[1]?.rows, [
     { name: 'faber-context7', source: 'catalog', status: 'ready', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: true },
