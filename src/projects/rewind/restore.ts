@@ -677,7 +677,9 @@ export class Restorer extends Store {
   /** A half removed file that no journal can put back or save closes the history; its bytes stay. */
   protected async inspectProjects(): Promise<void> {
     const roots = new Map<string, Set<Bytes>>();
-    for (const { root, root_identity } of [...this.points.values(), ...this.journals.values()]) roots.set(root, (roots.get(root) ?? new Set()).add(root_identity));
+    // Where a journal cannot be read, nobody knows whose the half removed file is: only that folder waits.
+    const broken = new Set(this.brokenRoots());
+    for (const { root, root_identity } of [...this.points.values(), ...this.journals.values()]) if (!broken.has(root)) roots.set(root, (roots.get(root) ?? new Set()).add(root_identity));
     let incomplete = false;
     for (const [path, identities] of roots) {
       // A folder that is not there now may come back: its restore can be finished then.

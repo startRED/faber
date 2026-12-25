@@ -1,6 +1,6 @@
 // What a point saves and leaves out, and what stays on the disk when a step of it is cut.
 import assert from 'node:assert/strict';
-import { closeSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { openRoot, type ProtectedRoot } from '../../../../src/native/index.ts';
@@ -149,8 +149,8 @@ test('open points and restores to finish are kept however old, and names of othe
   assert.equal(readFileSync(join(s.data, 'rewind/keep-user-file'), 'utf8'), 'keep');
 });
 
-test('a record that names a path of the repository itself closes the history', async () => {
-  for (const kind of ['points', 'journals']) {
+test('a record that names a path of the repository itself is never used, and the others still serve', async () => {
+  for (const kind of ['points', 'journals'] as const) {
     const s = await Desk.start();
     s.write('file', 'before');
     s.git.names = ['file'];
@@ -158,30 +158,58 @@ test('a record that names a path of the repository itself closes the history', a
     s.write('file', 'after');
     await s.seal(2);
     await s.restore('m1', 'both', 3);
-    const saved = join(s.store, kind, readdirSync(join(s.store, kind)).find((name) => name.endsWith('.json')) as string);
+    const [name] = readdirSync(join(s.store, kind)).filter((entry) => entry.endsWith('.json')) as [string];
+    const saved = join(s.store, kind, name);
     const record = json(saved);
     if (kind === 'points') record.before.absent.push('.git/config');
     else record.operations[0].path = '.git/config';
     writeFileSync(saved, JSON.stringify(record));
-    await assert.rejects(s.reopen(4), key('path'));
+    await s.reopen(4);
+    assert.equal(s.history[kind].size, 0);
+    assert.equal(s.history[kind === 'points' ? 'journals' : 'points'].size, 1);
+    assert.deepEqual(s.history.brokenRoots(), kind === 'journals' ? [s.folder] : []);
   }
 });
 
-test('a record that is damaged, or under another name than its own, closes the history', async () => {
+test('a record that is damaged, or under another name than its own, is set aside with all its folder keeps', async () => {
   const s = await Desk.start();
-  await s.capture('m1', 1);
-  await s.seal(2);
+  s.git.names = ['file'];
+  for (const [at, text] of ['one', 'two'].entries()) {
+    s.write('file', text);
+    await s.capture(`m${at + 1}`, 10 * at + 1);
+    s.write('file', `${text}, then the turn`);
+    await s.seal(10 * at + 2);
+  }
   const points = join(s.store, 'points');
-  const [name] = readdirSync(points) as [string];
-  const text = readFileSync(join(points, name), 'utf8');
+  const packs = () => readdirSync(join(s.store, 'objects/pack')).sort();
+  const name = `${s.history.list(CONVERSATION)[0]?.id}.json`;
+  const [text, kept] = [readFileSync(join(points, name), 'utf8'), packs()];
   for (const [other, bytes] of [[name, text.slice(0, -3)], ['c4718dc3-5227-43ef-a205-868144f79dca.json', text]] as const) {
     rmSync(join(points, name), { force: true });
     writeFileSync(join(points, other), bytes);
-    await assert.rejects(s.reopen(3));
+    await s.reopen(30);
+    assert.deepEqual(s.history.list(CONVERSATION).map(({ messageId }) => messageId), ['m2'], 'the other point serves');
+    assert.equal((await s.history.previewRestore(s.request('m2', 'files'))).conflicts, 0);
+    assert.deepEqual([readFileSync(join(points, other), 'utf8'), packs()], [bytes, kept], 'nothing it may need is removed');
     rmSync(join(points, other));
   }
   writeFileSync(join(points, name), text);
-  assert.equal((await s.reopen(3)).list(CONVERSATION).length, 1);
+  assert.equal((await s.reopen(31)).list(CONVERSATION).length, 2);
+});
+
+test('a damaged record goes when it is as old as any other that goes, and what only it needed with it', async () => {
+  const s = await Desk.start();
+  s.git.names = ['file'];
+  s.write('file', 'before');
+  await s.capture('m1', 1);
+  s.write('file', 'after');
+  await s.seal(2);
+  const path = join(s.store, 'points', `${s.history.list(CONVERSATION)[0]?.id}.json`);
+  writeFileSync(path, '{');
+  await s.reopen(Date.now());
+  assert.equal(readFileSync(path, 'utf8'), '{');
+  await s.reopen(Date.now() + 31 * 24 * 3600 * 1000);
+  assert.deepEqual([existsSync(path), readdirSync(join(s.store, 'objects/pack'))], [false, []]);
 });
 
 test('a folder of the history that a cut left half made does not close it', async () => {
