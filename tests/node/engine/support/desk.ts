@@ -14,7 +14,7 @@ import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
 import type { Work } from '../../../../src/engine/waits/others.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
-import type { LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
+import type { Copies, LiveSession, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
 import type { Handler } from '../../../../src/contract/handlers.ts';
@@ -198,7 +198,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
       return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
-    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
+    copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {}, sweeping: () => false } as Copies }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),
     // No local model at work; `install_gate` asks.
     local: () => ({ port: { working: () => false, environment: () => [] } as unknown as LocalPlus }),

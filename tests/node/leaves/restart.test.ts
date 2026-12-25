@@ -51,7 +51,7 @@ test('a move asked for while something installs waits for the next start instead
   assert.ok(asked.includes('relaunch'));
 });
 
-test('an update waits for a local model at work', () => {
-  assert.throws(() => installGate(services([], { model: true }), async () => null).admit());
+test('an update waits for a local model at work and for a copy sweep', () => {
+  for (const work of ['model', 'sweep']) assert.throws(() => installGate(services([], { [work]: true }), async () => null).admit(), work);
   installGate(services([]), async () => null).admit();
 });
