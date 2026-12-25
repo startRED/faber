@@ -257,8 +257,9 @@ export function skills(lessons: readonly Lesson[]): LessonSkill[] {
   return [...topics].sort(([a], [b]) => byteOrder(a, b)).map(([topic, found]) => skill(topic, found.sort((a, b) => a.at - b.at)));
 }
 
-/** The lessons without the oldest forgotten records past `REMEMBERED`; a listed lesson is never dropped. */
-export function trim(lessons: readonly Lesson[]): Lesson[] {
+/** Drops the oldest forgotten records past `REMEMBERED`, in place; a listed lesson is never dropped. */
+export function trim(lessons: Lesson[]): void {
   let extra = lessons.length - REMEMBERED;
-  return lessons.filter((lesson) => lesson.state !== 'gone' || extra-- <= 0);
+  const left = lessons.filter((lesson) => lesson.state !== 'gone' || extra-- <= 0);
+  lessons.splice(0, lessons.length, ...left);
 }

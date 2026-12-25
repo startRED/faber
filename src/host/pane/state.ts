@@ -15,10 +15,11 @@ import type { ScreenEventName, ScreenEvents } from '../../contract/events.ts';
 import type { PanePlace, PaneProfile, PaneView } from '../../contract/pane.ts';
 import type { Shell } from '../../contract/ports.ts';
 import type { Clock } from '../../lib/clock.ts';
-import type { BrowserExtension } from '../../shared/model.ts';
+import type { Clock as ReloadClock } from '../../core/browser/live.ts';
+import type { Viewport } from '../../core/screens.ts';
+import type { BrowserExtension, SiteTabs } from '../../shared/model.ts';
 import type { FirefoxCookie, Profile, Site } from './firefox.ts';
 import { PageErrors } from './page_errors.ts';
-import type { ReloadClock, Tabs, TabStep, Viewport } from './pending.ts';
 import { BEHIND_IDLE, Boxes, IDLE, type KeepsFor } from './rules.ts';
 import { Lock, Watched } from './wait.ts';
 
@@ -30,6 +31,9 @@ export interface PaneSettings {
   readonly browserExtensions: readonly BrowserExtension[];
 }
 
+/** What the person, or a page opened from a card, does to a conversation's tabs. */
+export type TabStep = { kind: 'new' | 'reopen' | 'clear' } | { kind: 'bring' | 'close' | 'closeOthers'; tab: string } | { kind: 'show'; url: string };
+
 /** Faber around the pane: the conversations' tabs, kept by the engine, the screen it tells and the person's Firefox. */
 export interface Home {
   readonly clock: Clock;
@@ -39,9 +43,9 @@ export interface Home {
   settings(): PaneSettings;
   keepExtensions(list: BrowserExtension[]): Promise<void>;
   /** A conversation's tabs; null for one that is gone or never had a page. */
-  tabs(conversation: string): Promise<Tabs | null>;
+  tabs(conversation: string): Promise<SiteTabs | null>;
   /** Does `step` to a conversation's tabs and answers them with the tab it concerns. */
-  tab(conversation: string, step: TabStep): Promise<{ tabs: Tabs; tab: string | null } | null>;
+  tab(conversation: string, step: TabStep): Promise<{ tabs: SiteTabs; tab: string | null } | null>;
   /** A page finished in a tab: kept in the conversation. Answers whether the tabs changed. */
   seen(conversation: string, tab: string | null, url: string, title: string | null): Promise<boolean>;
   tell<N extends ScreenEventName>(name: N, payload: ScreenEvents[N]): void;
@@ -168,7 +172,7 @@ export interface Pane {
   /** The sites last listed for the person to pick from, which an import may only choose among. */
   listing: { ticket: string; profile: string; sites: Site[]; at: number } | null;
 
-  readonly reloads: Map<string, ReloadClock>;
+  readonly reloads: Map<string, ReloadClock<true>>;
   /** Extension developer mode: the ids the browser gave the folders it runs, the folders a save reloaded, and the mode as the
    * last saved settings had it. */
   readonly extensions: { ids: Map<string, string>; reloaded: Set<string>; mode: boolean | null };

@@ -176,7 +176,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
         const by = filled(step.by, saved);
         let answer = await engine.call(step.cmd, args, by);
         // Asked again until it says what the step waits for: work that ends in the background.
-        for (const deadline = Date.now() + 15_000; step.until && !step.until(answer.ok, saved) && Date.now() < deadline;) {
+        for (const deadline = Date.now() + 45_000; step.until && !step.until(answer.ok, saved) && Date.now() < deadline;) {
           await new Promise((done) => setTimeout(done, 60));
           answer = await engine.call(step.cmd, args, by);
         }

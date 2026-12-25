@@ -1,10 +1,12 @@
 // What the agent does with the pane: open a page, read it, click, type, scroll, go back, and look at it at other screen sizes,
 // always by the words a person sees, and never while the person has the pane.
+import { checkBlockedUrl, emptyPage, label, localAppUrl, opens, type Page, type Request, type Step, type Turn } from '../../core/browser.ts';
+import { getTab } from '../../core/browser/tabs.ts';
+import type { SiteTabs } from '../../shared/model.ts';
 import { field, textAt } from './fields.ts';
 import { call, close, load, stillBehind, touch } from './lifecycle.ts';
 import { liveReload } from './live_reload.ts';
-import { aim, emptyPage, emulate, evaluate, forgetRead, hasText, looks, persons, point, read, type Run, runAct, shoot, stillMine } from './look.ts';
-import { type Browser, checkBlockedUrl, localAppUrl, opens, type Page, type Request, type Step, stepLabel, tabOf, type Tabs, type Turn } from './pending.ts';
+import { aim, emulate, evaluate, forgetRead, hasText, looks, persons, point, read, type Run, runAct, shoot, stillMine } from './look.ts';
 import { freshFor, own } from './person.ts';
 import { bound, checked, FLOW_TIME, goesBehind, LOAD, MOVED, NAVIGATES, RESIZED, SENDS, TAKEN, WAIT_PERSON } from './rules.ts';
 import { bringIn } from './signins.ts';
@@ -185,11 +187,11 @@ async function flow(pane: Pane, conversation: string, tab: string, steps: readon
     try {
       const done = await within(clock, left, runStep(pane, conversation, tab, step, end, { taken, stop: ends }), stop);
       if (done === LATE) throw new Error(`the flow took more than ${long}`);
-      log.push(`${n + 1}. ${stepLabel(step)} - done`);
+      log.push(`${n + 1}. ${label(step)} - done`);
     } catch (error) {
       over.abort(new Error('the flow is over'));
       stop?.throwIfAborted();
-      log.push(`${n + 1}. ${stepLabel(step)} - failed: ${(error as Error).message}`);
+      log.push(`${n + 1}. ${label(step)} - failed: ${(error as Error).message}`);
       break;
     }
   }
@@ -205,7 +207,7 @@ async function runStep(pane: Pane, conversation: string, tab: string, step: Step
     if ((await onPage(pane, conversation, tab, step.text, run)) === step.absent) throw new Error(step.absent ? 'that text is still on the page' : 'that text is not on the page');
     return;
   }
-  if (step.kind !== 'wait') return void (await actPage(pane, conversation, tab, step, run.stop, run.taken));
+  if (step.kind !== 'wait') return void (await actPage(pane, conversation, tab, step.request, run.stop, run.taken));
   const { clock } = pane.home;
   const until = Math.min(clock.steady() + step.seconds * 1000, end);
   if (step.text === null) return sleep(clock, until - clock.steady(), run.stop);
@@ -240,11 +242,11 @@ function agentPane(main: Pane, conversation: string, tab: string, front: string 
 }
 
 async function send(main: Pane, conversation: string, tab: string, request: Request, stop?: AbortSignal): Promise<Page> {
-  const tabs: Tabs | null = await main.home.tabs(conversation);
+  const tabs: SiteTabs | null = await main.home.tabs(conversation);
   const pane = agentPane(main, conversation, tab, tabs?.front ?? null);
   // A page the agent left in a tab no pane holds now loads again from the tab's record first.
   if (!opens(request) && !holds(pane, conversation, tab)) {
-    const url = tabs ? tabOf(tabs, tab)?.url : undefined;
+    const url = tabs ? getTab(tabs, tab)?.url : undefined;
     if (!url) throw new Error('no page of yours is open; open one with its address first');
     await actPage(pane, conversation, tab, { kind: 'open', url }, stop, pane.taken);
   }
@@ -312,8 +314,16 @@ const captureLocal = (main: Pane, address: string, stop?: AbortSignal): Promise<
     }
   }, stop).catch(() => null);
 
-/** The engine's view of the pane. */
-export const paneBrowser = (main: Pane): Browser => ({
+/** What the agent does in the pane, as the engine calls it (`Browser` of src/core/browser.ts), with a way to give a call up:
+ * one that was changing the page closes the pane, so nothing still running there meets the person's hands. */
+export interface PaneBrowser {
+  act(conversation: string, tab: string, request: Request, stop?: AbortSignal): Promise<Page>;
+  projectEdited(conversation: string): void;
+  clearLiveReload(conversation: string): void;
+  captureLocal(url: string, stop?: AbortSignal): Promise<Uint8Array | null>;
+}
+
+export const paneBrowser = (main: Pane): PaneBrowser => ({
   act: (conversation, tab, request, stop) => act(main, conversation, tab, request, stop),
   projectEdited: (conversation) => liveReload(main, conversation),
   clearLiveReload: (conversation) => void main.reloads.delete(conversation),

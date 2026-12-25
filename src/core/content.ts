@@ -2,7 +2,7 @@
 // into `Part`s; the engine keeps a picture's bytes on disk, never in the conversation record.
 import { valueText } from '../shared/codec/json.ts';
 import type { Part } from '../shared/model.ts';
-import { take } from './text.ts';
+import { takeChars as take } from '../lib/text.ts';
 
 /** How much of one result is kept. A picture past its size keeps its kind alone. */
 export const MAX_PARTS = 16;

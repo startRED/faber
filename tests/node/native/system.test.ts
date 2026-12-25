@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -6,13 +7,35 @@ import {
   addonPlaces, availableVramMb, cardUse, endPrograms, frontWindow, fullScreenInFront, graphicsCards, isRemoteDrive, loadAddon, notificationState,
   openBuildBudget, processes, threadPriority, userLanguage,
 } from '../../../src/native/index.ts';
-import { prebuiltFolder, staleness } from '../../../scripts/native-build.mjs';
+import { prebuiltFolder, sourceHash, staleness } from '../../../scripts/native-build.mjs';
 import { folder, windows } from './helpers.ts';
 
 const only = { skip: !windows };
 
 test('the committed binary was built from these sources', only, () => {
   assert.equal(staleness(prebuiltFolder('win32-x64')), null);
+});
+
+test('the binary is stale after a change that reaches it, and not after a new version number', (t) => {
+  const copy = folder(t);
+  const root = path.resolve(import.meta.dirname, '..', '..', '..');
+  for (const file of ['Cargo.toml', '.cargo/config.toml', 'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/src', 'winproc/Cargo.toml', 'winproc/src']) {
+    cpSync(path.join(root, file), path.join(copy, file), { recursive: true });
+  }
+  const same = sourceHash();
+  assert.equal(sourceHash(copy), same);
+  const change = (file: string, from: string | RegExp, to: string): boolean => {
+    const place = path.join(copy, file);
+    const text = readFileSync(place, 'utf8');
+    assert.notEqual(text.replace(from, to), text);
+    writeFileSync(place, text.replace(from, to));
+    const changed = sourceHash(copy) !== same;
+    writeFileSync(place, text);
+    return changed;
+  };
+  assert.equal(change('Cargo.toml', /^version = .*$/m, 'version = "9.9.9"'), false);
+  assert.equal(change('Cargo.toml', /^edition = .*$/m, 'edition = "2027"'), true);
+  for (const file of ['.cargo/config.toml', 'native/Cargo.lock', 'winproc/src/rewind/windows.rs', 'native/src/pty.rs']) assert.equal(change(file, '\n', '\n\n'), true, file);
 });
 
 test('a missing addon is one clear key, and the packaged place comes first', (t) => {

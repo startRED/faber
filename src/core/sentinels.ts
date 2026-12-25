@@ -16,7 +16,7 @@
 // models when a session starts), and whether Codex connects Faber's tools (it reports server status only when asked).
 import type { SentinelChecks, SentinelTool, ToolBreak, Vendor } from '../shared/model.ts';
 import { PROFILES } from './route/profiles.ts';
-import { count, take, trim } from './text.ts';
+import { charCount as count, takeChars as take, trim } from '../lib/text.ts';
 
 /** What a failed row keeps of what it saw, for "Report". */
 export const SAW_MAX = 400;

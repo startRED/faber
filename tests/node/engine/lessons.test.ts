@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Lesson, LessonState } from '../../../src/shared/store.ts';
-import { CAP, SKILL_NOTE } from '../../../src/store/lessons.ts';
+import { CAP, REMEMBERED, SKILL_NOTE } from '../../../src/store/lessons.ts';
 import { PROJECT, type Ran, type World, memoryWorld, tool } from './memory/world.ts';
 
 const PASSED: Ran = [['npm test', true]];
@@ -230,6 +230,9 @@ test('nothing is asked for an answer that has its line, nor when there is no roo
   const id = await work(w, 'Fix again');
   await assert.rejects(w.lessons.learn(id, 'answer'), { key: 'error.lesson.full' });
   assert.equal(w.asked.length, 1);
+  // The records of what was forgotten are bounded where they are saved.
+  await w.store.lessons.change(PROJECT, () => Array.from({ length: REMEMBERED + 5 }, (_, n) => ({ ...lesson, id: `${n}`, state: 'gone' })));
+  assert.equal((await w.store.lessons.checked(PROJECT)).length, REMEMBERED);
 });
 
 test("the button keeps on the person's word, and says when there is nothing or nobody to ask", async () => {

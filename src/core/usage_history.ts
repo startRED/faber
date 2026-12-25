@@ -11,7 +11,7 @@ import type {
   Vendor,
 } from '../shared/model.ts';
 import { VENDOR_ORDER } from './model.ts';
-import { byCodePoint } from './text.ts';
+import { byCodePoint } from '../lib/text.ts';
 import { apiPrice, cacheShare, USAGE_PARTS } from './usage.ts';
 
 export type { PartRow, Report, Totals, UsageRow, Window };
