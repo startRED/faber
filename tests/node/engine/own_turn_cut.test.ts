@@ -101,13 +101,29 @@ test('one that was interrupted and whose process goes holds back nobody', both(a
   await until('another agent gets it', () => w.asked()[1]?.length === 1);
 }, ['claude']));
 
+test('one that begins while the chat moves to a project is interrupted: its process is about to go', both(async (w) => {
+  await answered(w);
+  const over = (w.d.s.turns as unknown as { moving(id: string): () => void }).moving(w.id);
+  const before = texts(w).length;
+  w.agents[0]?.say(begins, says('The build passed.'));
+  await until('it is interrupted', () => interrupts(w) === 1);
+  assert.deepEqual([texts(w).length, at(w)], [before, true], 'no reply that nobody would end');
+  const sending = w.send('And the tests?');
+  w.d.s.sessions.retire(w.id, true);
+  over();
+  await sending;
+  await until('the message goes to a new agent', () => w.asked()[1]?.length === 1);
+}, ['claude']));
+
 const OWN: EngineEvent = { type: 'ownTurn' };
-test('nobody is there for one when its checks run, its goal has no money left or a compaction is due', async () => {
-  const state = { checks: false };
+test('nobody is there for one when its checks run, files go back, its goal has no money left or a compaction is due', async () => {
+  const state = { checks: false, blocked: false };
   const checks: ModuleFactory<'checks'> = (s) => ({ port: { ...(standIns.checks as ModuleFactory<'checks'>)(s).port, running: () => state.checks } });
+  const changes: ModuleFactory<'changes'> = (s) => ({ port: { ...(standIns.changes as ModuleFactory<'changes'>)(s).port, blocked: () => state.blocked } });
   const cases = {
     'nothing against it': [() => {}, 0],
     'checks run': [() => void (state.checks = true), 1],
+    'files go back': [() => void (state.blocked = true), 1],
     'no money left': [(d, id) => {
       d.around.capped = true;
       d.s.conversations.edit(id, 'goals', (c) => void (c.goalFix = 'p'));
@@ -115,8 +131,8 @@ test('nobody is there for one when its checks run, its goal has no money left or
     'a compaction is due': [(d) => Object.assign(d.s.sessions, { context: { planned: () => true, due: () => false, drop: () => {} } }), 1],
   } as Record<string, [(d: Awaited<ReturnType<typeof openDesk>>, id: string) => void, number]>;
   for (const [name, [make, stops]] of Object.entries(cases)) {
-    state.checks = false;
-    const d = await openDesk({ folder: temporaryFolder('own-turn'), replaced: { checks } });
+    Object.assign(state, { checks: false, blocked: false });
+    const d = await openDesk({ folder: temporaryFolder('own-turn'), replaced: { checks, changes } });
     const { id } = await d.working();
     d.done(id);
     make(d, id);
