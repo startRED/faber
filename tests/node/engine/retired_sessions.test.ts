@@ -103,3 +103,22 @@ test('a background command that a retired process announces late is listed and s
   await settled();
   assert.deepEqual(w.opened.map((one) => one.heard.includes('stopBackground')), [true, false]);
 });
+
+// Ported from `engine/tests/session_resume.rs`.
+test('Codex threads past the number of warm processes, and past the idle time, are all kept: they share their server', async () => {
+  const w = await world('codex', 'chat');
+  const ids = [w.id];
+  for (let n = 0; n < 4; n += 1) ids.push(w.d.s.conversations.create({ area: 'chat', choice: { vendor: 'codex' } }).id);
+  for (const id of ids) {
+    await w.d.s.turns.send({ conversationId: id, area: 'chat', text: 'first', images: [], files: [], choice: { vendor: 'codex' } } as never);
+    await until(() => w.d.s.sessions.live(id));
+    await settled();
+    await w.say({ type: 'started', sessionId: `thread-${id}`, model: 'm' });
+    await w.say({ type: 'text', text: 'pong' });
+    await w.done();
+  }
+  w.d.clock.tick(121_000);
+  await settled();
+  assert.ok(ids.every((id) => w.d.s.sessions.live(id)), 'a thread was let go');
+  assert.ok(w.opened.every((one) => !one.heard.includes('close')));
+});
