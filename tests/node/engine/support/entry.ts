@@ -2,10 +2,8 @@
 // (`FABER_TS_HOST=<this file>`).
 import { serve } from '../../../../src/host/serve.ts';
 import { standInHandlers, standIns } from './modules.ts';
-import { standInStore } from './store.ts';
 
 await serve({
-  store: standInStore,
   claude: { definitions: () => [], shorten: async () => undefined, originalSkills: [] },
   replaced: standIns,
   handlers: standInHandlers,
