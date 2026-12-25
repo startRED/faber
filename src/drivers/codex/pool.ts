@@ -1,6 +1,7 @@
 // The shared app servers: one for each area, hooks choice and permissions, since a loaded thread keeps the settings of the
 // server it runs on. A server starts for its first conversation or for a preparation, and is started again when it died.
 import type { EventSink, ServerKey, Session } from '../contract.ts';
+import { Fail } from '../../shared/failure.ts';
 import { systemTimers, within } from '../runner.ts';
 import type { CodexOpen } from './commands.ts';
 import { NO_DELIVERY } from './rules.ts';
@@ -33,12 +34,15 @@ export class CodexPool {
   readonly #slots = new Map<string, Slot>();
   /** Every server not over yet, the retired ones included. */
   readonly #running = new Map<CodexServer, Slot>();
+  /** Faber closes: nobody would end a server started from now on. */
+  #closed = false;
 
   constructor(parts: PoolParts) {
     this.#parts = parts;
   }
 
   open(key: ServerKey, open: CodexOpen): Session {
+    if (this.#closed) throw new Fail('error.driverStopped');
     const { live, server } = this.#slot(key);
     const session = this.#track(live, open, (tracked) => server.tryOpen(tracked));
     if (session) return session;
@@ -48,6 +52,7 @@ export class CodexPool {
   }
   /** Starts the server before a conversation needs it. The answer lets it go, unless something else uses it by then. */
   prepare(key: ServerKey): () => void {
+    if (this.#closed) return () => {};
     const slot = this.#slot(key);
     const mine = {};
     slot.prepared.add(mine);
@@ -64,6 +69,7 @@ export class CodexPool {
   }
   /** Closes what is still open and waits until every server is over. One that keeps its turn is ended with all it started. */
   async close(): Promise<void> {
+    this.#closed = true;
     this.#slots.clear();
     const running = [...this.#running];
     for (const [server, { live }] of running) {

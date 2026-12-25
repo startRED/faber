@@ -410,6 +410,15 @@ test('closing goes on also when nobody confirms that the processes of a hanging 
   assert.ok(over);
 });
 
+test('once Faber closes no Codex server starts, neither for a conversation nor for a preparation', async () => {
+  const { driver, wires } = bench();
+  await driver.close();
+  assert.throws(() => open(driver, CHAT), { key: 'error.driverStopped' });
+  driver.prepare?.(CHAT, NOTHING)();
+  await flush();
+  assert.equal(wires.length, 0);
+});
+
 test('what the tools module prepared reaches the thread whole, and an absent part stays absent', () => {
   assert.deepEqual(deliveryOf(NOTHING), { launches: [], disabledServers: [], agentOverrides: [], skillsOff: [], ownConfig: true, drawsApps: false });
 });
