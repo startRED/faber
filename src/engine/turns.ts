@@ -1104,7 +1104,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
-        return takenIn(turn, event.tag);
+        // A team's own note is no message of the person's: an unknown tag would take the first one on its way.
+        return event.tag?.startsWith('team:') ? undefined : takenIn(turn, event.tag);
       case 'done':
         return done(turn, event);
       case 'error':
