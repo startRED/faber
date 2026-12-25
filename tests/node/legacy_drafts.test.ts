@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { databaseFolders, draftsOf, due, failedAgain, findSource, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
+import { browserClosed, databaseFolders, digestOf, type Draft, draftsOf, due, findSource, MARKER, meet, type Move, moveFrom2, seenOf, snapshot, sources } from '../../src/desktop/legacy_drafts.ts';
 
 function profile(t: { after: (end: () => void) => void }) {
   const at = mkdtempSync(path.join(tmpdir(), 'faber-drafts-test-'));
@@ -24,6 +24,30 @@ test('the profile 2.0 used is the one read, whichever Faber came before', async 
     assert.deepEqual(await findSource(places), place);
   }
   assert.deepEqual(places.map((place) => place.origin), ['http://tauri.localhost', 'http://tauri.localhost', 'faber://app']);
+});
+
+test('nothing is read or marked while the old window is open, or in a start that was refused', { skip: process.platform !== 'win32' }, async (t) => {
+  const { at, put } = profile(t);
+  const move = { dataDir: path.join(at, 'data'), localAppData: path.join(at, 'local'), profile: path.join(at, 'new'), temp: at } as Move;
+  const source = sources(move.dataDir, move.localAppData)[1]!;
+  const lock = path.join(path.dirname(source.root), 'lockfile');
+  put(source.root, 'Local Storage/leveldb/CURRENT', 'x');
+  assert.equal(await moveFrom2(move, Promise.resolve(false)), 'later');
+  assert.ok(!existsSync(path.join(move.profile, MARKER)), 'the next start moves them');
+  assert.equal(await browserClosed(source, 0), true, 'no browser');
+  // The copy an earlier start could not remove goes, though nothing is due any more.
+  put(at, 'faber-draft-reader-aB3dE6/1.log', 'copy');
+  put(at, 'faber-draft-reader-notes/1.txt', 'mine');
+  for (let i = 0; i < 3; i += 1) assert.equal(await moveFrom2(move), 'failed', 'there is no Electron here');
+  assert.equal(await moveFrom2(move), 'done');
+  assert.ok(!existsSync(path.join(at, 'faber-draft-reader-aB3dE6')));
+  assert.ok(existsSync(path.join(at, 'faber-draft-reader-notes/1.txt')), 'not a name this Faber gives');
+  // As Chromium holds it: open, and shared with nobody.
+  const held = openSync(lock, constants.O_RDWR | constants.O_CREAT | 0x1000_0000);
+  assert.equal(await browserClosed(source, 200), false);
+  const closed = browserClosed(source, 10_000);
+  closeSync(held);
+  assert.equal(await closed, true, 'a lock nobody holds is what a power cut leaves');
 });
 
 test('only the two stores are copied, without the lock, and the original stays', async (t) => {
@@ -51,11 +75,48 @@ test('a linked folder is refused', async (t) => {
   await assert.rejects(snapshot({ root: path.join(at, 'old'), origin: 'http://tauri.localhost' }, path.join(at, 'new')), /link/);
 });
 
-test('the move runs once, and a failing one three times', () => {
-  assert.ok(due(null));
-  assert.ok(!due('done') && !due('none'));
-  assert.equal(failedAgain(null), 'failed 1');
-  assert.ok(due('failed 1') && due(failedAgain('failed 1')) && !due(failedAgain('failed 2')));
+test('a move is due once for each state of the old storage, and three times when it fails', async (t) => {
+  const { at, put } = profile(t);
+  assert.ok(due(null, null) && due(seenOf('done'), null));
+  const seen = (storage: string | null, failed: number) => seenOf(JSON.stringify({ storage, drafts: {}, failed }));
+  assert.ok(!due(seen('a', 0), 'a') && !due(seen(null, 0), null));
+  assert.ok(due(seen('a', 0), 'b') && due(seen(null, 0), 'a') && due(seen('a', 3), 'b'));
+  assert.ok(due(seen('a', 1), 'a') && due(seen('a', 2), 'a') && !due(seen('a', 3), 'a'));
+  // A person with no 2.0, who then goes back to one and types there.
+  const move = { dataDir: path.join(at, 'data'), localAppData: path.join(at, 'local'), profile: path.join(at, 'new'), temp: at } as Move;
+  assert.equal(await moveFrom2(move), 'none');
+  assert.equal(await moveFrom2(move), 'done');
+  const source = sources(move.dataDir, move.localAppData)[1]!;
+  put(source.root, 'Local Storage/leveldb/1.log', 'x');
+  assert.equal(await moveFrom2(move, Promise.resolve(false)), 'later');
+  for (let i = 0; i < 3; i += 1) await moveFrom2(move);
+  assert.equal(await moveFrom2(move), 'done');
+  put(source.root, 'Local Storage/leveldb/1.log', 'x and more');
+  assert.equal(await moveFrom2(move, Promise.resolve(false)), 'later', 'it changed');
+});
+
+test('a draft changed only in 2.0 comes over, one sent here does not come back, and two changed ones both stay', () => {
+  const draft = (text: string | null, files: string | null = null): Draft => ({ text, files });
+  const last = digestOf(draft('first', 'picture'));
+  assert.deepEqual(meet(draft('first'), draft(null)), draft('first'), 'the first move');
+  assert.equal(meet(draft('first', 'picture'), draft(null), last), null, 'sent here');
+  assert.equal(meet(draft('first', 'picture'), draft('rewritten'), last), null);
+  assert.deepEqual(meet(draft('first and more'), draft('first', 'picture'), last), draft('first and more'), 'untouched here');
+  assert.deepEqual(meet(draft('typed there'), draft(null), last), draft('typed there'), 'sent here, then typed again there');
+  assert.deepEqual(meet(draft('there', 'theirs'), draft('here', 'ours'), last), draft('here\n\nthere', 'ours'));
+  assert.deepEqual(meet(draft('here', 'theirs'), draft('here, longer'), last), draft('here, longer', 'theirs'));
+  assert.equal(meet(draft(null), draft('here'), last), null, 'sent there');
+});
+
+test('words that came without their picture come only once, and the picture follows when it can be read', () => {
+  const draft = (text: string | null, files: string | null = null): Draft => ({ text, files });
+  const [words, whole, last] = [draft('words'), draft('words', 'picture'), digestOf(draft('words'))];
+  for (const ours of [draft(null), draft('rewritten')]) {
+    assert.equal(meet(words, ours, last), null, 'still unreadable');
+    assert.deepEqual(meet(whole, ours, last), { ...ours, files: 'picture' });
+  }
+  assert.deepEqual(meet(whole, words, last), whole, 'untouched here');
+  assert.equal(meet(whole, draft('rewritten', 'ours'), last), null);
 });
 
 test('unsent words of 1.0 come with their attachments, and one whose attachments are gone says so', () => {

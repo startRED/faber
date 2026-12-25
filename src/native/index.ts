@@ -168,8 +168,12 @@ interface Addon {
   openMemoryDirectory?(root: string, relative: string, create: boolean): Promise<RawMemoryDirectory>;
   processes?(): Promise<ProcessInfo[]>;
   endPrograms?(paths: string[]): Promise<number>;
+  folderHeld?(folder: string): Promise<boolean>;
+  programsNamed?(name: string): Promise<string[]>;
+  endWithThis?(pid: number): Promise<RawClosable>;
   createDesktop?(name: string): RawClosable;
   openBuildBudget?(name: string, tokens: number): RawClosable;
+  holdInstance?(id: string, onLaunch: () => void): Promise<RawClosable | null>;
   backgroundThread?(): void;
   threadPriority?(): number;
   isRemoteDrive?(letter: string): boolean;
@@ -521,8 +525,7 @@ export async function openRemoval(folder: string): Promise<Removal> {
 }
 /** Kept here until closed: a lock the garbage collector could let go would be no lock. */
 const locks = new Set<Closable>();
-export async function lockFile(file: string): Promise<Closable | null> {
-  const raw = await later(() => addon().lockFile(file));
+function kept(raw: RawClosable | null): Closable | null {
   if (!raw) return null;
   const close = (): void => {
     locks.delete(lock);
@@ -532,6 +535,13 @@ export async function lockFile(file: string): Promise<Closable | null> {
   locks.add(lock);
   return lock;
 }
+export async function lockFile(file: string): Promise<Closable | null> { return kept(await later(() => addon().lockFile(file))); }
+export async function holdInstance(id: string, onLaunch: () => void): Promise<Closable | null> {
+  return kept(await later(() => only('holdInstance')(id, onLaunch)));
+}
+export function folderHeld(folder: string): Promise<boolean> { return later(() => only('folderHeld')(folder)); }
+export function programsNamed(name: string): Promise<string[]> { return later(() => only('programsNamed')(name)); }
+export async function endWithThis(pid: number): Promise<Closable | null> { return kept(await later(() => only('endWithThis')(pid))); }
 export async function createCloned(input: HeldFile, dest: string): Promise<{ file: HeldFile; cloned: boolean }> {
   const made = await later(() => addon().createCloned(rawOf(rawFiles, input), dest));
   return { file: new Held(made.file()), cloned: made.cloned() };

@@ -3,7 +3,7 @@
 // folder again and asks the same of all: no message was given to an AI twice, none is lost without a word, no process is left,
 // and the Rust program still opens the folder and reads the same.
 //
-//   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--no-rust] [--keep] [--report <file>]
+//   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--shard 1/4] [--no-rust] [--keep] [--report <file>]
 //
 // Needs the reference program (`FABER_REFERENCE`), or `--no-rust`. Exit 1 when something broke.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -35,7 +35,7 @@ for (let i = 2; i < process.argv.length; i += 1) {
   const arg = process.argv[i];
   if (arg === '--no-rust') opts.rust = false;
   else if (arg === '--keep') opts.keep = true;
-  else if (['--cases', '--workers', '--report'].includes(arg)) opts[arg.slice(2)] = process.argv[++i];
+  else if (['--cases', '--workers', '--shard', '--report'].includes(arg)) opts[arg.slice(2)] = process.argv[++i];
   else throw new Error(`unknown argument ${arg}`);
 }
 
@@ -415,6 +415,8 @@ for (const [what, folder] of Object.entries({ 'its record': 'data', 'the project
       const id = await edited(w);
       w.write('fake/release', '');
       await w.engine.idle();
+      // Until what the turn left is recorded nobody can tell whose a change is, and a rewind keeps every file.
+      for (let left = 100; left > 0 && !(await w.engine.call('rewind_points', { id })).ok?.every(({ sealed }) => sealed); left -= 1) await sleep(100);
       const over = w.killedAt(count, path.join(w.folder, folder), folder === 'data' ? 'rewind' : '');
       await Promise.race([rewound(w, id).catch(() => {}), w.engine.exited]);
       await Promise.race([w.engine.exited, sleep(500)]);
@@ -676,7 +678,9 @@ add('long/5,000 messages', async (w) => {
 });
 
 const wanted = opts.cases ? opts.cases.split(';') : [''];
-const waiting = all.filter(({ name }) => wanted.some((text) => name.includes(text)));
+const [part, parts] = (opts.shard ?? '1/1').split('/').map(Number);
+const waiting = all.filter(({ name }) => wanted.some((text) => name.includes(text))).filter((_, at) => at % parts === part - 1);
+if (waiting.length === 0) throw new Error('no such case');
 const results = [];
 const began = Date.now();
 await Promise.all(Array.from({ length: Number(opts.workers) }, async () => {

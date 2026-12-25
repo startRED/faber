@@ -1,22 +1,29 @@
-// The one-time move of what Faber 2.0 kept only in its window's browser storage: text never sent, its attachments, the open
-// place, the layout, the reading comfort. Nothing else holds it, and Electron keeps its storage in another folder under
-// another origin, so without this a person would lose the drafts at the update.
+// The move of what Faber 2.0 kept only in its window's browser storage: text never sent, its attachments, the open place, the
+// layout, the reading comfort. Nothing else holds it, and Electron keeps its storage in another folder under another origin, so
+// without this a person would lose the drafts at the update. It runs again whenever that storage changed: a person who went
+// back to 2.0 and typed there finds those drafts here too.
 //
 // 2.0's profile is never opened, only copied: going back to 2.0 finds it as it was. Both sides read and write through a
-// page of their own origin that no script of ours runs on, before the real screen exists. A key the new storage already
-// holds is never replaced.
+// page of their own origin that no script of ours runs on, before the real screen exists. What 2.0 did not change since the
+// last move stays there, or a draft already sent here would come back; words typed here are never dropped (`meet`).
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from 'electron';
+import { createHash } from 'node:crypto';
 import { type Dirent } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { removeFolder } from '../store/removal.ts';
 
 /** Where 2.0's shell (Tauri) keeps the window's profile unless another was chosen: named after the bundle. */
 export const BUNDLE = 'io.github.startred.faber';
-/** Left in the new profile's folder once the move is over. */
+/** Left in the new profile's folder by a move: `Seen`. */
 export const MARKER = 'moved-from-2';
 const READER = 'faber-draft-reader-';
+/** The whole name `mkdtemp` gives one: the temporary folder is everybody's. */
+const OURS = /^faber-draft-reader-[A-Za-z0-9]{6}$/;
 const PREFIX = 'faber.';
+/** The fields of `ui/unsent.ts`: the text, the mark of its attachments, and how far 2.0's own import of a 1.0 draft came. */
+const [KEPT, ATTACHED, IMPORTED] = ['faber.unsent.', 'faber.unsent-attachments.', 'faber.legacy-drafts-imported.'];
 const MAX_SNAPSHOT = 1024 * 1024 * 1024;
 /** A move that keeps failing is given up after this many starts: the screen must not wait for it for ever. */
 const TRIES = 3;
@@ -80,10 +87,28 @@ export function databaseFolders(origin: string): string[] {
   return [`${name}.leveldb`, `${name}.blob`];
 }
 
+/** The two stores the screen used, by their folders inside the profile. */
+const storesOf = (source: Source): string[][] => [['Local Storage', 'leveldb'], ...databaseFolders(source.origin).map((name) => ['IndexedDB', name])];
+
+/** What tells one state of the old storage from another: every file of it by name, size and time. A browser that has it open
+ * writes there at once, so this changes whenever 2.0 ran. */
+async function stateOf(source: Source): Promise<string> {
+  const seen = createHash('sha256').update(source.root);
+  for (const store of storesOf(source)) {
+    const folder = path.join(source.root, ...store);
+    const names = await readdir(folder, { recursive: true }).catch((error: unknown) => { if (missing(error)) return []; throw error; });
+    for (const name of names.sort()) {
+      const file = await lstat(path.join(folder, name)).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+      if (file?.isFile() && path.basename(name) !== 'LOCK') seen.update(`\n${store.at(-1)}/${name} ${file.size} ${file.mtimeMs}`);
+    }
+  }
+  return seen.digest('hex');
+}
+
 /** Copies the two stores the screen used, and only those, into the new folder `to`. The original is only read. */
 export async function snapshot(source: Source, to: string, limit = MAX_SNAPSHOT): Promise<void> {
   const room = { left: limit };
-  for (const store of [['Local Storage', 'leveldb'], ...databaseFolders(source.origin).map((name) => ['IndexedDB', name])]) {
+  for (const store of storesOf(source)) {
     let at = source.root;
     // A linked folder on the way would copy something else.
     for (const part of store) {
@@ -96,19 +121,60 @@ export async function snapshot(source: Source, to: string, limit = MAX_SNAPSHOT)
   }
 }
 
-/** Whether a move is due, from the text of the marker: none yet, or fewer than `TRIES` that failed. */
-export function due(marker: string | null): boolean {
-  if (marker === null) return true;
-  const failed = /^failed (\d+)$/.exec(marker.trim());
-  return failed !== null && Number(failed[1]) < TRIES;
+/** Resolves once no browser has the profile of `source` open: what was typed last reaches the disk as it closes. False when it
+ * is still open after `withinMs`. The browser holds its `lockfile` for as long as it runs; one left by a power cut is free. */
+export async function browserClosed(source: Source, withinMs = 20_000): Promise<boolean> {
+  const lock = path.join(path.basename(source.root) === 'Default' ? path.dirname(source.root) : source.root, 'lockfile');
+  const until = performance.now() + withinMs;
+  for (;;) {
+    try {
+      await (await open(lock, 'r+')).close();
+      return true;
+    } catch (error) {
+      if (missing(error)) return true;
+      if (performance.now() >= until) return false;
+    }
+    await pause(100);
+  }
 }
 
-export function failedAgain(marker: string | null): string {
-  const before = /^failed (\d+)$/.exec(marker?.trim() ?? '');
-  return `failed ${Number(before?.[1] ?? 0) + 1}`;
+/** What the last move left behind: the state of the old storage it saw (null: there was none), what each draft there was, and
+ * how many times in a row that state could not be moved. */
+export interface Seen { storage: string | null; drafts: Record<string, string>; failed: number }
+
+export function seenOf(marker: string | null): Seen | null {
+  try {
+    const { storage, drafts, failed } = JSON.parse(marker ?? '') as Partial<Seen>;
+    return (storage === null || typeof storage === 'string') && drafts && typeof failed === 'number' ? { storage, drafts, failed } : null;
+  } catch {
+    return null;
+  }
 }
 
-// The two scripts below run in the pages. A picture or file is a Blob, which cannot cross to this process: it goes as text
+/** Whether a move is due: the first one, a storage that changed since, or one that failed fewer than `TRIES` times. */
+export const due = (seen: Seen | null, storage: string | null): boolean =>
+  !seen || seen.storage !== storage || (seen.failed > 0 && seen.failed < TRIES);
+
+/** One field's unsent text and its attachments, packed as text. */
+export interface Draft { text: string | null; files: string | null }
+export const digestOf = ({ text, files }: Draft): string => createHash('sha256').update(JSON.stringify([text, files])).digest('hex');
+
+/** What becomes of a field both may hold, or null to leave ours alone. `last` is the older one's draft at the last move: with
+ * it unchanged there, whatever happened here since (sent, deleted, rewritten) stands. With both changed neither text is lost, and
+ * our attachments stay. When the last move could only bring the words, just the files are new. */
+export function meet(theirs: Draft, ours: Draft, last?: string): Draft | null {
+  const empty = ({ text, files }: Draft) => text === null && files === null;
+  if (empty(theirs) || digestOf(theirs) === last) return null;
+  if (digestOf(ours) === last) return theirs;
+  if (digestOf({ text: theirs.text, files: null }) === last) return ours.files === null ? { text: ours.text, files: theirs.files } : null;
+  if (empty(ours)) return theirs;
+  const [here, there] = [ours.text ?? '', theirs.text ?? ''];
+  const text = here.startsWith(there) ? ours.text : there.startsWith(here) ? theirs.text : `${here}\n\n${there}`;
+  const met = { text, files: ours.files ?? theirs.files };
+  return digestOf(met) === digestOf(ours) ? null : met;
+}
+
+// The scripts below run in the pages. A picture or file is a Blob, which cannot cross to this process: it goes as text
 // under a name no draft uses. The record is walked without knowing its fields, so one a later version added is moved too.
 const DATABASE = `(create) => new Promise((resolve, reject) => {
   const opening = indexedDB.open('faber.unsent', 1);
@@ -130,6 +196,7 @@ const LIST = `(async () => {
 })()`;
 const readOne = (key: string): string => `(async (key) => {
   const db = await (${DATABASE})(false);
+  if (!db) return undefined;
   const record = await new Promise((resolve, reject) => {
     const request = db.transaction('attachments').objectStore('attachments').get(key);
     request.onsuccess = () => resolve(request.result);
@@ -154,7 +221,8 @@ const readOne = (key: string): string => `(async (key) => {
   };
   return JSON.stringify(await pack(record));
 })(${JSON.stringify(key)})`;
-const writeOne = (key: string, record: string): string => `(async (key, record) => {
+/** Leaves `draft` as all this field holds. The mark goes after the files, so a draft never points at files that did not come. */
+const writeDraft = (key: string, { text, files }: Draft): string => `(async (key, text, record) => {
   const unpack = (value) => {
     if (Array.isArray(value)) return value.map(unpack);
     if (!value || typeof value !== 'object') return value;
@@ -163,16 +231,21 @@ const writeOne = (key: string, record: string): string => `(async (key, record) 
     }
     return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, unpack(inner)]));
   };
-  if (localStorage.getItem('faber.unsent-attachments.' + key) !== null) return;
+  const mark = ${JSON.stringify(ATTACHED)} + key;
+  if (record === null) localStorage.removeItem(mark);
   const db = await (${DATABASE})(true);
   await new Promise((resolve, reject) => {
     const change = db.transaction('attachments', 'readwrite', { durability: 'strict' });
-    change.objectStore('attachments').put(unpack(record), key);
+    const store = change.objectStore('attachments');
+    if (record === null) store.delete(key); else store.put(unpack(record), key);
     change.oncomplete = () => resolve();
     change.onabort = change.onerror = () => reject(change.error);
   });
   db.close();
-})(${JSON.stringify(key)}, JSON.parse(${JSON.stringify(record)}))`;
+  if (text === null) localStorage.removeItem(${JSON.stringify(KEPT)} + key); else localStorage.setItem(${JSON.stringify(KEPT)} + key, text);
+  if (record !== null) localStorage.setItem(mark, '1');
+  if (localStorage.getItem(${JSON.stringify(IMPORTED)} + key) === 'pending') localStorage.setItem(${JSON.stringify(IMPORTED)} + key, '1');
+})(${JSON.stringify(key)}, ${JSON.stringify(text)}, JSON.parse(${JSON.stringify(files ?? 'null')}))`;
 const writeLocal = (local: [string, string][]): string => `(() => {
   let written = 0;
   for (const [key, value] of ${JSON.stringify(local)}) {
@@ -182,6 +255,7 @@ const writeLocal = (local: [string, string][]): string => `(() => {
 })()`;
 
 export interface Moved { local: number; attachments: number; failed: number }
+type Run = (script: string) => Promise<unknown>;
 
 /** What the move needs of Electron and of the new screen. */
 export interface Move {
@@ -229,22 +303,47 @@ async function reading<T>(move: Move, source: Source, folder: string, work: (rea
   }
 }
 
-const carry = (move: Move, source: Source, folder: string): Promise<Moved> =>
+/** The keys of the fields a storage holds something unsent in. */
+const fieldsOf = (local: Iterable<string>): string[] =>
+  [...new Set([...local].flatMap((key) => [KEPT, ATTACHED].filter((prefix) => key.startsWith(prefix)).map((prefix) => key.slice(prefix.length))))].sort();
+
+async function draftIn(run: Run, stored: ReadonlyMap<string, string>, key: string): Promise<Draft> {
+  // Half of a 1.0 draft that 2.0 was still taking over, which it hides too.
+  if (stored.get(IMPORTED + key) === 'pending') return { text: null, files: null };
+  const files = stored.get(ATTACHED + key) === '1' ? await run(readOne(key)) as string | undefined : undefined;
+  return { text: stored.get(KEPT + key) ?? null, files: files ?? null };
+}
+
+/** Moves what is due; `drafts` holds what the last move saw of each field, and then what this one saw. Nothing is written once
+ * it is `over`: the person may be typing in the same fields by then. */
+const carry = (move: Move, source: Source, folder: string, drafts: Record<string, string>, over: AbortSignal): Promise<Moved> =>
   reading(move, source, folder, (read) => hidden(move, move.into.session, move.into.page, async (write) => {
-    const { local, keys } = await read(LIST) as Listed;
+    const [theirs, ours] = [new Map((await read(LIST) as Listed).local), new Map((await write(LIST) as Listed).local)];
     const moved: Moved = { local: 0, attachments: 0, failed: 0 };
-    const lost = new Set<string>();
-    for (const key of keys) {
+    const bring = async (key: string, draft: Draft, last?: string) => {
+      const met = meet(draft, await draftIn(write, ours, key), last);
+      if (!met) return;
+      over.throwIfAborted();
+      await write(writeDraft(key, met));
+      if (met.text !== null) moved.local += 1;
+      if (met.files !== null) moved.attachments += 1;
+    };
+    for (const key of fieldsOf(theirs.keys())) {
+      over.throwIfAborted();
       try {
-        await write(writeOne(key, await read(readOne(key)) as string));
-        moved.attachments += 1;
+        const draft = await draftIn(read, theirs, key);
+        await bring(key, draft, drafts[key]);
+        drafts[key] = digestOf(draft);
       } catch {
+        // Its words at least, and only once. The next start tries the files again.
         moved.failed += 1;
-        lost.add(`faber.unsent-attachments.${key}`);
+        const words = { text: theirs.get(KEPT + key) ?? null, files: null };
+        await bring(key, words, drafts[key]).then(() => { drafts[key] = digestOf(words); }, () => {});
       }
     }
-    // The mark that says a draft has attachments goes after them, so a draft never points at files that did not come.
-    moved.local = await write(writeLocal(local.filter(([key]) => !lost.has(key)))) as number;
+    over.throwIfAborted();
+    const others = [...theirs].filter(([key]) => !key.startsWith(KEPT) && !key.startsWith(ATTACHED));
+    moved.local += await write(writeLocal(others)) as number;
     return moved;
   }));
 
@@ -256,12 +355,10 @@ interface OldRecord { images: OldAttachment[]; files: OldAttachment[]; inlined: 
 
 /** The unsent fields of an old profile, in the shape `ui/unsent.ts` takes; `completed` ones stay out. */
 export function draftsOf(local: readonly [string, string][], records: ReadonlyMap<string, unknown>, completed: readonly string[]): unknown {
-  const [KEPT, ATTACHED] = ['faber.unsent.', 'faber.unsent-attachments.'];
   const stored = new Map(local);
-  const keys = new Set([...stored.keys()].flatMap((key) => [KEPT, ATTACHED].filter((prefix) => key.startsWith(prefix)).map((prefix) => key.slice(prefix.length))));
   const pack = ({ name, mediaType, bytes }: OldAttachment) => ({ name, mediaType, type: bytes.type, bytes: bytes['faber:blob'] });
   let incomplete = false;
-  const drafts = [...keys].sort().filter((key) => !completed.includes(key)).flatMap((key) => {
+  const drafts = fieldsOf(stored.keys()).filter((key) => !completed.includes(key)).flatMap((key) => {
     const marker = stored.get(ATTACHED + key);
     const record = marker === '1' ? (records.get(key) as OldRecord | undefined) : undefined;
     if (marker === '1' && !record) incomplete = true;
@@ -293,37 +390,58 @@ export async function draftsFrom1(move: Move, completed: readonly string[]): Pro
 /** Removes the copies earlier starts left: a browser holds its folder open until the program ends. */
 export async function sweep(temp: string): Promise<void> {
   for (const name of await readdir(temp).catch(() => [] as string[])) {
-    if (name.startsWith(READER)) await rm(path.join(temp, name), { recursive: true, force: true }).catch(() => {});
+    if (OURS.test(name)) await removeFolder(path.join(temp, name), 0).catch(() => {});
   }
 }
 
-/** Moves 2.0's screen storage into the new one, once, before the window opens. Never throws and never takes longer than
- * `LIMIT_MS`: a move that failed is tried again at the next start, and until then the old profile still has everything. */
-export async function moveFrom2(move: Move): Promise<Moved | 'done' | 'none' | 'failed'> {
+/** Moves 2.0's screen storage into the new one, before the window opens. Never throws and never takes longer than `LIMIT_MS`
+ * after `ready`: a move that failed is tried again at the next start, and until then the old profile still has everything.
+ * While `ready` says no or the old browser is open nothing is read or marked, and it does not count as a try. */
+export async function moveFrom2(move: Move, ready: Promise<boolean> = Promise.resolve(true)): Promise<Moved | 'done' | 'none' | 'failed' | 'later'> {
   const file = path.join(move.profile, MARKER);
-  const marker = await readFile(file, 'utf8').catch(() => null);
-  if (!due(marker)) return 'done';
+  const seen = seenOf(await readFile(file, 'utf8').catch(() => null));
+  // Before the answer: the copy of the start that moved them could not go while that Faber ran.
   await sweep(move.temp);
-  const mark = (text: string) => mkdir(move.profile, { recursive: true }).then(() => writeFile(file, text)).catch(() => {});
+  const look = async () => {
+    const source = await findSource(sources(move.dataDir, move.localAppData));
+    return { source, storage: source && await stateOf(source) };
+  };
+  const UNREADABLE = 'unreadable';
+  if (!due(seen, await look().then(({ storage }) => storage, () => UNREADABLE))) return 'done';
+  // Whether this start goes on at all: a person sent back to 2.0 writes more drafts there.
+  if (!(await ready)) return 'later';
+  const drafts = { ...seen?.drafts };
+  let storage: string | null = UNREADABLE;
+  const failed = () => (seen?.storage === storage ? seen.failed : 0) + 1;
+  const mark = (times: number) => {
+    const text = JSON.stringify({ storage, drafts, failed: times } satisfies Seen);
+    return mkdir(move.profile, { recursive: true }).then(() => writeFile(file, text)).catch(() => {});
+  };
   let folder: string | null = null;
   try {
-    const source = await findSource(sources(move.dataDir, move.localAppData));
+    const { source } = await look();
+    if (source && !(await browserClosed(source))) {
+      move.log?.('drafts-move-later', 'the older window is still open');
+      return 'later';
+    }
+    storage = source && await stateOf(source);
     if (!source) {
-      await mark('none');
+      await mark(0);
       return 'none';
     }
     folder = await mkdtemp(path.join(move.temp, READER));
-    const late = new AbortController();
+    const [late, over] = [new AbortController(), new AbortController()];
     const moved = await Promise.race([
-      carry(move, source, folder).finally(() => late.abort()),
-      pause(LIMIT_MS, undefined, { signal: late.signal }).then(() => { throw new Error('the move took too long'); }),
+      carry(move, source, folder, drafts, over.signal).finally(() => late.abort()),
+      pause(LIMIT_MS, undefined, { signal: late.signal }).then(() => { over.abort(); throw new Error('the move took too long'); }),
     ]);
     move.into.session.flushStorageData();
-    await mark(moved.failed ? failedAgain(marker) : 'done');
+    await mark(moved.failed ? failed() : 0);
     move.log?.('drafts-moved', `${moved.local} fields, ${moved.attachments} attachments, ${moved.failed} failed`);
     return moved;
   } catch (error) {
-    await mark(failedAgain(marker));
+    move.into?.session.flushStorageData();
+    await mark(failed());
     move.log?.('drafts-move-failed', error instanceof Error ? error.message : 'unknown');
     return 'failed';
   } finally {

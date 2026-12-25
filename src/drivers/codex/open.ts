@@ -95,7 +95,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
   };
   const common = { command: '', cwd, windows, spawn, rules, ...(clock && { clock }) };
   const runner = parts.runner ?? commandRunner({ spawn: parts.spawn, sandbox: () => launcher.cli('codex'), faber: cliBinary });
-  const pool = new CodexPool({ apps: parts.apps, options: () => ({ ...common, command: launcher.cli('codex')?.command ?? '', runner }) });
+  const pool = new CodexPool({ apps: parts.apps, ...(clock && { clock }), options: () => ({ ...common, command: launcher.cli('codex')?.command ?? '', runner }) });
   const control: ControlOptions = { ...common, timeoutMs: CONTROL_MS };
   return {
     vendor: 'codex',

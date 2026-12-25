@@ -145,6 +145,11 @@ export class Boxes {
     return `${this.load} ${this.placed}`;
   }
 
+  /** Whether the last box that placed the pane did not let it go. */
+  held(): boolean {
+    return this.placed > this.parked;
+  }
+
   /** Whether box `id` of screen load `load` may place the pane. */
   place(load: number, id: number): boolean {
     const fresh = this.load === load && id > this.parked && id >= this.placed;

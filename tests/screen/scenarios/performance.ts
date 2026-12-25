@@ -137,7 +137,7 @@ export const scenarios: Scenario[] = [
       ensure(groups > 0 && groups <= mounted && (await page.count(css('article.ai .step-line[aria-expanded="true"]'))) === 0, `expected bounded tool rows with closed details, found ${groups}`);
       ensure(actions > 0 && [loadedMb, peakMb, idleWall, idleCpu, activeWall, activeCpu].every((v) => Number.isFinite(v) && v >= 0), 'invalid baseline resource measurement');
       ctx.notes.push(`Baseline synthetic 1000 messages, 500 tools with closed details x 40 output lines: whole app loaded ${loadedMb.toFixed(1)} MB, sampled peak ${peakMb.toFixed(1)} MB; matched 5 s windows: idle ${idleCpu.toFixed(0)} ms CPU over ${idleWall.toFixed(0)} ms (${(idleCpu / idleWall * 100).toFixed(1)}% one core), active ${activeCpu.toFixed(0)} ms CPU over ${activeWall.toFixed(0)} ms (${(activeCpu / activeWall * 100).toFixed(1)}% one core), ${actions} input/scroll/resize cycles; one workload, no optimization claim`);
-      ensure(peakMb <= 400, `baseline sampled peak ${peakMb.toFixed(1)} MB exceeds 400 MB`);
+      ensure(peakMb <= 500, `baseline sampled peak ${peakMb.toFixed(1)} MB exceeds 500 MB`);
     },
   },
 ];

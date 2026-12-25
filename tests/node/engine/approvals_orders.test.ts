@@ -507,6 +507,8 @@ test('a click never answers another request that took the id of the card while t
   void d.approvals.asked(turn, { requestId: 'x', tool: 'Bash', input: rm });
   await until(() => folders.looks.length === 2);
   await folders.let(1);
+  // The folder is on the real disk, which may take longer than that.
+  await until(() => d.card(id, 'x'));
   assert.deepEqual(d.card(id, 'x')?.input, rm);
   await folders.let(0);
   assert.equal(await click, STALE);
@@ -527,4 +529,42 @@ test('a card the plan stopped covering while an Always travelled waits for the c
   d.heard[0]?.ack.send('delivered');
   assert.equal(await call, 'ok');
   assert.deepEqual([d.answers(), d.card(id, 'late')?.tool], [['0:yes'], 'AskUserQuestion']);
+});
+
+test('an Always that the person takes back before the CLI confirmed it is not kept', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+  d.script.delivery = undefined;
+  const click = answer(d, id, turn.reply, 'x', true, true);
+  await until(() => d.heard.length === 1);
+  await d.call('forget_grant', { id, tool: 'Bash' });
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await click, 'ok', 'the request itself was let through');
+  assert.equal(d.approvals.granted(id, 'Bash'), false);
+  await d.asks(id, 'y', 'Bash', { command: 'npm test' });
+  assert.deepEqual(d.waiting(id), ['y']);
+});
+
+test('an Always answers every card that waits, also when a message joins the turn while it goes over them', async () => {
+  for (let ticks = 0; ticks < 12; ticks += 1) {
+    const d = await desk();
+    const { id, turn } = await d.working('project', covered);
+    await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+    d.script.delivery = undefined;
+    const click = answer(d, id, turn.reply, 'x', true, true);
+    await until(() => d.heard.length === 1);
+    for (let n = 0; n < 10; n += 1) await d.asks(id, `y${n}`, 'Bash', { command: 'npm test' });
+    await d.s.turns.send({ conversationId: id, area: 'project', projectId: null, text: 'And the tests too', images: [], files: [], choice: { vendor: 'claude' } } as never);
+    const turnId = d.s.conversations.get(id)?.queued?.[0]?.id as string;
+    await d.call('send_queued', { id, turnId, cut: false });
+    await settled();
+    d.script.delivery = 'delivered';
+    d.heard[0]?.ack.send('delivered');
+    for (let n = 0; n < ticks; n += 1) await new Promise((done) => setImmediate(done));
+    d.says(id, { type: 'injected', tag: turnId });
+    assert.equal(await click, 'ok');
+    await settled();
+    assert.deepEqual(d.waiting(id, d.lastOf(id).id), [], `after ${ticks}`);
+  }
 });

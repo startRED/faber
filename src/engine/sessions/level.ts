@@ -29,13 +29,16 @@ export const levelOf = (s: Services, conversation: string, at: (mode: Permission
   return { permissions, toPublish, userHooks: (s.store.settings.now().userHooks ?? false) && guarded(permissions) && !toPublish };
 };
 
+/** It has a path or a tool server the person took back, or may have: whether it does is being looked at. */
+export const hasTakenBack = (live: LiveSession & { readonly narrowed?: boolean; readonly looks?: number }): boolean => live.narrowed === true || (live.looks ?? 0) > 0;
+
 /**
  * The person narrowed something since this session opened (its level, publishing, the web, their hooks, the project itself): no
  * turn may begin in it by itself. What is read from the disk (servers, protected paths) it only knows from who changed it
  * (`WithTakenBack` of sessions.ts); the trust in a project's settings has no way back.
  */
-export const widerThanNow = (s: Services, conversation: string, live: LiveSession & { readonly tuning?: Tuning; readonly userHooks?: boolean; readonly narrowed?: boolean; readonly looks?: number }): boolean => {
-  if (live.narrowed === true || (live.looks ?? 0) > 0) return true;
+export const widerThanNow = (s: Services, conversation: string, live: LiveSession & { readonly tuning?: Tuning; readonly userHooks?: boolean }): boolean => {
+  if (hasTakenBack(live)) return true;
   try {
     const now = levelOf(s, conversation);
     const hooks = live.userHooks === true && !now.userHooks && guarded(now.permissions);

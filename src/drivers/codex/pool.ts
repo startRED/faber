@@ -1,17 +1,23 @@
 // The shared app servers: one for each area, hooks choice and permissions, since a loaded thread keeps the settings of the
 // server it runs on. A server starts for its first conversation or for a preparation, and is started again when it died.
 import type { EventSink, ServerKey, Session } from '../contract.ts';
+import { systemTimers, within } from '../runner.ts';
 import type { CodexOpen } from './commands.ts';
 import { NO_DELIVERY } from './rules.ts';
 import type { CodexDelivery } from './rules.ts';
 import { CodexServer } from './server.ts';
 import type { CodexServerOptions } from './server.ts';
+import type { Clock } from './service.ts';
+
+/** How long a closing Faber lets the turns end by themselves, and then the processes it ended. */
+const CLOSE_LIMIT = 3_000;
 
 export interface PoolParts {
   /** What a new server of this key is started with. */
   readonly options: (key: ServerKey) => Omit<CodexServerOptions, 'tools' | keyof ServerKey>;
   /** The person's setting: the window may draw MCP Apps. */
   readonly apps: () => boolean;
+  readonly clock?: Clock;
 }
 interface Slot {
   readonly server: CodexServer;
@@ -56,7 +62,7 @@ export class CodexPool {
     this.#slots.get(name)?.server.retire();
     this.#slots.delete(name);
   }
-  /** Closes what is still open and waits until every server is over. */
+  /** Closes what is still open and waits until every server is over. One that keeps its turn is ended with all it started. */
   async close(): Promise<void> {
     this.#slots.clear();
     const running = [...this.#running];
@@ -64,7 +70,11 @@ export class CodexPool {
       server.retire();
       for (const session of live) session.close();
     }
-    await Promise.allSettled(running.map(([server]) => server.ended));
+    const clock = this.#parts.clock ?? systemTimers;
+    const over = Promise.allSettled(running.map(([server]) => server.ended)).then(() => true);
+    if (await within(over, CLOSE_LIMIT, false, clock)) return;
+    for (const [server] of this.#running) void server.end().catch(() => {});
+    await within(over, CLOSE_LIMIT, false, clock);
   }
 
   /** Counts the conversation among the server's own until it says it ended. */

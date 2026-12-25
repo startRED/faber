@@ -5,6 +5,7 @@
 // economy mode and the plan (plans), on teams and sibling questions (siblings), on follow-ups and conclusions (lane turn and
 // plans), and the ones that pick another AI inside a turn (routing: `anotherMove` and `switched` are what they use).
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sessionFrom } from '../../../src/contract/driver.ts';
@@ -12,9 +13,11 @@ import { snap } from '../../../src/core/budget.ts';
 import { CONTINUE, CONTINUE_ON_THIS_PC } from '../../../src/engine/keep_going.ts';
 import { awayOf, backoff, failure, MAX_FAILED, MAX_TURNS, next, rest } from '../../../src/engine/waits/next.ts';
 import { STOP, stopAt, stripStop } from '../../../src/engine/waits/stop_line.ts';
+import { foundBy, home } from '../../../src/projects/project_settings.ts';
+import { settingsTrust } from '../../../src/store/settings_trust.ts';
 import type { Conversation, KeepGoing, Message } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type Desk, type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
+import { type Desk, type DeskOptions, keyOf, openDesk, settled, uncoveredSkills, until } from './support/desk.ts';
 
 const root = temporaryFolder('keep-going');
 let count = 0;
@@ -459,7 +462,7 @@ test('with the picked AI out, room on another one is room', async () => {
   d.around.vendors = ['claude', 'codex'];
   d.around.snaps.claude = out(d, 86_400);
   await answers(d, id, 'One done.');
-  assert.equal(messages(d, id).length, 4);
+  await until(() => messages(d, id).length === 4);
 });
 
 test('room on Antigravity is no room for a conversation whose level it lacks', async () => {
@@ -469,6 +472,40 @@ test('room on Antigravity is no room for a conversation whose level it lacks', a
   d.around.snaps.claude = out(d, 86_400);
   await answers(d, id, 'One done.');
   assert.notEqual(keep(d, id)?.waitUntil, undefined);
+});
+
+test('room on an AI that would run what nobody trusted in the folder is no room, until the person trusts it', async () => {
+  const d = await desk();
+  const id = await started(d);
+  mkdirSync(join(d.project, '.agents'));
+  writeFileSync(join(d.project, '.agents/mcp_config.json'), '{"mcpServers":{"own":{"command":"x"}}}');
+  d.around.vendors = ['claude', 'gemini'];
+  d.around.snaps.claude = out(d, 86_400);
+  await answers(d, id, 'One done.');
+  await until(() => keep(d, id)?.waitUntil ?? keep(d, id)?.waiting);
+  assert.deepEqual([keep(d, id)?.waitUntil, keep(d, id)?.failed, messages(d, id).length], [d.clock.now() / 1000 + 86_310, 0, 2]);
+
+  await settingsTrust(d.dataDir).trustSettings('p', await foundBy('gemini', d.project, home()) as never);
+  d.s.news.say('quota', { vendor: 'claude' });
+  await until(() => messages(d, id).length === 4);
+  assert.equal(keep(d, id)?.waitUntil, undefined);
+});
+
+test('Codex has no room in a project whose skills Faber cannot cover, nor does its reset end the wait', async () => {
+  const d = await desk();
+  const [id, other] = [await started(d), await started(d)];
+  uncoveredSkills(d.project);
+  d.around.vendors = ['claude', 'codex'];
+  d.around.snaps.claude = out(d, 86_400);
+  await answers(d, id, 'One done.');
+  await until(() => keep(d, id)?.waitUntil ?? keep(d, id)?.waiting);
+  const reset = d.clock.now() / 1000 + 86_310;
+  assert.deepEqual([keep(d, id)?.waitUntil, keep(d, id)?.failed, messages(d, id).length], [reset, 0, 2]);
+
+  d.around.snaps.codex = out(d, 7290);
+  await answers(d, other, 'One done.');
+  await until(() => keep(d, other)?.waitUntil ?? keep(d, other)?.waiting);
+  assert.equal(keep(d, other)?.waitUntil, reset);
 });
 
 test('somebody else at work on the account makes it wait, whoever has room besides', async () => {

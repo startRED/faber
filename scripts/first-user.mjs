@@ -5,6 +5,7 @@
 //
 //   node scripts/first-user.mjs                    (Haiku, 720x480, pt-BR, first run with no AI connected)
 //   node scripts/first-user.mjs --agent codex      (Codex gpt-6-luna instead)
+//   node scripts/first-user.mjs --reviewer x.mjs   (a stand-in answers in Claude's place: tries the walk, not the screen)
 //   node scripts/first-user.mjs --size 1280x800 --steps 10 --no-build
 //   node scripts/first-user.mjs --task catalogo  (browse and read only; no installation task)
 //   node scripts/first-user.mjs --task conversa  (prepared Chat, fake recorded response)
@@ -100,6 +101,8 @@ export const OBSERVE = `(() => {
   const controls = [];
   window.__faberFirstUserControls = [];
   for (const el of document.querySelectorAll(sel)) {
+    // The window's own buttons would hide or close the app under review.
+    if (el.closest('.caption')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
     const style = getComputedStyle(el);
@@ -360,10 +363,11 @@ function run(exe, args, { cwd, input, timeout = 300_000 }) {
 }
 
 /** The reviewer: a fresh, tool-less model call per step, in an empty folder outside the repository. */
-function reviewer(kind, home) {
+function reviewer(kind, home, standIn) {
   if (kind === 'claude') {
-    const exe = program('claude');
-    const args = ['-p', '--safe-mode', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
+    // A script in Claude Code's place, to try the walk itself without spending a subscription.
+    const exe = standIn ? process.execPath : program('claude');
+    const args = [...(standIn ? [resolve(standIn)] : []), '-p', '--safe-mode', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
       '--no-session-persistence', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
     return async (prompt, image) => {
       const content = [{ type: 'text', text: prompt }];
@@ -468,7 +472,7 @@ async function main(args) {
   const home = mkdtempSync(join(tmpdir(), 'faber-first-user-'));
   try {
     if (insideRepo(home)) throw new Error(`the reviewer's folder ${home} is inside the repository`);
-    const ask = reviewer(agent, home);
+    const ask = reviewer(agent, home, option(args, '--reviewer'));
 
     const app = driver(driverFlags(tasks, lang, !args.includes('--no-build')));
     const results = [];

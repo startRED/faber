@@ -4,7 +4,7 @@
 import type { BackgroundJobs } from '../worker/background_jobs.ts';
 import { workers, type WorkersOf } from './workers.ts';
 
-export type BackgroundWork = 'index' | 'storage' | 'sweep';
+export type BackgroundWork = 'index' | 'storage';
 /** Long enough for the next job of the same work, short enough to give the memory back at once. */
 const QUIET_MS = 5_000;
 

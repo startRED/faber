@@ -6,6 +6,7 @@ import type { EventSink, Launch, Session, Tuning } from '../../contract/driver.t
 import type { LiveSession } from '../../contract/ports.ts';
 import { reasonKey, message as guardWords } from '../../core/project_guard.ts';
 import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withoutRequest, withRequest, workerPrompt } from '../../drivers/helper.ts';
+import { offersServers } from '../../drivers/claude/launch.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import { asText, field } from '../../lib/json.ts';
 import { trim } from '../../lib/text.ts';
@@ -27,6 +28,9 @@ export interface Opened extends Chosen {
   readonly job: string;
   readonly permissions: PermissionMode;
   readonly web: WebSearch;
+  readonly folder: string;
+  readonly servers: readonly string[];
+  readonly protected: readonly string[];
   readonly prompt: string;
   readonly hsid: number;
   readonly session: Session;
@@ -47,6 +51,12 @@ const wordsOf = (e: unknown): unknown => {
   if (known) return new NoHelper(guardWords({ kind: known } as Parameters<typeof guardWords>[0]));
   return new NoHelper(e.key === 'error.conversationGone' ? 'the conversation is gone' : e.key);
 };
+
+/** The names of the tool servers this start gets, as a conversation's own (`givenOf` of sessions.ts). */
+const serversOf = ({ area, permissions, tools }: Launch, vendor: Vendor): string[] =>
+  [...tools.servers, ...tools.own.servers]
+    .map(({ name }) => name)
+    .filter((name) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
 
 export const opening = (crew: Crew) => {
   const { s } = crew;
@@ -81,6 +91,7 @@ export const opening = (crew: Crew) => {
     const live = s.sessions.live(start.conversation);
     const record = s.conversations.get(start.conversation);
     if (crew.closing || start.stop.signal.aborted || live?.sid !== start.sid || !record || record.stopped || record.archivedAt !== undefined) throw new Gone();
+    if (start.refused !== undefined) throw new NoHelper(start.refused);
     return live;
   };
   const tuned = (now: Tuning, live: LiveSession): Tuning => {
@@ -118,6 +129,7 @@ export const opening = (crew: Crew) => {
   const attempt = async (asking: Asking, start: Start, sink: () => EventSink, enter: (opened: Opened) => void): Promise<boolean> => {
     const { conversation, input, review } = asking;
     const live = leads(start);
+    const { takenBack } = crew;
     const piece = review ? { ...pieceOf(input), job: 'review' as const } : pieceOf(input);
     const skills = requestedSkills(input);
     const helper = review ? ('reviewer' as const) : ('is' as const);
@@ -142,7 +154,7 @@ export const opening = (crew: Crew) => {
     let given = false;
     try {
       if (tools.projectSkills?.uncovered && vendor !== 'claude') throw new NoHelper("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
-      if (await seen.changed({ level: before, tuning: settings, standing: standing.all })) return false;
+      if (await seen.changed({ level: before, tuning: settings, standing: standing.all }) || crew.takenBack !== takenBack) return false;
       const now = leads(start);
       admit(asking, now);
       if (!isDeepStrictEqual(pick(before), chosen)) return false;
@@ -159,7 +171,8 @@ export const opening = (crew: Crew) => {
       given = true;
       const disown = counted(s, session);
       enter({
-        ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
+        ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session, folder, protected: tuning.protected ?? [],
+        servers: serversOf(launch, vendor),
         prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
         release: () => {
           disown();

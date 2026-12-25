@@ -17,6 +17,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
+import { workIn } from '../projects/git_support.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const root = temporaryFolder('conversations');
@@ -62,6 +63,30 @@ test('a deletion that is refused still saves what was not saved yet', async (t) 
   files.remove = remove;
   await engine.stop();
   assert.deepEqual(saved(id).messages.map((m) => m.id), ['one', 'two']);
+});
+
+test('Faber closes in the middle of removing a deleted chat, which stays off the list and is finished by the next start', { skip: process.platform !== 'win32' }, async (t) => {
+  const { engine, store, port, dataDir } = await opened(t);
+  await engine.start();
+  const { id } = port.create({ area: 'chat', title: 'Large' });
+  await port.appendSaved(id, [says('one')]);
+  const folder = await port.folder(id);
+  mkdirSync(join(folder, 'busy'));
+  const free = workIn(join(folder, 'busy'));
+  try {
+    await port.remove(id);
+    const from = performance.now();
+    await engine.stop();
+    assert.ok(performance.now() - from < 5_000, `closing waited ${performance.now() - from} ms`);
+    assert.ok(existsSync(folder));
+  } finally {
+    free();
+  }
+  await store.close();
+  const next = await opened(t, dataDir);
+  await next.engine.start();
+  assert.deepEqual(next.port.listed(), []);
+  await until(() => !existsSync(folder));
 });
 
 test('a streaming reply is written a tenth of a second after it changed, and once more for all that came during a write', async (t) => {

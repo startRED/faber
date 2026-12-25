@@ -48,7 +48,7 @@ export const dropCommand = (command: SessionCommand): void => {
   else if (command.kind === 'helperReply') command.ack?.drop();
 };
 
-export const within = <T>(work: Promise<T>, ms: number, late: T, timers: Timers): Promise<T> =>
+export const within = <T>(work: Promise<T>, ms: number, late: T, timers: Pick<Timers, 'after'>): Promise<T> =>
   new Promise((resolve, reject) => {
     const cancel = timers.after(ms, () => resolve(late));
     work.then(resolve, reject).finally(cancel);

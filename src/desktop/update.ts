@@ -16,11 +16,12 @@ import { mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { removeFolder } from '../store/removal.ts';
 import { decodePublicKey, type PublicKey } from './update/minisign.ts';
 import {
   type Failed, type Reason, failedInstall, forgetFailed, forgetTried, installFailed, log, noteFailed, noteTried, reasonOf, wasTried,
 } from './update/notes.ts';
-import { type Fetch, type Release, RELEASE_KEY, download, feedOf, readFeed, unchanged } from './update/release.ts';
+import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
   CHECK_EVERY, type Gate, LATER_DOWNLOAD, LOOK_EVERY, RETRY_AFTER, START_CHECK, type Status, type Who, admit, beginSetup, createMeter,
   eligibleForUpdates, installerLine,
@@ -29,6 +30,8 @@ import { isUpgrade } from './update/version.ts';
 
 /** The temporary folders of installs start with this, those of Faber 2.0 too. */
 const FOLDER = 'faber-update-';
+/** The whole name both give one, version and six random characters: the temporary folder is everybody's. */
+const OURS = /^faber-update-\d[\w.-]*-[A-Za-z0-9]{6}$/;
 const INSTALLER = 'Faber-setup.exe';
 
 /** The update as the screen reads it: where it is now, and the last install that failed. */
@@ -44,7 +47,7 @@ export interface UpdateHost {
   hidden: boolean;
   /** `FABER_DATA_DIR` was set: a test. */
   customData: boolean;
-  /** Electron's `net.fetch`: it uses the system's proxy and certificates, as the 2.0 updater did. */
+  /** By the proxy the environment names, else as Windows is set, with its certificates, as the 2.0 updater did. */
   fetch: Fetch;
   previews: () => boolean;
   /** `countsAsVisible` of the main window. */
@@ -59,6 +62,8 @@ export interface UpdateHost {
   shutDown: () => Promise<void>;
   /** Ends every process of this Faber now. */
   exit: () => void;
+  /** Somebody opened Faber while it was closing: it comes back with its window. */
+  wanted: () => boolean;
   /** Starts Faber again and ends this one. */
   relaunch: (tray: boolean) => void;
   announce: (shown: Shown) => void;
@@ -98,10 +103,10 @@ async function free(file: string): Promise<boolean> {
 /** Removes what earlier installs left in the temporary folder, 2.0's too. A folder whose installer still runs is left whole. */
 export async function sweep(temp: string = tmpdir()): Promise<void> {
   for (const name of await readdir(temp).catch(() => [] as string[])) {
-    if (!name.startsWith(FOLDER)) continue;
+    if (!OURS.test(name)) continue;
     const folder = path.join(temp, name);
     if (await free(path.join(folder, INSTALLER)) && await free(path.join(folder, 'faber-update.exe'))) {
-      await rm(folder, { recursive: true, force: true }).catch(() => {});
+      await removeFolder(folder, 0).catch(() => {});
     }
   }
 }
@@ -228,16 +233,19 @@ export function createUpdater(host: UpdateHost): Updater {
     try {
       if (who === 'owner') await host.noteResume();
       await host.shutDown();
-      const file = path.join(chosen.folder, INSTALLER);
-      if (!(await unchanged(file, chosen.sha256))) throw new Error('installer changed after download');
-      await launch(file, command);
+      const held = await holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
+      try {
+        await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
+      } finally {
+        held.close();
+      }
       note('handed-over', version);
       host.exit();
     } catch (error) {
       const reason: Reason = reasonOf(error);
       note('install-failed', messageOf(error));
       noteFailed(host.dataDir, version, reason);
-      host.relaunch(who === 'later');
+      host.relaunch(who === 'later' && !host.wanted());
     }
     return true;
   };

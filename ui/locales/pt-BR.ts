@@ -3901,6 +3901,8 @@ export const ptBR: Messages = {
   'set.storage.oldHint': "{size} na pasta principal de dados. O Faber não usa mais essas cópias.",
   'set.storage.oldRemove': "Remover",
   'set.storage.oldConfirm': "Remover as cópias antigas? Não dá para desfazer.",
+  'set.storage.held': "Ferramentas esperando voltar",
+  'set.storage.heldHint': "{size} na pasta principal de dados, de uma mudança interrompida. O Faber guarda essas cópias e devolve cada uma quando o lugar dela estiver livre. Se você remover a ferramenta, elas passam a ser cópias antigas.",
   'reason.storage.moveChanged': "ela mudou enquanto era copiada.",
   'reason.storage.moveInUse': "um programa estava usando os arquivos dela.",
   'reason.storage.moveFailed': "não foi possível conferir a cópia.",

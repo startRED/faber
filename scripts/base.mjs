@@ -44,7 +44,7 @@ export function verdict(runs) {
 export function tipPassed(red, tip, runs, jobsFor) {
   if (!/^[a-f0-9]{40}$/.test(tip) || tip === red.run.headSha) return false;
   const required = [
-    'changes', 'preflight', 'docs', 'gate', 'Lint, types, docs, build',
+    'changes', 'preflight', 'docs', 'gate', 'Lint, types, docs, build', 'Proofs',
     ...Array.from({ length: 3 }, (_, i) => `Node tests (${i + 1}/3)`),
     ...Array.from({ length: 4 }, (_, i) => `Screen checks (${i + 1}/4)`),
     ...Array.from({ length: 4 }, (_, i) => `Screen scenarios (${i + 1}/4)`),

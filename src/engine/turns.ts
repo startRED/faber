@@ -36,7 +36,7 @@ import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
 import type { WithDraft } from './sessions/warm.ts';
-import { widerThanNow } from './sessions/level.ts';
+import { hasTakenBack, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
 import { personsMessage } from './computer.ts';
@@ -57,7 +57,7 @@ import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
 import { available } from './turns/pick.ts';
-import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, reportsJoined, timed } from './turns/queue.ts';
+import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, moved, needsSend, nextQueued, refusedAlone, reportsJoined, timed } from './turns/queue.ts';
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
@@ -177,9 +177,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }, undefined);
     screen.showQueue(id);
   };
-  /** Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did not. */
+  /**
+   * Whether the question of a reply reached its CLI, while nothing else in the reply shows it. One nobody can vouch for did
+   * not: also one that an earlier run handed over, and Faber closed before a word came back.
+   */
   const reach = new Map<string, boolean>();
-  const reached = (m: Message): boolean => reach.get(m.id) ?? m.sent !== undefined;
+  const reached = (m: Message): boolean => reach.get(m.id) ?? (m.sent !== undefined && !(m.closed && nothingSaid(m)));
   /** News of files taken back that a message carried without reaching its CLI: the next one says it. */
   const undone = new Map<string, string>();
   /** Records of what was sent that are still being written. */
@@ -537,6 +540,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(conversation) ?? ending.get(conversation);
     const ref: TurnRef = { conversation, reply, sid: turn?.reply === reply ? turn.sid : 0 };
     if (turn?.reply === reply) {
+      flush(turn, false);
       turn.stopWaiting?.();
       doubt(turn);
       open.delete(conversation);
@@ -868,6 +872,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
+    // Another agent goes on under these words, and what was held back for a closing block belongs to them.
+    flush(turn, false);
     const limit = !lost && !rejected && planLimit(words);
     if (!stopped && moveBroke(turn, limit)) return;
     if (!limit) return finish(turn);
@@ -1266,7 +1272,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         const queued = s.conversations.get(conversation)?.queued?.find((q) => q.id === item.id);
         if (!queued) return history().forgetSteer?.(item.id);
         if (open.get(conversation) !== turn || !queued.sending) return;
-        if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
+        if (s.sessions.live(conversation)?.sid === live.sid && live.sid === turn.sid && !hasTakenBack(live) && !s.conversations.get(conversation)?.stopped && !s.changes.blocked(conversation)) hand(turn, live, item);
         else notTaken(conversation, item.id);
       },
       (e: unknown) => {
@@ -1469,7 +1475,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const c = s.conversations.get(id);
     if (!c) return;
     // A turn that failed holds what the person queued behind it; "Keep going" tries again by itself.
-    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && c.queued?.some((q) => !q.wake && !q.held)) {
+    if (!c.keepGoing && c.messages.at(-1)?.status === 'error' && !refusedAlone(c) && c.queued?.some((q) => !q.wake && !q.held)) {
       s.conversations.edit(id, 'turns', (r) => void holdQueue(r.queued));
       showQueue(id);
     }
@@ -1515,7 +1521,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn = open.get(id);
     const live = s.sessions.live(id);
     const now = s.conversations.get(id);
-    if (!stopped && turn && live?.sid === turn.sid && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
+    if (!stopped && turn && live?.sid === turn.sid && !hasTakenBack(live) && now && item.wake?.why !== 'wake.wait' && researchQuestion(item.text) === undefined && [live.vendor, 'auto'].includes(item.choice.vendor)) steer(turn, live, item);
     showQueue(id);
   };
 

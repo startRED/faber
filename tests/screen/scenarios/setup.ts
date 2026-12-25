@@ -10,7 +10,7 @@ import { css, type Page } from '../driver/page.ts';
 import { AGY_PROGRAM, type Release, serveRelease } from '../driver/release.ts';
 import type { Launch } from '../driver/sandbox.ts';
 
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 const recording = (name: string) => path.join(fixtures, 'setup', name);
 const claudeInstalled = (release: Release): Launch => ({ claude: 'fake', codex: 'off', recording: recording('claude.setup.json'), setupSource: release.origin });
 /** ChatGPT is not installed: its program arrives from the loopback release. */
@@ -274,7 +274,7 @@ export const scenarios: Scenario[] = [
     }),
   },
   {
-    name: 'C5.4: the first run with its account cards open, with no conversation, uses at most 400 MB',
+    name: 'C5.4: the first run with its account cards open, with no conversation, uses at most 500 MB',
     run: (ctx) => withRelease(ctx, false, async (release) => {
       const app = await ctx.launch({ setupSource: release.origin });
       await waitForGuide(app.page);

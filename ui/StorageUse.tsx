@@ -121,6 +121,9 @@ function ToolMove(props: { choice: () => StorageChoice | undefined }) {
           </div>
         )}
       </Show>
+      <Show when={(move()?.heldBytes ?? 0) > 0}>
+        <Opt id="set-storage-held" label={t('set.storage.held')} hint={t('set.storage.heldHint', { size: bytes(move()?.heldBytes ?? 0) })} />
+      </Show>
       <Show when={(move()?.oldBytes ?? 0) > 0}>
         <Opt id="set-storage-old" label={t('set.storage.old')} hint={t('set.storage.oldHint', { size: bytes(move()?.oldBytes ?? 0) })}>
           <button type="button" class="btn" aria-disabled={busy()} aria-expanded={asking() === 'remove'} onClick={() => { if (!busy()) setAsking('remove'); }}>

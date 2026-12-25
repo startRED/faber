@@ -41,6 +41,9 @@ export const until = async (what: () => unknown): Promise<void> => {
 };
 export const keyOf = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', (e: unknown) => (e instanceof Fail ? e.key : String(e)));
 
+/** A project whose skills folder goes deeper than Faber looks: only Claude Code starts there. */
+export const uncoveredSkills = (project: string): void => void mkdirSync(join(project, '.agents/skills/deep/1/2/3/4/5/6/7'), { recursive: true });
+
 type Factories = { readonly [N in PortName]?: ModuleFactory<N> };
 type Ack = Extract<SessionCommand, { kind: 'answer' }>['ack'];
 /** A plan that covers whatever a project's agent does. */

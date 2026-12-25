@@ -11,7 +11,7 @@ import { refusalOf } from '../link.ts';
 import type { Lot } from './lot.ts';
 import { isScreen, SCREEN_ORIGIN } from '../rules.ts';
 import { serveScreen } from '../screen.ts';
-import { agentCommandName, appInput, type AppInput, eventAllowed, eventFinishes, focusedOn, MIC_PROOF, MOUNTED, PAINTED, pointOf, SNAPSHOT } from './app-rules.ts';
+import { agentCommandName, appInput, type AppInput, cleanBetween, eventAllowed, eventFinishes, focusedOn, MIC_PROOF, MOUNTED, PAINTED, pointOf, SNAPSHOT } from './app-rules.ts';
 import { guardSession, wipe } from './profiles.ts';
 
 export type AppViewHost = {
@@ -64,8 +64,7 @@ function late<T>(work: Promise<T>, ms: number, why: string): Promise<T> {
 export function createAppView(host: AppViewHost): AppView {
   let entry: Entry | null = null;
   let profile: Session | null = null;
-  /** The last view's data goes before the next one opens. */
-  let clean: Promise<void> = Promise.resolve();
+  const data = cleanBetween(() => wipe(sessionOf()));
 
   function sessionOf(): Session {
     if (profile) return profile;
@@ -90,8 +89,7 @@ export function createAppView(host: AppViewHost): AppView {
     own.ready.reject(new Error(CLOSED));
     host.lot.leave(own.view);
     if (!own.contents.isDestroyed()) own.contents.close();
-    clean = wipe(own.contents.session);
-    clean.catch(() => {});
+    data.dirty();
   }
 
   function alive(own: Entry): void {
@@ -99,7 +97,7 @@ export function createAppView(host: AppViewHost): AppView {
   }
 
   async function open(owner: string): Promise<Entry> {
-    await clean;
+    await data.clean();
     const window = host.window();
     if (entry) throw new Error('close an app session first');
     if (!window || window.isDestroyed()) throw new Error('main window closed');

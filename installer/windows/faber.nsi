@@ -35,6 +35,10 @@ RequestExecutionLevel user
 ; The Electron 1.0 installer (electron-builder) registered itself under this name.
 !define ONEKEY "27536615-8ccf-50e9-9bb7-91b15cd04c36"
 !define LIST "resources\installed-files.txt"
+!define COMMAND "bin\faber.exe"
+; Windows runs what it finds here once, at the next sign-in; `!` keeps it until that ended.
+!define ONCEKEY "Software\Microsoft\Windows\CurrentVersion\RunOnce"
+!define ONCE "!${PRODUCT}-install"
 ; Exit codes. NSIS itself ends with 1 for a cancel and 2 for an abort.
 !define EXIT_FOLDER 81
 !define EXIT_RUNNING 82
@@ -92,6 +96,7 @@ Var DeleteData
 !insertmacro MUI_LANGUAGE "French"
 !insertmacro MUI_LANGUAGE "German"
 !include /CHARSET=UTF8 "words.nsh"
+!include "remove-tree.nsh"
 
 ; ---------------------------------------------------------------- shared by the installer and the uninstaller
 
@@ -389,9 +394,45 @@ Function NextFile
   ${Loop}
 FunctionEnd
 
-; Puts every new file in place, keeping what it replaces. The list ends with faber.exe: until then the old one is whole.
+; Asks Windows to write the new files to the disk now: after a power cut a renamed file could be there with nothing in it.
+Function FlushNew
+  FileOpen $R0 "$PLUGINSDIR\files.txt" r
+  ${Do}
+    Call NextFile
+    ${If} $R1 == ""
+      ${Break}
+    ${EndIf}
+    System::Call 'kernel32::CreateFileW(w "$New\$R1", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0'
+    ${If} $0 P<> -1
+      System::Call 'kernel32::FlushFileBuffers(p r0)'
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+  ${Loop}
+  FileClose $R0
+FunctionEnd
+
+; Puts every new file in place, keeping what it replaces. The command line goes out first and comes in last (the list ends with
+; faber.exe and then it), so nobody starts a program of one version through the command line of the other: a new one opened 2.0
+; in the middle of its own update. Meanwhile a call finds nothing. It is renamed, since a tool server may be running it. An
+; installer that is ended half way, by a power cut or an antivirus, leaves files of two versions that may not open: this same
+; installer then runs again at the next sign-in and puts all of them in place.
 Function SwapIn
+  Call FlushNew
+  WriteRegStr HKCU "${ONCEKEY}" "${ONCE}" '"$EXEPATH" /S /UPDATE /D=$INSTDIR'
   StrCpy $Swapping 1
+  ClearErrors
+  ${If} ${FileExists} "$INSTDIR\${COMMAND}"
+    CreateDirectory "$Old\bin"
+    StrCpy $R3 "$INSTDIR\${COMMAND}"
+    StrCpy $R4 "$Old\${COMMAND}"
+    Call Move
+  ${EndIf}
+  ${If} ${Errors}
+    StrCpy $Reason "blocked"
+    Push "install-failed the command line could not be replaced"
+    Call Note
+    Abort
+  ${EndIf}
   FileOpen $R0 "$PLUGINSDIR\files.txt" r
   ${Do}
     Call NextFile
@@ -413,6 +454,15 @@ Function SwapIn
       StrCpy $R4 "$INSTDIR\$R1"
       Call Move
     ${EndIf}
+    !ifdef DIE_ONCE ; the proof's power cut
+      ${If} ${FileExists} "$INSTDIR\die-once"
+        IntOp $R5 $R5 + 1
+        ${If} $R5 = 10
+          Delete "$INSTDIR\die-once"
+          System::Call 'kernel32::TerminateProcess(p -1, i 9)'
+        ${EndIf}
+      ${EndIf}
+    !endif
     ${If} ${Errors}
       FileClose $R0
       StrCpy $Reason "blocked"
@@ -434,10 +484,33 @@ Function SwapIn
     Abort
   ${EndIf}
   StrCpy $Swapping 0
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
+FunctionEnd
+
+; An installer that was ended half way left no command line: the one it moved aside comes back first, so a failure now does not
+; leave Faber without one either.
+Function CommandBack
+  ${If} ${FileExists} "$INSTDIR\${COMMAND}"
+    Return
+  ${EndIf}
+  FindFirst $0 $1 "$INSTDIR\.faber-old-*"
+  ${DoWhile} $1 != ""
+    ${If} ${FileExists} "$INSTDIR\$1\${COMMAND}"
+      CreateDirectory "$INSTDIR\bin"
+      Rename "$INSTDIR\$1\${COMMAND}" "$INSTDIR\${COMMAND}"
+      ${Break}
+    ${EndIf}
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  ClearErrors
 FunctionEnd
 
 ; Puts back what SwapIn replaced and removes what it added.
 Function SwapBack
+  ${IfNot} ${FileExists} "$New\${COMMAND}"
+    Rename "$INSTDIR\${COMMAND}" "$New\${COMMAND}"
+  ${EndIf}
   FileOpen $R0 "$PLUGINSDIR\files.txt" r
   ${Do}
     Call NextFile
@@ -453,6 +526,7 @@ Function SwapBack
   ${Loop}
   FileClose $R0
   StrCpy $Swapping 0
+  DeleteRegValue HKCU "${ONCEKEY}" "${ONCE}"
   Push "install-undone the failed install was undone; the same version opens"
   Call Note
 FunctionEnd
@@ -553,6 +627,7 @@ Section Install
   ${EndIf}
 
   CreateDirectory $INSTDIR
+  Call CommandBack
   Call SweepFolders
   System::Call 'kernel32::GetTickCount() i .r0'
   StrCpy $New "$INSTDIR\.faber-new-$0"
@@ -708,7 +783,8 @@ Section Uninstall
   !include "${UNFILES}"
   FindFirst $0 $1 "$INSTDIR\.faber-*"
   ${DoWhile} $1 != ""
-    RMDir /r "$INSTDIR\$1"
+    Push "$INSTDIR\$1"
+    Call un.RemoveTree
     FindNext $0 $1
   ${Loop}
   FindClose $0
@@ -724,7 +800,9 @@ Section Uninstall
   ${AndIf} $Update <> 1
     DeleteRegKey HKCU "${PLACEKEY}"
     DeleteRegKey /ifempty HKCU "Software\${MANUFACTURER}"
-    RMDir /r "$APPDATA\${BUNDLEID}"
-    RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    Push "$APPDATA\${BUNDLEID}"
+    Call un.RemoveTree
+    Push "$LOCALAPPDATA\${BUNDLEID}"
+    Call un.RemoveTree
   ${EndIf}
 SectionEnd

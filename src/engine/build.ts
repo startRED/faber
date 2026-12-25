@@ -4,6 +4,7 @@ import type { CallAnswerer, ModuleFactory, PortName, Services } from '../contrac
 import type { CallEvent, CallType } from '../contract/driver.ts';
 import { systemClock } from '../lib/clock.ts';
 import { Fail } from '../shared/failure.ts';
+import { allowRemovals, endRemovals } from '../store/removal.ts';
 import { notPorted } from './not_ported.ts';
 import { conversations } from './conversations.ts';
 import { turns } from './turns.ts';
@@ -134,9 +135,12 @@ export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leave
     handlers: merged('command', built.map((b) => b.handlers)),
     ...found,
     start: async () => {
+      allowRemovals();
       for (const module of built) await module.start?.();
     },
     stop: async () => {
+      // First: a large folder on its way out would hold the closing.
+      endRemovals();
       const ends = await Promise.allSettled(built.toReversed().map((module) => within(STOPPING, module, () => module.stop?.())));
       // What the others still changed while they stopped is saved too.
       ends.push(...(await Promise.allSettled(built.map((module) => within(LAST, module, () => module.last?.())))));

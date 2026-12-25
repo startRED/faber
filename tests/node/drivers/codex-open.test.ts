@@ -6,7 +6,7 @@ import { codexDriver, type CodexParts, deliveryOf, rulesOf } from '../../../src/
 import type { Driver, Launch, ServerKey, Session, SessionOpen } from '../../../src/drivers/contract.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
 import { rules, threadOf } from './codex-rules.ts';
-import { bench as serverBench, FakeServer, flush, greet, Heard, type Message, noRunner, openAs, TestClock, turnStarted } from './codex-wire.ts';
+import { bench as serverBench, FakeServer, flush, greet, Heard, type Message, noRunner, openAs, TestClock, turnStarted, work } from './codex-wire.ts';
 import { identityOf, launcherOf, launchOf, NOTHING, TOKEN, toolServer } from './open_support.ts';
 
 connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
@@ -370,6 +370,44 @@ test('closing the driver ends every server, with what is open on it', async () =
   assert.ok(over);
   assert.ok(wires.every(({ kills }) => kills > 0));
   assert.equal(heard.exits.length, 1);
+});
+
+/** A driver with a turn that never ends: Codex said it began and answers nothing more, the interrupt included. */
+const hanging = async () => {
+  const clock = new TestClock();
+  const b = bench({ clock });
+  const { session, heard } = open(b.driver);
+  await flush();
+  const wire = at(b.wires, 0);
+  await greet(wire);
+  await openAs(wire, 'thread');
+  await work(wire, { session, heard }, 'thread', 'turn');
+  return { ...b, clock, heard, wire };
+};
+
+test('a turn that never answers its interrupt keeps Faber from closing for a moment only, and ends with all it started', async () => {
+  const { driver, clock, heard, wire } = await hanging();
+  let over = false;
+  void driver.close().then(() => (over = true));
+  await flush();
+  assert.equal((await wire.expect('turn/interrupt')).params.turnId, 'turn');
+  assert.deepEqual([over, wire.kills], [false, 0], 'it is asked first');
+  await clock.advance(2_900);
+  assert.deepEqual([over, wire.kills], [false, 0]);
+  await clock.advance(200);
+  assert.ok(wire.kills > 0, 'then its processes end');
+  await clock.advance(3_000);
+  assert.ok(over);
+  assert.deepEqual(heard.fatal, [], 'Faber ended it: that is no failure to tell');
+});
+
+test('closing goes on also when nobody confirms that the processes of a hanging server are gone', async () => {
+  const { driver, clock, wire } = await hanging();
+  wire.kill = () => new Promise(() => {});
+  let over = false;
+  void driver.close().then(() => (over = true));
+  await clock.advance(6_100);
+  assert.ok(over);
 });
 
 test('what the tools module prepared reaches the thread whole, and an absent part stays absent', () => {

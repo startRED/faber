@@ -9,6 +9,7 @@ import { NativeError } from '../native/index.ts';
 import { askedLanguages } from '../projects/guide.ts';
 import { network } from '../projects/visual.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
+import { IN_USE } from '../store/budget.ts';
 import type { Host, HostParts } from './run.ts';
 import { startHost } from './run.ts';
 import { type Port, screens } from './screens.ts';
@@ -35,7 +36,7 @@ export const replyCalls = (services: () => Promise<Services>): Answers<'mediaRea
 
 /** Why the engine did not start, in what the person reads (src/desktop/refusal.ts): the reason and folder when known, never a stack. */
 export const refusedStart = (e: unknown): ShellCalls['refused']['args'] => {
-  if (e instanceof Fail) return { why: e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
+  if (e instanceof Fail) return { why: e.detail === IN_USE ? 'running' : e.key, path: null, detail: `${e.key} ${e.detail ?? ''}`.trim() };
   const { why = null, path = null } = (e instanceof NativeError && e.refusal) || {};
   return { why, path, detail: e instanceof Error ? e.message : 'unknown' };
 };

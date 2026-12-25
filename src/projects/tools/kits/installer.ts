@@ -39,8 +39,9 @@ export interface Installer {
   uvAvailable(): Promise<boolean>;
   runtimeAvailable(item: ToolItem): boolean;
   downloadSize(item: ToolItem): number;
-  /** Something of it is on the disk, whatever the ledger says. Rejects when that cannot be told. */
-  hasCopy(id: string): Promise<boolean>;
+  /** Of the whole catalog, in one look: something of it is on the disk, whatever the ledger says. One whose drive cannot be
+   * seen now counts. Asked of each tool by itself, the store was checked again for every one. */
+  hasCopies(): Promise<ReadonlySet<string>>;
   /** An agent removed it and Undo is offered: whether it was on. */
   removedEnabled(id: string): Promise<boolean | undefined>;
   /** Its drive is not connected. */

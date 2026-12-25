@@ -1,7 +1,7 @@
 // Where a path really leads, before anything is allowed in it: no network, no stream, no link out of the folder.
 import { MAX_PATH, NUL, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
-import { absolute, inside, normal, onThisPc, secret, unified } from './places.ts';
+import { absolute, inside, normal, onDriveOf, onThisPc, secret, unified } from './places.ts';
 import { storeRoots } from './ports.ts';
 import { asciiLower, bare, sameAscii, trimEndOf, unspaced } from './text.ts';
 
@@ -46,13 +46,14 @@ export function localLinks(path: string, probe: Probe = linkTarget, left: number
 
 /** The times one path may lead to a network and back. */
 export const MAX_TRIPS = 8;
+/** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
+export const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
 /** Where on a network a path leads, as text and without asking there: a host an AI chose would be handed this PC's sign-in,
  * and one that does not answer would hold the main loop. Null when the way stays on this PC, false when nobody can say. */
 export function onNetwork(path: string, probe: Probe = linkTarget): string | null | false {
   if (!WINDOWS) return null;
-  // The system's own form of a path: Windows opens it, and nothing here can compare it.
-  if (/^[\\/]\?\?[\\/]/.test(path)) return false;
+  if (isDevice(path)) return false;
   let at = path;
   let places = MAX_PLACES;
   for (let left = MAX_LINKS; left > 0; left--) {
@@ -103,7 +104,7 @@ export function realPlace(path: string, trips: number = MAX_TRIPS): string | nul
 export function landsAt(path: string, folder: string | null, trips: number = MAX_TRIPS): string | null {
   const text = unified(path);
   if (!absolute(text) && folder === null) return null;
-  const whole = absolute(text) ? text : `${unified(folder ?? '')}/${text}`;
+  const whole = absolute(text) ? onDriveOf(folder, text) : `${unified(folder ?? '')}/${text}`;
   const away = onNetwork(whole);
   if (away === false || trips === 0) return null;
   if (away !== null) {
@@ -123,7 +124,7 @@ export function lander(folder: string | null): (path: string) => string | null {
   const base = folder === null ? null : unified(folder);
   return (path) => {
     const text = unified(path);
-    const whole = absolute(text) || base === null ? text : `${trimEndOf(base, '/')}/${text}`;
+    const whole = absolute(text) || base === null ? onDriveOf(base, text) : `${trimEndOf(base, '/')}/${text}`;
     const cut = whole.lastIndexOf('/');
     const name = whole.slice(cut + 1);
     if (!absolute(whole) || whole.startsWith('//') || cut < 3 || !/^[\w-](?:[\w. -]*[\w-])?$/.test(name) || NUL.test(name)) return landsAt(path, folder);

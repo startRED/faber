@@ -3,24 +3,24 @@ import assert from 'node:assert/strict';
 import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { openRoot, type ProtectedRoot } from '../../../../src/native/index.ts';
+import type { ProtectedRoot } from '../../../../src/native/index.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
 import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
+import { type Between, during } from './cuts.ts';
 import { CONVERSATION, Desk, emptySaved, json, key, newFolder } from './support.ts';
 
-test('only unchanged files that were checked are reused, and never after a restart', async (t) => {
+type Captured = Awaited<ReturnType<ProtectedRoot['openCaptured']>>;
+/** Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all. */
+const tokens: Between = async (name, real, asked) => {
+  const found = await real(...asked);
+  if (name !== 'openCaptured') return found;
+  const captured = found as Captured;
+  return { ...captured, token: captured.token ?? captured.fingerprint };
+};
+test('only unchanged files that were checked are reused, and never after a restart', () => during(tokens, async () => {
   const s = await Desk.start();
-  // Not every volume keeps the journal that gives a file its token; there everything is read again. This one gives them all.
-  const root = await openRoot(s.folder);
-  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
-  const { openCaptured } = volume;
-  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
-    const captured = await openCaptured.call(this, path);
-    return { ...captured, token: captured.token ?? captured.fingerprint };
-  });
-  root.close();
   s.write('source', 'original');
   s.git.names = ['source'];
   await s.capture('first', 1);
@@ -48,7 +48,7 @@ test('only unchanged files that were checked are reused, and never after a resta
   s.history.resetWork();
   const { coverage } = await s.capture('fourth', 8);
   assert.deepEqual([coverage.saved, coverage.incomplete, s.history.work.filesRead, s.history.work.filesReused], [0, true, 0, 0]);
-});
+}));
 
 test('a pack that no point names yet is removed at the next start', async () => {
   const s = await Desk.start();
@@ -121,19 +121,16 @@ test('files that go by the names of keys are left out too, and what an older poi
   assert.equal(s.read('secrets.yaml'), 'private marker');
 });
 
-test('big files are not held open while others are read: another program has to be able to save them', async (t) => {
+test('big files are not held open while others are read: another program has to be able to save them', async () => {
   const s = await Desk.start();
   s.git.names = Array.from({ length: 40 }, (_, i) => `big${String(i).padStart(2, '0')}`);
   for (const name of s.git.names) s.write(name, Buffer.alloc(300 * 1024, name));
-  const root = await openRoot(s.folder);
-  const volume = Object.getPrototypeOf(root) as ProtectedRoot;
-  root.close();
-  const { openCaptured } = volume;
   let open = 0;
   const others: number[] = [];
-  t.mock.method(volume, 'openCaptured', async function (this: ProtectedRoot, path: string) {
-    const captured = await openCaptured.call(this, path);
-    const { file } = captured;
+  const counted: Between = async (name, real, asked) => {
+    const captured = await real(...asked);
+    if (name !== 'openCaptured') return captured;
+    const { file } = captured as Captured;
     const [read, close] = [file.readStable.bind(file), file.close.bind(file)];
     open++;
     file.readStable = async (...args) => {
@@ -146,8 +143,8 @@ test('big files are not held open while others are read: another program has to 
       close();
     };
     return captured;
-  });
-  const { coverage } = await s.capture('m1', 1);
+  };
+  const { coverage } = await during(counted, () => s.capture('m1', 1));
   assert.deepEqual([coverage.saved, coverage.incomplete, others.length, open], [40, false, 40, 0]);
   // The next ones may be looked at in that moment, but none waits open for its turn.
   assert.ok(Math.min(...others.slice(16, 24)) <= 2, `${others.join(' ')}`);

@@ -214,6 +214,26 @@ export async function freshFor(pane: Pane, conversation: string): Promise<void> 
   close(pane);
 }
 
+/** Forgets the sign-ins brought over in `conversation`. Its page on view is signed out of everything, not only of the cookies
+ * that came over: sites renew their sessions with new cookies and keep more in their storage. Both views close and the page
+ * opens again on a profile of its own, since what an old page still sends could sign the old one in again. */
+export const forgetCookies = (pane: Pane, conversation: string): Promise<void> =>
+  pane.opening.run(async () => {
+    dropHeld(pane, conversation);
+    if (!pane.open || pane.owner !== conversation) return;
+    const { url, tab, shown, placed } = pane;
+    const box = pane.boxes.visible();
+    close(pane);
+    if (url === null || !(await load(pane, url, conversation, tab).then(() => true, () => false))) return;
+    // The column may have closed, or opened another box, while the page loaded.
+    if (!shown || !placed || pane.boxes.visible() !== box || !pane.boxes.held()) return;
+    if (!(await pane.home.shell('panePlace', { view: pane.view, place: placed, round: pane.round.radius }).then(() => true, () => false))) return;
+    pane.shown = true;
+    pane.looking.value = true;
+    await showSize(pane);
+    void drawCorners(pane);
+  });
+
 /** "Clear this conversation's browsing data", once the person said yes: its tabs, closed tabs and sign-ins go, and a pane
  * holding its page closes with everything the page kept, so the next page starts clean. */
 export const clearConversation = (pane: Pane, conversation: string): Promise<void> =>

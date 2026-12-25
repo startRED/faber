@@ -38,8 +38,12 @@ export const SIGN_IN_VARIABLES: readonly string[] = [...RELOCATED.map(([name]) =
 
 export const absolute = (path: string): boolean => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
 
-/** `\\?\` or `\\.\` taken off a path with forward slashes; `//?/UNC/host/share` is `//host/share`. */
-export function withoutDevice(path: string): string {
+/** What stands before the drive or `UNC` of a path in the system's own form (`\??\F:\a`), alone or below a device. */
+const SYSTEM_FORM = /^(?:\/{2}[?.]\/+|\/{1,2}\?\?\/+)(?:(?:globalroot\/+)?(?:\?\?|global\?\?|dosdevices|global)\/+)*(?=[a-z]:|unc\/)/i;
+/** `\\?\`, `\\.\` or `\??\` taken off a path with forward slashes; `//?/UNC/host/share` is `//host/share`. */
+export function withoutDevice(given: string): string {
+  const system = SYSTEM_FORM.exec(given)?.[0];
+  const path = system === undefined ? given : `//?/${given.slice(system.length)}`;
   if (!path.startsWith('//?/') && !path.startsWith('//./')) return path;
   const rest = path.slice(4);
   return sameAscii(rest.slice(0, 4), 'unc/') ? `//${rest.slice(4)}` : rest;
@@ -92,6 +96,15 @@ export function resolve(cwd: string, token: string): string {
 export function folded(path: string): string {
   const [base, tail] = splitOnce(path, '/') ?? [path, ''];
   return resolve(base, tail);
+}
+
+/** `/a` as a program working in `folder` reads it on Windows: on the drive of that folder, or in its share, which may not be
+ * this process's own: that one counts only when the folder is not known. Any other path stays as it is. */
+export function onDriveOf(folder: string | null, path: string): string {
+  if (!path.startsWith('/') || path.startsWith('//')) return path;
+  const start = /^(?:[a-z]:|\/\/[^/]+\/[^/]+)/i.exec(unified(folder ?? process.cwd()))?.[0] ?? '';
+  // A `..` never leaves the share.
+  return start + (start.startsWith('/') ? folded(path) : path);
 }
 
 /** Variables that name a place of the person's or of the system, in either shell. */

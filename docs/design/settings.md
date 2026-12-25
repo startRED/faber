@@ -75,6 +75,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   decides by each record as the disk has it (`storage-move/journal.json`): originals with no record go back and the
   copies it published go (nothing else but a copy equal to its original that nobody noted), copies a record names stay, and a copy on a drive that is away waits in `storage-move/leftovers.json` until
   a start reaches it, half a copy in `storage-move/halves.json`. Nothing new moves then, and a move never retries itself. Storage says what moved and what stayed.
+- *Tools waiting to go back*: kept by a cut move until their place is free.
 - *Old copies of moved tools* shows their size with *Remove* and a second confirm (`storage_move_remove`). The
   originals are out of every folder a tool is found in, so removing them needs no lock and cannot reach a running tool.
   The folder is renamed before it is deleted, so a cut removal still shows its size and finishes at the next one.

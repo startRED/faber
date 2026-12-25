@@ -43,3 +43,19 @@ for (const phase of PHASES) {
     }
   }
 }
+
+test('a list lost during a cut update does not lock the tool', async () => {
+  const made = await shelf();
+  const { item, sources } = await skill(join(made.data, 'next'), { commit: '4567' }, NEW);
+  const root = made.root;
+  const store = open(made.data, { items: [item] });
+  await store.replaceFrom(await store.capture('careful'), sources);
+  const dest = join(root, 'plugin/skills/careful');
+  change(join(root, JOURNAL), { finished: false });
+  rmSync(dest, { recursive: true });
+  rmSync(join(root, 'installed.json'));
+  const next = open(made.data, { items: [item] });
+  assert.deepEqual([...(await next.recover())], []);
+  assert.equal(read(dest, 'SKILL.md'), SKILL);
+  await next.replaceFrom(await next.capture('careful'), sources);
+});

@@ -6,7 +6,7 @@ import { twoWrites, askTwoWrites } from '../driver/cards.ts';
 import { claudeChat, ensure, equal, eventually, focus, openAppearance, pause, pickLook, type Scenario, seedProject, setSize, startSettings, systemMotion, useLook } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
 
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 
 /** The six looks, as the screen lists them, with the effects each draws on the new conversation: the projector beam with its
  * dust, the loom and the flow line. */

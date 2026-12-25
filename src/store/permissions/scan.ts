@@ -41,7 +41,7 @@ export function look(names: readonly string[]): Look {
     // A tool put aside keeps its record beside its files.
     if (['removed', 'replacements'].includes(folder) && count > 3 && below !== 'state.json') return 'skip';
   }
-  if (top === 'storage-move' && count > 2 && (folder === 'old' || folder.startsWith('.removing-'))) return 'skip';
+  if (top === 'storage-move' && count > 2 && (folder === 'old' || folder === 'held' || folder.startsWith('.removing-'))) return 'skip';
   if (top !== 'copies') return 'check';
   if (count === 2) return 'copy';
   // Check logs and evidence, not rules.

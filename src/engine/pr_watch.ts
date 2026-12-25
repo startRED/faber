@@ -13,7 +13,6 @@ import { pickModel } from '../core/router.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Follow, FollowState, Message, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
 import type { GoalsPlus } from './goals.ts';
-import type { PullNeeds } from './pulls/needs.ts';
 
 /** Reads one pull request: `owner/name` and its number. Throws `reason.*` keys. */
 export type PrReader = (repo: string, number: number) => Promise<Look>;
@@ -110,7 +109,7 @@ export interface Watcher {
   close(): void;
 }
 
-export function watcher(s: Services, reader: PrReader, needs: () => PullNeeds): Watcher {
+export function watcher(s: Services, reader: PrReader, archiveFinished: (conversation: string) => Promise<void>): Watcher {
   const follows = new Map<string, Watch>();
   let tickers = 0;
   let closing = false;
@@ -291,7 +290,7 @@ export function watcher(s: Services, reader: PrReader, needs: () => PullNeeds): 
       else await read(id, answer);
     }
     const now = followedIn(get(id))?.follow;
-    if (now && over(now.state)) await needs().archiveFinished(id);
+    if (now && over(now.state)) await archiveFinished(id).catch(() => s.log('a conversation whose pull request ended could not be put away'));
   };
 
   const resumeOne = async (id: string): Promise<void> => {

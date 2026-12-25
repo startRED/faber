@@ -1,5 +1,6 @@
 // One running engine: the world it works in, its modules, and the one way a command comes in and an event goes out. What
 // carries those (lines on the standard streams, the desktop's ports) is somebody else's: lines.ts and electron.ts.
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
@@ -31,10 +32,10 @@ import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
-import { open as openChatFolder } from '../store/workspace/relocation.ts';
+import { openAlone } from '../store/workspace/alone.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
-import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, underDesktop } from './storage_choice/storage_move.ts';
+import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, patience, underDesktop } from './storage_choice/storage_move.ts';
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
@@ -100,11 +101,15 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Only a run on the person's own data keeps a record of crashes: a test, and a run with a folder of its own, ends as it likes.
   const unhook = test ? undefined : installHook(dataDir, version, commit);
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
-  const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
+  // The record is held for this engine's life, so no other Faber opens the data before the last save.
+  const { path: chatDir, held } = await openAlone(dataDir, chatDirOf(dataDir), await patience(dataDir), outside.quit);
   // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
-  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+  const claimed = await claimData(dataDir, outside.quit).catch(async (e: unknown) => {
     held.close();
-    throw e;
+    // Another Faber that is open holds the move's lock too: it is named, rather than a folder that cannot be written.
+    const free = await (outside.storage?.hold ?? storageHold)(join(dataDir, 'storage-move', 'start.lock'), 0).catch(() => null);
+    free?.close();
+    throw free === undefined ? new AnotherFaber() : e;
   });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.

@@ -12,7 +12,7 @@ import type { Conversation, WrapUp } from '../shared/model.ts';
 import { trim } from '../lib/text.ts';
 import { hasOpenPermission } from './wait/rules.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from './waits/next.ts';
-import type { Others, Running } from './waits/others.ts';
+import type { Others, Running, Work } from './waits/others.ts';
 import type { Tools } from './waits/tools.ts';
 
 /**
@@ -32,6 +32,17 @@ export const serves = (line: string): boolean => {
 };
 /** Whether a closing box leaves nothing for a command to finish: nothing is left undone, or the agent is blocked. */
 export const closes = (box: WrapUp): boolean => outcomeOf(box) === 'blocked' || trim(box.summary?.notDone ?? '') === '';
+const ending = (work: Work | null): { readonly ending: readonly Running[]; readonly agents: boolean; readonly tracked: boolean } => {
+  const rows = work?.running ?? (work && work.commands > 0 ? [{ command: work.label, started: work.since }] : []);
+  return { ending: rows.filter((row) => !serves(row.command)), agents: (work?.agents ?? 0) > 0, tracked: work?.tracked ?? false };
+};
+/** Work whose end a new process would not hear: helper agents, and a command that ends by itself. */
+export const wouldLose = (work: Work | null, box: WrapUp | undefined, now: number): boolean => {
+  const found = ending(work);
+  // One still on after "done" was left on, whatever its name.
+  const left = box !== undefined && closes(box);
+  return found.agents || found.ending.some((row) => row.started > now - COMMAND_LIMIT * 1000 && (!left || endsByItself(row.command)));
+};
 
 const RESULT_TOOL = 'A background command you started has ended. Use conversation action command_results to check its recorded outcome and the output captured so far, then continue the task.';
 const RESULT = 'A background command you started has ended. Read its result and go on with the task.';
@@ -58,11 +69,7 @@ export const commandWaits = (s: Services, t: Tools, others: Others) => {
     waits.delete(id);
   };
   /** The commands that end, and whether helper agents still work. A server left on never keeps a wait from ending. */
-  const workOf = (id: string): { readonly ending: readonly Running[]; readonly agents: boolean; readonly tracked: boolean } => {
-    const work = others.work(id);
-    const rows = work?.running ?? (work && work.commands > 0 ? [{ command: work.label, started: work.since }] : []);
-    return { ending: rows.filter((row) => !serves(row.command)), agents: (work?.agents ?? 0) > 0, tracked: work?.tracked ?? false };
-  };
+  const workOf = (id: string) => ending(others.work(id));
   const awaited = (id: string): boolean => {
     const { ending, agents } = workOf(id);
     return ending.length > 0 || agents;
@@ -142,12 +149,8 @@ export const commandWaits = (s: Services, t: Tools, others: Others) => {
     ceiled: (id: string): boolean => s.conversations.get(id)?.messages.at(-1)?.note?.includes(CEILING) ?? false,
     /** What the agent would never hear the end of once another process takes its turns. */
     workToLose(id: string): boolean {
-      const { ending, agents } = workOf(id);
       const last = s.conversations.get(id)?.messages.findLast((m) => m.role === 'assistant' && m.status !== 'streaming');
-      // One still on after "done" was left on, whatever its name.
-      const left = last?.wrapUp !== undefined && closes(last.wrapUp);
-      const since = s.clock.now() - COMMAND_LIMIT * 1000;
-      return agents || ending.some((row) => row.started > since && (!left || endsByItself(row.command)));
+      return wouldLose(others.work(id), last?.wrapUp, s.clock.now());
     },
   };
 };

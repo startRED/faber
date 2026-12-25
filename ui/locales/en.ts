@@ -3794,6 +3794,8 @@ export const en = {
   'set.storage.oldHint': "{size} in the main data folder. Faber no longer uses them.",
   'set.storage.oldRemove': "Remove",
   'set.storage.oldConfirm': "Remove the old copies? This can’t be undone.",
+  'set.storage.held': "Tools waiting to go back",
+  'set.storage.heldHint': "{size} in the main data folder, from a move that was interrupted. Faber keeps these copies and puts each back once its place is free. Removing the tool turns them into old copies.",
   'reason.storage.moveChanged': "it changed while it was being copied.",
   'reason.storage.moveInUse': "a program was using its files.",
   'reason.storage.moveFailed': "its copy could not be checked.",

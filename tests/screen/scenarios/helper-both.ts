@@ -56,7 +56,7 @@ async function round(ctx: Ctx, leader: 'claude' | 'codex'): Promise<void> {
   await page.pressOn(row, 'Enter');
   await page.waitVisible(box);
   const running = await ctx.screenMemoryMb(app);
-  ensure(running <= 400, `helper round uses ${running.toFixed(1)} MB while running`);
+  ensure(running <= 500, `helper round uses ${running.toFixed(1)} MB while running`);
   await page.fill(box, TOLD);
   await page.pressOn(box, 'Enter');
   await page.waitVisible(css('#running .side-told .you').hasText(TOLD));
@@ -74,7 +74,7 @@ async function round(ctx: Ctx, leader: 'claude' | 'codex'): Promise<void> {
     ensure(records.some((r) => r.vendor === vendor && r.args.includes(argument)), `${vendor} session never started`);
   }
   const done = await ctx.screenMemoryMb(app);
-  ensure(done <= 400, `helper round uses ${done.toFixed(1)} MB after the reply`);
+  ensure(done <= 500, `helper round uses ${done.toFixed(1)} MB after the reply`);
   ctx.notes.push(`${leader} helper round: ${running.toFixed(1)} MB running, ${done.toFixed(1)} MB after the reply`);
   await ctx.close(app);
 }

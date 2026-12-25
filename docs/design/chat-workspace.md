@@ -27,6 +27,8 @@ manager and brings the message back, because it holds the steps; **Close** ends 
 | `copied` | The folders are not the recorded ones, as after restoring a backup | Move the work folder and the record away, then copy the files back |
 | `damaged` | `chat-workspace.json` cannot be read | Put a backup of it back, or the same steps as `copied` |
 | `link` | A link stands where Faber needs a real folder | Rename the link and put the real folder there |
+| `running` | Another Faber, such as an older one, has the data open ([why](../dev/windows-installer.md#20-and-this-faber-at-once)) | Close it completely, from its icon next to the clock when its window is not seen, or restart the computer when there is none; there is no folder to open |
+| `closing` | An older Faber gave its place back and is still saving | Nothing: this one opens by itself. The message comes after a second and a half |
 
 Any other failure of the start, and every refusal on macOS and Linux, shows the data folder and the system's own words
 (`other`). Faber moves, renames and adopts nothing by itself: the record names the folder the AI may write to, so choosing

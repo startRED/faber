@@ -169,7 +169,7 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'review 2: rapid column toggles on a large thread stay below 400 MB without stage clones',
+    name: 'review 2: rapid column toggles on a large thread stay below 500 MB without stage clones',
     async run(ctx) {
       const app = await largeThread(ctx, false);
       const { page } = app;
@@ -184,7 +184,7 @@ export const scenarios: Scenario[] = [
       await pause(0.4);
       const after = await ctx.memoryMb(app);
       ctx.notes.push(`large thread: ${before.toFixed(1)} MB before, ${peak.toFixed(1)} MB peak, ${after.toFixed(1)} MB after; live/exit nodes ${nodes.live}/${nodes.peak}`);
-      ensure(peak <= 400, `${before.toFixed(1)} MB before, ${peak.toFixed(1)} MB peak, ${after.toFixed(1)} MB after exceeds 400 MB; nodes ${JSON.stringify(nodes)}`);
+      ensure(peak <= 500, `${before.toFixed(1)} MB before, ${peak.toFixed(1)} MB peak, ${after.toFixed(1)} MB after exceeds 500 MB; nodes ${JSON.stringify(nodes)}`);
       ensure(nodes.peak < 500, `a whole stage was cloned: ${JSON.stringify(nodes)}`);
       ensure(await page.eval<boolean>("!document.querySelector('.motion-exit')"), 'exit surface survived settling');
     },

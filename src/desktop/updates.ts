@@ -22,7 +22,7 @@ export interface Updates {
   keep(): void;
 }
 
-export interface UpdateParts extends Pick<UpdateHost, 'version' | 'exe' | 'dataDir' | 'packaged' | 'hidden' | 'customData' | 'fetch' | 'previews' | 'shutDown' | 'exit' | 'relaunch' | 'announce'> {
+export interface UpdateParts extends Pick<UpdateHost, 'version' | 'exe' | 'dataDir' | 'packaged' | 'hidden' | 'customData' | 'fetch' | 'previews' | 'shutDown' | 'exit' | 'wanted' | 'relaunch' | 'announce'> {
   engine(): Pick<Link<EngineCalls>, 'call' | 'note'> | null;
   /** The main window; null when it was closed to the tray. */
   window(): { revealed: boolean; visible: boolean; minimized: boolean } | null;

@@ -413,6 +413,8 @@ export interface Waits {
   whyNoRoom(vendor: Vendor, model?: string): string | null;
 }
 export interface WholeWaits extends Waits {
+  /** Why a turn Faber sends by itself can go to no AI, or null. A wait for quota is no refusal while "Keep going" is on. */
+  roomRefusal(conversation: string): Promise<string | null>;
   /**
    * Parks the conversation until the others end, the pull request it follows moves or a time comes. The wait is on the disk when
    * it settles, or it is not there at all: it throws the save's failure.

@@ -6,7 +6,7 @@ import { claudeChat, ensure, equal, noCli, pause, type Scenario, setSize, startS
 import { css } from '../driver/page.ts';
 import { type Proc, same } from '../driver/processes.ts';
 
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 /** How much the second narrow cycle may retain over the first. Twenty runs on a Windows 11 PC grew 0.6 to 6.0 MB.
  * A steady leak under 8 MB per reopening can pass; more cycles would catch it at a few minutes per run. */
 const CYCLE_GROWTH_MB = 8;

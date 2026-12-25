@@ -8,6 +8,9 @@ export type Words = Readonly<Record<string, string>>;
 /** `why` names the reason among the words; null for anything else, told with the system's own words. */
 export type Refusal = { why: string | null; path: string | null; detail: string };
 
+/** Another Faber has the data open. */
+export const RUNNING = 'running';
+
 /** The words in `language` ("pt-BR", "de_DE.UTF-8"): the same language whatever its region, else English. */
 export function words(language: string): Words {
   const base = (name: string) => (name.split(/[-_]/)[0] ?? '').toLowerCase();

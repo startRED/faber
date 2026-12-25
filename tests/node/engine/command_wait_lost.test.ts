@@ -72,7 +72,7 @@ test('the last command of a process another replaced releases the reply’s wait
   assert.equal(wakes(d, id, 'wake.commandDone'), 1);
 });
 
-test('Keep going goes on soon only once every process that ran its commands is confirmed gone, and a second receipt changes nothing', async () => {
+test('Keep going goes on soon only once every process that ran its commands is confirmed gone and the failed one let go of, and a second receipt changes nothing', async () => {
   for (const order of ['error first', 'exit first'] as const) {
     const d = await openDesk({ folder: `${root}/${(desks += 1)}` });
     const id = d.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude' } }).id;
@@ -89,27 +89,37 @@ test('Keep going goes on soon only once every process that ran its commands is c
     const wait = () => d.s.conversations.get(id)?.keepGoing?.waiting?.until as number;
     const original = wait();
     assert.ok(original, 'it waits for the commands');
+    // As `sessions` lets go of one. A process that fails is let go of; one whose exit is told first is still the
+    // conversation's until then, and its next turn would still go to it (`command_wait.rs`, the Codex shared service).
     const dies = async () => {
       d.says(id, { type: 'error', message: 'error.driverStopped', fatal: true }, sid);
+      d.live.delete(id);
+      d.s.news.say('sessionEnded', { conversation: id, sid, vendor: 'claude' });
+      d.s.news.say('work', { conversation: id });
+      await settled();
+    };
+    const exited = async (which: number) => {
+      d.background.exited(id, which);
       await settled();
     };
     if (order === 'error first') {
       await dies();
       assert.equal(wait(), original, 'the error alone proves no command ended');
+      await exited(sid);
+      assert.equal(wait(), original, 'another session’s command still runs');
+      await exited(sid + 100);
+    } else {
+      await exited(sid + 100);
+      assert.equal(wait(), original, 'the command of the registered session still runs');
+      await exited(sid);
+      assert.equal(wait(), original, 'the next turn would still go to that session');
+      await dies();
     }
-    d.background.exited(id, sid);
-    await settled();
-    assert.equal(wait(), original, 'another session’s command still runs');
-    d.background.exited(id, sid + 100);
-    await settled();
     const shortened = wait();
     assert.ok(shortened < original && shortened <= d.clock.now() / 1000 + COMMAND_GRACE, order);
-    if (order === 'exit first') {
-      await dies();
-      assert.equal(wait(), shortened);
-    }
     await pass(d, 1);
     d.background.exited(id, sid + 100);
+    d.background.exited(id, sid);
     await settled();
     assert.equal(wait(), shortened, 'a duplicate exit cannot set the wait anew');
   }

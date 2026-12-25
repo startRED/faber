@@ -83,13 +83,6 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     return (c.messages.at(-1)?.wrapUp?.done ?? false) && hasSourceEdits(c, root) && !hasPassingVerifyAfterLastEdit(c, root);
   };
 
-  // contract-request: `Waits.roomRefusal(conversation)`, which src/engine/waits.ts already has inside.
-  const noRoom = (c: Read): boolean => {
-    const chosen = c.choice?.vendor;
-    if (chosen === 'local') return false;
-    const whys = s.routing.vendors().map((vendor) => s.waits.whyNoRoom(vendor));
-    return !whys.some((why) => why === null || why === 'reason.keepGoing.account' || (why === 'reason.keepGoing.quota' && c.keepGoing));
-  };
   /** Done does not stand: the reply waits for the person, and "Keep going" ends with why. */
   const halt = ({ conversation, reply }: TurnRef): void => {
     if (get(conversation)?.keepGoing) s.waits.halt(conversation, reply, HALT);
@@ -103,7 +96,7 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
   const repair = async (turn: TurnRef, outcome: VerifyOutcome, passed: number, failed: FailedCheck[]): Promise<boolean> => {
     const { conversation } = turn;
     const c = get(conversation);
-    if (!c || refusals(c as Conversation) >= MAX_ASKS || c.queued?.some(goesOut) || noRoom(c)) return false;
+    if (!c || refusals(c as Conversation) >= MAX_ASKS || c.queued?.some(goesOut)) return false;
     const words = repairText(outcome);
     const box = c.messages.at(-1)?.wrapUp;
     change(turn, (m) => {
@@ -137,7 +130,10 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     // What no work can fix stays out of what goes back to the agent: it would be sent to fix the same thing at every task.
     const ran = { ...outcome, checks: outcome.checks.filter((c) => !notOfTheWork(c)) };
     const broken = !ok(ran);
-    if (broken && (await repair(turn, ran, passed, failuresOf(ran)))) return;
+    const room = broken && (await s.waits.roomRefusal(turn.conversation)) === null;
+    // A new message or a Stop came while the room was looked for.
+    if (!closesStill(turn)) return change(turn, unverified);
+    if (room && (await repair(turn, ran, passed, failuresOf(ran)))) return;
     change(turn, (m) => {
       m.checks = { state: 'needsYou', passed, failed: failuresOf(outcome) };
       needsYou(m, broken ? { failed: true } : {});

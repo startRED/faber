@@ -1,7 +1,7 @@
 // What `latest.json` says (scripts/latest-json.mjs writes it), and the download it points at.
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { openPlainFile } from '../../native/index.ts';
 import { Blake2b512 } from './blake2b.ts';
 import { checkRelease, decodeSignature, type PublicKey } from './minisign.ts';
 import { parseVersion } from './version.ts';
@@ -92,14 +92,27 @@ export async function download(
   return plain.digest('hex');
 }
 
-/** Whether `file` still is the program that was downloaded: it waits on the disk, perhaps for days, until it runs. */
-export async function unchanged(file: string, sha256: string): Promise<boolean> {
-  // A Windows program starts with "MZ"; anything else is not run.
-  const hash = createHash('sha256');
-  let start = '';
-  for await (const chunk of createReadStream(file) as AsyncIterable<Buffer>) {
-    if (start.length < 2) start += chunk.toString('latin1', 0, 2 - start.length);
-    hash.update(chunk);
+const PIECE = 1024 * 1024;
+
+/** Opens the downloaded program and proves it is still the one that came: it waits on the disk, perhaps for days, until it
+ * runs. While the answer is held nobody can write, rename or replace it, nor its folder, so what was read is what starts. */
+export async function holdUnchanged(folder: string, name: string, sha256: string): Promise<{ close(): void }> {
+  const file = await openPlainFile(folder, name);
+  try {
+    const hash = createHash('sha256');
+    let start = '';
+    for (let at = 0; ; ) {
+      const piece = await file.read(at, PIECE);
+      if (at === 0) start = piece.toString('latin1', 0, 2);
+      hash.update(piece);
+      at += piece.length;
+      if (piece.length < PIECE) break;
+    }
+    // A Windows program starts with "MZ"; anything else is not run.
+    if (start === 'MZ' && hash.digest('hex') === sha256) return file;
+    throw new Error('installer changed after download');
+  } catch (error) {
+    file.close();
+    throw error;
   }
-  return start === 'MZ' && hash.digest('hex') === sha256;
 }

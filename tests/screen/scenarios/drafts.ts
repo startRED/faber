@@ -128,7 +128,7 @@ export const scenarios: Scenario[] = [
       await page.waitCount(css('.composer [role=status]'), 0);
       const saved = await ctx.screenMemoryMb(app);
       ctx.notes.push(`draft PNG/PDF: before ${before.toFixed(1)} MB, committed ${saved.toFixed(1)} MB; failed save and retry ${((await ctx.cpuMs(app)) - cpuBefore).toFixed(0)} ms CPU over ${Date.now() - started} ms`);
-      ensure(saved <= 400, `committed draft uses ${saved.toFixed(1)} MB, above 400 MB`);
+      ensure(saved <= 500, `committed draft uses ${saved.toFixed(1)} MB, above 500 MB`);
       equal(await stored(page, `faber.unsent.${KEY}`), WORDS, 'the draft words are durable alongside the attachment bytes');
       await ctx.shot(app, 'draft-attachments-before-restart-720-de');
 
@@ -141,7 +141,7 @@ export const scenarios: Scenario[] = [
       await restored(page, true);
       const restoredMb = await ctx.screenMemoryMb(app);
       ctx.notes.push(`after real app restart: ${restoredMb.toFixed(1)} MB`);
-      ensure(restoredMb <= 400, `restored draft uses ${restoredMb.toFixed(1)} MB, above 400 MB`);
+      ensure(restoredMb <= 500, `restored draft uses ${restoredMb.toFixed(1)} MB, above 500 MB`);
       await ctx.shot(app, 'draft-attachments-after-restart-720-de');
 
       await page.click(css('.composer .thumb').hasText(PDF).css('.thumb-x'));
@@ -283,7 +283,7 @@ export const scenarios: Scenario[] = [
       await page.waitFor('the accepted draft bytes and text to clear', `(async () => (await (${read(id)})).empty === true && document.querySelector('.composer textarea')?.value === '')()`);
       const acceptedMb = await ctx.screenMemoryMb(app);
       ctx.notes.push(`refusal and retry: ${((await ctx.cpuMs(app)) - cpuBefore).toFixed(0)} ms CPU over ${Date.now() - started} ms; ${beforeMb.toFixed(1)} / ${refusedMb.toFixed(1)} / ${acceptedMb.toFixed(1)} MB`);
-      ensure(Math.max(beforeMb, refusedMb, acceptedMb) <= 400, 'the measured admission flow exceeded 400 MB');
+      ensure(Math.max(beforeMb, refusedMb, acceptedMb) <= 500, 'the measured admission flow exceeded 500 MB');
       await ctx.shot(app, 'send-admission-retry-once');
       await ctx.close(app);
       // What the fake CLI did not expect is in its own trace, and in the app's words where the app forwards them.

@@ -17,7 +17,7 @@ import { DELIVERY_UNKNOWN } from './silence.ts';
 import { needsSend, permissionHoldsReturn } from './wait/rules.ts';
 import { awayOf, BUSY_RETRY, COMMAND_GRACE, COMMAND_OWN, failure, MAX_MOVES, next, type Next, QUICK_MS, RETRY, START_WAIT } from './waits/next.ts';
 import type { Others } from './waits/others.ts';
-import { ACCOUNT, BILLED, QUOTA, type Room, UNKNOWN } from './waits/room.ts';
+import { ACCOUNT, type Barred, BILLED, QUOTA, type Room, UNKNOWN } from './waits/room.ts';
 import { STOP, stripStop } from './waits/stop_line.ts';
 import type { Tools } from './waits/tools.ts';
 
@@ -164,19 +164,38 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     follow(id, reply, then);
   };
   /**
+   * Goes on with the AIs the folder keeps out: at once, unless looking at the folder changes what follows. Then a new turn, a
+   * Stop or the switch meanwhile takes its place.
+   */
+  const knowing = (id: string, then: (barred: Barred) => void): void => {
+    if (room.unsure(id).length === 0) return then([]);
+    const newest = get(id)?.messages.at(-1)?.id;
+    room
+      .barred(id)
+      .then((barred) => {
+        const c = get(id);
+        if (!t.closing() && c?.keepGoing && !s.turns.current(id) && c.messages.at(-1)?.id === newest) then(barred);
+      })
+      .catch(t.lost);
+  };
+  /**
    * Every AI out of quota is a wait, never an end: it goes on at the first known reset, or looks again after a while. An
    * account not read yet rests like a failure. Any other reason stops it.
    */
-  const waitForRoom = (id: string, reply: string, why: string): void => {
+  const waitForRoom = (id: string, reply: string, why: string, barred?: Barred): void => {
     if (why === UNKNOWN) return failWait(id, reply, 'error.billingUnknown');
     if (why === ACCOUNT) return arm(id, reply, RETRY, 'account');
     if (why !== QUOTA) return halt(id, reply, why);
+    if (barred) waitForQuota(id, reply, barred);
+    else knowing(id, (found) => waitForQuota(id, reply, found));
+  };
+  const waitForQuota = (id: string, reply: string, barred: Barred): void => {
     // Another AI has room and the turn was not moved: each such try counts as a failure and rests, so a door that says yes
     // while the turn keeps failing never loops.
-    if (room.nextTurn(id) === null) return failWait(id, reply, 'error.quotaOut');
+    if (room.nextTurn(id, barred) === null) return failWait(id, reply, 'error.quotaOut');
     if (!get(id)?.keepGoing) return;
     // Never sooner than half a minute, so a reset the ledger has not caught up with yet is not asked about in a loop.
-    const at = Math.max(room.backAt(id) ?? t.secs() + RETRY, t.secs() + 30);
+    const at = Math.max(room.backAt(id, barred) ?? t.secs() + RETRY, t.secs() + 30);
     endRest(id);
     moves.delete(id);
     edit(id, (kg) => {
@@ -213,9 +232,9 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
         return failWait(id, reply, error);
     }
   };
-  const follow = (id: string, reply: string, then: Next): void => {
+  const follow = (id: string, reply: string, then: Next, barred?: Barred): void => {
     if (then === 'continue') return;
-    if ('halt' in then) return waitForRoom(id, reply, then.halt);
+    if ('halt' in then) return waitForRoom(id, reply, then.halt, barred);
     arm(id, reply, then.wait, then.why);
   };
   const haltForQuestion = (id: string, reply: string): boolean => {
@@ -289,21 +308,25 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     send(id, reply, () => others.sendQueued(id, waiting.id));
   };
   /** Turned on after a reply that ended, or a wait that ended: a rest not over yet holds it, and so does a lack of room. */
-  const goOnNow = (id: string, reply: string): void => {
+  const goOnNow = (id: string, reply: string, known?: Barred): void => {
     if (haltForQuestion(id, reply)) return;
     const c = get(id);
     if (!c?.keepGoing) return;
     const last = c.messages.at(-1);
     if (c.queued?.length && last?.error === DELIVERY_UNKNOWN) return halt(id, reply, HALT_DELIVERY_UNKNOWN);
     if (c.waitingOn || c.keepGoing.waiting || planCard(last)) return;
-    const why = room.nextTurn(id);
-    if (why !== null) return waitForRoom(id, reply, why);
-    if (c.keepGoing.waitUntil !== undefined) {
-      endRest(id);
-      edit(id, (kg) => delete kg.waitUntil);
-      moved(id);
-    }
-    after(id, reply);
+    const go = (barred: Barred): void => {
+      const why = room.nextTurn(id, barred);
+      if (why !== null) return waitForRoom(id, reply, why, barred);
+      if (get(id)?.keepGoing?.waitUntil !== undefined) {
+        endRest(id);
+        edit(id, (kg) => delete kg.waitUntil);
+        moved(id);
+      }
+      after(id, reply);
+    };
+    if (known) go(known);
+    else knowing(id, go);
   };
 
   // ---- The end of a turn ----
@@ -371,7 +394,20 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     if (pendingQuestion(m)) then = { halt: 'reason.keepGoing.asked' };
     else if (silentTwice) then = { halt: 'reason.keepGoing.silent' };
     else if (m.wrapUp?.proof?.labelled) then = { halt: 'reason.keepGoing.checks' };
-    else then = next(decided, { asked: false, saidStop, idle, command }, room.nextTurn(id));
+    else {
+      const turn = { asked: false, saidStop, idle, command };
+      const anyway = next(decided, turn, null);
+      const stops = anyway !== 'continue' && 'halt' in anyway;
+      if (!stops && room.unsure(id).length > 0) {
+        knowing(id, (barred) => {
+          const sure = next(decided, turn, room.nextTurn(id, barred));
+          if (sure === 'continue') after(id, reply);
+          else follow(id, reply, sure, barred);
+        });
+        return null;
+      }
+      then = next(decided, turn, room.nextTurn(id));
+    }
     if (then === 'continue') return reply;
     follow(id, 'halt' in then ? haltOn : reply, then);
     return null;
@@ -477,7 +513,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
         const last = c.messages.at(-1);
         if (c.keepGoing?.waitUntil === undefined || last?.role !== 'assistant' || !atRest(id, last.id)) continue;
         if (c.projectId !== undefined && s.projects.paused(c.projectId)) continue;
-        if (room.nextTurn(id) === null) goOnNow(id, last.id);
+        knowing(id, (barred) => void (room.nextTurn(id, barred) === null && goOnNow(id, last.id, barred)));
       }
     },
     commandsMoved,

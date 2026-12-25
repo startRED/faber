@@ -33,19 +33,20 @@ interface Answers {
   /** The filter each file asks for, and the settings of the repository by name; null when git cannot say. */
   filters: Readonly<Record<string, string>>;
   settings: string | null;
+  everywhere: string | false;
 }
-/** The person's attributes for every repository. */
-const EVERYWHERE = join(import.meta.dirname, 'attributes');
+/** The person's attributes for every repository, as git names them: from the folder it runs in. */
+const EVERYWHERE = '../lists/attributes';
 type Fake = Scripted & { ran(word: string): (readonly string[])[] };
 const refusal = (text: string) => ({ success: false, stdout: Buffer.from(text) });
 
 const fake = (answers: Partial<Answers> = {}): Fake => {
-  const set: Answers = { status: STATUS, identity: true, commit: '', add: null, resetWorks: true, lock: '', makeLock: false, heads: ['h0'], shown: '', staged: '', branch: 'refs/heads/faber/x', filters: {}, settings: '', ...answers };
+  const set: Answers = { status: STATUS, identity: true, commit: '', add: null, resetWorks: true, lock: '', makeLock: false, heads: ['h0'], shown: '', staged: '', branch: 'refs/heads/faber/x', filters: {}, settings: '', everywhere: `${EVERYWHERE}\0`, ...answers };
   let reads = 0;
   const git = scripted((args) => {
     switch (args[0]) {
       case 'status': return set.status;
-      case 'config': if (args.includes('core.attributesFile')) return EVERYWHERE; return args.includes('--list') ? set.settings : set.identity && 'someone\n';
+      case 'config': if (args.includes('core.attributesFile')) return set.everywhere; return args.includes('--list') ? set.settings : set.identity && 'someone\n';
       case 'symbolic-ref': return set.branch !== '' && set.branch;
       case 'check-attr': return args.slice(4).map((path) => `${path}\0filter\0${set.filters[path] ?? 'unspecified'}\0`).join('');
       case 'add':
@@ -223,6 +224,7 @@ test('a file a filter of the repository should change first is refused, by name'
   assert.deepEqual([...git.ran('add'), ...git.ran('commit')], []);
   const asked = git.calls.find(({ args }) => args[0] === 'check-attr')?.whole.args.filter((arg) => arg.startsWith('core.attributesFile='));
   assert.equal(asked?.at(-1), `core.attributesFile=${EVERYWHERE}`, 'their list for every repository is asked too');
+  await assert.rejects(save(of({ everywhere: false }), at, ['big.bin'], 'feat: x'), { key: 'error.commit.read' }, 'a list git cannot name is not no list');
   assert.equal((await save(of({}), at, ['big.bin', 'gone.txt', 'plain.txt'], 'feat: x')).files, 3, 'a filter of the person’s own runs, and a deleted file has no content');
   await assert.rejects(save(of({ settings: null }), at, ['key.txt'], 'feat: x'), { key: 'error.commit.read' });
 });

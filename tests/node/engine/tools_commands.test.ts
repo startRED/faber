@@ -90,12 +90,18 @@ test('an install by hand holds off an update, says "by you", and a refusal reach
   assert.equal(a.did.length, 2);
 });
 
-test('whoever was given the server of a tool hears that it is off or gone', async () => {
+test('whoever was given the server of a tool hears that it is off, gone or another copy', async () => {
   const a = await catalog();
   const told: unknown[][] = [];
   Object.assign(a.engine.services.sessions, { serverGone: (...what: unknown[]) => void told.push(what) });
   for (const [name, args] of [['tools_set_enabled', { id: 'careful', enabled: false }], ['tools_set_enabled', { id: 'pages', enabled: false }], ['tools_set_enabled', { id: 'pages', enabled: true }], ['tools_remove', { id: 'pages' }]] as const) await a.call(name, args as never);
-  assert.deepEqual(told, [[launchName({ id: 'pages' })], [launchName({ id: 'pages' })]]);
+  const { plan } = (await a.call('tools_prepare_replacement', { id: 'pages' })) as PreparedReplacement;
+  a.state.moved = true;
+  await keyOf(a.call('tools_replace', { plan }));
+  assert.equal(told.length, 2, 'nothing was replaced');
+  a.state.moved = false;
+  await a.call('tools_replace', { plan });
+  assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
 });
 
 test('only refusals the screen has words for keep them', () => {

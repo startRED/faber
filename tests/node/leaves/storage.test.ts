@@ -82,6 +82,7 @@ const fakeMover = (moved: string[], over: Partial<Mover> = {}): Mover => ({
     return { moved: ['notes'], bytes: 5, left: [], stopped: null };
   },
   oldBytes: async () => 0,
+  heldBytes: async () => 0,
   removeOld: async () => {},
   ...over,
 });

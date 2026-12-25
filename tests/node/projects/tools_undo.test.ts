@@ -124,21 +124,20 @@ test('a switch that cannot be saved changes nothing', async () => {
   }
 });
 
-test('a list that cannot be read costs the person no tool', async () => {
-  const { data, root, store, item, sources } = await shelf();
+test('a damaged list costs the person no tool: it is kept aside and written again', async () => {
+  const { data, root, item, sources } = await shelf();
   const both = open(data, { items: [item, { ...item, id: 'other' }] });
   await both.installFrom({ ...item, id: 'other' }, sources);
   const right = read(root, 'installed.json');
   for (const wrong of ['\0'.repeat(right.length), '', '{"careful":']) {
     put(join(root, 'installed.json'), wrong);
-    assert.equal(await both.prune(), undefined);
-    await assert.rejects(both.remove('other', 'person'));
+    assert.deepEqual([...(await both.prune())!].sort(), ['careful', 'other']);
     assert.deepEqual(names(root, 'plugin/skills'), ['careful', 'other']);
-    assert.equal(read(root, 'installed.json'), wrong);
+    assert.equal(read(root, 'installed.json'), right);
+    assert.ok(names(root).some((name) => name.startsWith('installed.json.damaged-') && read(root, name) === wrong));
   }
-  put(join(root, 'installed.json'), right);
-  assert.deepEqual([...(await both.prune())!].sort(), ['careful', 'other']);
-  assert.deepEqual([...(await store.installed()).keys()], ['careful']);
+  await both.remove('other', 'person');
+  assert.deepEqual([...(await both.installed()).keys()], ['careful']);
 });
 
 test('a tool on another drive survives a record nobody can read', async () => {

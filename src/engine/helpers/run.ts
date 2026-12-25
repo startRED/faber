@@ -46,6 +46,10 @@ export interface Run {
   readonly model: string;
   readonly permissions: Permissions;
   readonly web: WebSearch;
+  readonly folder: string;
+  /** The tool servers it was given, by name, and the paths it may not touch. The person may take back either. */
+  readonly servers: readonly string[];
+  readonly protected: readonly string[];
   readonly session: Session;
   readonly startedAt: number;
   /** Its cost was counted. */
@@ -94,6 +98,8 @@ export interface Start {
   readonly stop: AbortController;
   /** It was let in: until then it takes nobody's place. */
   placed?: boolean;
+  /** Why it may not start after all, said to its lead. */
+  refused?: string;
 }
 export interface Ending {
   readonly conversation: string;
@@ -112,6 +118,8 @@ export interface Crew {
   readonly starting: Map<string, Start>;
   /** Ended, with a long report still being written down. */
   readonly ending: Map<string, Ending>;
+  /** How often the person took something back: a start that was getting ready meanwhile begins again. */
+  takenBack: number;
   /** Faber closes. */
   closing: boolean;
 }

@@ -85,7 +85,7 @@ export interface Crash {
  * Where a message stops being Faber's own words: at the first quote of any kind, or at the word that has the first slash. A
  * path may have spaces, so nobody can tell where it ends, and nothing after its start is kept.
  */
-const THEIRS = /["'`\u2018-\u201F\u00AB\u00BB]|\S*[\\/]/;
+const THEIRS = /["'`\u2018-\u201F\u00AB\u00BB]|(?<!\S)\S*[\\/]/;
 /** Looked at before the cut, so a path is never cut in its first name, before the slash that tells what it is. */
 const LOOKED_AT = 10 * MESSAGE_MAX;
 const ownWords = (message: string): string => {

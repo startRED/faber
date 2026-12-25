@@ -1,7 +1,9 @@
 // A stand-in for Antigravity that really starts the tool server it is given, as the CLI does: every prompt calls one of
-// Faber's tools through it and answers with what the tool said. `servers.txt` gets the process ids of the servers.
+// Faber's tools through it and answers with what the tool said. It asks for no hidden window: none may come of itself.
+// `servers.txt` gets the process ids of the servers. While `<world>/deaf` is there it asks its server for far more than the
+// pipe between them holds and reads none of it.
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -18,13 +20,19 @@ const ask = (method, params) => new Promise((done) => {
   server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next++, method, params })}\n`);
 });
 const start = async ({ command, args, env }) => {
-  server = spawn(command, args, { env: { ...process.env, ...Object.fromEntries(env.map(({ name, value }) => [name, value])) }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  server = spawn(command, args, { env: { ...process.env, ...Object.fromEntries(env.map(({ name, value }) => [name, value])) }, stdio: ['pipe', 'pipe', 'inherit'] });
   appendFileSync(join(world, 'servers.txt'), `${server.pid}\n`);
   lines(server.stdout, ({ id, result, error }) => waiting.get(id)?.(result ?? { error }));
   await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agy', version: '1' } });
   server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 };
 const used = async () => {
+  if (existsSync(join(world, 'deaf'))) {
+    server.stdout.pause();
+    // Each answer is 30 KB and the pipe holds 64. Faber lets a CLI go that leaves more than 32 answers waiting.
+    for (let i = 0; i < 16; i += 1) server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next++, method: 'tools/list', params: {} })}\n`);
+    return JSON.stringify({ tools: [], said: 'deaf' });
+  }
   const { tools } = await ask('tools/list', {});
   const { content } = await ask('tools/call', { name: 'faber', arguments: { action: 'find', words: 'rename conversation' } });
   return JSON.stringify({ tools: tools.map(({ name }) => name), said: content[0].text });

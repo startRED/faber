@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { Fail } from '../../../src/shared/failure.ts';
 import { parseJson } from '../../../src/shared/codec/codec.ts';
 import { encode, encodePretty } from '../../../src/shared/codec/json.ts';
 import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messagesBefore, snapshotOf, windowOf } from '../../../src/store/conversations.ts';
 import { editable, share } from '../../../src/store/messages.ts';
-import { SPLIT } from '../../../src/store/records.ts';
+import { freezeRecord, guard, nothingKnown, prepare, SPLIT } from '../../../src/store/records.ts';
 import { openArchive } from '../../../src/store/archive.ts';
+import { realDisk } from '../../../src/lib/files.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exported, failingDisk, long, partFiles, recorded, said, step } from './support.ts';
 
@@ -44,6 +46,74 @@ describe('a conversation on the disk', () => {
     await store.saveChecked(c);
     assert.ok(!/\n|": /.test(readFileSync(mainOf(dir, 'c1'), 'utf8').slice(0, 300)));
     assert.deepEqual(await store.get('c1'), c);
+  });
+
+  test('a reply at work is saved again and again without reading its finished steps again', async (t) => {
+    // The guard of the test below reads them.
+    guard.steps = false;
+    t.after(() => void (guard.steps = true));
+    const dir = root();
+    const store = openArchive(dir);
+    let read = 0;
+    // Finished steps are frozen; this one also counts who asks for its output.
+    const watched = Object.freeze(Object.defineProperty({ ...step('s0') }, 'output', { enumerable: true, get: () => (read++, 'watched') }));
+    const tools = Array.from({ length: 300 }, (_, i) => (i === 5 ? watched : Object.freeze(step(`s${i + 1}`, { input: { 7: i, b: 1, 2: '\u00e9' }, output: 'line\n'.repeat(400) }))));
+    const c = recorded({ id: 'c1' });
+    c.messages.push(said('reply', '', 1, { role: 'assistant', status: 'streaming', tools }));
+    await store.saveChecked(c);
+    const once = read;
+    assert.ok(once > 0);
+    const reply = c.messages.at(-1)!;
+    for (let i = 0; i < 3; i++) {
+      reply.text += ' and more';
+      reply.tools = [...reply.tools!.slice(0, -1), { ...reply.tools!.at(-1)!, output: `changed ${i}` }, Object.freeze(step(`later${i}`))];
+      await store.saveChecked(c);
+      assert.equal(read, once);
+      const whole = encode(codec, c);
+      read = once;
+      assert.equal(readFileSync(mainOf(dir, 'c1'), 'utf8'), whole);
+    }
+  });
+
+  test('a finished step changed in place after a save ends the test that did it', async () => {
+    const source = (file: string): string => JSON.stringify(new URL(file, import.meta.url).href);
+    // In a thread of its own: what the guard throws would end this test too.
+    const worker = new Worker(
+      `(async () => {
+        const [{ openArchive }, { recorded, said, step }] = await Promise.all([import(${source('../../../src/store/archive.ts')}), import(${source('./support.ts')})]);
+        const store = openArchive(${JSON.stringify(root())});
+        const tools = Array.from({ length: 10 }, (_, i) => Object.freeze(step('s' + i, { input: { at: i } })));
+        const c = recorded({ id: 'c1' });
+        c.messages.push(said('reply', '', 1, { role: 'assistant', status: 'streaming', tools }));
+        await store.saveChecked(c);
+        await store.saveChecked(c);
+        tools[3].input.at = 'elsewhere';
+        await store.saveChecked(c);
+      })();`,
+      { eval: true },
+    );
+    const told = await new Promise<string>((done) => void worker.once('error', (e: Error) => done(e.message)).once('exit', () => done('nothing')));
+    assert.match(told, /^the step s3 changed in place/);
+  });
+
+  test('what is kept of a save goes with its part, and five seconds after the last save of that conversation', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const folder = join(root(), 'conversations');
+    const [c, other] = [long(12), recorded({ id: 'other' })];
+    c.messages[1]!.tools = [Object.freeze(step('s1'))];
+    const [known, busy] = [nothingKnown(), nothingKnown()];
+    const save = async (one: typeof c, of: typeof known): Promise<void> => (await prepare(realDisk, folder, freezeRecord(one), of, () => undefined)).done();
+    await save(c, known);
+    assert.ok(known.homes.has(c.messages[1]!));
+    assert.deepEqual(c.messages.filter((m) => known.texts!.messages.has(m)), [], 'no save writes a part again');
+    assert.equal(known.texts!.steps.has(c.messages[1]!.tools[0]!), false);
+    t.mock.timers.tick(3000);
+    other.messages = ['a', 'b', 'c'].map((id, i) => said(id, id, i));
+    await save(other, busy);
+    assert.deepEqual(other.messages.map((m) => busy.texts!.messages.has(m)), [true, false, false], 'what the next save of the main file writes again');
+    t.mock.timers.tick(3000);
+    assert.equal(known.texts, undefined, 'another conversation at work does not hold it');
+    assert.ok(busy.texts);
   });
 
   test('keeps the earlier messages of a long one in parts and reads back whole', async () => {

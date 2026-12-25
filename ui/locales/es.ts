@@ -3914,6 +3914,8 @@ export const es: Messages = {
   'set.storage.oldHint': "{size} en la carpeta principal de datos. Faber ya no las usa.",
   'set.storage.oldRemove': "Quitar",
   'set.storage.oldConfirm': "¿Quitar las copias antiguas? No se puede deshacer.",
+  'set.storage.held': "Herramientas a la espera de volver",
+  'set.storage.heldHint': "{size} en la carpeta principal de datos, de un traslado interrumpido. Faber guarda estas copias y devuelve cada una cuando su sitio queda libre. Si quitas la herramienta, pasan a ser copias antiguas.",
   'reason.storage.moveChanged': "cambió mientras se copiaba.",
   'reason.storage.moveInUse': "un programa estaba usando sus archivos.",
   'reason.storage.moveFailed': "no se pudo comprobar su copia.",

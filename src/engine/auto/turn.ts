@@ -93,7 +93,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
   /** A new process takes the turn, and the agent no longer hears how the old one's commands ended. */
   const stepUpWaits = (t: Turn): boolean => {
     const byFaber = t.question === undefined || (t.question.wake !== undefined && t.question.wake.why !== 'wake.approvedPlan');
-    return busy.toLose(t.id, t.earlier) || (byFaber && busy.background(t.id));
+    return busy.toLose(t.id) || (byFaber && busy.background(t.id));
   };
 
   /**

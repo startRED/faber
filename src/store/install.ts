@@ -2,6 +2,7 @@
 // published hash, run or unpacked with no shell in between. Nothing here reads or asks for a sign-in.
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { missing } from '../lib/files.ts';
 import { withoutLast } from '../lib/text.ts';
 import { NativeError, removeTree } from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
@@ -250,8 +251,10 @@ async function installCodex(work: Work): Promise<string> {
   work.stage('install');
   const staging = join(tmp, 'codex-staging');
   return or('error.setup.install', '', async () => {
-    // What an earlier install left there would be published with this one.
-    await removeTree(staging).catch(() => {});
+    // What an earlier install left there would be published with this one: while any of it stays, nothing is.
+    await removeTree(staging).catch((error: unknown) => {
+      if (!missing(error)) throw error;
+    });
     await mkdir(staging, { recursive: true });
     await (url.endsWith('.zip') ? extractZip(part, staging) : extractTarGz(part, staging));
     const program = await promote(staging, triple);

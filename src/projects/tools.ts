@@ -47,8 +47,8 @@ export interface Tools extends ToolStore, Installer {
   /** The kits hear of each change. Once, right after both are made. */
   listen(hooks: Hooks): void;
   enabled(id: string): Promise<boolean>;
-  /** `hasCopy` for the whole catalog in one look. An item whose drive cannot be seen now counts as having one. */
-  hasCopies(): Promise<ReadonlySet<string>>;
+  /** `hasCopies` of one. Rejects when that cannot be told. */
+  hasCopy(id: string): Promise<boolean>;
   /** `install` with files that were already brought. */
   installFrom(item: ToolItem, sources: Sources): Promise<void>;
   /** `download` and its `replace` with files that were already brought. */
@@ -121,13 +121,13 @@ export function tools(options: StoreOptions): Tools {
       locked(depot, async () => {
         await checkRoot(depot, root);
         const seen = new Map<string, Promise<boolean>>([[root, Promise.resolve(true)]]);
-        const found = new Set<string>();
-        for (const item of items) {
+        const has = async (item: ToolItem): Promise<boolean> => {
           const at = await rootOf(item.id);
           if (!seen.has(at)) seen.set(at, usable(depot, at));
-          if (!(await seen.get(at)) || (await hasFiles(depot, item).catch(() => true))) found.add(item.id);
-        }
-        return found;
+          return !(await seen.get(at)) || hasFiles(depot, item).catch(() => true);
+        };
+        const there = await Promise.all(items.map(has));
+        return new Set(items.filter((_, i) => there[i]).map(({ id }) => id));
       }),
     removedEnabled: (id) => removedEnabled(depot, id),
     unreachable: (id) => locationUnavailable(depot, id),

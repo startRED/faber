@@ -180,9 +180,7 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   }
   const old = before as Settings;
   const stricter = strictness(after.permissions ?? 'dontAsk') > strictness(old.permissions ?? 'dontAsk');
-  // contract-request: `clearGrants` is on the store's conversations and not on `ConversationFiles`.
-  const files = s.store.conversations as typeof s.store.conversations & { clearGrants?(loaded: (id: string) => boolean): Promise<void> };
-  if (stricter) await files.clearGrants?.((id) => s.conversations.get(id) !== undefined).catch(() => s.log('the grants of closed conversations were not cleared'));
+  if (stricter) await s.store.archive.clearGrants((id) => s.conversations.get(id) !== undefined).catch(() => s.log('the grants of closed conversations were not cleared'));
   // contract-request: a new `userName` drops the blank conversation being typed, and computer control is revoked.
   // The screen hears them as Settings shows them.
   s.tell({ type: 'settings', settings: await shown(s, after) });

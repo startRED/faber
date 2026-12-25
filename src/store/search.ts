@@ -44,9 +44,17 @@ interface Document extends Words {
   revision: number;
 }
 
-export const searchOf = (directory: string, jobs: StoreJobs): Search => {
+/**
+ * How long a conversation goes without a save before its words are read. One at work is saved ten times a second, and each
+ * reading takes the whole file in a thread of its own; until then a search looks in the file, as it does for any without words.
+ */
+const QUIET = 5_000;
+
+export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Search => {
   const documents = new Map<string, Document>();
-  const pending = new Set<string>();
+  /** The ones whose words are to be read, and when each was last saved. */
+  const pending = new Map<string, number>();
+  let waking: NodeJS.Timeout | undefined;
   /** What was saved or removed while the first reading runs: it knows better than the older record that was read. */
   let touched: Set<string> | undefined = new Set();
   let failed = false;
@@ -82,8 +90,10 @@ export const searchOf = (directory: string, jobs: StoreJobs): Search => {
     }
     touched = undefined;
   };
-  const catchUp = async (): Promise<void> => {
-    for (let [id] = pending; id !== undefined && !stopped; [id] = pending) {
+  const catchUp = async (now: boolean): Promise<void> => {
+    while (!stopped) {
+      const id = [...pending].find(([, at]) => now || performance.now() - at >= quiet)?.[0];
+      if (id === undefined) break;
       pending.delete(id);
       const at = documents.get(id)?.revision;
       // One that could not be read stays without words, and is looked for in its file.
@@ -91,9 +101,22 @@ export const searchOf = (directory: string, jobs: StoreJobs): Search => {
       if (words && at !== undefined && documents.get(id)?.revision === at) insert(id, words, at);
     }
   };
-  const work = (): void => {
+  const work = (now = false): void => {
     if (touched || failed) return;
-    working ??= catchUp().finally(() => (working = undefined));
+    working ??= catchUp(now).finally(() => {
+      working = undefined;
+      later();
+    });
+  };
+  const later = (): void => {
+    if (stopped || waking || !pending.size) return;
+    // What is left for the one that waits longest, so none waits the whole time twice.
+    const left = quiet - (performance.now() - Math.min(...pending.values()));
+    waking = setTimeout(() => {
+      waking = undefined;
+      work();
+    }, Math.max(1, Math.ceil(left)));
+    waking.unref();
   };
 
   const removed = (id: string): void => {
@@ -130,18 +153,22 @@ export const searchOf = (directory: string, jobs: StoreJobs): Search => {
       work();
     },
     async settled() {
-      while (working) await working;
+      do {
+        await working;
+        if (pending.size && !stopped) work(true);
+      } while (working);
     },
     stop() {
       stopped = true;
+      clearTimeout(waking);
     },
     saved({ id, area, projectId, updatedAt }, temporary) {
       if (temporary) return removed(id);
       if (!plainId(id)) return;
       touched?.add(id);
       insert(id, { area, ...(projectId === undefined ? {} : { projectId }), updated: updatedAt, words: '', complete: false }, ++revision);
-      pending.add(id);
-      work();
+      pending.set(id, performance.now());
+      later();
     },
     removed,
     query: (text, area, signal) => query(text, { area }, HIT_LIMIT, signal),

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
+import type { Conversation } from '../../../src/shared/model.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
@@ -101,6 +102,53 @@ test('Stop ends a wait whole, also one that could not be saved', async (t) => {
   assert.deepEqual([waitingOn?.problem, waitingOn && 'storageBlocked' in waitingOn], ['reason.wait.stopped', false]);
 });
 
+for (const where of ['its files are looked through', 'its CLI starts'] as const) {
+  test(`a Stop while ${where} ends the reply at once: its words never go out, and the next message is answered`, async (t) => {
+    const desk = await deskOf(t);
+    const gate = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const held = <A extends unknown[], R>(work: (...args: A) => R | Promise<R>): ((...args: A) => Promise<R>) => {
+      let first = true;
+      return async (...args) => {
+        if (first) {
+          first = false;
+          reached.resolve();
+          await gate.promise;
+        }
+        return await work(...args);
+      };
+    };
+    const { changes, sessions } = desk.s;
+    let starts = 0;
+    const start = sessions.start.bind(sessions);
+    const counted: typeof start = (...args) => (starts++, start(...args));
+    Object.assign(sessions, { start: where === 'its CLI starts' ? held(counted) : counted });
+    if (where !== 'its CLI starts') Object.assign(changes, { capture: held(changes.capture.bind(changes)) });
+    const send = (text: string, conversationId?: string): Promise<string> => {
+      const { conversationId: _, ...req } = asks(text, '');
+      return desk.call('send', { req: conversationId === undefined ? req : asks(text, conversationId), access: null } as never) as Promise<string>;
+    };
+    const words = (): string[] => desk.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : []));
+    const id = await send('Write an essay');
+    await reached.promise;
+    await desk.call('interrupt', { id });
+    assert.deepEqual([desk.lastOf(id).status, desk.s.turns.busy(id)], ['stopped', false]);
+    // The next one is sent while the stopped start is still under way.
+    await send('Say pong', id);
+    gate.resolve();
+    await settled();
+    assert.equal(starts, where === 'its CLI starts' ? 2 : 1, 'no process is opened for a reply stopped before it');
+    // What was stopped goes along with the next one as history only.
+    assert.deepEqual([words().filter((text) => text.endsWith('Write an essay')).length, words().filter((text) => text.endsWith('Say pong')).length], [0, 1]);
+    assert.deepEqual([desk.lastOf(id).status, desk.s.turns.busy(id)], ['streaming', true], 'the stopped start ends nothing of the next turn');
+    desk.says(id, { type: 'text', text: 'pong' });
+    desk.done(id);
+    await settled();
+    const kept = desk.s.conversations.get(id)?.messages.map((m) => [m.status ?? m.role, m.text]);
+    assert.deepEqual([kept, desk.s.turns.busy(id)], [[['user', 'Write an essay'], ['stopped', ''], ['user', 'Say pong'], ['done', 'pong']], false]);
+  });
+}
+
 test('a cache is said to be warm only from a start the CLI told', async (t) => {
   const desk = await deskOf(t);
   const { id } = await desk.working();
@@ -147,4 +195,20 @@ test('the screen hears that its message was taken before the files are looked th
   looked.resolve();
   await settled();
   assert.deepEqual([desk.lastOf(id).status, desk.lastOf(id).error, desk.s.turns.busy(id)], ['error', 'error.notConnected', false]);
+});
+
+test('a question handed over as Faber was killed goes along with the next one, unless its reply had begun', async (t) => {
+  for (const [text, along] of [['', true], ['Because', false]] as const) {
+    const id = 'closed';
+    const cut = { id, title: 'Sky', area: 'chat', choice: { vendor: 'claude', effort: 'medium' }, createdAt: 1, updatedAt: 2, sessions: { claude: 'its-session' }, messages: [
+      { id: 'q', role: 'user', text: 'Why is the sky blue?', at: 1 },
+      { id: 'r', role: 'assistant', text, at: 1, vendor: 'claude', status: 'stopped', closed: true, sent: [{ kind: 'text', text: 'x' }] },
+    ] } as unknown as Conversation;
+    const desk = await deskOf(t, { disk: new Map([[id, cut]]) });
+    await desk.s.turns.send(asks('Go on.', id));
+    await settled();
+    const sent = desk.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : [])).at(-1) ?? '';
+    assert.ok(sent.endsWith('Go on.'));
+    assert.equal(/may not have reached you:\s+[^]*Why is the sky blue\?/.test(sent), along, sent);
+  }
 });

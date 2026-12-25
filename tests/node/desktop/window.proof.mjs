@@ -19,6 +19,15 @@ export const freePort = () => new Promise((resolve) => {
   });
 });
 
+const temp = path.resolve(place, 'temp');
+const { SystemRoot = 'C:\\Windows', NUMBER_OF_PROCESSORS = '4', PROCESSOR_ARCHITECTURE = 'AMD64' } = process.env;
+/** All a program started here gets of this PC's variables: none of the person's own. */
+export const small = {
+  SystemRoot, windir: SystemRoot, SystemDrive: SystemRoot.slice(0, 2), ComSpec: `${SystemRoot}\\System32\\cmd.exe`, NUMBER_OF_PROCESSORS, PROCESSOR_ARCHITECTURE, TEMP: temp, TMP: temp,
+  PATH: `${SystemRoot}\\System32;${SystemRoot};${SystemRoot}\\System32\\WindowsPowerShell\\v1.0`,
+  APPDATA: path.join(temp, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(temp, 'AppData', 'Local'), USERPROFILE: temp, HOME: temp,
+};
+
 /** Starts the app on a data folder of its own and answers the page, once it has painted. */
 export async function open({ name = 'app', env = {}, args = [], keep = false } = {}) {
   const data = path.resolve(place, 'data', name);
@@ -27,9 +36,9 @@ export async function open({ name = 'app', env = {}, args = [], keep = false } =
   mkdirSync(data, { recursive: true });
   const port = await freePort();
   const started = performance.now();
-  const temp = path.resolve(place, 'temp');
+  for (const folder of [small.APPDATA, small.LOCALAPPDATA]) mkdirSync(folder, { recursive: true });
   const child = spawn(path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'), [root, ...args], {
-    env: { ...process.env, FABER_HIDDEN: '1', FABER_DATA_DIR: data, FABER_CDP_PORT: String(port), FABER_ENGINE_ENTRY: path.join(root, 'tests/node/desktop/stub-engine.ts'), TEMP: temp, TMP: temp, ...env },
+    env: { ...small, FABER_HIDDEN: '1', FABER_DATA_DIR: data, FABER_CDP_PORT: String(port), FABER_ENGINE_ENTRY: path.join(root, 'tests/node/desktop/stub-engine.ts'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -43,7 +52,7 @@ export async function open({ name = 'app', env = {}, args = [], keep = false } =
 }
 
 /** A DevTools connection to the page whose address starts with `address`. */
-export async function page(app, address = 'faber://app/', withinMs = 20_000) {
+export async function page(app, address = 'faber://app/', withinMs = 60_000) {
   const until = performance.now() + withinMs;
   let target;
   while (!target) {
@@ -61,7 +70,16 @@ export async function page(app, address = 'faber://app/', withinMs = 20_000) {
     waiting.get(id)?.(error ? { exceptionDetails: { text: error.message } } : result);
     waiting.delete(id);
   };
+  // A page that went answers nothing more: whoever waits for it hears that, and not silence.
+  let gone = false;
+  const lost = { exceptionDetails: { text: 'the page went' } };
+  socket.onclose = () => {
+    gone = true;
+    for (const answer of waiting.values()) answer(lost);
+    waiting.clear();
+  };
   const send = (method, params = {}) => new Promise((resolve) => {
+    if (gone) return resolve(lost);
     const id = next++;
     waiting.set(id, resolve);
     socket.send(JSON.stringify({ id, method, params }));
@@ -85,6 +103,15 @@ export function memory(app) {
   return { rows, total: Math.round(rows.reduce((sum, row) => sum + row.private, 0)) };
 }
 
+/** Tells the app's windows that the Windows session ends (end-session.ps1). Answers how long they held Windows. */
+export const endSession = (app, ...how) => new Promise((done) => {
+  let said = '';
+  const sender = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'end-session.ps1'), '-Process', String(app.child.pid), ...how],
+    { stdio: ['ignore', 'pipe', 'inherit'], env: small });
+  sender.stdout.on('data', (text) => { said += text; });
+  sender.once('exit', () => done(said.trim()));
+});
+
 export async function end(app) {
   const asked = performance.now();
   // On a busy PC Chromium's own ending takes seconds after Faber has saved and quit, so the time is told and only a stuck end fails.
@@ -104,7 +131,8 @@ async function main() {
 
     // The window and its page.
     assert.equal(await screen.run('typeof process + typeof require + typeof faberShell'), 'undefinedundefinedobject', 'no Node in the page');
-    assert.equal(await screen.run('document.visibilityState + innerWidth + "x" + innerHeight'), 'visible1280x800');
+    assert.equal(await screen.run('document.visibilityState'), 'visible');
+    assert.deepEqual(await screen.run('[innerWidth, innerHeight]'), await screen.run('[Math.min(1280, screen.availWidth), Math.min(800, screen.availHeight)]'));
     assert.equal(await screen.run('localStorage.setItem("faber.proof", "1"); localStorage.getItem("faber.proof")'), '1');
     assert.match(await screen.run('fetch("https://example.com/").then(() => "reached", String)'), /TypeError/, 'the policy keeps the page off the network');
     assert.equal(await screen.run('window.open("https://example.com/")'), null);

@@ -151,6 +151,7 @@ export const storageMove: Codec<StorageMove> = struct<StorageMove>({
   movableBytes: req(u64),
   pending: req(bool),
   oldBytes: nullable(u64),
+  heldBytes: opt(u64),
   last: nullable(storageMoveOutcome),
 });
 

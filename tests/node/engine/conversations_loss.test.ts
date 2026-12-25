@@ -7,6 +7,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { conversations } from '../../../src/engine/conversations.ts';
+import { sessions } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { newId } from '../../../src/lib/ids.ts';
@@ -20,7 +21,7 @@ import { temporaryFolder } from '../temp.ts';
 const root = temporaryFolder('conversations-loss');
 let worlds = 0;
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
-const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more: Parameters<typeof buildModules>[1] = {}) => {
+const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more: Parameters<typeof buildModules>[1] = {}, world: Parameters<typeof buildModules>[0] = {}) => {
   const store = await openStore(dataDir, { parts: { sanitizeLedger } });
   const clock = testClock(1_000_000);
   const told: { type: string }[] = [];
@@ -32,6 +33,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       tell: (event) => void told.push(event),
       log: () => {},
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
+      ...world,
     },
     { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
@@ -189,4 +191,43 @@ test('a temporary chat goes when another conversation comes on screen or Faber c
   await engine.stop();
   assert.ok(!existsSync(file(third)));
   assert.equal(readFileSync(file(ordinary), 'utf8'), before);
+});
+
+/** Faber closes with a reply under way: the turn module cuts it, and only then may anything be waited for. */
+const closing = async (t: TestContext, more: Parameters<typeof opened>[2], drivers: object = {}) => {
+  let cut = (): void => {};
+  const w = await opened(t, undefined, { turns: (() => ({ port: { busy: () => false, running: () => ({ items: [], revision: 0 }) }, stop: async () => cut() })) as never, ...more }, { drivers } as never);
+  const { id } = w.port.create({ area: 'chat', title: 'Work' });
+  await w.port.appendSaved(id, [says('q'), { ...says('r'), role: 'assistant', text: 'so far', status: 'streaming' }]);
+  cut = () => w.port.message(id, 'r', (m) => Object.assign(m, { text: 'so far, and the last words', status: 'stopped' }));
+  return { ...w, id, last: () => w.saved(id).messages.at(-1) };
+};
+const CUT = ['so far, and the last words', 'stopped'];
+
+for (const vendor of ['claude', 'codex', 'gemini'] as const) {
+  test(`a reply is on the disk before closing waits for ${vendor}, which may never answer`, async (t) => {
+    const never = Promise.withResolvers<void>();
+    const closed: string[] = [];
+    const driver = (name: string) => ({ close: () => (closed.push(name), name === vendor ? never.promise : Promise.resolve()) });
+    const w = await closing(t, { sessions }, { claude: driver('claude'), codex: driver('codex'), gemini: driver('gemini') });
+    let over = false;
+    const stopped = w.engine.stop().then(() => (over = true));
+    await until(() => w.last()?.status === 'stopped');
+    assert.deepEqual([w.last()?.text, w.last()?.status, over, closed.length], [...CUT, false, 3], 'no time passed on the clock');
+    never.resolve();
+    await stopped;
+  });
+}
+
+test('a reply is on the disk before closing waits for a temporary chat to be deleted', async (t) => {
+  const held = Promise.withResolvers<void>();
+  let asked = false;
+  const w = await closing(t, { changes: fixed({ mayRemove: () => ((asked = true), held.promise), blocked: () => false }) });
+  w.port.create({ area: 'chat', temporary: true, title: 'Temporary' });
+  const stopped = w.engine.stop();
+  await until(() => asked);
+  await until(() => w.last()?.status === 'stopped');
+  assert.deepEqual([w.last()?.text, w.last()?.status], CUT);
+  held.resolve();
+  await stopped;
 });

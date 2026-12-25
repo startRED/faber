@@ -21,7 +21,7 @@ export const FOLDER = 'storage-move';
 /** The originals of moved tools, kept until the person removes them. */
 export const OLD = 'old';
 /** Originals that could not go back to their place. Nothing deletes what is here; each start tries to put it back. */
-const HELD = 'held';
+export const HELD = 'held';
 export const JOURNAL = 'journal.json';
 /** Copies a move could not delete because their drive was away, deleted by a later start that reaches it. */
 export const LEFTOVERS = 'leftovers.json';
@@ -94,7 +94,8 @@ async function settle(place: Place, { id, target, folder }: StorageLeftover, dis
   if (record === 'unclear') return false;
   if (names(record, target)) return true;
   // A listed tool with no copy at home: this may be the only one in use.
-  if (Object.hasOwn(await writtenLedger(place), id) && !(await onAnyShelf(place.root, id))) return false;
+  const listed = await listedIds(place);
+  if ((!listed || listed(id)) && !(await onAnyShelf(place.root, id))) return false;
   // The staging copies stay: a journal reads its own before anything takes them.
   await deleteCopy(join(target, folder), disk);
   return true;
@@ -143,20 +144,26 @@ async function childrenOf(folder: string): Promise<string[]> {
   return found.sort();
 }
 
+/** The ids the list names; nothing when there is no list, and then no tool is taken for gone. */
+const listedIds = async (place: Place): Promise<((id: string) => boolean) | undefined> => {
+  if (!(await exists(join(place.root, 'installed.json')))) return undefined;
+  const said = await writtenLedger(place);
+  return (id) => Object.hasOwn(said, id);
+};
 const onAnyShelf = async (tools: string, id: string): Promise<boolean> => (await Promise.all(PAYLOADS.map((parent) => exists(join(tools, parent, id))))).some(Boolean);
-/** Whether the record names a drive where the tool's copy stands now. */
-const livesElsewhere = async (record: Awaited<ReturnType<typeof recorded>>, folder: string): Promise<boolean> => record !== 'unclear' && record.at !== undefined && (await exists(join(record.at, folder)));
+/** Whether the record names a drive where the tool's copy stands now, on any shelf: one switched off there counts. */
+const livesElsewhere = async (record: Awaited<ReturnType<typeof recorded>>, id: string): Promise<boolean> => record !== 'unclear' && record.at !== undefined && onAnyShelf(record.at, id);
 
 /** One rule, read from the disk, for an original still set aside: a listed tool with no copy elsewhere belongs home, so what
  * could not go back there is held where "Remove old copies" never looks. Answers whether anything was. */
 async function setApart(place: Place, attempts: readonly string[], disk: MoveDisk): Promise<boolean> {
-  const installed = await writtenLedger(place);
+  const listed = await listedIds(place);
   let held = false;
   for (const attempt of attempts) {
     for (const parent of PAYLOADS) {
       const from = join(place.data, FOLDER, OLD, attempt, parent);
       for (const id of await childrenOf(from)) {
-        if (!validId(id) || !Object.hasOwn(installed, id) || (await livesElsewhere(await recorded(place, id), `${parent}/${id}`))) continue;
+        if (!validId(id) || (listed && !listed(id)) || (await livesElsewhere(await recorded(place, id), id))) continue;
         const to = join(place.data, FOLDER, HELD, parent, id);
         // One held already keeps its place; this one stays among the old copies of its own attempt, held by the journal.
         if (await exists(to)) throw new Error('An original is already held for this tool');
@@ -174,18 +181,17 @@ async function setApart(place: Place, attempts: readonly string[], disk: MoveDis
 async function releaseHeld(place: Place, disk: MoveDisk): Promise<void> {
   const held = join(place.data, FOLDER, HELD);
   if (!(await exists(held))) return;
-  // With no list nothing says which tools are gone: everything stays.
-  const listedNow = (await exists(join(place.root, 'installed.json'))) ? await writtenLedger(place) : undefined;
+  const listed = await listedIds(place);
   for (const parent of PAYLOADS) {
     for (const id of await childrenOf(join(held, parent))) {
       if (!validId(id)) continue;
       const [from, home] = [join(held, parent, id), join(place.root, parent, id)];
       const record = await recorded(place, id);
-      if ((listedNow && !Object.hasOwn(listedNow, id)) || (await livesElsewhere(record, `${parent}/${id}`))) {
+      if ((listed && !listed(id)) || (await livesElsewhere(record, id))) {
         const to = join(place.data, FOLDER, OLD, randomUUID().replaceAll('-', ''), parent, id);
         await makeDirs(dirname(to), disk);
         await retryBusy(() => rename(from, to));
-      } else if (record !== 'unclear' && listedNow && !(await onAnyShelf(place.root, id))) {
+      } else if (record !== 'unclear' && !(await onAnyShelf(place.root, id))) {
         // A record naming a drive with no copy goes with the switch it promised.
         if (record.at !== undefined && !(await usable(place, record.at))) continue;
         await putBack(from, home, disk);
@@ -225,11 +231,11 @@ export async function recover(data: string, disk: MoveDisk = moveDisk): Promise<
   // Without its journal nothing says which copy was the move's own, but the originals of every attempt still go back.
   const journal = read === 'damaged' ? undefined : read;
   const old = join(own, OLD);
-  const installed = await writtenLedger(place);
+  const listed = await listedIds(place);
   for (const attempt of journal ? [journal.attempt] : (await childrenOf(old)).filter(attemptName)) {
     for (const parent of PAYLOADS) {
       for (const id of await childrenOf(join(old, attempt, parent))) {
-        if (validId(id) && Object.hasOwn(installed, id) && unswitched(await recorded(place, id))) await putBack(join(old, attempt, parent, id), join(tools, parent, id), disk);
+        if (validId(id) && (!listed || listed(id)) && unswitched(await recorded(place, id))) await putBack(join(old, attempt, parent, id), join(tools, parent, id), disk);
       }
     }
   }
@@ -260,7 +266,7 @@ async function settleItems(place: Place, journal: StorageMoveJournal, disk: Move
     const published = noted || (reachable && publishing === true);
     const record = await recorded(place, id);
     if (names(record, target)) {
-      if (!reachable || (await exists(copy))) {
+      if (!reachable || (await onAnyShelf(target, id))) {
         moved.push(id);
         continue;
       }

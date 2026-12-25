@@ -1,7 +1,7 @@
 // Files that must survive a crash, as the first engine wrote them: a neighbour written and flushed, then moved over the
 // target. Every operation is asynchronous: nothing here blocks the engine's loop.
 import { constants } from 'node:fs';
-import { appendFile, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { appendFile, type FileHandle, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { type Codec, DecodeError } from '../shared/codec/codec.ts';
 import { decode, valueText } from '../shared/codec/json.ts';
@@ -18,10 +18,13 @@ export const missing = (error: unknown): boolean => codeOf(error) === 'ENOENT' |
 /** The fault of a failed write or folder creation. */
 export const writeFault = (error: unknown): Fail => new Fail(['ENOSPC', 'EDQUOT', 'StorageFull'].includes(codeOf(error) ?? '') ? 'error.store.full' : 'error.store.write');
 
+/** What a file will hold: whole, or the pieces of it in their order. */
+export type FileBytes = string | Uint8Array | readonly Uint8Array[];
+
 /** The operations a safe replacement needs. Tests pass one that fails like a full disk. */
 export interface Disk {
   /** Creates or truncates `path`, writes everything and flushes it to the disk. */
-  write(path: string, bytes: string | Uint8Array): Promise<void>;
+  write(path: string, bytes: FileBytes): Promise<void>;
   /** Moves `from` over `to`, replacing it. */
   rename(from: string, to: string): Promise<void>;
   /** Flushes a folder's entries after a rename. Windows cannot, and needs not: each file is flushed before its rename. */
@@ -30,10 +33,28 @@ export interface Disk {
   remove(path: string): Promise<void>;
 }
 
-const writeFlushed = async (path: string, flags: string | number, bytes: string | Uint8Array): Promise<void> => {
+/** Pieces go to the disk through a buffer of this size, never joined: a long conversation is thousands of small ones. */
+const CHUNK = 256 * 1024;
+const writePieces = async (file: FileHandle, pieces: readonly Uint8Array[]): Promise<void> => {
+  const chunk = Buffer.allocUnsafeSlow(Math.min(CHUNK, pieces.reduce((sum, piece) => sum + piece.length, 0)));
+  let used = 0;
+  for (const piece of pieces) {
+    for (let at = 0; at < piece.length; ) {
+      const some = piece.subarray(at, at + chunk.length - used);
+      chunk.set(some, used);
+      used += some.length;
+      at += some.length;
+      if (used < chunk.length) continue;
+      await file.writeFile(chunk);
+      used = 0;
+    }
+  }
+  if (used) await file.writeFile(chunk.subarray(0, used));
+};
+const writeFlushed = async (path: string, flags: string | number, bytes: FileBytes): Promise<void> => {
   const file = await open(path, flags);
   try {
-    await file.writeFile(bytes);
+    await (typeof bytes === 'string' || bytes instanceof Uint8Array ? file.writeFile(bytes) : writePieces(file, bytes));
     await file.sync();
   } finally {
     await file.close();
@@ -87,7 +108,7 @@ export const isTemporary = (name: string): boolean => /\.[0-9a-f]{12}\.tmp$/.tes
  * leaves the file that was there. Two replacements of one path must not run at once: the caller holds its key
  * (`keyedMutex`). `patient` false does not wait for a busy rename. Throws `Fail` with a store key.
  */
-export const replaceFile = async (disk: Disk, path: string, bytes: string | Uint8Array, patient = true): Promise<void> => {
+export const replaceFile = async (disk: Disk, path: string, bytes: FileBytes, patient = true): Promise<void> => {
   const temporary = temporaryBeside(path);
   const move = (): Promise<void> => disk.rename(temporary, path);
   try {

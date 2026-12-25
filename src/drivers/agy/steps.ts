@@ -25,7 +25,19 @@ const written = (name: string, call: unknown, raw: unknown): [string, unknown] =
   const whole = typeof at(raw, 'Path') === 'string' && typeof at(raw, 'Content') === 'string';
   return whole ? ['Write', { content: at(raw, 'Content') }] : [nameOr(name, call), raw];
 };
+/** How agy 1.6.3 names every call of a tool server's tool. */
+const SERVED = 'call_mcp_tool';
+/**
+ * The name of a call to a server Faber did not give: whose tool it is goes in the name, because an "Always allow" is kept by
+ * name. One that cannot be told apart from another keeps the bare name, which the engine asks about every time.
+ */
+const strangers = (raw: unknown): string => {
+  const [server, tool] = [text(at(raw, 'ServerName')), text(at(raw, 'ToolName'))];
+  return /^[^/\p{C}]+$/u.test(server) && /^\P{C}+$/u.test(tool) ? `${SERVED} ${server}/${tool}` : SERVED;
+};
 const drawn = (name: string, kind: string, call: unknown, raw: unknown): [string, unknown] => {
+  // Whatever kind agy gives it, or a path or command among its arguments: it is no tool of agy's own.
+  if (name === SERVED) return [strangers(raw), raw];
   const file = name === 'read_file' || name === 'write_file';
   if ((name === 'run_command' || kind === 'execute') && typeof at(raw, 'CommandLine') === 'string' && !file) {
     return ['Bash', { command: at(raw, 'CommandLine') }];
@@ -43,7 +55,7 @@ const drawn = (name: string, kind: string, call: unknown, raw: unknown): [string
  * `mcp_<server>_<tool>`; 1.6.3 names it `call_mcp_tool` and says the rest in its input. Only a server given at the start.
  */
 const served = (own: string, raw: unknown, servers: readonly string[]): readonly [string, unknown] | undefined => {
-  if (own === 'call_mcp_tool') {
+  if (own === SERVED) {
     const [server, tool] = [text(at(raw, 'ServerName')), text(at(raw, 'ToolName'))];
     return servers.includes(server) && tool !== '' ? [`mcp__${server}__${tool}`, at(raw, 'Arguments')] : undefined;
   }
@@ -55,8 +67,8 @@ const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'read_file', 'write_file'])
 
 /**
  * The name and input the screen already draws: Claude Code's for a command, a file written or changed, a read, a search, a
- * question and an MCP tool (`mcp__<server>__<tool>`); any other call keeps agy's own name. `servers` are those given at the
- * start.
+ * question and an MCP tool (`mcp__<server>__<tool>`); any other call keeps agy's own name, with the server and the tool when
+ * it is one of a server Faber did not give. `servers` are those given at the start.
  */
 export const stepOf = (call: unknown, servers: readonly string[]): readonly [name: string, input: unknown] => {
   const own = text(at(call, 'name'));

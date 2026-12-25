@@ -1,9 +1,9 @@
-# Every command answered by both engines side by side on one machine: Rust's is built once by reference.yml, so no difference of machine counts.
-name: compare
+# Conversations broken as a person and a PC would break them (scripts/compare/break.mjs), with the whole engine and the fake CLIs.
+name: walk
 
 on:
   push:
-    branches: ['check/ts-base-*', 'check/compare-*']
+    branches: ['check/ts-turn-walk-*']
   workflow_dispatch:
 
 permissions:
@@ -12,14 +12,18 @@ permissions:
   actions: read
 
 concurrency:
-  group: compare-${{ github.ref }}
+  group: walk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  compare:
-    name: Every command, Rust beside TypeScript
+  walk:
+    name: Part ${{ matrix.part }} of 4
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,25 +33,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Every case also ends with the old engine opening what each one wrote.
+      # The old engine opens what every case left.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: reference
           path: ${{ runner.temp }}/reference
           run-id: 51727389144
           github-token: ${{ github.token }}
-      # The runner's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node scripts/compare/run.mjs --engine both --workers 3 --all --table comparison.md --report comparison.json
+      - run: node scripts/compare/break.mjs --workers 3 --shard ${{ matrix.part }}/4 --report walk.json
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           FABER_REFERENCE: ${{ runner.temp }}\reference\reference.exe
           FABER_COMPARE_DIR: ${{ runner.temp }}\compare
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: comparison
-          path: |
-            comparison.md
-            comparison.json
-          if-no-files-found: ignore

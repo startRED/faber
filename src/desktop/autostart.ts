@@ -15,15 +15,29 @@ export const regArgs = {
 };
 
 /** Runs the system's own program, never one found on the path, and answers its exit code. */
-function reg(args: string[]): Promise<number> {
+function reg(args: string[], heard: (text: string) => void = () => {}): Promise<number> {
   const program = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe');
   return new Promise((resolve, reject) => {
-    execFile(program, args, { windowsHide: true, timeout: 10_000 }, (error) => {
+    execFile(program, args, { windowsHide: true, timeout: 10_000 }, (error, said) => {
+      heard(said);
       if (error === null) resolve(0);
       else if (typeof error.code === 'number') resolve(error.code);
       else reject(error);
     });
   });
+}
+
+/** Whether the value `reg` showed starts another Faber than `program`, such as a 2.0 left in another folder. */
+export function startsAnother(said: string, program: string): boolean {
+  const other = /REG_SZ\s+"([^"]+\\faber\.exe)"/i.exec(said)?.[1];
+  return other !== undefined && path.win32.relative(other, program) !== '';
+}
+
+/** Makes a start with Windows that names another Faber start this one: two cannot be open, and that one would always win. */
+export async function adoptAutostart(program: string): Promise<void> {
+  let said = '';
+  await reg(regArgs.read, (text) => { said = text; });
+  if (startsAnother(said, program)) await reg(regArgs.add(program));
 }
 
 export function windowsAutostart(program: string): AutostartKeeper {

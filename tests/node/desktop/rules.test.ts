@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { COMMANDS } from '../../../src/contract/commands.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { temporaryFolder } from '../temp.ts';
 import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
-import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, profileFolder, revealed, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
+import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
 
 const PAGE = 'faber-visual://localhost/0123456789abcdef0123456789abcdef.html';
 
@@ -54,6 +56,14 @@ test('a window that fails twice is told once and one that fails once just opens'
   }
 });
 
+test('a screen that breaks at every load is not made for ever', () => {
+  const ends: number[] = [];
+  assert.deepEqual([0, 1000, 2000].map((at) => remakes(ends, at)), [true, true, false]);
+  assert.equal(remakes(ends, 3000), true, 'the person opened it again: it counts from the start');
+  const rare: number[] = [];
+  assert.deepEqual([0, 50_000, 70_000, 125_000].map((at) => remakes(rare, at)), [true, true, true, true]);
+});
+
 test('the first colour is the saved look, and the default one when the look is not usable', () => {
   assert.equal(frameColor(undefined), '#08080a');
   assert.equal(frameColor({ base: 'unknown' }), '#08080a');
@@ -66,6 +76,7 @@ test('the first colour is the saved look, and the default one when the look is n
 test('the page runs its own loader and no other inline script', () => {
   const page = '<script>start()</script><script type="application/faber-module" src="x"></script>';
   assert.equal(loaderHashes(page).length, 1);
+  assert.deepEqual(loaderHashes('<script>\r\na\rb\r\n</script>'), loaderHashes('<script>\na\nb\n</script>'), 'a page with the line ends of Windows');
   const policy = screenPolicy(page);
   assert.ok(policy.includes(`script-src 'self' ${loaderHashes(page)[0]} 'strict-dynamic'`));
   assert.ok(!/unsafe-eval|https:|\*/.test(policy) && !/script-src[^;]*unsafe-inline/.test(policy), policy);
@@ -89,6 +100,21 @@ test('Faber says what it is without starting, and its data is never beside the p
   assert.equal(dataFolder({ FABER_DATA_DIR: 'F:/x' }, 'C:/config'), 'F:/x');
 });
 
+test('an installed Faber is started with its own flag and no switch of Chromium', () => {
+  assert.deepEqual(keptArgs(['--autostart']), ['--autostart']);
+  const foreign = ['--proxy-server=evil:1', '-ignore-certificate-errors', '/disable-web-security', '--no-sandbox', '--autostart=1', '--'];
+  assert.deepEqual(keptArgs([...foreign, '--autostart']), ['--autostart']);
+});
+
+test('the commit is the one the package was built from', () => {
+  const folder = temporaryFolder('commit');
+  assert.equal(commitOf(folder, undefined), 'unknown');
+  writeFileSync(path.join(folder, 'package.json'), '{"name":"faber"}');
+  assert.equal(commitOf(folder, 'abc'), 'abc', 'a run from source');
+  writeFileSync(path.join(folder, 'package.json'), '{"commit":"0123abc"}');
+  assert.equal(commitOf(folder, 'other'), '0123abc');
+});
+
 test("the window's profile is what the uninstaller's box clears, and only that", () => {
   const local = 'C:\\Users\\ana\\AppData\\Local';
   const [profile, hidden] = [profileFolder({}, local), profileFolder({ FABER_HIDDEN: '1' }, local)];
@@ -96,7 +122,7 @@ test("the window's profile is what the uninstaller's box clears, and only that",
   const id = /BUNDLEID: real \? '([^']+)'/.exec(readFileSync('scripts/dist.mjs', 'utf8'))?.[1] ?? '?';
   const script = readFileSync('installer/windows/faber.nsi', 'utf8');
   const [, cleared = ''] = /\$\{If\} \$DeleteData = 1\r?\n\s*\$\{AndIf\} \$Update <> 1\r?\n([\s\S]*?)\$\{EndIf\}/.exec(script) ?? [];
-  const folders = [...cleared.matchAll(/RMDir \/r "([^"]+)"/g)].map(([, folder = '']) => folder.replace('$LOCALAPPDATA', local).replace('${BUNDLEID}', id));
+  const folders = [...cleared.matchAll(/Push "([^"]+)"\r?\n\s*Call un\.RemoveTree/g)].map(([, folder = '']) => folder.replace('$LOCALAPPDATA', local).replace('${BUNDLEID}', id));
   assert.ok(folders.includes(path.win32.dirname(profile)), `${profile} is not in ${folders.join(', ')}`);
   assert.equal(path.dirname(hidden), path.dirname(profile));
   assert.notEqual(hidden, profile, "a hidden run never opens the person's profile");

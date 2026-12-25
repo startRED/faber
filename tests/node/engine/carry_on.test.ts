@@ -13,7 +13,7 @@ import { MOST, type Report, reportHolds, SETTLE } from '../../../src/engine/repo
 import type { LiveConversation } from '../../../src/contract/state.ts';
 import type { Conversation, Message, RunStateName, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type Desk, type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
+import { type Desk, type DeskOptions, keyOf, openDesk, settled, uncoveredSkills, until } from './support/desk.ts';
 
 const root = temporaryFolder('carry-on');
 let desks = 0;
@@ -103,6 +103,21 @@ test('turned off, or with no money for it, the next step is the person’s', asy
   await billed.s.store.projects.change((all) => all.map((p) => ({ ...p, paused: true })));
   await closes(billed, c.id, box('needsYou', LEFT));
   assert.equal(sent(billed, c.id).length, 1, 'a paused project starts nothing');
+});
+
+test('work left waits for the person when the only AI with room cannot run in the project', async () => {
+  for (const covered of [false, true]) {
+    const d = await desk();
+    d.around.automatic.add('carryOn');
+    const { id } = await d.working('project');
+    if (!covered) uncoveredSkills(d.project);
+    d.around.vendors = ['claude', 'codex'];
+    d.around.snaps.claude = { ...d.s.routing.snap('claude'), billing: 'usageBilled' };
+    d.around.reports.length = 0;
+    await closes(d, id, box('needsYou', LEFT));
+    await until(() => (covered ? sent(d, id).length === 2 : d.around.reports.length === 2));
+    assert.equal(sent(d, id).length, covered ? 2 : 1);
+  }
 });
 
 // ---- A reply cut by closing Faber ----

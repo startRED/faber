@@ -15,7 +15,7 @@ import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
 import { stale } from './approvals/cards.ts';
 import type { decisionLog } from './approvals/decision_log.ts';
-import type { ComputerUse } from './kits.ts';
+import { type ComputerUse, serverLost } from './kits.ts';
 import { replacement } from './toolbox_replace.ts';
 
 export type Answer = (ok: boolean, text: string) => void;
@@ -220,6 +220,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       const [done, said, result] = await act[kind](wanted);
       await desk.record({ ...change, result });
       if (kind !== 'install') computer?.revoke();
+      if (done && kind !== 'install' && enabled !== true) serverLost(s, item);
       return [done, said] as const;
     });
     answer(ok, text);

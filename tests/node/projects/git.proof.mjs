@@ -18,7 +18,7 @@ import { draftInput, pending, recoverySnapshot, save } from '../../../src/projec
 import { cleanup, found, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
 import { failureOnWire } from '../../../src/shared/failure.ts';
-import { PROJECT, SITE } from '../../compare/seeds.mjs';
+import { PROJECT, SITE } from './seeds.mjs';
 import { conversation, rest, world } from '../engine/git_support.ts';
 
 const alone = process.argv.includes('--alone');
@@ -221,6 +221,19 @@ async function savesAsThePersonWould() {
   assert.equal(run(site, 'show', 'HEAD:secret.txt'), 'marked\n', 'and never in clear');
   run(site, 'config', 'filter.vault.clean', 'cat');
   await assert.rejects(save(service, copy, ['vault.txt'], 'feat: vault'), { key: 'error.commit.filter', detail: 'vault.txt' });
+  // So is one of a list they keep elsewhere: under XDG_CONFIG_HOME, or where a path read from the project's folder leads.
+  put(path.join(home, 'xdg/git/attributes'), 'cellar.txt filter=vault\n');
+  put(path.join(home, 'lists/attributes'), 'attic.txt filter=vault\n');
+  const refusedByName = async (name) => {
+    put(path.join(site, name), 'new\n');
+    await assert.rejects(save(service, copy, [name], 'feat: vault'), { key: 'error.commit.filter', detail: name });
+    rmSync(path.join(site, name));
+  };
+  process.env.XDG_CONFIG_HOME = path.join(home, 'xdg');
+  await refusedByName('cellar.txt').finally(() => delete process.env.XDG_CONFIG_HOME);
+  run(home, 'config', '--global', 'core.attributesFile', '../home/lists/attributes');
+  await refusedByName('attic.txt');
+  run(home, 'config', '--global', '--unset', 'core.attributesFile');
   rmSync(path.join(site, 'vault.txt'));
   run(site, 'reset', '-q', '--soft', 'HEAD~1');
   run(site, 'rm', '-q', '--cached', 'secret.txt');

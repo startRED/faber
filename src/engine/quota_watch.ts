@@ -45,6 +45,8 @@ export const probeIsFree = (account: Account, billing: string, now: number, unfi
 };
 
 export interface QuotaWatch {
+  /** Something may have changed for the accounts: reads them, as after a turn. */
+  again(): void;
   start(): void;
   stop(): void;
   /** The window was shown, hidden or focused. */
@@ -254,6 +256,7 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
       if (focused) lookForGit();
       event(() => cadence.attention(now(), vendors(), visible, focused));
     },
+    again: () => event(() => cadence.event(now(), vendors())),
     checkClaude,
     codexSaid(events) {
       if (closed || events.length === 0) return;
