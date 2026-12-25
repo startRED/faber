@@ -27,9 +27,10 @@ const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);
   Object.assign(live as object, { given: [...(live?.given ?? []), { kind: 'server', name }] });
 };
-/** `paths`: what is read from now on. One that cannot be read says so only to who asks what the person says now. */
+/** `paths`: what is read from now on. One that cannot be read says so only once the save is over. */
 const forbids = (w: World, paths: () => Promise<string[]>): Promise<void> => {
-  Object.assign(w.d.s.projects, { neverTouch: (_project: string, _folder: string, changed?: true) => (changed ? paths() : Promise.resolve([])) });
+  const projects = w.d.s.projects as { over?: boolean };
+  Object.assign(projects, { changing: async () => () => void (projects.over = true), neverTouch: () => (projects.over ? paths() : Promise.resolve([])) });
   return takenBack(w).neverTouch('p', async () => {});
 };
 const project = (w: World, change: object) => w.d.s.store.projects.change((all) => all.map((p) => ({ ...p, ...change })));
@@ -55,7 +56,8 @@ const NARROWS: Readonly<Record<string, Change>> = {
 const KEEPS: Readonly<Record<string, Change>> = {
   'nothing changed': { make: () => {} },
   'a looser level': { before: (w) => settings(w, { permissions: 'ask' }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
-  'more of the web': { before: (w) => settings(w, { webSearch: 'off' }), make: (w) => picks(w, { webSearch: 'live' }) },
+  'a looser level, where their hooks always run': { before: (w) => settings(w, { permissions: 'ask', userHooks: true }), make: (w, id) => w.d.call('set_access', { id, level: 'dontAsk' } as never) },
+  'more of the web': { before: (w) => ((w.settings.now = { web: 'off' }), settings(w, { webSearch: 'off' })), make: (w) => picks(w, { webSearch: 'live' }) },
   'how it writes': { make: (w) => picks(w, { showAssumptions: true }) },
   'another tool server is off': { make: (w, id) => (given(w, id, 'files'), takenBack(w).serverGone('mail'), takenBack(w).serverGone('files', 'other')) },
   'fewer paths nobody may touch': { before: (w) => void (w.settings.now = { protected: ['F:/one', 'F:/two'] }), make: (w) => forbids(w, async () => ['F:/one']) },

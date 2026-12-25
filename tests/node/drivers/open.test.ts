@@ -32,6 +32,12 @@ test('a Stop before the process runs drops the messages that waited for it, and 
   const sent: string[] = [];
   late.attach(({ kind }) => void sent.push(kind), undefined);
   assert.deepEqual([stops, sent], [1, ['compact']]);
+  const gone = lateSession(undefined, () => void (stops += 1));
+  gone.session.send({ text: 'In Lisbon' });
+  gone.session.interrupt();
+  gone.session.close();
+  await settle();
+  assert.equal(stops, 1, 'nobody is there to hear of one that is closed');
 });
 
 const envOf = ({ starts }: PlayedLauncher): EnvChanges => starts[0]?.env ?? assert.fail('nothing started');

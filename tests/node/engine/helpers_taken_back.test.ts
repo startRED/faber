@@ -50,7 +50,7 @@ test('one more path nobody may touch ends the helpers of that project, fewer pat
   const { id, team: [h0] } = await d.crew(1);
   const asked = forbids(d, ['F:/one']);
   await port(d).neverTouch('p');
-  assert.deepEqual([d.atWork(id), asked.map(([project, , strict]) => [project, strict])], [['Piece 0'], [['p', true]]]);
+  assert.deepEqual([d.atWork(id), asked.map(([project]) => project)], [['Piece 0'], ['p']]);
   forbids(d, ['F:/one', 'F:/three']);
   await port(d).neverTouch('another-project');
   assert.deepEqual(d.atWork(id), ['Piece 0']);

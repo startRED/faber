@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { Fail } from '../../../src/shared/failure.ts';
 import type { MemoryEdit, MemoryFile } from '../../../src/shared/store.ts';
 import { openMemoryDirectory } from '../../../src/native/index.ts';
 import { claudeTool } from '../../../src/projects/toolbox.ts';
@@ -260,6 +261,40 @@ test('a damaged record of approvals leaves the notes as they are after a conclus
   conclude(w);
   await until('nothing was logged', () => w.logged.length > 0);
   assert.equal(text(w, DECISIONS), written);
+});
+
+test('Keep and an edit work over a damaged record: it is set aside, the person hears it, and their words stay as they are', windows, async () => {
+  for (const change of [{ keep: true }, { text: '- Use spaces. [by person]' }]) {
+    const w = await memoryWorld();
+    const lexer = '- The lexer lives in `src/lexer.ts`. [by person]\n';
+    put(w, DECISIONS, `- Use tabs. [by AI]\n${lexer}`);
+    writeFileSync(join(w.dataDir, 'decisions-kept.json'), '{damaged');
+    await editEntry(w, DECISIONS, 0, change);
+    assert.deepEqual(await reviewed(w), ['keep' in change, false]);
+    assert.deepEqual(w.told.filter((e) => e.type === 'saveFailed'), [{ type: 'saveFailed', key: 'error.memory.approvalsDamaged' }]);
+    assert.equal(readFileSync(join(w.dataDir, 'faber-trust/decisions-kept.damaged.json'), 'utf8'), '{damaged');
+    conclude(w);
+    // Its files are gone, and nobody knows any more that the person kept it.
+    await new Promise((next) => setTimeout(next, 300));
+    await w.closed();
+    assert.ok(text(w, DECISIONS).includes(lexer));
+  }
+});
+
+test('when the words stand and their review could not be saved, the person hears that they must keep them again', windows, async (t) => {
+  const w = await memoryWorld();
+  const written = '- Never touch `src`. [by person]\n';
+  put(w, DECISIONS, written);
+  const full = t.mock.method(w.store, 'keepDecision', async () => Promise.reject(new Fail('error.store.full')));
+  await assert.rejects(editEntry(w, DECISIONS, 0, { keep: true }), { key: 'error.memory.keepAgain' });
+  full.mock.restore();
+  await editEntry(w, DECISIONS, 0, { keep: true });
+  using faber = await openMemoryDirectory(join(realpathSync(w.folder), '.faber'));
+  using _held = await faber.file('decisions.md', false);
+  t.mock.method(w.store.decisions, 'change', async () => Promise.reject(new Fail('error.store.full')));
+  await assert.rejects(editEntry(w, DECISIONS, 0, { text: null }), { key: 'error.memory.keepAgain' });
+  assert.equal(text(w, DECISIONS), written);
+  assert.equal(w.logged.filter((line) => line.includes('error.store.full')).length, 2, 'the log has the cause');
 });
 
 test('closing Faber waits for the note being marked, and not for the look at the files', windows, async (t) => {
