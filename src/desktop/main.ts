@@ -127,7 +127,7 @@ const appView = createAppView({
     return apart ? null : 'test app requires its own explicit data directory and browser profile';
   },
   command: (conversation, command, args) => engine?.link.call('agentCommand', { conversation, command, args }) ?? Promise.reject(new Error('error.host.stopped')),
-  connect: (port) => engine?.connect(port),
+  watch: (port) => engine?.watch(port),
 });
 const views = createViews({
   window: () => window.current(),

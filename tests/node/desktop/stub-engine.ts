@@ -52,6 +52,7 @@ parent.on('message', ({ data, ports }) => {
     return;
   }
   const [port] = ports;
+  if (kind === 'watch' && port) return void screens.add(port);
   if (kind !== 'screen' || !port) return void link.heard(data);
   screens.add(port);
   port.on('close', () => screens.delete(port));

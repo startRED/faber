@@ -22,8 +22,8 @@ export type AppViewHost = {
   refused: () => string | null;
   /** Sends a command to the engine as `conversation`'s agent. */
   command: (conversation: string, command: string, args: Record<string, unknown>) => Promise<unknown>;
-  /** Joins the engine as a screen does, to hear its events. */
-  connect: (port: MessagePortMain) => void;
+  /** Gives the engine a port to say its events on, beside the screen's. */
+  watch: (port: MessagePortMain) => void;
 };
 
 type Page = { title: string; text: string; picture: string | null };
@@ -240,7 +240,7 @@ export function createAppView(host: AppViewHost): AppView {
       });
       page.port1.start();
       engine.port1.start();
-      host.connect(engine.port2);
+      host.watch(engine.port2);
       event.sender.postMessage('faber:port', null, [page.port2]);
     },
     close,
