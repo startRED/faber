@@ -2,10 +2,11 @@
 // what the views tell. A view is a page of the main window with no preload and no Node, sandboxed, that opens no window,
 // starts no download and goes nowhere the engine's last list of blocked hosts refuses.
 import { type BrowserWindow, screen, type WebContents, WebContentsView } from 'electron';
-import { PARKED, type PaneCalls, type PaneNews, type PaneView } from '../../contract/pane.ts';
+import { PARKED, type PaneCalls, type PaneNews, type PanePlace, type PaneView } from '../../contract/pane.ts';
 import { field, textAt } from '../../host/pane/fields.ts';
 import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
+import type { Lot } from './lot.ts';
 import { allowedUrl } from '../../host/pane/rules.ts';
 import type { HandlersOf } from '../link.ts';
 import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
@@ -17,6 +18,7 @@ export type ViewsHost = {
   news: (news: PaneNews) => void;
   /** `Faber.appControl`: the conversation's own view of the app. */
   appControl: (params: unknown) => Promise<unknown>;
+  lot: Lot;
   /** A hidden test run: a view says where it really is (`Faber.testProbe`). */
   testing: boolean;
 };
@@ -77,6 +79,7 @@ export function createViews(host: ViewsHost): Views {
     if (!contents.isDestroyed()) {
       const focused = contents.isFocused();
       if (contents.debugger.isAttached()) contents.debugger.detach();
+      host.lot.leave(view);
       if (window && !window.isDestroyed()) {
         window.contentView.removeChildView(view);
         // The keys go back to the screen, never to nothing.
@@ -113,7 +116,7 @@ export function createViews(host: ViewsHost): Views {
         nodeIntegration: false,
         webviewTag: false,
         spellcheck: false,
-        // Parked outside the window, a page keeps drawing so its pictures stay fresh.
+        // Parked where nobody sees it (`lot.ts`), a page keeps drawing so its pictures stay fresh.
         backgroundThrottling: false,
         // A question of a page nobody sees would hold it for good.
         disableDialogs: name !== 'main',
@@ -125,8 +128,7 @@ export function createViews(host: ViewsHost): Views {
     guard(entry);
     // A page with no colour of its own is white, as in any browser.
     view.setBackgroundColor('#ffffff');
-    view.setBounds(PARKED);
-    window.contentView.addChildView(view);
+    host.lot.park(view);
     try {
       await prepare(entry);
       if (overtaken()) throw new Error('the browser closed');
@@ -204,13 +206,29 @@ export function createViews(host: ViewsHost): Views {
     }
   }
 
+  /** On the screen's box, over the page of the main window, or away from every eye. */
+  function place({ view, contents }: Entry, at: PanePlace): void {
+    const window = host.window();
+    if (at === 'parked') {
+      const focused = contents.isFocused();
+      host.lot.park(view);
+      if (focused) window?.webContents.focus();
+      return;
+    }
+    if (!window || window.isDestroyed()) throw new Error('the browser closed');
+    view.setBounds(whole(at));
+    if (!host.lot.holds(view)) return;
+    host.lot.leave(view);
+    window.contentView.addChildView(view);
+  }
+
   /** Where the view really is, in the screen's own pixels, and unless `quick` what its page and its profile say. */
   async function probe(name: PaneView, params: unknown): Promise<unknown> {
     const { view, contents, held } = need(name);
     const window = host.window();
     if (!window) throw new Error('the browser closed');
     const scale = screen.getDisplayMatching(window.getBounds()).scaleFactor;
-    const { x, y, width, height } = view.getBounds();
+    const { x, y, width, height } = host.lot.holds(view) ? PARKED : view.getBounds();
     const pixels = { x: Math.round(x * scale), y: Math.round(y * scale), width: Math.round(width * scale), height: Math.round(height * scale), scale };
     if (field(params, 'quick') === true) return pixels;
     const ask = (method: string, given: object = {}) => contents.debugger.sendCommand(method, given) as Promise<unknown>;
@@ -246,7 +264,7 @@ export function createViews(host: ViewsHost): Views {
     handlers: {
       paneOpen: ({ view, opening, profile }) => open(view, opening, profile),
       paneClose: ({ view }) => close(view),
-      panePlace: ({ view, place }) => need(view).view.setBounds(place === 'parked' ? PARKED : whole(place)),
+      panePlace: ({ view, place: at }) => place(need(view), at),
       paneLoad: ({ view, url }) => {
         const { contents } = need(view);
         if (view === 'capture' || !mayGo(url)) throw new Error("only web pages open in Faber's browser");

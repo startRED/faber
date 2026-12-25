@@ -18,7 +18,8 @@ export type WindowHost = {
   seen: () => void;
   /** The page is going (closed, reloaded, crashed): what was granted to it ends. */
   left: () => void;
-  closed: () => void;
+  /** Answers whether Faber stays, in the tray, with no window. */
+  closed: () => boolean;
   failed: () => void;
   made: (window: BrowserWindow) => void;
 };
@@ -89,8 +90,8 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
     window.on('closed', () => {
       if (current === window) current = null;
       host.left();
-      releaseGpu();
-      host.closed();
+      // The browser's views go first: Chromium waits seconds for a GPU process that ended under a page still drawn.
+      if (host.closed()) releaseGpu();
     });
     host.made(window);
     setBuilt();

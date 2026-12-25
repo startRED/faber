@@ -3,13 +3,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFil
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { Conversation, Message } from '../../../src/shared/model.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import type { Conversation, Message, Project } from '../../../src/shared/model.ts';
+import { mediaOf } from '../../../src/engine/media.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
 import { windowWorld, type WindowWorld } from './window-world.ts';
 
 const root = temporaryFolder('shell');
 let worlds = 0;
-const opened = async (t: TestContext, options?: { test: boolean }): Promise<WindowWorld & { dir: string }> => {
+const opened = async (t: TestContext, options?: { test?: boolean; projects?: Partial<Services['projects']> }): Promise<WindowWorld & { dir: string }> => {
   const dir = join(root, `w${++worlds}`);
   const world = await windowWorld(dir, options);
   world.answers.reveal = () => undefined;
@@ -152,4 +155,45 @@ test('update_status, update_check, update_restart, draft_dirty and game_in_front
   const quiet = await opened(t, { test: true });
   assert.equal(await quiet.ask('game_in_front', {}), false, 'a game on the PC never changes a check');
   assert.ok(!existsSync(join(root, 'nothing')));
+});
+
+test('open_folders opens what it can, the first one last, and says why when none opened', async (t) => {
+  const order: string[] = [];
+  const world = await opened(t, { projects: { openFolder: async (path) => {
+    order.push(path);
+    if (path.startsWith('bad')) throw new Fail(`error.${path}`);
+    return { id: path } as Project;
+  } } });
+  assert.deepEqual(await world.ask('open_folders', { paths: ['a', 'bad1', 'b'] }), [{ id: 'a' }, { id: 'b' }]);
+  assert.deepEqual(order, ['b', 'bad1', 'a']);
+  await assert.rejects(world.ask('open_folders', { paths: ['bad1', 'bad2'] }), { key: 'error.bad1' });
+  await assert.rejects(world.ask('open_folders', { paths: [] }), { key: 'error.environment.folders' });
+});
+
+test("show_project reveals the project's folder, never something that took its place", async (t) => {
+  const folder = join(root, 'project');
+  mkdirSync(folder);
+  writeFileSync(join(root, 'program.exe'), 'x');
+  const places: Record<string, string> = { good: folder, swapped: join(root, 'program.exe'), share: '\\\\host\\share', web: 'https://example.org' };
+  const world = await opened(t, { projects: { get: (id) => (places[id] === undefined ? undefined : ({ id, path: places[id] } as Project)) } });
+  await world.ask('show_project', { id: 'good' });
+  for (const id of ['swapped', 'share', 'web', 'gone']) await assert.rejects(world.ask('show_project', { id }), Fail, id);
+  assert.deepEqual(callsOf(world, 'reveal'), [{ path: folder }]);
+});
+
+test('media_enter, media_grant, media_release and media_leave: a file is granted to the view that is open, and only then', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'a.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  const grant = () => world.ask('media_grant', { id, path: 'a.png' }) as Promise<string>;
+  await assert.rejects(grant(), { key: 'error.media.closed' });
+  const lease = (await world.ask('media_enter', { id })) as string;
+  const token = await grant();
+  const read = (of: string) => mediaOf(world.s).read(of, null);
+  assert.equal(((await read(token)) as { type: string }).type, 'image/png');
+  await world.ask('media_release', { lease, url: `faber-media://localhost/${token}` });
+  assert.deepEqual(await read(token), { error: 'error.media.closed', length: null });
+  await assert.rejects(world.ask('media_grant_web', { id, url: 'http://example.org/a.png' }), Fail);
+  await world.ask('media_leave', { lease });
+  await assert.rejects(grant(), { key: 'error.media.closed' });
 });

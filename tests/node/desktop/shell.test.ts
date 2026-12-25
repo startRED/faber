@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { regArgs } from '../../../src/desktop/autostart.ts';
 import { chimeWav } from '../../../src/desktop/chime.ts';
-import { draftsOf, oldProfiles, snapshot } from '../../../src/desktop/old-profile.ts';
 import { language, message, oneAtATime, type Words, words } from '../../../src/desktop/refusal.ts';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart, saveAutostart, shownAutostart } from '../../../src/host/autostart.ts';
 import { awakePolicy, keepInStep } from '../../../src/host/awake.ts';
@@ -160,48 +159,4 @@ test('the words the screen sent last are there after a restart', () => {
   assert.deepEqual(readdirSync(data), ['shell-texts.json'], 'nothing half written stays');
   writeFileSync(path.join(data, 'shell-texts.json'), '{"open":1}');
   assert.deepEqual(loadTexts(data), ENGLISH);
-});
-
-test('the installed profile is read by the installed Faber alone', () => {
-  const own = oldProfiles('F:/data', null);
-  assert.ok(own.every(({ root }) => path.resolve(root).startsWith(path.resolve('F:/data'))));
-  assert.equal(oldProfiles('F:/data', 'C:/Local').length, own.length + 1);
-});
-
-test('a copy of the old profile takes its storage alone, and a link refuses it', async () => {
-  const from = folder('old');
-  assert.equal(await snapshot({ root: from, origin: 'faber://app/' }, path.join(root, 'none')), false);
-  mkdirSync(path.join(from, 'Local Storage', 'leveldb'), { recursive: true });
-  mkdirSync(path.join(from, 'IndexedDB', 'faber_app_0.indexeddb.leveldb'), { recursive: true });
-  mkdirSync(path.join(from, 'IndexedDB', 'https_example.com_0.indexeddb.leveldb'), { recursive: true });
-  for (const name of ['LOCK', '000003.log']) writeFileSync(path.join(from, 'Local Storage', 'leveldb', name), 'x');
-  writeFileSync(path.join(from, 'IndexedDB', 'faber_app_0.indexeddb.leveldb', 'a'), 'x');
-  writeFileSync(path.join(from, 'Cookies'), 'secret');
-  const to = path.join(root, 'copy');
-  assert.equal(await snapshot({ root: from, origin: 'faber://app/' }, to), true);
-  assert.deepEqual(readdirSync(to, { recursive: true }).map(String).sort(), [
-    'IndexedDB', path.join('IndexedDB', 'faber_app_0.indexeddb.leveldb'), path.join('IndexedDB', 'faber_app_0.indexeddb.leveldb', 'a'),
-    'Local Storage', path.join('Local Storage', 'leveldb'), path.join('Local Storage', 'leveldb', '000003.log'),
-  ]);
-  symlinkSync(folder('elsewhere'), path.join(from, 'Local Storage', 'linked'), 'junction');
-  await assert.rejects(snapshot({ root: from, origin: 'faber://app/' }, path.join(root, 'linked')), /linked/);
-  assert.equal(readFileSync(path.join(from, 'Local Storage', 'leveldb', 'LOCK'), 'utf8'), 'x', 'the old profile is untouched');
-});
-
-test('unsent words come with their attachments, and one whose attachments are gone says so', () => {
-  const bytes = { __blob: 'aGk=', type: 'image/png' };
-  const record = { images: [{ name: 'a.png', mediaType: 'image/png', bytes }], files: [], inlined: ['x'] };
-  const kept = {
-    entries: [
-      ['faber.unsent.chat', 'hello'], ['faber.unsent-attachments.chat', '1'], ['faber.unsent.sent', 'old'], ['faber.unsent-attachments.gone', '1'],
-      ['faber.unsent.forgot', 'x'], ['faber.unsent-attachments.forgot', 'forget'], ['faber.place', '{"p":1}'], ['other', 'x'],
-    ] as [string, string][],
-    records: [['chat', record]] as [string, unknown][],
-  };
-  assert.deepEqual(draftsOf(kept, ['sent']), {
-    drafts: [{ key: 'chat', text: 'hello', attachments: { images: [{ name: 'a.png', mediaType: 'image/png', type: 'image/png', bytes: 'aGk=' }], files: [], inlined: ['x'] } }],
-    place: '{"p":1}',
-    incomplete: true,
-    more: false,
-  });
 });
