@@ -18,13 +18,19 @@ import { Fail } from '../shared/failure.ts';
 import type { Area, Vendor } from '../shared/model.ts';
 import type { McpServerList } from '../shared/projects.ts';
 import { cardOnThisPc } from '../store/project_rules.ts';
-import { sessionIdentity, type StartedWith } from './kits.ts';
+import { narrowDelegatedSkills, sessionIdentity, type StartedWith } from './kits.ts';
 import type { ProjectSettings } from './project_settings.ts';
 import { projectOf } from './project_settings.ts';
 import type { ProjectSkills } from './project_skills.ts';
 
 const STATUS_WITHIN = 5_000;
-type Start = Parameters<Tools['delivery']>[0];
+// contract-request: `job` and `skills` on the start of `Tools.delivery`.
+export type Start = Parameters<Tools['delivery']>[0] & {
+  /** The work of a helper or a reviewer (`read`, `build`, `review`, `advise`), which decides what it may be given. */
+  readonly job?: string;
+  /** The only skills its lead asked for; it never gets more than the lead's own. */
+  readonly skills?: readonly string[];
+};
 
 /** What a start is, as far as the catalog's checked copy goes. */
 export interface KitAsked {
@@ -37,6 +43,9 @@ export interface KitAsked {
   /** The stacks of the project's own files. */
   readonly stacks: readonly string[];
   readonly conversation: string;
+  /** A helper's work and the only skills it may have, instead of the conversation's own. */
+  readonly job?: string;
+  readonly skills?: readonly string[];
 }
 /** The servers of the thread this start goes on with, for the CLI that keeps them. */
 export interface SavedServers {
@@ -106,6 +115,12 @@ interface Reading {
   servers: readonly Reported[];
   readAt?: number;
 }
+
+/** A helper has its job, and no more skills than the conversation that asked for it. */
+const helperPart = (given: readonly string[] | undefined, { job, skills }: Start): Pick<KitAsked, 'job' | 'skills'> => {
+  const only = narrowDelegatedSkills(given ?? [], skills);
+  return { ...(job === undefined ? {} : { job }), ...(only === undefined ? {} : { skills: only }) };
+};
 
 export interface McpServers extends Pick<Tools, 'delivery' | 'servers'>, WithStanding {
   readonly handlers: Pick<HandlersOf<'tools'>, 'mcp_servers' | 'set_mcp_server'>;
@@ -199,8 +214,9 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   const delivery = async (start: Start): Promise<KitDelivery> => {
     const { conversation, vendor, permissions, folder, request, helper } = start;
-    // contract-request: `job` and `skills` of a helper on this start. Without them the catalog would give it what changes things.
-    if (helper === 'is' || helper === 'reviewer') throw new Fail('error.host.notPorted', 'the tools of a helper');
+    const helps = helper === 'is' || helper === 'reviewer';
+    // Without its job the catalog would give it what changes things, and the control of the computer.
+    if (helps !== (start.job !== undefined)) throw new Fail('error.host.notPorted', 'the tools of a helper without its job');
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const { area, projectId } = record;
@@ -212,7 +228,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     const own = await ownSession(s.store.ownServers.now(), { area, permissions, disabled }, ownFolder);
     const guide = await guidePart(await guideFor(start, area));
     // Last: what was checked is held for the session from here on.
-    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: context.manifestStacks, conversation });
+    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: context.manifestStacks, conversation, ...(helps ? helperPart(record.delegatedSkills, start) : {}) });
     if (helper === 'offers' || helper === 'off') await report?.().catch(() => s.log('the tools of a reply could not be written down'));
     if (helper === 'offers' && projectId !== undefined) {
       const added = new Set([...given.servers, ...own.servers].map((server: ServerLaunch) => server.name));
