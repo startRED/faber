@@ -1,9 +1,9 @@
 {
   "compilerOptions": {
     "target": "ES2024",
-    "lib": ["ES2024", "ESNext.Disposable", "DOM"],
+    "lib": ["ES2024", "ESNext.Collection"],
     "module": "NodeNext",
-    "moduleResolution": "nodenext",
+    "moduleResolution": "NodeNext",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
@@ -11,7 +11,6 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "resolveJsonModule": true,
     "types": ["node"]
   },
   "include": ["src", "tests/node"]

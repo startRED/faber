@@ -105,7 +105,7 @@ test('a manifest gives this system its file, and one without it is no update', (
   assert.equal(feedOf(true), PREVIEW_FEED);
 });
 
-const answers = (body: BodyInit | null, init?: ResponseInit): Fetch => async () => new Response(body, init);
+const answers = (body: string | Buffer<ArrayBuffer> | null, init?: ResponseInit): Fetch => async () => new Response(body, init);
 const signal = () => AbortSignal.timeout(10_000);
 
 test('the feed says nothing new with 204, and an error is a failed look', async () => {
