@@ -3,7 +3,7 @@
 // that has no Faber: `node tests/node/desktop/dialog.proof.mjs`.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { freePort, page, root } from './window.proof.mjs';
@@ -41,8 +41,9 @@ try {
   for (const over = performance.now() + 60_000; ; await wait(100)) {
     if (await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false)) break;
     if (performance.now() < over) continue;
-    const seen = await screen.run('JSON.stringify([location.href, document.visibilityState, typeof ask, document.body.innerText, heard.slice(0, 3)])').catch(String);
-    assert.fail(`the engine never answered: ${seen}; ${JSON.stringify(existsSync(data) ? readdirSync(data) : 'no data folder')}`);
+    const seen = await screen.run('JSON.stringify([location.href, document.readyState, typeof faberShell, typeof ask, document.documentElement.outerHTML.slice(0, 1500)])').catch(String);
+    const log = path.join(data, 'startup.log');
+    assert.fail(`the engine never answered: ${seen}; ${existsSync(log) ? readFileSync(log, 'utf8').slice(-2_000) : 'no startup.log'}`);
   }
   let turn = 0;
   /** Sends the command, answers its dialog and gives what the command said. */
