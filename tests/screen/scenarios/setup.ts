@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import path from 'node:path';
 import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
 import { resize, saved, settingsFile } from '../driver/elements.ts';
-import { ask, ensure, equal, eventually, pause, QUESTION, type Scenario } from '../driver/helpers.ts';
+import { ask, ensure, equal, eventually, invoke, pause, QUESTION, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
 import { AGY_PROGRAM, type Release, serveRelease } from '../driver/release.ts';
 import type { Launch } from '../driver/sandbox.ts';
@@ -188,7 +188,10 @@ export const scenarios: Scenario[] = [
         await page.click(css('.composer .model-chip'));
         await page.waitVisible(group);
         await page.click(group);
-        await page.waitVisible(model);
+        await page.waitVisible(model).catch(async (error: Error) => {
+          const state = await invoke<{ antigravityModels?: unknown }>(page, 'state');
+          throw new Error(`${error.message}; menu: ${String(await page.eval("document.querySelector('.model-menu')?.innerText"))}; the engine's Antigravity models: ${JSON.stringify(state.antigravityModels)}`);
+        });
         await page.waitFor('the Antigravity mark in the model menu', "document.querySelector('.model-menu .model-group.gemini .mk.gemini')?.getBoundingClientRect().width > 0");
         await ctx.shot(app, 'composer-antigravity-fr-desktop');
         await page.press('Escape');
