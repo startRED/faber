@@ -39,7 +39,7 @@ export function fakeInstaller(shop: Shop): Bench {
     uvAvailable: async () => false,
     runtimeAvailable: () => true,
     downloadSize: () => 5,
-    hasCopy: async (id) => (await shop.store.installed()).has(id),
+    hasCopies: async () => new Set((await shop.store.installed()).keys()),
     removedEnabled: async (id) => (did.some((line) => line.startsWith(`remove ${id}`)) ? true : undefined),
     unreachable: async () => state.unreachable ?? false,
     held: async () => state.held,
