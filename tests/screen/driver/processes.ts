@@ -30,3 +30,15 @@ export function tree(list: Proc[], root: number): Proc[] {
 }
 
 export const same = (a: Proc, b: Proc) => a.pid === b.pid && a.born === b.born;
+
+/** The processes whose command line names one of these paths, whoever started them. */
+export async function naming(paths: string[]): Promise<Array<{ pid: number; name: string }>> {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine | ForEach-Object { ,@([int]$_.ProcessId, $_.Name, $_.CommandLine) })'],
+    { maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const plain = (text: string) => text.toLowerCase().replaceAll('/', '\\');
+  const wanted = paths.map(plain);
+  return (JSON.parse(stdout) as Array<[number, string, string | null]>)
+    .filter(([pid, , line]) => pid !== process.pid && line !== null && wanted.some((one) => plain(line).includes(one)))
+    .map(([pid, name]) => ({ pid, name }));
+}
