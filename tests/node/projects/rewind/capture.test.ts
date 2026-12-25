@@ -204,7 +204,7 @@ test('open points and restores to finish are kept however old, and names of othe
 });
 
 test('a record that names a path of the repository itself is never used, and the others still serve', async () => {
-  for (const kind of ['points', 'journals'] as const) {
+  for (const [kind, named] of [['points', '.git/config'], ['journals', '.git/config'], ['points', 'sub/.git/hooks/pre-commit'], ['journals', '.git/hooks/pre-commit']] as const) {
     const s = await Desk.start();
     s.write('file', 'before');
     s.git.names = ['file'];
@@ -215,8 +215,8 @@ test('a record that names a path of the repository itself is never used, and the
     const [name] = readdirSync(join(s.store, kind)).filter((entry) => entry.endsWith('.json')) as [string];
     const saved = join(s.store, kind, name);
     const record = json(saved);
-    if (kind === 'points') record.before.absent.push('.git/config');
-    else record.operations[0].path = '.git/config';
+    if (kind === 'points') record.before.absent.push(named);
+    else record.operations[0].path = named;
     writeFileSync(saved, JSON.stringify(record));
     await s.reopen(4);
     assert.equal(s.history[kind].size, 0);
