@@ -20,13 +20,11 @@ export interface ComputerParts {
   /** The person installed it and it is switched on in Catalog. */
   on(): Promise<boolean>;
   /** The process that owns Faber's windows, which no AI may operate. In the desktop app that is not the engine's own. */
-  readonly windowsPid: number;
+  readonly windowsPid: number | undefined;
 }
 export interface Computer extends ComputerUse {
-  // contract-request: `vendor` in `ComputerUse.launch`, which src/engine/kits.ts knows as `asked.vendor`. Without it, only `withheld` keeps Codex out.
-  launch(conversation: string, server: ServerLaunch, vendor?: Vendor): ServerLaunch | undefined;
   holds(conversation: string): boolean;
-  /** A turn is about to go out, or a message joined the running one (`joined`: what the person allowed in it still holds). */
+  /** `turns` says each one, before the CLI reads the message: a turn is about to go out, or a message joined the running one (`joined`: what the person allowed in it still holds). */
   turn(conversation: string, reply: string, joined: boolean): void;
   endTurn(conversation: string): void;
   /** Nobody may be there for this message: it came from the command line. With none named, the last one, which Faber goes on with by itself. */
@@ -38,7 +36,11 @@ export interface Computer extends ComputerUse {
 export interface WithComputer {
   readonly computer?: Computer;
 }
-export const computerOf = (s: Services): Computer | undefined => (s.tools as WithComputer).computer;
+export const computerOf = (s: Services): Computer | undefined => {
+  const computer = (s.tools as WithComputer | undefined)?.computer;
+  // A port nobody wrote yet answers a function for any name.
+  return typeof computer === 'object' ? computer : undefined;
+};
 
 /**
  * The person's own message that this reply answers. What Faber queues by itself carries a `wake` (the person's approval of
@@ -62,8 +64,10 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   const alone = new Map<string, Set<string>>();
   const fileOf = (id: string): string => join(folder, `${id}.json`);
   const seesWindows = (): boolean => s.store.settings.now().seeOtherWindows ?? false;
+  /** Never guessed: without it Faber's own windows would be as open to the AI as any other. */
+  const windowsKnown = Number.isSafeInteger(windowsPid) && (windowsPid as number) > 0;
   /** Codex is not yet shown to end its servers when a reply is stopped. */
-  const withheld = (vendor: Vendor | undefined): boolean => vendor === 'codex' || !seesWindows();
+  const withheld = (vendor: Vendor): boolean => !windowsKnown || vendor === 'codex' || !seesWindows();
 
   const holder = (id: string): LiveSession | undefined => {
     const live = s.sessions.live(id);
@@ -71,7 +75,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const holders = (): string[] => [...s.conversations.loaded()].map((c) => c.id).filter((id) => holder(id));
   /** All but the switch in Catalog, which is on the disk. */
-  const mayHold = (id: string, { vendor, permissions }: { readonly vendor: Vendor | undefined; readonly permissions: LiveSession['permissions'] }): boolean => {
+  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => {
     const c = s.conversations.get(id);
     if (c?.area !== 'project' || permissions !== 'dontAsk' || withheld(vendor)) return false;
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
@@ -140,8 +144,6 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
     }
   });
   s.news.on('projects', revoke);
-  s.news.on('turnStarted', ({ conversation, reply }) => turn(conversation, reply, false));
-  s.news.on('turnEnded', ({ conversation }) => endTurn(conversation));
   s.news.on('sessionEnded', ({ conversation }) => endTurn(conversation));
   s.news.on('gone', ({ conversation }) => {
     endTurn(conversation);
@@ -155,7 +157,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
       if (!seesWindows()) return 'error.computer.windows';
       return vendor === 'codex' ? 'error.computer.codex' : undefined;
     },
-    launch(conversation: string, server: ServerLaunch, vendor?: Vendor): ServerLaunch | undefined {
+    launch(conversation: string, server: ServerLaunch, vendor: Vendor): ServerLaunch | undefined {
       if (server.name !== SERVER || !s.conversations.get(conversation)) return undefined;
       if (!mayHold(conversation, { vendor, permissions: s.approvals.mode(conversation) })) return undefined;
       return { ...server, env: { ...server.env, FABER_PID: String(windowsPid), FABER_STATE: fileOf(conversation) } };

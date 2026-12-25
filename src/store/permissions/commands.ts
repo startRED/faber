@@ -6,10 +6,11 @@ import type { Cli } from '../../shared/store.ts';
 import { canonicalizeLater, isDir } from './disk.ts';
 import { workingRoot } from './folders.ts';
 import { quoted, sandboxArgv, withCommand, type Resolve } from './guarded.ts';
-import { localLinks, target } from './links.ts';
+import { localLinks, localPath, target } from './links.ts';
 import { WINDOWS, isAbsolute, join, relative } from './path.ts';
 import { deniesDataWrite } from './request.ts';
 import { sandboxConfig } from './sandbox.ts';
+import { readable } from './scan.ts';
 import { asciiLower, sameAscii, textField } from './text.ts';
 import { programOf, words } from './words.ts';
 
@@ -137,7 +138,7 @@ async function safeTree(root: string, values: readonly string[], writing: boolea
     seen.add(path);
     if (!isDir(path)) continue;
     const names = await readdir(path).catch(() => null);
-    if (!names || pending.length + seen.size + names.length > MAX_TREE) return false;
+    if (!names?.every(readable) || pending.length + seen.size + names.length > MAX_TREE) return false;
     for (const name of names) pending.push(join(path, name));
   }
   return true;
@@ -252,7 +253,8 @@ export async function commandArgv({ root, tool, input, sandbox, resolve }: Check
     if (!native) return null;
     argv = [native.command, ...native.prefix, ...args.slice(1)];
   } else if (WINDOWS && DELETES.includes(program)) argv = removal(args.slice(1));
-  if (WINDOWS && !localLinks(root)) return null;
+  // A folder known only by its `\\?\` name (`safe.`) would be opened as its neighbour (`safe`).
+  if (WINDOWS && !(localPath(root) && localLinks(root))) return null;
   const real = await canonicalizeLater(root);
   if (!real.ok) return null;
   const folder = withoutVerbatim(real.value);

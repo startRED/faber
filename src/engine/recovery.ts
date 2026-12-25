@@ -11,6 +11,7 @@ import { words } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, Pick, Recovery, Vendor } from '../shared/model.ts';
 import type { Auto } from './auto.ts';
+import { computerOf } from './computer.ts';
 import type { Accounts } from './routing/books.ts';
 import { byHand as pickedByHand } from './routing/paid.ts';
 
@@ -279,6 +280,8 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       const why = c.messages.at(-2)?.wake?.why;
       const byItself = why !== undefined && why !== 'wake.approvedPlan' && why !== 'wake.goalBroke';
       if (byItself && c.goalFix !== undefined && soft(() => s.goals.outOfMoney(id), true)) return fail(id, reply, 'reason.goal.cap');
+      // The person may have left since: what goes on by itself never operates their computer.
+      computerOf(s)?.unattended(id);
       // What is sent again by itself counts as Faber's, also when the person had picked the model.
       if (t.pick.vendor === 'local' || accounts.whyNot(t.pick.vendor, t.pick.model, ALONE) === null) await again(id, t, t.pick);
       else await recover(id, reply, false);

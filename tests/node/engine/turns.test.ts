@@ -375,7 +375,7 @@ test('a project’s own copy is made before anything runs or is looked at there'
   const steps: string[] = [];
   const desk = await deskOf(t, {
     replaced: {
-      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
+      copies: (s) => ({ port: { ready: async (id) => (steps.push(`copy ${s.conversations.get(id)?.projectStartPending}`), null), guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
       changes: () => ({ port: { capture: async () => void steps.push('capture'), blocked: () => false, seal: () => {}, writers: () => [] } as never }),
     },
   });

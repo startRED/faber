@@ -76,20 +76,26 @@ function checkHeader(header: Buffer): void {
   });
   if (sum !== numberOf(header.subarray(148, 156))) throw damaged('a checksum does not match');
 }
-/** The path a record gives the entry after it. A size given there would disagree with the header Faber reads. */
-function recordedPath(records: Buffer): Buffer | undefined {
-  let path: Buffer | undefined;
+/** What records say of the entry after them. */
+interface Recorded {
+  path?: Buffer;
+  /** npm repeats the size in every record it writes. */
+  size?: string;
+}
+function recordsOf(records: Buffer): Recorded {
+  const said: Recorded = {};
   for (let at = 0; at < records.length; ) {
     const space = records.indexOf(32, at);
     const length = Number(records.subarray(at, Math.max(space, at)).toString('latin1'));
     if (space < 0 || !Number.isSafeInteger(length) || length <= space - at || at + length > records.length) throw damaged('a record is not one');
     const record = records.subarray(space + 1, at + length - 1);
     const key = record.subarray(0, Math.max(record.indexOf(61), 0)).toString('latin1');
-    if (key === 'path') path = record.subarray(5);
-    if (key === 'size' || key.startsWith('GNU.sparse')) throw damaged('this kind of file is not supported');
+    if (key === 'path') said.path = record.subarray(5);
+    if (key === 'size') said.size = record.subarray(5).toString('latin1');
+    if (key.startsWith('GNU.sparse')) throw damaged('this kind of file is not supported');
     at += length;
   }
-  return path;
+  return said;
 }
 function nameOf(header: Buffer): Buffer {
   const own = upToZero(header.subarray(0, 100));
@@ -111,7 +117,7 @@ async function* read(file: FileHandle, cap: number): AsyncGenerator<TarEntry> {
   }
   try {
     const from = new Pieces(capped());
-    let named: Buffer | undefined;
+    let said: Recorded = {};
     for (;;) {
       const header = await from.whole(BLOCK);
       if (header === undefined || header.every((byte) => byte === 0)) return;
@@ -121,14 +127,16 @@ async function* read(file: FileHandle, cap: number): AsyncGenerator<TarEntry> {
       let left = size;
       if (kind === 'L' || kind === 'K' || kind === 'x') {
         if (size > NAME_LIMIT) throw damaged('a name is too long');
-        const said = (await from.whole(size)) ?? Buffer.alloc(0);
-        if (said.length !== size) throw short();
-        if (kind === 'L') named = upToZero(said);
-        if (kind === 'x') named = recordedPath(said) ?? named;
+        const bytes = (await from.whole(size)) ?? Buffer.alloc(0);
+        if (bytes.length !== size) throw short();
+        if (kind === 'L') said = { ...said, path: upToZero(bytes) };
+        if (kind === 'x') said = { ...said, ...recordsOf(bytes) };
         left = 0;
       } else {
-        const raw = named ?? nameOf(header);
-        named = undefined;
+        const raw = said.path ?? nameOf(header);
+        // Another size would let two readers see two archives in the same bytes.
+        if (said.size !== undefined && said.size !== String(size)) throw damaged('its two sizes of a file differ');
+        said = {};
         yield {
           raw, size, kind: kind === '0' || kind === '\0' ? 'file' : kind === '5' ? 'folder' : 'other',
           async *pieces() {

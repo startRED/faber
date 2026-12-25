@@ -6,14 +6,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from '../../../lib/json.ts';
 import { asciiLower, isSpace, lines, trim, trimStart } from '../../../lib/text.ts';
 import type { PluginDefinition, PluginPart, PluginPartKind, ToolItem } from '../../../shared/projects.ts';
-import { frontLine, frontMatter, yamlNewlines } from '../../project_skills/front.ts';
+import { frontLine, frontMatter, withoutLast, yamlNewlines } from '../../project_skills/front.ts';
 import { folderDigest } from '../kits/files.ts';
 import { portableName, portablePath, validId } from '../names.ts';
 import { parsedJson } from '../npm/file.ts';
 import { aliasOf, partDigest, validateDefinition } from '../plugins.ts';
 import { extractPackage, extractSkill } from '../unpack.ts';
 
-const unquoted = (text: string): string => trim(text).replace(/^['"]+|['"]+$/g, '');
+const unquoted = (text: string): string => withoutLast(trim(text).replace(/^['"]+/, ''), `'"`);
 const BLOCK = new Set(['>', '>-', '>+', '|', '|-', '|+']);
 
 /** A key of the front matter that changes what the agent may do on its own. A plain scan of the top-level keys; what an install
@@ -102,7 +102,7 @@ function checkManifest({ parts }: PluginDefinition, manifest: unknown): void {
     if (!said) throw new Error('Embedded native plugin definitions are not portable');
     const paths = said.map((path) => {
       if (typeof path !== 'string') throw new Error('A plugin manifest has an unsupported part reference');
-      return path.replace(/^\.\//, '').replace(/\/+$/, '');
+      return withoutLast(path.replace(/^\.\//, ''), '/');
     });
     const own = parts.filter((part) => part.kind === kind);
     const covers = (path: string, part: PluginPart): boolean => part.path === path || (kind !== 'server' && part.path.startsWith(`${path}/`));

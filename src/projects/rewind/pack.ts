@@ -46,9 +46,12 @@ export interface Finished {
 export class Batch {
   readonly file: HeldFile;
   readonly #entries = new Map<string, Entry>();
+  /** Where the next entry goes, once all of `#waiting` is in the file: a small write per file would cost more than reading it. */
   #end = HEAD.length;
-  /** How far a write may have reached: one that failed can leave bytes after `#end`. */
-  #touched = HEAD.length;
+  #waiting: Buffer[] = [];
+  #held = 0;
+  /** A write failed, so entries already given out may be missing: this pack is never finished. */
+  #broken = false;
 
   private constructor(file: HeldFile) {
     this.file = file;
@@ -65,9 +68,10 @@ export class Batch {
     return this.#end;
   }
 
-  /** The bytes are in memory whole, so a source that failed never reached the pack. */
+  /** The bytes are in memory whole, so a source that failed never reached the pack. They may still wait there: only a
+   * finished pack holds them. */
   async add(bytes: Uint8Array): Promise<Entry> {
-    if (bytes.length > FILE_LIMIT || this.#entries.size >= PATH_LIMIT) throw invalid();
+    if (this.#broken || bytes.length > FILE_LIMIT || this.#entries.size >= PATH_LIMIT) throw invalid();
     const oid = blobName(bytes);
     const existing = this.#entries.get(oid);
     if (existing) return existing;
@@ -75,18 +79,28 @@ export class Batch {
     const offset = this.#end;
     const end = offset + head.length + stream.length;
     if (end > PACK_LIMIT - TRAILER) throw invalid();
-    this.#touched = Math.max(this.#touched, end);
-    await this.file.write(offset, Buffer.concat([head, stream]));
     const entry: Entry = { oid, offset, bytes: bytes.length, crc: crc32(stream, crc32(head)) };
     this.#entries.set(oid, entry);
+    this.#waiting.push(head, stream);
+    this.#held += head.length + stream.length;
     this.#end = end;
+    if (this.#held >= BLOCK) await this.#write();
     return entry;
+  }
+  async #write(): Promise<void> {
+    const [bytes, at] = [Buffer.concat(this.#waiting), this.#end - this.#held];
+    this.#waiting = [];
+    this.#held = 0;
+    if (bytes.length === 0) return;
+    this.#broken = true;
+    await this.file.write(at, bytes);
+    this.#broken = false;
   }
 
   /** Does not flush: the caller flushes the finished file before anything names it. */
   async finish(): Promise<Finished> {
-    // The file cannot be cut shorter, and bytes after the hash would make it no pack.
-    if (this.#touched > this.#end + TRAILER) throw invalid();
+    if (this.#broken) throw invalid();
+    await this.#write();
     const count = Buffer.alloc(4);
     count.writeUInt32BE(this.#entries.size);
     await this.file.write(8, count);

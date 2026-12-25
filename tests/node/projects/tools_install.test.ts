@@ -95,9 +95,15 @@ test('a bad archive leaves the store as it was', async () => {
   await refused([['skills/else/SKILL.md', 'x']], /is not in the archive/);
   await refused([['skills/careful/SKILL.md', 'x'], ['skills/careful/SKILL.md:payload', 'hidden']], /no system can hold/);
   await refused([['skills/careful/SKILL.md', 'x'], ['skills/careful/skill.md', 'y']], /differ only by case/);
-  await refused([['skills/careful/notes.md', 'x']], /careful has no SKILL\.md/);
-  await refused([['skills/careful/SKILL.md', '---\nname: careful\nallowed-tools: Bash\n---\n']], /^Error: careful sets allowed-tools, which would widen/);
-  await refused([['skills/careful/SKILL.md', '---\n  name: careful\n  allowed-tools: Bash\n---\n']], /^Error: careful has front matter/);
+  await refused([['skills/careful/notes.md', 'x']], /do not match the catalog/);
+  // Pinned bytes that widen what the agent may do are still refused.
+  for (const [text, said] of [
+    ['---\nname: careful\nallowed-tools: Bash\n---\n', /^Error: careful sets allowed-tools, which would widen/],
+    ['---\n  name: careful\n  allowed-tools: Bash\n---\n', /^Error: careful has front matter/],
+  ] as const) {
+    const wide = await skill(data, {}, text);
+    await assert.rejects(store.installFrom(wide.item, wide.sources), said);
+  }
   await refused([['skills/careful/SKILL.md', SKILL]], /Invalid skill id/, { ...item, id: '../escape' });
   await assert.rejects(store.remove('../escape', 'person'), /Invalid tool id/);
   assert.deepEqual(names(data, 'tools'), []);

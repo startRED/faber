@@ -11,12 +11,13 @@ import { asFail } from '../../projects/rewind/budget.ts';
 
 /**
  * A conversation on its way between the threads. As text: a copied object would lose how its numbers were spelled. Message by
- * message, so that the engine's loop can rest between two.
+ * message, so that the engine's loop can rest between two, and as bytes that move (`movedWith`): copying a long conversation
+ * at once would hold the loop. So one hand-over serves one call.
  */
 export interface Handed {
   /** All but the messages. */
   readonly rest: string;
-  readonly messages: readonly string[];
+  readonly messages: readonly Uint8Array<ArrayBuffer>[];
 }
 /** The way back. The first `kept` messages are those that were handed over. */
 export interface Back extends Handed {
@@ -43,17 +44,26 @@ export interface Scanned {
 }
 
 export const restOf = (saved: RewindSavedConversation): string => encode(rewindSavedConversation, { ...saved, messages: [] });
-export const messageText = (one: Message): string => encode(message, one);
-export const messageFrom = (text: string): Message => decode(message, text);
+const [toBytes, toText] = [new TextEncoder(), new TextDecoder('utf-8', { ignoreBOM: true })];
+export const messageBytes = (one: Message): Uint8Array<ArrayBuffer> => toBytes.encode(encode(message, one));
+export const messageFrom = (bytes: Uint8Array): Message => decode(message, toText.decode(bytes));
+/** The memory that goes to the other thread with these values instead of being copied. */
+export const movedWith = (values: readonly unknown[]): ArrayBuffer[] =>
+  values.flatMap((value) => {
+    const { conversation, messages } = (value ?? {}) as { readonly conversation?: Partial<Back> | null; readonly messages?: unknown };
+    // A preview has `messages` too, and there it is how many.
+    const handed = conversation?.messages ?? messages;
+    return Array.isArray(handed) ? (handed as Handed['messages']).map((bytes) => bytes.buffer) : [];
+  });
 export const restFrom = (text: string): RewindSavedConversation => decode(rewindSavedConversation, text);
 
 const messagesText = list(message);
-const handedOver = (id: string, { rest, messages }: Handed): Conversing => ({ id, saved: { ...restFrom(rest), messages: decode(messagesText, `[${messages.join(',')}]`) } });
+const handedOver = (id: string, { rest, messages }: Handed): Conversing => ({ id, saved: { ...restFrom(rest), messages: decode(messagesText, `[${messages.map((bytes) => toText.decode(bytes)).join(',')}]`) } });
 const back = (before: Conversing, after: RewindSavedConversation): Back => {
   const [had, has] = [before.saved.messages, after.messages];
   let kept = 0;
   while (kept < has.length && has[kept] === had[kept]) kept++;
-  return { rest: restOf(after), kept, messages: has.slice(kept).map(messageText) };
+  return { rest: restOf(after), kept, messages: has.slice(kept).map(messageBytes) };
 };
 const unsaved = (info: RewindPoint): RewindPoint => ({ ...info, sealed: false, coverage: { ...info.coverage, unavailable: true, incomplete: true } });
 

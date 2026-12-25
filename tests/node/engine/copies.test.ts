@@ -179,6 +179,19 @@ test('a branched conversation gets a copy from its source’s branch, and a refu
   assert.ok(existsSync(copy?.path ?? ''));
 });
 
+test('a branch being made is no reason to delete its source without asking, until its conversation is there', async () => {
+  const s = setup();
+  await idle(s, 'source');
+  s.git.related = true;
+  await s.port.branched('source', { id: 'next', title: 'Next' }, async (given) => {
+    await assert.rejects(s.port.release('source', false), failsWith('error.copy.unsaved'), 'it may still be refused, and go');
+    conversation(s, 'next', given ? { copy: given } : {});
+  });
+  const release = await s.port.release('source', false);
+  assert.equal(release.stands(), true, 'now it holds the work');
+  await assert.rejects(s.port.release('next', false), failsWith('error.copy.unsaved'), 'and the source, going, does not');
+});
+
 test('the copy a guarded session may change is the conversation’s own, and only in a guarded mode', { skip: !WINDOWS }, async () => {
   const s = setup();
   const copy = await s.sent('one');
@@ -393,6 +406,13 @@ test('the copy of a deleted conversation goes, but never one whose conversation 
   rest(sleeping);
   s.records.clear();
   s.asleep.set('asleep', sleeping);
+  // Its file may have been lost, not deleted: with work found nowhere else it stays.
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'commits on its own branch alone');
+  Object.assign(s.git, { held: true, dirty: true });
+  await s.swept();
+  assert.ok(existsSync(join(home(s.data), 'orphan')), 'a file not saved');
+  s.git.dirty = false;
   await s.swept();
   assert.deepEqual(ids.filter((id) => existsSync(join(home(s.data), id))), ['asleep', 'unreadable', 'anybodys']);
 });
@@ -447,8 +467,17 @@ test('a copy whose build folders are still being copied in is left alone', async
   assert.ok(existsSync(copy.path));
 });
 
+test('while nobody can tell whether a program runs in a copy, it keeps its build folders', async () => {
+  const s = setup();
+  const { path } = await idle(s, 'old', { updatedAt: 1 });
+  mkdirSync(join(path, 'node_modules'));
+  s.git.ignored = true;
+  await s.swept();
+  assert.ok(existsSync(join(path, 'node_modules')));
+});
+
 test('the build folders of old stopped copies go, those of a recent one or one back at work stay', async () => {
-  const s = setup({ room: async () => 2 ** 50 });
+  const s = setup({ room: async () => 2 ** 50, inUse: () => false });
   const [recent, old, back] = [await idle(s, 'recent'), await idle(s, 'old', { updatedAt: 1 }), await idle(s, 'back', { updatedAt: 2 })];
   for (const { path } of [recent, old, back]) {
     mkdirSync(join(path, 'target'));
