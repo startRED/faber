@@ -495,6 +495,13 @@ export interface Services {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
+  /**
+   * The installed Faber's data folder: the person's real data, which may not be this run's own. READ ONLY, and only one file of
+   * it, `crashes.jsonl`, by a standing goal of Faber's own repository (`faberRepo`). Nothing else there is opened or listed,
+   * nothing is ever written, and the path goes to no agent, log or screen. Null in every test, where nobody may look at it: a
+   * test that needs one gives a throwaway folder.
+   */
+  readonly installedDataDir: string | null;
   /** Faber's own version. */
   readonly version: string;
   readonly clock: Clock;
