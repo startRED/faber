@@ -35,12 +35,12 @@ test('a check looks for the CLIs without asking the disk on the main loop, and o
   const own = join(home, '.local', 'bin');
   mkdirSync(own, { recursive: true });
   writeFileSync(join(own, 'codex.exe.0123456789ab.faber-old'), 'old');
-  writeFileSync(join(own, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'codex.exe', had: true, sha256: '' }] }));
+  writeFileSync(join(own, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'codex.exe', had: true, sha256: '0'.repeat(64) }] }));
   const agy = join(home, 'agy', 'bin');
   mkdirSync(agy, { recursive: true });
   const half = join(agy, 'agy.exe.0123456789ab.faber-new');
   writeFileSync(half, 'half');
-  writeFileSync(join(agy, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'agy.exe', had: false, sha256: '' }] }));
+  writeFileSync(join(agy, '.faber-swap.json'), JSON.stringify({ id: '0123456789ab', files: [{ name: 'agy.exe', had: false, sha256: '0'.repeat(64) }] }));
   await run.refresh();
   assert.ok(existsSync(half) && !existsSync(join(own, 'codex.exe')), 'a test run leaves the person\'s folder alone');
   await app.refresh();

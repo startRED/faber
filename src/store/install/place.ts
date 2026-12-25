@@ -4,7 +4,7 @@
 import { constants } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { copyFile, lstat, mkdir, open, readFile, readdir, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { missing, realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
 import { isRecord } from '../../lib/json.ts';
@@ -41,9 +41,20 @@ interface Swap {
   readonly id: string;
   readonly files: readonly { readonly name: string; readonly had: boolean; readonly sha256: string }[];
 }
+/** The path of a file under the folder, as `relative` gives it: no other drive, no way up, no stream and none of Faber's own. */
+const isName = (name: unknown): name is string =>
+  typeof name === 'string' && !isAbsolute(name) && name.split(sep).every((part) => /^[^\\/:]*[^\\/:. ]$/.test(part) && !part.startsWith('.faber-'));
 const isSwap = (value: unknown): value is Swap =>
   isRecord(value) && typeof value.id === 'string' && /^[0-9a-f]{12}$/.test(value.id) && Array.isArray(value.files)
-  && value.files.every((file: unknown) => isRecord(file) && typeof file.name === 'string' && typeof file.had === 'boolean' && typeof file.sha256 === 'string' && !isAbsolute(file.name) && !file.name.split(/[\\/]/).includes('..'));
+  && value.files.every((file: unknown) => isRecord(file) && isName(file.name) && typeof file.had === 'boolean' && typeof file.sha256 === 'string' && /^[0-9a-f]{64}$/.test(file.sha256));
+/** Whether every folder on the way is the folder's own: through a link, the file would be somewhere else. */
+async function isWithin(root: string, name: string): Promise<boolean> {
+  for (let at = dirname(name); at !== '.'; at = dirname(at)) {
+    const own = await lstat(join(root, at)).catch(() => null);
+    if (own && !own.isDirectory()) return false;
+  }
+  return true;
+}
 /** Undefined only when there is none. Rejects for one that cannot be read now: what it says must not be lost. */
 async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | undefined> {
   const text = await patiently(() => readFile(join(root, NOTE), 'utf8'), waits).catch((error: unknown) => {
@@ -51,12 +62,15 @@ async function noted(root: string, waits?: number): Promise<Swap | 'damaged' | u
     throw error;
   });
   if (text === undefined) return undefined;
+  let swap: unknown;
   try {
-    const swap: unknown = JSON.parse(text);
-    return isSwap(swap) ? swap : 'damaged';
+    swap = JSON.parse(text);
   } catch {
     return 'damaged';
   }
+  if (!isSwap(swap)) return 'damaged';
+  for (const { name } of swap.files) if (!(await isWithin(root, name))) return 'damaged';
+  return swap;
 }
 
 const forget = (root: string, waits?: number): Promise<void> => patiently(() => rm(join(root, NOTE), { force: true }), waits);
@@ -174,8 +188,10 @@ async function placeAlone(files: readonly Placed[], { root, replace, step }: Pla
   for (const { from, to } of files) {
     const old = replace ? await lstat(to).catch(() => null) : null;
     if (old?.isDirectory()) throw new Error(`${to} is a folder`);
+    const name = relative(root, to);
+    if (!isName(name) || !(await isWithin(root, name))) throw new Error(`${to} is outside the folder of the install`);
     await mkdir(dirname(to), { recursive: true });
-    made.push({ name: relative(root, to), had: old !== null, sha256: await digestOf(from) });
+    made.push({ name, had: old !== null, sha256: await digestOf(from) });
   }
   const swap: Swap = { id, files: made };
   try {

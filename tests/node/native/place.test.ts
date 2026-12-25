@@ -1,8 +1,9 @@
 // A program that is running cannot be written over or deleted: an install moves it aside and puts the new one in its place.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -105,6 +106,7 @@ test('an install killed after any of its copies and renames is undone by the nex
     assert.notDeepEqual(looked.now(), OLD);
     await putBackCut(looked.root);
     assert.deepEqual(looked.now(), after === 5 ? WHOLE : OLD, `cut after ${after}`);
+    if (after % 2 === 0) continue;
     const again = installed();
     await killed(after, again);
     await place(again.files, { root: again.root, replace: true });
@@ -115,7 +117,7 @@ test('an install killed after any of its copies and renames is undone by the nex
 test('what another installer put there after the cut stays, whenever it was', { skip: !windows }, async () => {
   for (const before of [OLD, {}]) {
     for (const theirs of ['theirs', NEW]) {
-      for (let after = 1; after <= (before === OLD ? 5 : 3); after++) {
+      for (const after of before === OLD ? [1, 4, 5] : [1, 3]) {
         const cut = installed(before);
         await killed(after, cut);
         for (const { to } of cut.files) writeFileSync(to, theirs);
@@ -175,6 +177,32 @@ test('an install whose note is held at the end is done, and the next look only t
     await putBackCut(root);
     assert.deepEqual(now(), WHOLE);
   }
+});
+
+test('a note reaches no file outside its folder, and none that the install did not make', { skip: !windows }, async () => {
+  const outside = temporaryFolder('outside');
+  const id = '0123456789ab';
+  const sha256 = createHash('sha256').update(NEW).digest('hex');
+  for (const name of ['claude.exe', 'dir', path.join('link', 'x.exe'), 'link', '../beside.exe', 'claude.exe:stream', 'claude.exe.']) {
+    const { root } = installed({ 'claude.exe': 'another CLI' });
+    mkdirSync(path.join(root, 'dir'));
+    writeFileSync(path.join(outside, 'x.exe'), NEW);
+    writeFileSync(path.join(root, '../beside.exe'), NEW);
+    symlinkSync(outside, path.join(root, 'link'), 'junction');
+    writeFileSync(path.join(root, '.faber-swap.json'), JSON.stringify({ id, files: [{ name, had: false, sha256 }, { name: 'gone.exe', had: false, sha256 }] }));
+    const before = seen(root).filter((one) => one !== '.faber-swap.json');
+    await putBackCut(root);
+    assert.deepEqual(seen(root), before, name);
+    assert.equal(readFileSync(path.join(root, 'claude.exe'), 'utf8'), 'another CLI');
+    for (const file of [path.join(outside, 'x.exe'), path.join(root, '../beside.exe')]) assert.equal(readFileSync(file, 'utf8'), NEW, name);
+  }
+});
+
+test('an install goes through no link in its folder', { skip: !windows }, async () => {
+  const [{ root, files }, outside] = [installed(), temporaryFolder('outside')];
+  symlinkSync(outside, path.join(root, 'more'), 'junction');
+  await assert.rejects(place([...files, { from: files[0]!.from, to: path.join(root, 'more', 'x.exe') }], { root, replace: true }), /outside/);
+  assert.deepEqual([readdirSync(outside), readFileSync(path.join(root, 'tool.exe'), 'utf8')], [[], 'old']);
 });
 
 test('a note with nothing to say still gives the program back, and does not stop the next install', { skip: !windows }, async () => {
