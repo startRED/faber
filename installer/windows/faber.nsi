@@ -1,0 +1,698 @@
+; The Windows installer of the Electron Faber, built by scripts/dist.mjs.
+;
+; It keeps every place Faber 2.0's installer (Tauri's) used, so it replaces 2.0 in its own folder and 2.0 can replace it:
+; per user, `Software\github\Faber` for the folder, `...\Uninstall\Faber`, `faber.exe`, `uninstall.exe`, `bin\faber.exe`,
+; the shortcuts and their app id. 2.0's updater runs it as `/S /UPDATE /D=<folder>` once 2.0 has ended, reads the exit code
+; (0 is done) and opens `<folder>\faber.exe` itself.
+;
+; The new files are written beside the old ones first and then renamed into place, `faber.exe` last. A full disk, a refused
+; file or a cancel leaves the old Faber exactly as it was, and a command line still running from `bin\faber.exe` stops
+; nothing: Windows lets a running program be renamed. Files Faber did not install are never touched.
+;
+; This Faber's own updater adds `/AFTER=window|tray /STATE="<data folder>"`: the installer then waits for Faber to end,
+; writes `update-failed` and `update.log` as 2.0 did, and opens Faber again whatever happened.
+Unicode true
+ManifestDPIAware true
+ManifestDPIAwareness PerMonitorV2
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+RequestExecutionLevel user
+
+!include MUI2.nsh
+!include FileFunc.nsh
+!include LogicLib.nsh
+!include x64.nsh
+!include "Win\COM.nsh"
+!include "Win\Propkey.nsh"
+
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
+!define PLACEKEY "Software\${MANUFACTURER}\${PRODUCT}"
+!define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+; The Electron 1.0 installer (electron-builder) registered itself under this name.
+!define ONEKEY "27536615-8ccf-50e9-9bb7-91b15cd04c36"
+!define LIST "resources\installed-files.txt"
+; Exit codes. NSIS itself ends with 1 for a cancel and 2 for an abort.
+!define EXIT_FOLDER 81
+!define EXIT_RUNNING 82
+!define EXIT_BUSY 83
+
+Name "${PRODUCT}"
+OutFile "${OUTFILE}"
+InstallDir "placeholder\${PRODUCT}"
+BrandingText " "
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+VIProductVersion "${VERSION4}"
+VIAddVersionKey "ProductName" "${PRODUCT}"
+VIAddVersionKey "FileDescription" "${PRODUCT}"
+VIAddVersionKey "LegalCopyright" ""
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+
+Var Update      ; 1: an updater runs this, so shortcuts stay as the person left them
+Var NoShortcuts
+Var After       ; window or tray: Faber's own updater asked to be opened again
+Var State       ; its data folder
+Var Reason      ; for `update-failed`
+Var New         ; the new files, whole, before they are in place
+Var Old         ; what they replaced, until the end
+Var Swapping    ; 1 from the first rename to the last
+Var Began
+Var DataBox
+Var DeleteData
+
+!define MUI_ICON "icon.ico"
+!define MUI_UNICON "icon.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "installer-side.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "installer-header.bmp"
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\faber.exe"
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(desktopShortcut)"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION DesktopShortcut
+!insertmacro MUI_PAGE_FINISH
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowDataBox
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ReadDataBox
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "PortugueseBR"
+!insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "French"
+!insertmacro MUI_LANGUAGE "German"
+!include /CHARSET=UTF8 "words.nsh"
+
+; ---------------------------------------------------------------- shared by the installer and the uninstaller
+
+; Compares the target of a shortcut with a program: pushes 1 when it is that one.
+!macro ShortcutIs link program
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $3 0
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${link}", ${STGM_READ})'
+      ${IShellLink::GetPath} $0 '(.r2, ${NSIS_MAX_STRLEN}, 0, 0)'
+      ${If} $2 == "${program}"
+        StrCpy $3 1
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+  StrCpy $0 $3
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+!macroend
+
+; Ends whatever runs `program`, asking first when there is a window: pushes 1 when nothing runs it any more.
+!macro CloseProgram program ID
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $4 1
+  ; Restart Manager finds every process of the file, Electron's helpers too, and asks each to close before ending it.
+  System::Call 'rstrtmgr::RmStartSession(*i .r1, i 0, w .r2) i .r0'
+  ${If} $0 = 0
+    System::Call 'rstrtmgr::RmRegisterResources(i r1, i 1, *w "${program}", i 0, p 0, i 0, p 0) i .r0'
+    System::Call 'rstrtmgr::RmGetList(i r1, *i .r2, *i 0 r3, p 0, *i .s) i .r0'
+    Pop $3
+    ${If} $0 = 234 ; ERROR_MORE_DATA: something runs it
+      ${IfNot} ${Silent}
+        MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(closeFaber)" IDOK close_${ID}
+        StrCpy $4 0
+        Goto closed_${ID}
+      ${EndIf}
+      close_${ID}:
+      System::Call 'rstrtmgr::RmShutdown(i r1, i 1, p 0) i .r0'
+      ${If} $0 <> 0
+        StrCpy $4 0
+      ${EndIf}
+    ${EndIf}
+    closed_${ID}:
+    System::Call 'rstrtmgr::RmEndSession(i r1)'
+  ${EndIf}
+  StrCpy $0 $4
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+!macroend
+
+; ---------------------------------------------------------------- installer
+
+!insertmacro GetParameters
+!insertmacro GetOptions
+
+Function .onInit
+  SetShellVarContext current
+  SetRegView 64
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $0
+  ${IfNot} ${Errors}
+    StrCpy $Update 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/NS" $0
+  ${IfNot} ${Errors}
+    StrCpy $NoShortcuts 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/AFTER=" $After
+  ${GetOptions} $R0 "/STATE=" $State
+  ClearErrors
+
+  ${If} $INSTDIR == "placeholder\${PRODUCT}"
+    StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
+    ReadRegStr $0 HKCU "${PLACEKEY}" ""
+    ${If} $0 != ""
+      StrCpy $INSTDIR $0
+    ${Else}
+      ; An Electron 1.0 that never became a 2.0 stays in its folder.
+      ReadRegStr $0 HKCU "Software\${ONEKEY}" "InstallLocation"
+      ${If} $0 != ""
+      ${AndIf} ${FileExists} "$0\Uninstall faber.exe"
+        StrCpy $INSTDIR $0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; Pushes 1 when Faber may live in $INSTDIR: not a drive itself, and not where the person's conversations are.
+Function FolderFits
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $2 1
+  System::Call 'shlwapi::PathIsRootW(w "$INSTDIR\") i .r0'
+  ${If} $0 <> 0
+    StrCpy $2 0
+  ${EndIf}
+  StrLen $0 "$APPDATA\Faber"
+  StrCpy $1 $INSTDIR $0
+  ${If} $1 == "$APPDATA\Faber"
+    StrCpy $1 $INSTDIR 1 $0
+    ${If} $1 == ""
+    ${OrIf} $1 == "\"
+      StrCpy $2 0
+    ${EndIf}
+  ${EndIf}
+  StrCpy $0 $2
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+Function CheckFolder
+  Call FolderFits
+  Pop $0
+  ${If} $0 <> 1
+    MessageBox MB_ICONEXCLAMATION "$(otherFolder)"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Adds `<seconds> <text>` to the data folder's update.log, in 2.0's format.
+Function Note
+  Exch $0
+  Push $1
+  ${If} $State != ""
+    Call Seconds
+    Pop $1
+    ClearErrors
+    FileOpen $2 "$State\update.log" a
+    ${IfNot} ${Errors}
+      FileSeek $2 0 END
+      FileWrite $2 "$1 $0$\n"
+      FileClose $2
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function Seconds
+  Push $0
+  System::Call 'kernel32::GetSystemTimeAsFileTime(*l .r0)'
+  System::Int64Op $0 / 10000000
+  Pop $0
+  System::Int64Op $0 - 11644473600
+  Pop $0
+  Exch $0
+FunctionEnd
+
+; Leaves the reason for the screen when Faber's own updater asked for this install.
+Function NoteFailed
+  ${If} $State != ""
+    ClearErrors
+    FileOpen $0 "$State\update-failed" w
+    ${IfNot} ${Errors}
+      FileWrite $0 '{"version":"${VERSION}","reason":"$Reason"}'
+      FileClose $0
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+FunctionEnd
+
+Function OpenAgain
+  SetOutPath $TEMP
+  ${If} $After == "tray"
+    Exec '"$INSTDIR\faber.exe" --autostart'
+  ${ElseIf} $After == "window"
+    Exec '"$INSTDIR\faber.exe"'
+  ${EndIf}
+FunctionEnd
+
+; Waits up to a minute until no process runs faber.exe: Windows refuses to open a running program for writing (32).
+Function WaitForFaber
+  StrCpy $1 0
+  ${DoWhile} $1 < 600
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\faber.exe", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r0 ? e'
+    Pop $2
+    ${If} $0 P<> -1
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${Break}
+    ${EndIf}
+    ${If} $2 <> 32
+      ${Break}
+    ${EndIf}
+    Sleep 100
+    IntOp $1 $1 + 1
+  ${Loop}
+  ${If} $1 >= 600
+    StrCpy $Reason "open"
+    Push "install-wait Faber was still closing; the install was skipped"
+    Call Note
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Makes the folder that holds `$R1`, a path relative to `$R2`.
+Function MakeParent
+  Push $0
+  Push $1
+  StrCpy $0 0
+  ${Do}
+    IntOp $0 $0 - 1
+    StrCpy $1 $R1 1 $0
+    ${If} $1 == ""
+      ${Break}
+    ${EndIf}
+    ${If} $1 == "\"
+      StrCpy $1 $R1 $0
+      CreateDirectory "$R2\$1"
+      ${Break}
+    ${EndIf}
+  ${Loop}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Reads the next path of the list open at $R0 into $R1; empty at the end. A path that leaves its folder ends the list.
+Function NextFile
+  ClearErrors
+  FileRead $R0 $R1
+  ${If} ${Errors}
+    StrCpy $R1 ""
+    ClearErrors
+    Return
+  ${EndIf}
+  ${Do}
+    StrCpy $0 $R1 1 -1
+    ${If} $0 == "$\n"
+    ${OrIf} $0 == "$\r"
+      StrCpy $R1 $R1 -1
+    ${Else}
+      ${Break}
+    ${EndIf}
+  ${Loop}
+  StrCpy $1 0
+  ${Do}
+    StrCpy $0 $R1 1 $1
+    ${If} $0 == ""
+      ${Break}
+    ${EndIf}
+    ${If} $0 == ":"
+      StrCpy $R1 ""
+      Return
+    ${EndIf}
+    StrCpy $0 $R1 2 $1
+    ${If} $0 == ".."
+      StrCpy $R1 ""
+      Return
+    ${EndIf}
+    IntOp $1 $1 + 1
+  ${Loop}
+FunctionEnd
+
+; Puts every new file in place, keeping what it replaces. The list ends with faber.exe: until then the old one is whole.
+Function SwapIn
+  StrCpy $Swapping 1
+  FileOpen $R0 "$PLUGINSDIR\files.txt" r
+  ${Do}
+    Call NextFile
+    ${If} $R1 == ""
+      ${Break}
+    ${EndIf}
+    ClearErrors
+    ${If} ${FileExists} "$INSTDIR\$R1"
+      StrCpy $R2 $Old
+      Call MakeParent
+      Rename "$INSTDIR\$R1" "$Old\$R1"
+    ${EndIf}
+    ${IfNot} ${Errors}
+      StrCpy $R2 $INSTDIR
+      Call MakeParent
+      Rename "$New\$R1" "$INSTDIR\$R1"
+    ${EndIf}
+    ${If} ${Errors}
+      FileClose $R0
+      StrCpy $Reason "blocked"
+      Push "install-failed a file could not be replaced"
+      Call Note
+      Abort
+    ${EndIf}
+  ${Loop}
+  FileClose $R0
+  ; An antivirus can take a new program away at once.
+  !ifdef FAIL_AFTER_SWAP
+    Delete "$INSTDIR\faber.exe"
+  !endif
+  Sleep 200
+  ${IfNot} ${FileExists} "$INSTDIR\faber.exe"
+    StrCpy $Reason "blocked"
+    Push "install-failed the new program was taken away"
+    Call Note
+    Abort
+  ${EndIf}
+  StrCpy $Swapping 0
+FunctionEnd
+
+; Puts back what SwapIn replaced and removes what it added.
+Function SwapBack
+  FileOpen $R0 "$PLUGINSDIR\files.txt" r
+  ${Do}
+    Call NextFile
+    ${If} $R1 == ""
+      ${Break}
+    ${EndIf}
+    ${If} ${FileExists} "$Old\$R1"
+      Delete "$INSTDIR\$R1"
+      Rename "$Old\$R1" "$INSTDIR\$R1"
+    ${ElseIfNot} ${FileExists} "$New\$R1"
+      Delete "$INSTDIR\$R1"
+    ${EndIf}
+  ${Loop}
+  FileClose $R0
+  StrCpy $Swapping 0
+  Push "install-undone the failed install was undone; the same version opens"
+  Call Note
+FunctionEnd
+
+; Removes files only the Faber before had. 2.0 left no list: all three of its files have a newer one.
+Function RemoveStale
+  ${If} ${FileExists} "$Old\${LIST}"
+    FileOpen $R0 "$Old\${LIST}" r
+    ${Do}
+      Call NextFile
+      ${If} $R1 == ""
+        ${Break}
+      ${EndIf}
+      ${IfNot} ${FileExists} "$Old\$R1"
+        Delete "$INSTDIR\$R1"
+      ${EndIf}
+    ${Loop}
+    FileClose $R0
+  ${EndIf}
+  ; The Electron 1.0 installer's own files, and its second line in Windows' list of apps.
+  ReadRegStr $0 HKCU "Software\${ONEKEY}" "InstallLocation"
+  ${If} $0 == $INSTDIR
+    Delete "$INSTDIR\Uninstall faber.exe"
+    Delete "$INSTDIR\dxcompiler.dll"
+    Delete "$INSTDIR\dxil.dll"
+    Delete "$INSTDIR\resources\faber-sidecar.exe"
+    Delete "$INSTDIR\resources\elevate.exe"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ONEKEY}"
+    DeleteRegKey HKCU "Software\${ONEKEY}"
+  ${EndIf}
+FunctionEnd
+
+; Removes the folders of this and earlier installs. A command line that still runs from one keeps it until the next time.
+Function SweepFolders
+  FindFirst $0 $1 "$INSTDIR\.faber-*"
+  ${DoWhile} $1 != ""
+    RMDir /r "$INSTDIR\$1"
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  ClearErrors
+FunctionEnd
+
+; The app id ties the shortcut to the window and to its notifications.
+!macro SetAppId link
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${link}", ${STGM_READWRITE})'
+      ${IUnknown::QueryInterface} $0 '("${IID_IPropertyStore}",.r2)'
+      ${If} $2 P<> 0
+        System::Call 'oleaut32::SysAllocString(w "${BUNDLEID}") p .r3'
+        System::Call '*${SYSSTRUCT_PROPERTYKEY}(${PKEY_AppUserModel_ID})p.r4'
+        System::Call '*${SYSSTRUCT_PROPVARIANT}(${VT_BSTR},,&i4 $3)p.r5'
+        ${IPropertyStore::SetValue} $2 '($4,$5)'
+        System::Call 'oleaut32::SysFreeString(p r3)'
+        System::Free $4
+        System::Free $5
+        ${IPropertyStore::Commit} $2 ""
+        ${IUnknown::Release} $2 ""
+        ${IPersistFile::Save} $1 '("${link}",1)'
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
+
+Function DesktopShortcut
+  SetOutPath $INSTDIR
+  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\faber.exe"
+  !insertmacro SetAppId "$DESKTOP\${PRODUCT}.lnk"
+FunctionEnd
+
+Section Install
+  StrCpy $Reason "other"
+  System::Call 'kernel32::GetTickCount() i .r0'
+  StrCpy $Began $0
+  Call FolderFits
+  Pop $0
+  ${If} $0 <> 1
+    MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
+    SetErrorLevel ${EXIT_FOLDER}
+    Abort
+  ${EndIf}
+  ; Held until this process ends. A second installer gives way: two would each keep the other's half as the old Faber.
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "${BUNDLEID}-install") p .r0 ? e'
+  Pop $0
+  ${If} $0 = 183
+    MessageBox MB_ICONSTOP "$(alreadyInstalling)" /SD IDOK
+    SetErrorLevel ${EXIT_BUSY}
+    Abort
+  ${EndIf}
+
+  ${If} $After != ""
+    Call WaitForFaber
+  ${EndIf}
+
+  CreateDirectory $INSTDIR
+  Call SweepFolders
+  System::Call 'kernel32::GetTickCount() i .r0'
+  StrCpy $New "$INSTDIR\.faber-new-$0"
+  StrCpy $Old "$INSTDIR\.faber-old-$0"
+  ; Both versions are there for a moment.
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r0, p 0, p 0) i .r1'
+  ${If} $1 <> 0
+    System::Int64Op $0 / 1024
+    Pop $0
+    System::Int64Op $0 < ${SIZE_KB}
+    Pop $0
+    ${If} $0 = 1
+      StrCpy $Reason "space"
+      Push "install-failed there is no room on the disk"
+      Call Note
+      MessageBox MB_ICONSTOP "$(noRoom)" /SD IDOK
+      Abort
+    ${EndIf}
+  ${EndIf}
+  CreateDirectory $Old
+  SetOutPath $New
+  File /r "${APPDIR}\*.*"
+  WriteUninstaller "$New\uninstall.exe"
+  ; Read while the list itself is moved: Windows does not rename an open file.
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\files.txt" "${APPDIR}\${LIST}"
+  SetOutPath $TEMP
+
+  ; Only now, with everything ready, is a Faber the person still has open closed.
+  !insertmacro CloseProgram "$INSTDIR\faber.exe" install
+  Pop $0
+  ${If} $0 <> 1
+    StrCpy $Reason "open"
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
+  Call SwapIn
+  Call RemoveStale
+  Call SweepFolders
+
+  WriteRegStr HKCU "${PLACEKEY}" "" $INSTDIR
+  WriteRegStr HKCU "${UNINSTKEY}" "MainBinaryName" "faber.exe"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${PRODUCT}"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" '"$INSTDIR\faber.exe"'
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
+  WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" '"$INSTDIR"'
+  WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
+  WriteRegDWORD HKCU "${UNINSTKEY}" "EstimatedSize" ${SIZE_KB}
+
+  ; An update leaves the shortcuts alone: one the person deleted does not come back, and the kept ones open the same path.
+  ${If} $Update <> 1
+  ${AndIf} $NoShortcuts <> 1
+    SetOutPath $INSTDIR
+    CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\faber.exe"
+    !insertmacro SetAppId "$SMPROGRAMS\${PRODUCT}.lnk"
+    ${If} ${Silent}
+      Call DesktopShortcut
+    ${EndIf}
+    SetOutPath $TEMP
+  ${EndIf}
+
+  ${If} $State != ""
+    Delete "$State\update-failed"
+    System::Call 'kernel32::GetTickCount() i .r0'
+    IntOp $0 $0 - $Began
+    Push "installed in $0 ms"
+    Call Note
+  ${EndIf}
+  ClearErrors
+SectionEnd
+
+Function .onInstSuccess
+  Call OpenAgain
+FunctionEnd
+
+; Every failure ends here: an Abort above, a file that could not be written, a cancel.
+Function .onInstFailed
+  ${If} $Swapping = 1
+    Call SwapBack
+  ${EndIf}
+  ${If} $New != ""
+    SetOutPath $TEMP
+    RMDir /r $New
+    RMDir /r $Old
+  ${EndIf}
+  RMDir $INSTDIR
+  Call NoteFailed
+  Call OpenAgain
+FunctionEnd
+
+; ---------------------------------------------------------------- uninstaller
+
+!insertmacro un.GetParameters
+!insertmacro un.GetOptions
+
+Function un.onInit
+  SetShellVarContext current
+  SetRegView 64
+  ${un.GetParameters} $R0
+  ClearErrors
+  ${un.GetOptions} $R0 "/UPDATE" $0
+  ${IfNot} ${Errors}
+    StrCpy $Update 1
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+; 2.0's box, with 2.0's meaning: the window's own folder, never the conversations (README, Uninstall).
+Function un.ShowDataBox
+  FindWindow $1 "#32770" "" $HWNDPARENT
+  System::Call 'user32::GetDpiForWindow(p r1) i .r2'
+  IntOp $3 100 * $2
+  IntOp $3 $3 / 96
+  IntOp $4 400 * $2
+  IntOp $4 $4 / 96
+  IntOp $5 25 * $2
+  IntOp $5 $5 / 96
+  System::Call 'user32::CreateWindowExW(i 0, w "BUTTON", w "$(deleteData)", i 0x50010003, i 0, i r3, i r4, i r5, p r1, p 0, p 0, p 0) p .s'
+  Pop $DataBox
+  SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
+  SendMessage $DataBox ${WM_SETFONT} $1 1
+FunctionEnd
+
+Function un.ReadDataBox
+  SendMessage $DataBox ${BM_GETCHECK} 0 0 $DeleteData
+FunctionEnd
+
+!macro DropShortcut link
+  !insertmacro ShortcutIs "${link}" "$INSTDIR\faber.exe"
+  Pop $0
+  ${If} $0 = 1
+    Delete "${link}"
+  ${EndIf}
+!macroend
+
+Section Uninstall
+  !insertmacro CloseProgram "$INSTDIR\faber.exe" app
+  Pop $0
+  !insertmacro CloseProgram "$INSTDIR\bin\faber.exe" cli
+  Pop $1
+  ${If} $0 <> 1
+  ${OrIf} $1 <> 1
+    SetErrorLevel ${EXIT_RUNNING}
+    Abort
+  ${EndIf}
+  SetOutPath $TEMP
+  ; The files this installer put there, by name (scripts/dist.mjs writes the list), then the folders they leave empty.
+  !include "${UNFILES}"
+  FindFirst $0 $1 "$INSTDIR\.faber-*"
+  ${DoWhile} $1 != ""
+    RMDir /r "$INSTDIR\$1"
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+  RMDir $INSTDIR
+
+  ${If} $Update <> 1
+    !insertmacro DropShortcut "$SMPROGRAMS\${PRODUCT}.lnk"
+    !insertmacro DropShortcut "$DESKTOP\${PRODUCT}.lnk"
+    DeleteRegValue HKCU "${RUNKEY}" "${PRODUCT}"
+  ${EndIf}
+  DeleteRegKey HKCU "${UNINSTKEY}"
+  ${If} $DeleteData = 1
+  ${AndIf} $Update <> 1
+    DeleteRegKey HKCU "${PLACEKEY}"
+    DeleteRegKey /ifempty HKCU "Software\${MANUFACTURER}"
+    RMDir /r "$APPDATA\${BUNDLEID}"
+    RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+  ${EndIf}
+SectionEnd
