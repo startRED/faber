@@ -21,7 +21,7 @@ export interface Stock {
   readonly data: string;
   readonly root: string;
   /** The `tools` folder of the drive the person chose for what is installed from now on. */
-  readonly newRoot: string | undefined;
+  newRoot(): Promise<string | undefined>;
   readonly items: readonly ToolItem[];
   readonly resources: readonly ToolItem[];
   readonly plugins: readonly PluginDefinition[];
