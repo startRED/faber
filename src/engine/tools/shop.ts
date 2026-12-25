@@ -80,3 +80,21 @@ export function ownShop(s: Services, options: Partial<StoreOptions> = {}, place 
     },
   };
 }
+
+/** A program the catalog installs, for Faber's own use of it (dictation). */
+export interface WithRuntime {
+  readonly runtime?: {
+    /** Its folder and its checked interpreter, when it is installed. */
+    place(id: string): Promise<{ readonly folder: string; readonly command: string } | undefined>;
+    /** Whether it can be installed on this computer, whether what builds its environment is here, and what it downloads. */
+    facts(id: string): Promise<{ readonly available: boolean; readonly uv: boolean; readonly size: number }>;
+  };
+}
+export const ownRuntime = ({ kits: own, installer }: OwnShop): NonNullable<WithRuntime['runtime']> => ({
+  place: (id) => installer.runtimeInterpreter(id),
+  async facts(id) {
+    const item = own.store.items.find((one) => one.id === id);
+    const uv = await installer.uvAvailable();
+    return item ? { available: installer.runtimeAvailable(item), uv, size: installer.downloadSize(item) } : { available: false, uv, size: 0 };
+  },
+});

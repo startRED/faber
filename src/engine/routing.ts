@@ -25,7 +25,7 @@ import { recoveryOf } from './recovery.ts';
 import { type AccountParts, accountsOf } from './routing/books.ts';
 import { antigravityOf } from './routing/antigravity.ts';
 import { mayRunOf } from './routing/may_run.ts';
-import { paidStop } from './routing/paid.ts';
+import { paidStop, type QuotaNews } from './routing/paid.ts';
 import { unbounded } from './unbounded.ts';
 import { usageOf } from './usage_view.ts';
 
@@ -48,6 +48,8 @@ export interface RoutingPlus extends Routing {
   overloaded(turn: TurnRef, why: string | undefined): boolean;
   /** Nobody waits for that any more. True while it rested: the caller ends the reply, for no CLI is at work. */
   stopRest(conversation: string): boolean;
+  /** Stop on a reply no CLI works on: it no longer waits for its quota or moves. True when it had ended for its quota with a way to go on. */
+  stopWaiting(conversation: string): boolean;
   /** The text that goes to the CLI, with what the read of a first request adds after the person's words. */
   noted(conversation: string, reply: string, text: string): string;
   /** What was read of the messages that wait. `sent`: right after one was added. */
@@ -80,9 +82,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   };
   const tellUsage = (): void => s.tell({ type: 'usage', vendors: [...usage()] });
   /** What an account can do now is different: the screen and whoever waits hear of it. */
-  const changed = (vendor: Vendor): void => {
+  const changed = (vendor: Vendor, spent = false): void => {
     tellUsage();
-    s.news.say('quota', { vendor });
+    const news: QuotaNews = { vendor, ...(spent ? { spent } : {}) };
+    s.news.say('quota', news);
   };
   const listed = (model: string): boolean => models.some((m) => m.id === model);
   const mayAsk = (vendor: Vendor, model: string): boolean =>
@@ -128,9 +131,10 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   };
   const signals: Routing['signals'] = (vendor, said) => {
     if (vendor === 'local') return;
-    stopPaid(vendor, accounts.signals(vendor, said));
+    const credit = accounts.signals(vendor, said);
+    stopPaid(vendor, credit);
     accounts.save(false);
-    changed(vendor);
+    changed(vendor, credit);
   };
   const heard = (vendor: Vendor, events: readonly EngineEvent[]): void => {
     for (const event of events) {
@@ -215,6 +219,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     redone: learned.redone,
     overloaded: overload.again,
     stopRest: overload.stop,
+    stopWaiting: recovery.stopWaiting,
     noted: clarify.noted,
     queued: router.queued,
     emptyEnd: strongerOf(s).emptyEnd,

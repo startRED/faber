@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 /// The guide: plain English for the AI, the screen words of each language in a table at its end. Its checks are
 /// `engine/tests/guide.rs`.
-pub const TEXT: &str = include_str!("guide.md");
+pub const TEXT: &str = include_str!("../../src/projects/guide/guide.md");
 
 /// What the model reads to decide to load it: the only part that costs tokens on every turn where the CLI loads skills.
 pub const DESCRIPTION: &str = "Use when the person asks how Faber itself works, such as its screens, settings, shortcuts, Chat, Projects, Catalog, Keep going, accounts and limits";
@@ -28,16 +28,16 @@ pub const SKILL_RULE: &str = "Skill(faber-guide:guide)";
 /// Original Faber instructions, lazily loaded alongside the guide; third-party catalog skills stay external. The media pair
 /// covers any work with sound (narration, music, effects) the way the frontend pair covers what is seen in a browser.
 pub const ORIGINAL_SKILLS: [(&str, &str); 10] = [
-    ("frontend-craft", include_str!("frontend-skills/frontend-craft/SKILL.md")),
-    ("frontend-proof", include_str!("frontend-skills/frontend-proof/SKILL.md")),
-    ("media-craft", include_str!("frontend-skills/media-craft/SKILL.md")),
-    ("media-proof", include_str!("frontend-skills/media-proof/SKILL.md")),
-    ("workflow-proof", include_str!("frontend-skills/workflow-proof/SKILL.md")),
-    ("roblox-game-dev", include_str!("game-skills/roblox-game-dev/SKILL.md")),
-    ("project-notes", include_str!("knowledge-skills/project-notes/SKILL.md")),
-    ("team-work", include_str!("work-skills/team-work/SKILL.md")),
-    ("record-decision", include_str!("work-skills/record-decision/SKILL.md")),
-    ("fix-a-bug", include_str!("work-skills/fix-a-bug/SKILL.md")),
+    ("frontend-craft", include_str!("../../src/projects/guide/skills/frontend-craft/SKILL.md")),
+    ("frontend-proof", include_str!("../../src/projects/guide/skills/frontend-proof/SKILL.md")),
+    ("media-craft", include_str!("../../src/projects/guide/skills/media-craft/SKILL.md")),
+    ("media-proof", include_str!("../../src/projects/guide/skills/media-proof/SKILL.md")),
+    ("workflow-proof", include_str!("../../src/projects/guide/skills/workflow-proof/SKILL.md")),
+    ("roblox-game-dev", include_str!("../../src/projects/guide/skills/roblox-game-dev/SKILL.md")),
+    ("project-notes", include_str!("../../src/projects/guide/skills/project-notes/SKILL.md")),
+    ("team-work", include_str!("../../src/projects/guide/skills/team-work/SKILL.md")),
+    ("record-decision", include_str!("../../src/projects/guide/skills/record-decision/SKILL.md")),
+    ("fix-a-bug", include_str!("../../src/projects/guide/skills/fix-a-bug/SKILL.md")),
 ];
 /// The guides that hold rules a project's instructions once carried in full (task 454): the instructions keep one line that
 /// names each, and where no guide folder can be written (`Guide::Text`) their bodies go with the session instead.

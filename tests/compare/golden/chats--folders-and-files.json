@@ -30,7 +30,7 @@
 {"command":"open","ok":{"area":"chat","createdAt":"<time>","id":"<id 2>","messages":[],"personaVersion":29,"sessions":{},"title":"","updatedAt":"<time>","workingFolder":"<world>\\work"}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}],
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}],
 "orders":[{"kind":"reveal","path":"<world>\\work\\note.txt"},{"filter":null,"kind":"pick","mode":"save","name":"note.txt"}]
 },
 "calls":[

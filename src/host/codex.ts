@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import * as faberTool from '../drivers/faber_tool.ts';
 import * as helper from '../drivers/helper.ts';
 import type { DriverParts } from '../drivers/index.ts';
+import * as showView from '../drivers/show_view.ts';
 import * as sibling from '../drivers/sibling.ts';
 import * as native from '../native/index.ts';
 import { codexFolders } from '../projects/project_settings.ts';
@@ -12,18 +13,7 @@ import * as verify from '../projects/verify.ts';
 type CodexParts = NonNullable<DriverParts['codex']>;
 type Offered = CodexParts['tools'];
 
-const VIEWS: Readonly<Record<string, string>> = { show_view: 'ShowView', view_guide: 'ViewGuide' };
-
-/** contract-request: the words of `showView`, from src/drivers/show_view.ts. */
-const tools: Offered = {
-  helper,
-  sibling,
-  verify,
-  faberTool,
-  toolbox,
-  // A chat starts without them: it only draws nothing.
-  showView: { codexTools: () => [], toolOf: (name) => (Object.hasOwn(VIEWS, name) ? VIEWS[name] : undefined) },
-};
+const tools: Offered = { helper, sibling, verify, faberTool, toolbox, showView };
 
 /** `apps`: whether the person lets the window draw the apps of tool servers. */
 export const codexParts = (apps: () => boolean): CodexParts => ({

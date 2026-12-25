@@ -6,6 +6,8 @@ import type { AllHandlers, Handler } from '../../../src/contract/handlers.ts';
 import type { CommandArgs } from '../../../src/contract/commands.ts';
 import type { Launcher, Net, Services } from '../../../src/contract/ports.ts';
 import { installError, installOrigins } from '../../../src/engine/tools/commands.ts';
+import { whileInstalling } from '../../../src/engine/tools/install_hold.ts';
+import { ownSetup } from '../../../src/engine/tools/own_setup.ts';
 import { type SetupParts, type TerminalCommand, vendorOf } from '../../../src/engine/tools/setup.ts';
 import { InstallRefused } from '../../../src/projects/tools/kits.ts';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -55,6 +57,18 @@ test('the list says what ships, what is here, and who put it here', async () => 
   assert.deepEqual([careful.id, careful.installed, careful.enabled, careful.installedBy, careful.home], ['careful', true, true, { conv: 'c1', fullAccess: true }, 'https://github.com/test/fixture/tree/pin/skills']);
   assert.deepEqual([pages.installed, pages.enabled, pages.hasCopy, pages.server, pages.requiresNode, pages.version, pages.nodeAvailable], [false, false, false, true, true, '1', true]);
   assert.deepEqual([control.server, control.requiresNode, control.runtimeFits, control.runtimeDownloadSize], [true, false, true, 5]);
+});
+
+test('a tool that needs a graphics card fits only what is free on it now', async () => {
+  const runtime = { kind: 'file', source: 'https://github.com/x/y', sha256: 'aa', size: 3, weights_license: 'mit', capability: 'music', command: 'sing.exe', min_vram_mb: 4096 } as const;
+  const store = await shop([[item('gpu-audio', 'music', { runtime }), { 'SKILL.md': 'x' }]]);
+  let free: number | null = null;
+  const bench = await toolsBench({ shop: () => ({ kits: store.kits, installer: fakeInstaller(store).installer, node: () => NODE, vram: async () => free }) });
+  const fits = async (): Promise<boolean | undefined> => ((await caller(bench.engine.handlers)('tools_list', {})) as ToolRow[])[0]!.runtimeFits;
+  for (const [mb, answer] of [[null, false], [4095, false], [4096, true]] as const) {
+    free = mb;
+    assert.equal(await fits(), answer, `${mb} MB`);
+  }
 });
 
 test('an install by hand holds off an update, says "by you", and a refusal reaches the screen in its own words', async () => {
@@ -212,4 +226,41 @@ test('an install says how it goes, holds off an update, and a failure keeps its 
   assert.deepEqual([a.held, a.did], [['holdInstall', 'releaseInstall'], []]);
   assert.equal(await keyOf((await guided({ windows: false })).call('setup_install', { vendor: 'claude' })), 'error.setup.unsupported');
   assert.equal(await keyOf(a.call('setup_install', { vendor: 'other' })), 'error.setup.unsupported');
+});
+
+test('with no window nothing is held for an install, and any other refusal of the desktop stops it', async () => {
+  const asked: string[] = [];
+  const refusing = (key: string) => ({ log: () => assert.fail('nothing to say'), shell: (async (name: string) => { asked.push(name); throw new Fail(key); }) as unknown as Services['shell'] });
+  assert.equal(await whileInstalling(refusing('error.host.noWindow'), async () => 'done'), 'done');
+  assert.deepEqual(asked, ['holdInstall'], 'what was not held is not let go');
+  assert.equal(await keyOf(whileInstalling(refusing('error.update.activeOperations'), async () => assert.fail('it ran'))), 'error.update.activeOperations');
+});
+
+test('the running app asks the routing of an account, and its plan only while the billing is not known', async () => {
+  const did: string[] = [];
+  let billing = 'unknown';
+  const routing = { account: async (vendor: string) => (did.push(`account ${vendor}`), 'signedIn'), checkPlans: () => (did.push('plans'), new Promise<void>(() => {})), snap: () => ({ billing }) };
+  const checks = { now: () => ({ tools: { claude: { version: '2.1.401', fail: { guide: { version: '2.1.401', saw: 'not listed' } }, pass: {} } } }) };
+  let fired: (() => void) | undefined;
+  const clock = { after: (ms: number, then: () => void) => (did.push(`${ms} ms`), (fired = then), () => void did.push('timer off')) };
+  const keys: unknown[] = [];
+  const native = { readUserPath: async (key: string) => (keys.push(key), { text: '%USERPROFILE%\\bin', kind: 'expand' }), writeUserPath: async (key: string, value: unknown) => void keys.push(key, value) };
+  const { accounts, breaks, install } = ownSetup({ routing, clock, version: '1', native, store: { toolChecks: checks } } as unknown as Services);
+  await install.register('C:\\new');
+  assert.deepEqual(keys, ['Environment', 'Environment', { text: '%USERPROFILE%\\bin;C:\\new', kind: 'expand' }]);
+  assert.equal(await accounts.check('codex', 1), 'signedIn');
+  const waited = accounts.signedIn('codex');
+  fired!();
+  await waited;
+  assert.deepEqual(did, ['account codex', 'plans', '5000 ms', 'timer off'], 'a plan that never comes does not keep the screen');
+  did.length = 0;
+  await accounts.signedIn('gemini');
+  billing = 'subscription';
+  await accounts.signedIn('codex');
+  accounts.gone('claude');
+  assert.deepEqual(did, []);
+  accounts.gone('gemini');
+  assert.deepEqual(did, ['account gemini']);
+  assert.deepEqual(breaks('claude').map(({ kind, saw }) => [kind, saw]), [['guide', 'not listed']]);
+  assert.deepEqual(breaks('codex'), []);
 });

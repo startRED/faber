@@ -132,6 +132,19 @@ test('a long request gets the answers of a short one, and holds nothing up', win
   assert.ok(!full.answer && full.most < BRIEF, `Full access: ${full.most} ms`);
 });
 
+test('a short request is judged at once, and one that names many places in the worker', windows, async (t) => {
+  stores(t);
+  const root = folder(t);
+  /** Whether anything else had its turn before the answer came. */
+  const waited = async (count: number): Promise<boolean> => {
+    let others = false;
+    setImmediate(() => void (others = true));
+    assert.equal(await touchesSignIn({ paths: Array.from({ length: count }, (_, n) => `${root.slice(0, 2)}${n}`) }, root, none), false);
+    return others;
+  };
+  assert.deepEqual([await waited(5), await waited(100)], [false, true]);
+});
+
 test('a request nobody can read whole is refused', windows, async (t) => {
   const root = folder(t);
   stores(t, { profiles: [make(root, 'Faber')] });

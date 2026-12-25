@@ -1,9 +1,9 @@
 // One scenario's world: its sandbox, the apps it launched, and the audit when it ends (testkit/src/app.rs).
 //
-// Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`, or the stand-in of
-// tests/runner/host.ts) or a program (the Rust test build, the reference while both exist).
+// Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`) or a program (the Rust test build, the
+// reference while both exist).
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -106,6 +106,26 @@ export class Ctx {
   /** The processor time the app and its tree have used so far; two readings give the cost of what ran between them. */
   async cpuMs(app: Opened): Promise<number> {
     return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.cpuMs, 0);
+  }
+
+  /** What the setup replays noted: one row for each CLI call. */
+  records(): Array<{ args: string[] }> {
+    const file = path.join(this.sandbox.state, 'commands.jsonl');
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line) as { args?: string[] }).filter((row): row is { args: string[] } => Array.isArray(row.args));
+  }
+
+  /** What a failure prints beside its message: the app's last words, the fake CLI's talk and the saved conversations. */
+  diagnosis(): string {
+    const trace = path.join(this.sandbox.state, 'cli.log');
+    const talk = existsSync(trace) ? readFileSync(trace, 'utf8').trim().split('\n').filter((line) => !/ in .{0,3}"type":"keep_alive"/.test(line)).slice(-40).join('\n') : '';
+    const folder = path.join(this.sandbox.data, 'conversations');
+    const conversations = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => readFileSync(path.join(folder, name), 'utf8').slice(-700)) : [];
+    return [
+      ...this.#live.map((live) => live.output.trim().slice(-1500)),
+      talk,
+      ...conversations,
+    ].filter(Boolean).join('\n');
   }
 
   async shot(app: Opened, name: string): Promise<void> {

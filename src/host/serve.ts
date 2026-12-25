@@ -32,7 +32,7 @@ export const serve = async (parts: HostParts): Promise<void> => {
   // Closing waits on timers and threads that hold no process: without this, Node ends halfway with code 13.
   setInterval(() => {}, 2 ** 30);
   try {
-    await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0', installedDataDir: null }, parts);
+    await serveLines({ dataDir, test: true, version: process.env.FABER_VERSION ?? '0.1.0', commit: process.env.FABER_REPORT_COMMIT ?? 'unknown', installedDataDir: null }, parts);
   } catch (e) {
     console.error('faber: the engine did not start or close well:', e instanceof Fail ? `${e.key} ${e.detail ?? ''}` : e instanceof Error ? e.stack : 'unknown');
     process.exit(1);

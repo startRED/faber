@@ -33,7 +33,7 @@ export const settled = async (): Promise<void> => {
 };
 /** Waits for something that touches the real disk. */
 export const until = async (what: () => unknown): Promise<void> => {
-  for (let i = 0; i < 400 && !what(); i += 1) await new Promise((done) => setTimeout(done, 5));
+  for (const limit = performance.now() + 10_000; !what() && performance.now() < limit; ) await new Promise((done) => setTimeout(done, 5));
   if (!what()) throw new Error('it never came');
 };
 export const keyOf = (work: Promise<unknown>): Promise<string> => work.then(() => 'ok', (e: unknown) => (e instanceof Fail ? e.key : String(e)));
@@ -195,7 +195,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     siblings: (s) => {
       const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
-      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+      return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
     copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),

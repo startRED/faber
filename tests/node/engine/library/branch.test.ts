@@ -21,7 +21,7 @@ const world = async (project?: string) => {
     turns: { send: async (req: SendRequest) => {
       sent.push(req);
       return req.conversationId!;
-    }, busy: () => false, current: () => undefined, showQueue: () => {} },
+    }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {} },
     changes: { blocked: () => false, writing: () => false },
     sessions: { retire: () => {} },
   });

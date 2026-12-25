@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { App } from '../../ui/App.tsx';
 import { api, type AppState, type Conversation, type Message, type RewindPoint, type RewindPreview, type RewindRequest, type RewindResult } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';

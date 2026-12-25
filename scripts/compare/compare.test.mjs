@@ -56,6 +56,15 @@ test('a reply sent in other pieces is the same reply, and other words are not', 
   assert.throws(() => say(words('One'), words(' two', 'streaming', 9)), /after the 3 characters/);
 });
 
+test('line ends are forgiven in guides and seeded conversations, never in a project', () => {
+  const at = (name, text) => ({ files: { [name]: text } });
+  const parted = (name, b = 'a\nb') => differences(at(name, 'a\r\nb'), at(name, b)).length;
+  assert.equal(parted('data/guide-plugin/skills/guide/SKILL.md'), 0);
+  assert.equal(parted('data/conversations/work.json'), 0);
+  assert.equal(parted('data/conversations/work.json', 'a\nc'), 1);
+  assert.equal(parted('repo/index.html'), 1);
+});
+
 test('each command is told by the worst that became of it', () => {
   const tally = new Map();
   const a = { steps: [{ command: 'open', ok: 1 }, { command: 'state', ok: 1 }, { command: 'quota', ok: 1 }, { command: 'open', ok: 1 }, { command: 'asks', ok: 1 }] };

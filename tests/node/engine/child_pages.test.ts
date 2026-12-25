@@ -104,3 +104,25 @@ test('what the agent read of a command stays with the agent, not in the work log
   }
   assert.deepEqual([output('results'), output('read')], ['', 'its output']);
 });
+
+test('the result of a call its helper settles changes nothing of the step, is still told, and lets the queue in', async (t) => {
+  const { desk, id } = await opened(t);
+  const told: string[] = [];
+  desk.s.news.on('toolEnded', ({ call }) => void told.push(call));
+  Object.assign(desk.s.helpers, { released: (_id: string, call: string) => call === 'freed' });
+  const steered = (): number => desk.commands.filter(({ command }) => command.kind === 'steer').length;
+  const runs = (call: string): void => desk.says(id, { type: 'tool', id: call, name: 'Bash', input: { command: 'run' } });
+  const lets = (call: string): void => desk.says(id, { type: 'toolResult', id: call, ok: false, declined: false, text: 'let go', parts: [] });
+  // The call of the subagent is over, so only the freed one keeps the message waiting.
+  desk.says(id, { type: 'toolDetached', id: 'agent' });
+  runs('freed');
+  await desk.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text: 'And this', images: [], files: [], choice: { vendor: 'claude' } });
+  await settled();
+  assert.equal(steered(), 0);
+  lets('freed');
+  await until(() => steered() === 1);
+  runs('other');
+  lets('other');
+  const step = (call: string) => desk.lastOf(id).tools?.find((tool) => tool.id === call);
+  assert.deepEqual([step('freed')?.ok, step('freed')?.output, step('other')?.ok, told], [undefined, undefined, false, ['freed', 'other']]);
+});

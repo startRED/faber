@@ -23,8 +23,8 @@ const until = async (done: () => boolean): Promise<void> => {
   for (let n = 0; n < 200 && !done(); n++) await new Promise((next) => setTimeout(next, 5));
 };
 /** The tools module with this catalog; `c` is the project's conversation and answers with `r`. */
-async function bench(goods: Shop, parts: CatalogParts = {}): Promise<ToolsBench & { ask(over?: Parameters<ToolsBench['start']>[0]): Promise<KitDelivery> }> {
-  const made = await toolsBench({ catalog: (s) => catalogKit(s, goods.kits, parts) });
+async function bench(goods: Shop, parts: CatalogParts = {}, around: Parameters<typeof toolsBench>[2] = {}): Promise<ToolsBench & { ask(over?: Parameters<ToolsBench['start']>[0]): Promise<KitDelivery> }> {
+  const made = await toolsBench({ catalog: (s) => catalogKit(s, goods.kits, parts) }, {}, around);
   for (const id of ['c', 'chat']) made.records.set(id, { ...made.records.get(id), messages: [user('go'), reply('r')] });
   return { ...made, ask: (over) => made.start(over) as Promise<KitDelivery> };
 }
@@ -111,6 +111,25 @@ test('a start gets the installed skills and servers, and not the ones switched o
   await goods.kits.changed(true);
   const after = await ask({ request: '@systematic-debugging' });
   assert.deepEqual([after.skillIds, after.plugin], [[], undefined]);
+});
+
+test('a Claude Code that takes no plugin folder gets the skills and the guide as text', async () => {
+  const goods = await shop([DEBUG]);
+  let takes: boolean | undefined;
+  const { ask } = await bench(goods, {}, { drivers: { claude: { takesPlugins: () => takes } } } as unknown as Parameters<typeof toolsBench>[2]);
+  const request = '@systematic-debugging';
+  const old = await ask({ request });
+  assert.deepEqual([old.plugin, old.guide.kind], [undefined, 'index'], 'its help was not read yet');
+  assert.match(old.guideNote ?? '', /^Faber's own guide: /);
+  assert.match(old.skillInstructions ?? '', /Read systematic-debugging\/SKILL\.md/, 'the index says which file to read');
+  assert.equal((await ask({ vendor: 'codex', request })).guide.kind, 'index', 'another CLI is not asked');
+  takes = false;
+  const helper = await ask({ helper: 'is', job: 'read' } as Parameters<typeof ask>[0]);
+  assert.deepEqual([helper.guide.kind, helper.guideNote], ['off', undefined], 'its first input carries no line');
+  takes = true;
+  const now = await ask({ request });
+  assert.deepEqual([now.plugin !== undefined, now.guide.kind, now.guideNote], [true, 'plugin', undefined]);
+  assert.notEqual(now.kit?.identity, old.kit?.identity, 'an open session with the text is not the same as one with the plugin');
 });
 
 test('a server switched off for the project is not delivered, and the identity tells another set apart', async () => {

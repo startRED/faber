@@ -8,7 +8,7 @@
 {"$value":"4508e0ba4cd261c0"}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

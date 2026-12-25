@@ -44,7 +44,7 @@ must be copied there.
    top-left 16 and 24 px) and save them as `16x16.png` and `24x24.png`. Clear the pixels whose alpha is 2 or less.
 3. `icon.ico` is the scratch folder's ICO with its 16 and 24 px frames replaced by those two PNG files, byte for byte (its
    frames are PNG). The six sizes are 16, 24, 32, 48, 64 and 256.
-4. `tray-16.png` and `tray-24.png` are copies of `16x16.png` and `24x24.png`, and `tray-32.png` is a copy of `32x32.png`.
+4. In `assets/`, `tray-16.png` and `tray-24.png` are copies of `16x16.png` and `24x24.png`, and `tray-32.png` is a copy of `32x32.png`.
    The tray (`src-tauri/src/tray.rs`) picks one by display scale: the smallest of the three that is not smaller than 16 px
    times the scale. It draws the amber badge of B6 on that picture at run time. If a picture fails to decode, the tray
    uses the window icon, which Tauri takes from the largest frame of `icon.ico`.

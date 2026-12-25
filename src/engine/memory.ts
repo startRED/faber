@@ -7,7 +7,7 @@ import { editProjectMemory, projectMemory, refreshNotes } from './memory/notes.t
 import { reasonOf } from './memory/trusted.ts';
 import { memorySearch } from './memory_search.ts';
 
-// contract-request: a port `memory` with `retried` for the lane turns. The Skills list takes its part from `lessonsOf`.
+// The Skills list and a request tried again (`branch`) take their part from `lessonsOf`.
 export const memory: LeafFactory<'memory'> = (s) => {
   const lessons = lessonsOf(s);
   const soft = (what: string, work: Promise<void>): Promise<void> => work.catch((e: unknown) => s.log(`${what}: ${reasonOf(e)}`));

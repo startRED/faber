@@ -1,5 +1,5 @@
 import { byteLength } from '../../lib/text.ts';
-import { asciiLower, hasSpace } from './text.ts';
+import { CURLY, asciiLower, hasSpace } from './text.ts';
 
 const MAX_BYTES = 16_384;
 
@@ -7,7 +7,9 @@ const MAX_BYTES = 16_384;
  *
  * shortcut: a literal argv subset, not a shell parser; refuse expansions and compound commands until an OS sandbox is
  * available. `readOnly` lets a `~` pass, for callers that judge where it leads. */
-export function words(command: string, readOnly: boolean): string[] | null {
+export const words = (command: string, readOnly: boolean): string[] | null => (CURLY.test(command) ? null : literalWords(command, readOnly));
+/** The same for a program no shell starts: a curly quote is a letter to it. */
+export function literalWords(command: string, readOnly: boolean): string[] | null {
   if (command.length > MAX_BYTES || byteLength(command) > MAX_BYTES || !command.isWellFormed()) return null;
   if (/[$`;|&<>\n\r\0(){}*?[\]%!,]/.test(command) || (!readOnly && command.includes('~'))) return null;
   const args: string[] = [];
