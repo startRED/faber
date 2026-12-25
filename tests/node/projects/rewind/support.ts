@@ -67,8 +67,6 @@ export class Desk {
   readonly data = newFolder('data');
   readonly git = new Listing();
   history!: History;
-  /** Puts back what a test took from the disk's calls. */
-  onEnd: () => void = () => {};
   saved: RewindSavedConversation = emptySaved();
 
   static async start(): Promise<Desk> {
@@ -99,10 +97,10 @@ export class Desk {
   has(name: string): boolean {
     return existsSync(this.path(name));
   }
-  async capture(id: string, at: number, more: { unknownAuthor?: boolean; turn?: string } = {}): Promise<RewindPoint> {
+  async capture(id: string, at: number, more: { unknownAuthor?: boolean; turn?: string; root?: string; conversation?: string } = {}): Promise<RewindPoint> {
     this.saved.messages.push(message(id, { at }));
     const { messages: _messages, piece_values: _values, queued: _queued, ...saved } = this.saved;
-    return this.history.capture({ root: this.folder, conversation: CONVERSATION, saved, message: id, turn: more.turn ?? `turn-${id}`, at, unknownAuthor: more.unknownAuthor ?? false });
+    return this.history.capture({ root: more.root ?? this.folder, conversation: more.conversation ?? CONVERSATION, saved, message: id, turn: more.turn ?? `turn-${id}`, at, unknownAuthor: more.unknownAuthor ?? false });
   }
   async seal(at: number): Promise<void> {
     await this.history.seal(await this.history.scanSeal(this.folder), at);

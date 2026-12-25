@@ -1,13 +1,13 @@
 // Removes a tool and brings it back. A removed copy waits outside the folders sessions read, with a receipt that says how it
 // was, until another removal or the next start of Faber. Bringing it back needs no network and is finished after a cut.
-import { lstat, mkdir } from 'node:fs/promises';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { missing } from '../../lib/files.ts';
 import type { ToolItem } from '../../shared/projects.ts';
 import { plainFolder } from '../tool_inventory.ts';
 import { checkShelves, type Depot, enabled, locked, tell } from './depot.ts';
 import { holdsExactly } from './kits/files.ts';
-import { checkRoot, fileRoots, sourceRoot, usable } from './location.ts';
+import { checkRoot, fileRoots, forgottenOf, locationUnavailable, record, sourceRoot, usable } from './location.ts';
 import { validId } from './names.ts';
 import { discard, listed, move } from './plain.ts';
 import { prune } from './prune.ts';
@@ -82,6 +82,17 @@ async function forgetOthers(depot: Depot, kept: string): Promise<void> {
     }
   }
 }
+/** The person removes a tool whose drive is away, perhaps for good: it leaves the list and frees its place. Nothing on
+ * the drive is touched; a mark says so, for the day it returns. */
+async function forgetAway(depot: Depot, id: string): Promise<void> {
+  const { [id]: commit, ...rest } = await ledger(depot);
+  if (commit === undefined) return;
+  await writeFile(forgottenOf(depot, id), '');
+  await writeLedger(depot, rest);
+  await record(depot, id, depot.root);
+  await tell(depot);
+}
+
 /** Moves an installed copy out of the folders sessions read, and keeps how it was for Undo. An agent's removal is refused when
  * anything of the copy is not as it should be; the person's checks the store first. */
 export async function remove(depot: Depot, id: string, agent: boolean): Promise<void> {
@@ -89,6 +100,7 @@ export async function remove(depot: Depot, id: string, agent: boolean): Promise<
   await locked(depot, async () => {
     const item = itemOf(depot, id);
     if (!item) throw new Error('Unknown tool');
+    if (!agent && (await locationUnavailable(depot, id))) return forgetAway(depot, id);
     if (agent) {
       const why = await whyNotRemoveNow(depot, id);
       if (why !== undefined) throw new Error(why);
@@ -129,7 +141,8 @@ export async function removedEnabled(depot: Depot, id: string): Promise<boolean 
   const item = validId(id) ? itemOf(depot, id) : undefined;
   if (!item) return undefined;
   const [root, removed] = [await sourceRoot(depot, id), await removedCopy(depot, id)];
-  if (!(await usable(depot, root)) || !(await plainFolder(join(root, 'removed'))) || !(await plainFolder(removed))) return undefined;
+  // The Catalog asks this of every tool and almost none was removed: the look at the whole store comes after that.
+  if (!(await plainFolder(removed)) || !(await usable(depot, root)) || !(await plainFolder(join(root, 'removed')))) return undefined;
   const state = await receiptOf(removed);
   if (!state || (await installed(depot)).has(id)) return undefined;
   return state.agent && !state.restoring && !state.restored && state.commit === item.commit ? state.enabled : undefined;

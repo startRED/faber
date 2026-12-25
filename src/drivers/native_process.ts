@@ -12,6 +12,8 @@ export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' |
 const LF = 10;
 /** How long an ended process has to say its code. */
 const CODE_MS = 1_000;
+/** The program that keeps a copy of itself for file searches. Codex starts itself too, to change files: that one is work. */
+const SEARCHES_ITSELF = 'claude.exe';
 
 /** What writes the CLI's input. A stream that was already closed took nothing; any other failure may have cut a line. */
 const writer =
@@ -59,18 +61,25 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
 };
 
 /**
- * What the CLI started, without the console Windows gives every program that has none (`conhost.exe`): it does no work of its
- * own and lives as long as the CLI, so a session that counted it would never be seen at rest. Only the one the CLI itself was
- * given: another program may have that name. A process counts until its name is known; ending the tree ends the console too.
+ * What the CLI started, without what does no work of its own and lives as long as the CLI: a session that counted those would
+ * never be seen at rest, so no change could be taken back and its process would never close. They are the console Windows gives
+ * every program that has none (`conhost.exe`), and the copy of itself Claude Code answers its file searches with from the first
+ * Glob or Grep on (`rg --ant-search-server`, seen on 2.1.357), which only reads. Only the ones the CLI itself started: another
+ * program may have those names, and what such a copy started counts. A process counts until its name is known; ending the tree
+ * ends them all.
  */
 const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
   const asked = new Set<string>();
-  const consoles = new Set<string>();
+  const idle = new Set<string>();
   const ask = async (unknown: readonly string[]): Promise<void> => {
     for (const one of unknown) asked.add(one);
     try {
-      for (const found of await processes()) if (found.name.toLowerCase() === 'conhost.exe' && found.parent === child.tree.root.pid && asked.has(key(found))) consoles.add(key(found));
+      const listed = await processes();
+      const nameOf = ({ name }: ProcessInfo): string => name.toLowerCase();
+      const root = listed.find((one) => key(one) === key(child.tree.root));
+      const names = ['conhost.exe', ...(root && nameOf(root) === SEARCHES_ITSELF ? [SEARCHES_ITSELF] : [])];
+      for (const found of listed) if (names.includes(nameOf(found)) && found.parent === child.tree.root.pid && asked.has(key(found))) idle.add(key(found));
     } catch {
       for (const one of unknown) asked.delete(one);
     }
@@ -79,7 +88,7 @@ const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]
     const all = child.tree.descendants();
     const unknown = all.map(key).filter((one) => !asked.has(one));
     if (unknown.length > 0 && process.platform === 'win32') void ask(unknown);
-    return all.filter((member) => !consoles.has(key(member)));
+    return all.filter((member) => !idle.has(key(member)));
   };
 };
 

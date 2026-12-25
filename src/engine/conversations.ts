@@ -26,10 +26,11 @@ import type { Conversation, Message, RunState, Summary, ToolUse } from '../share
 import { editable } from '../store/messages.ts';
 import type { Newest } from '../store/records.ts';
 import { checkedFolder } from '../store/permissions.ts';
-import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
+import { LATER, type WithLater } from './conversations/later.ts';
+import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -43,8 +44,6 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
-/** How long the folder of a deleted conversation is tried for: what the AI started there may take a moment to end. */
-const FOLDER_LIMIT = 10_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -60,13 +59,18 @@ interface Entry {
 const gone = (): Fail => new Fail('error.conversationGone');
 const isGone = (e: unknown): boolean => e instanceof Fail && e.key === 'error.conversationGone';
 /** Why a deletion was refused, when the screen has something to say or ask about it. */
-const KEPT_WHY = new Set(['error.copy.unsaved', 'reason.runApp.stopFailed', 'error.host.notPorted']);
+const KEPT_WHY = new Set(['error.copy.unsaved', 'error.rewind.deleteRecovery', 'reason.runApp.stopFailed', 'error.host.notPorted']);
 const saveKey = (e: unknown): string => (e instanceof Fail && e.key === 'error.store.full' ? 'error.chat.saveFull' : 'error.chat.saveFailed');
 
 // contract-request: `Conversations.closeOtherTemporary`.
 export interface WithTemporary {
   /** Closes the temporary chats but this one. One that cannot be deleted stays, and the screen is told. */
   closeOtherTemporary(keep?: string): Promise<void>;
+}
+// contract-request: `Conversations.leaving`.
+export interface WithLeaving {
+  /** Its deletion is past the last look, so nothing may begin in it that changes files. */
+  leaving(id: string): boolean;
 }
 
 export const conversations: ModuleFactory<'conversations'> = (s) => {
@@ -80,7 +84,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const installing = installHold(s);
   /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
   const removed = new Set<string>();
-  const cleaning = new Set<Promise<void>>();
+  const leftovers = leftoversOf(s);
   let onScreen: string | undefined;
   /** The list as last built, with the last rows made of it, until something may have changed one. */
   let built: { readonly at: number; readonly list: readonly Summary[]; last?: { readonly asked: string; readonly rows: ConversationRow[] } } | undefined;
@@ -111,10 +115,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
-  const touch = (entry: Entry): void => {
+  const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
-    if (entry.kept) saves.mark(entry.record.id);
+    if (entry.kept) saves.mark(entry.record.id, wait);
   };
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
@@ -165,19 +169,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     return under;
   };
 
-  const change = (id: string, make: (entry: Entry) => boolean): boolean => {
+  const change = (id: string, make: (entry: Entry) => boolean, wait?: number): boolean => {
     const entry = memory.get(id);
     if (!entry || !make(entry)) return false;
-    touch(entry);
+    touch(entry, wait);
     return true;
   };
-  const changeMessage = (id: string, message: string, make: (message: Message) => void): boolean =>
+  const changeMessage = (id: string, message: string, make: (message: Message) => void, wait?: number): boolean =>
     change(id, ({ record }) => {
       const index = record.messages.findLastIndex((m) => m.id === message);
       if (index < 0) return false;
       make(editable(record, index));
       return true;
-    });
+    }, wait);
 
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
@@ -249,18 +253,15 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
-  const clean = (folder: string): void => {
-    const done = removeFolder(folder, FOLDER_LIMIT).catch(() => s.log('a folder of a deleted conversation stayed'));
-    cleaning.add(done);
-    void done.then(() => cleaning.delete(done));
-  };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
+  const leaving = new Set<string>();
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? (await s.store.conversations.head(id).catch(() => null));
     // contract-request: `Changes.mayRemove`. A restore of it that was cut has to be finished first: only its record says how.
     const changes: Changes & { mayRemove?(conversation: string): Promise<void> } = s.changes;
-    await unlessMissing(() => changes.mayRemove?.(id), undefined);
+    const mayRemove = async (): Promise<void> => void (await unlessMissing(() => changes.mayRemove?.(id), undefined));
+    await mayRemove();
     // What still writes in its folder ends before that folder is judged.
     (s.helpers as unknown as WithClose).leave(id);
     // Work found nowhere else but in its copy is never deleted without the person's word.
@@ -270,6 +271,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
       await appsOf(s)?.end({ conversation: id, ...(head?.copy && { copy: head.copy.path }) });
+      // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
+      leaving.add(id);
+      await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
@@ -277,6 +281,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       await s.store.conversations.remove(id);
     } catch (e) {
+      leaving.delete(id);
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -287,10 +292,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       throw e instanceof Fail && KEPT_WHY.has(e.key) ? e : new Fail('error.chat.deleteFailed');
     }
     forget(id, true);
+    leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
     // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
-    if (!head?.temporary) for (const folder of [join(s.chatDir, id), join(s.dataDir, 'attachments', id)]) clean(folder);
+    if (!head?.temporary) leftovers.remove(id);
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
@@ -336,7 +342,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary = {
+  const port: Conversations & WithTemporary & WithLater & WithLeaving = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -346,6 +352,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       for (const { record } of memory.values()) yield record;
     },
     listed: list,
+    leaving: (id) => leaving.has(id),
     hold(id) {
       const entry = memory.get(id);
       if (!entry) throw gone();
@@ -361,7 +368,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         make(record as never);
         return true;
       }),
-    message: changeMessage,
+    message: (id, message, make) => changeMessage(id, message, make),
+    messageLater: (id, message, make) => changeMessage(id, message, make, LATER),
     tool: (id, call, make) => {
       const message = memory.get(id)?.record.messages.findLast((m) => m.tools?.some((t) => t.id === call));
       if (!message) return false;
@@ -609,14 +617,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       letGoLater();
       // The previous run ended before it could remove them.
       for (const id of await s.store.conversations.temporaryIds()) await closeSaying(id);
+      await leftovers.resume();
     },
     async stop() {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
-      await closeOtherTemporary();
-      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
+      // chat, which goes only after its app, git and a restore.
       await saves.flushAll().catch(() => {});
-      await Promise.all(cleaning);
+      await closeOtherTemporary();
+      await leftovers.stop();
     },
     async last() {
       await saveAll();

@@ -15,6 +15,7 @@ export const BACKGROUND_JOBS = {
     (await import('../store/storage.ts')).measure(dataDir, (id) => projects.get(id)),
   plannedMove: async (data: string, target?: string): Promise<PlannedMove[]> => (await import('../projects/tools/moving.ts')).plan(data, target),
   oldToolBytes: async (data: string): Promise<number | undefined> => (await import('../projects/tools/moving.ts')).oldBytes(data),
+  heldToolBytes: async (data: string): Promise<number | undefined> => (await import('../projects/tools/moving.ts')).heldBytes(data),
   removeOldTools: async (data: string): Promise<void> => (await import('../projects/tools/moving.ts')).removeOld(data),
 };
 export type BackgroundJobs = typeof BACKGROUND_JOBS;

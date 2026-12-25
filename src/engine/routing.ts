@@ -39,6 +39,8 @@ const MODELS_FOR = 600;
 export interface RoutingPlus extends Routing, WithAlone {
   /** Reads the accounts again (after a sign-in). */
   checkPlans(): Promise<void>;
+  /** The rest of a wait for quota is over: a limit the CLI gave no reset for is tried again. */
+  retry(): void;
   /** Asks Codex for its models in the background, while there are none or they were read long ago. */
   renewModels(): void;
   /** The reply of a plan limit waits in its place until the quota is back. */
@@ -240,6 +242,11 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       accounts.limited(vendor, words);
       changed(vendor);
     },
+    retry() {
+      accounts.retry(auto.vendors());
+      // A fresh reading may show room nobody knows of yet; when it comes, it wakes who waits.
+      watch.again();
+    },
     recover: recovery.recover,
     waitForReset: recovery.waitForReset,
     paying: flight.aside,
@@ -321,6 +328,9 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
       readModelsAside();
       watch.start();
+      // The first-run cards check their own account. A person coming back gets one check in the background, so Antigravity
+      // and its models are in the picker without a visit to Settings.
+      if (s.launcher.cli('gemini') && s.store.settings.now().setup) void antigravity.check(SIGN_IN_LIMIT).catch((error: unknown) => s.log(`Antigravity was not checked: ${String(error)}`));
     },
     async stop() {
       closing = true;

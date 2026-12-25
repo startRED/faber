@@ -142,6 +142,17 @@ test('a ready update waits while the window is visible', windows, async (t) => {
   assert.deepEqual(w.did, []);
 });
 
+test("the person's own restart installs over the open window, and Faber comes back with it", windows, async (t) => {
+  const w = world(t);
+  w.visible = true;
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  assert.equal((await updater.checkNow()).phase, 'ready');
+  await updater.restartNow();
+  assert.deepEqual([w.did.length, ...w.did.slice(0, 3), w.did[4]], [5, 'reserve', 'resume', 'shut down', 'exit']);
+  assert.match(w.did[3]!, /Faber-setup\.exe .*\/AFTER=window /);
+});
+
 test('nothing installs without a downloaded update', windows, async (t) => {
   const w = world(t);
   w.offered = null;
@@ -290,14 +301,15 @@ test('a data folder reached through ".." or a junction, or a folder that cannot 
 
 test('the sweep removes only finished install folders, never one whose installer runs nor anything else', windows, async (t) => {
   const at = temporaryFolder('updater-sweep');
-  for (const name of ['faber-update-2.0.1-a', 'faber-update-2.0.1-running', 'something-else']) {
+  const [done, busy, others] = ['faber-update-2.0.1-aB3dE6', 'faber-update-2.0.1-bUsY12', ['faber-update-notes', 'faber-update-2.0.1-mine-too', 'something-else']];
+  for (const name of [done, busy, ...others]) {
     mkdirSync(join(at, name));
     writeFileSync(join(at, name, 'Faber-setup.exe'), 'MZ');
   }
   const real = fs.open;
   // Windows refuses to open a running program for writing.
   t.mock.method(fs, 'open', (async (file: string, flags: string) => {
-    if (file.includes('running') && file.endsWith('Faber-setup.exe')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    if (file.includes(busy) && file.endsWith('Faber-setup.exe')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
     return real(file, flags);
   }) as never);
   syncBuiltinESMExports();
@@ -305,8 +317,10 @@ test('the sweep removes only finished install folders, never one whose installer
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
+  // A folder that is a link goes itself, and what it leads to stays.
+  symlinkSync(join(at, 'something-else'), join(at, 'faber-update-2.0.1-lInK34'), 'junction');
   await sweep(at);
-  assert.deepEqual(readdirSync(at).sort(), ['faber-update-2.0.1-running', 'something-else']);
+  assert.deepEqual(readdirSync(at).sort(), [busy, ...others].sort());
   assert.ok(existsSync(join(at, 'something-else', 'Faber-setup.exe')));
 });
 

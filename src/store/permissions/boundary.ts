@@ -4,7 +4,7 @@ import type { PlanSize } from '../../shared/model.ts';
 import type { Trouble } from './disk.ts';
 import { isFile } from './disk.ts';
 import { WINDOWS, join, parts, spelled, type Part } from './path.ts';
-import { absolute, credentialPiece, folded, inside, resolve, secret, withoutDevice } from './places.ts';
+import { absolute, credentialPiece, folded, inside, onDriveOf, resolve, secret, withoutDevice } from './places.ts';
 import { asciiLower, bare, commandLine, field, has, textField, trimEndOf, trimStartOf } from './text.ts';
 import { PLAN_FILES, PLAN_SHELLS, programOf, words } from './words.ts';
 
@@ -43,7 +43,7 @@ function plain(path: string): string {
   return cut === '' || (cut.endsWith(':') && byteLength(cut) === 2) ? `${cut}/` : cut;
 }
 function from(cwd: string, raw: string): string {
-  const text = plain(raw);
+  const text = onDriveOf(cwd, plain(raw));
   if (!absolute(text)) return plain(resolve(cwd, text));
   const place = folded(text);
   if (place === '') return '/';
@@ -178,7 +178,8 @@ function changeStep(here: Here, input: unknown, start: Demand): Demand {
     const found = here.judge(raw);
     if (kind === 'delete' && (!here.inCopy || found[0] !== 'small' || place === here.root)) return risky('delete');
     const how = field(change, 'kind');
-    if (has(how, 'movePath') || has(how, 'move_path')) return risky('unknown');
+    // Codex writes `move_path: null` on a change that moves nothing.
+    if (has(how, 'movePath') || (has(how, 'move_path') && field(how, 'move_path') !== null)) return risky('unknown');
     demand = higher(demand, found);
   }
   return demand;

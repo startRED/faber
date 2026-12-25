@@ -31,6 +31,8 @@ import type { WithWindow } from './tools.ts';
 import { heardStart } from './tools/start_reports.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
+import type { WithTakenBackFromHelpers } from './helpers.ts';
+import type { WithFreshRules } from './projects/card.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import { EVERY_SERVER, serversIn, staleAreas } from './sessions/shared.ts';
@@ -54,6 +56,10 @@ interface Held extends LiveSession, WithSubagents {
   readonly asked: string | null;
   model?: string;
   retiring: boolean;
+  /** The person took back something it still has: no turn begins in it by itself. */
+  narrowed?: boolean;
+  /** So many looks at what nobody may touch are under way: until each ends it counts as narrowed. */
+  looks?: number;
   readonly tuning: Tuning;
   /** The CLI it was started with: an updated one replaces it at the next turn. */
   readonly cli: string;
@@ -163,6 +169,17 @@ export interface WithReplaced {
   stopReplaced(conversation: string): void;
 }
 
+// contract-request: these on `Sessions`. What an open session was given and the person takes back by a command, which says so here:
+// `ownTurn` cannot wait for the disk.
+export interface WithTakenBack {
+  /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
+  wider(conversation: string): void;
+  /** This tool server is off, gone or another one. In every project, without `project`. */
+  serverGone(name: string, project?: string): void;
+  /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
+  neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
+}
+
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
 export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
   const memory = workerMemory(s, { measured: !s.test, ...parts });
@@ -216,6 +233,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
     return record.sessions.codex;
   };
+  /** Nothing of a Codex thread that is to go runs in its process. Helpers and a rest of Keep going need the conversation, not that
+   * process, and a goal would begin again and be cut each time meanwhile. */
+  const doneThere = (id: string, held: Held): boolean => {
+    const c = s.conversations.get(id);
+    const answers = s.turns.current(id) !== undefined || c?.compacting === true || c?.messages.at(-1)?.status === 'streaming';
+    return held.vendor === 'codex' && !answers && !(held.writing && !held.peers) && background.work(id) === null && !unlessMissing(() => s.checks.running(id), false) && s.waits.waitingCommand(id) === null;
+  };
   /** After a while the process closes. Codex is asked about its thread first: a goal, or a writer Faber cannot see, keeps it. */
   const waitIdle = (conversation: string, held: Held, delay: number, again: boolean): void => {
     const off = s.clock.after(delay, () => {
@@ -248,8 +272,67 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (!held) return;
     held.cancelIdle?.();
     delete held.cancelIdle;
-    if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
+    // The process its thread shares may work for others: that keeps none that is to go, whose goal would go on and be cut each time.
+    const free = (): boolean => atRest(conversation, held) || (held.vendor === 'codex' && idleThread(conversation, held) !== undefined) || (held.narrowed === true && doneThere(conversation, held));
+    if (held.retiring) return void (free() && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
+  };
+  /** It has what the person took back. What runs goes on; nothing begins in it any more, and it closes as soon as it may. */
+  const narrow = (conversation: string, held: Held): void => {
+    held.narrowed = true;
+    held.retiring = true;
+    rest(conversation);
+  };
+  /** Helpers at work have it too. That they could not be told keeps nobody else from losing it. */
+  const helpersLose = async (tell: (helpers: Partial<WithTakenBackFromHelpers>) => unknown): Promise<void> => {
+    try {
+      await unlessMissing(() => tell(s.helpers as Partial<WithTakenBackFromHelpers>), undefined);
+    } catch (e) {
+      s.log(`the helpers were not told what was taken back: ${e instanceof Fail ? e.key : 'unknown'}`);
+    }
+  };
+  /** How often something was taken back: a start during which it moved read what is no longer true, and begins again. */
+  let takings = 0;
+  const takenBack: WithTakenBack = {
+    wider(conversation) {
+      const held = open.get(conversation);
+      // Also one that was only being looked at: after a cut the driver of Codex cuts every turn of the goal until the person writes,
+      // so an open thread would only cost.
+      if (held) narrow(conversation, held);
+    },
+    serverGone(name, project) {
+      takings += 1;
+      for (const [id, held] of [...open]) {
+        if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
+        if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
+      }
+      void helpersLose((helpers) => helpers.serverGone?.(name, project));
+    },
+    async neverTouch(project, change) {
+      const mark = () => {
+        const mine = [...open].filter(([id]) => s.conversations.get(id)?.projectId === project);
+        for (const [, held] of mine) held.looks = (held.looks ?? 0) + 1;
+        return mine;
+      };
+      const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
+      const before = mark();
+      try {
+        return await change();
+      } finally {
+        takings += 1;
+        // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
+        const now = mark();
+        for (const [, held] of before) unmark(held);
+        await Promise.all(now.map(async ([id, held]) => {
+          // Rules that cannot be read may forbid anything.
+          const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
+          unmark(held);
+          const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
+          if (more) narrow(id, held);
+        }));
+        await helpersLose((helpers) => helpers.neverTouch?.(project));
+      }
+    },
   };
   /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */
   const outdated = (vendor: Vendor): void => {
@@ -609,6 +692,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw new Fail('error.driverStopped');
     }
     const afresh = (): Promise<Started> => begin(conversation, asked, mode, stands, rounds + 1);
+    const takingsThen = takings;
     const pick = available(s, asked);
     const { vendor } = pick;
     const cli = s.launcher.cli(vendor);
@@ -630,7 +714,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
-    if (seen.moved(level)) return afresh();
+    if (seen.moved(level) || takings !== takingsThen) return afresh();
     const record = s.conversations.get(conversation);
     if (!record) throw new Fail('error.conversationGone');
     const native = record.rewindNative;
@@ -681,7 +765,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       stale = await seen.changed({ level, tuning: settings, standing: before.all });
       // The person went back meanwhile: the saved session knows what was undone.
       const now = s.conversations.get(conversation);
-      stale ||= now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
+      stale ||= takings !== takingsThen || now === undefined || now.rewindNative !== native || resumable(read(now), vendor) !== saved;
     } catch (e) {
       launch.tools.release();
       throw e;
@@ -761,8 +845,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const waiting = notPorted<Sessions>('sessions');
   const asides = asker(s, known, memory.owns, IDLE);
   const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+  const port: Sessions & WithTakenBack & WithContext & WithFirst & WithCommands & WithAdvertised & WithWorkWaits & WithDraft & WithGoal & WithReplaced = {
+    ...takenBack,
     takeDraft: warmth.takeDraft,
+    returnDraft: warmth.returnDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {

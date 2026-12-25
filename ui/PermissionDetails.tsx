@@ -12,8 +12,30 @@ const argument = (value: unknown): string => {
   const v = raw(value);
   return !v || /[\s"'\\]/.test(v) ? JSON.stringify(v) : v;
 };
-/** The files a native file change names (its changes are keyed by path, or listed with one), since the lines alone carry none. */
-const paths = (changes: unknown): string => (Array.isArray(changes) ? changes.map((c) => text(object(c).path)) : Object.keys(object(changes))).filter(Boolean).join('\n');
+/** A native file change's files (keyed by path, or listed with one), since the lines alone carry none: where a move goes, a
+ * deletion marked like a removed line, and the whole folder the patch asks to write in. */
+const files = (input: Record<string, unknown>): string => {
+  const each: Record<string, unknown>[] = Array.isArray(input.changes) ? input.changes.map(object) : Object.entries(object(input.changes)).map(([path, change]) => ({ ...object(change), path }));
+  const named = each.filter((change) => text(change.path)).map((change) => {
+    const kind = object(change.kind);
+    const target = text(kind.move_path) || text(change.move_path);
+    const gone = [kind.type, change.kind, change.type].includes('delete') || 'delete' in change;
+    return `${gone ? '− ' : ''}${text(change.path)}${target ? ` → ${target}` : ''}`;
+  });
+  const folder = text(input.grantRoot);
+  return [...named, ...(folder ? [`${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}*`] : [])].join('\n');
+};
+/** A new or deleted file comes with its whole text where an update has a diff, whatever that text begins with. */
+const readable = (changes: unknown): unknown => (Array.isArray(changes) ? changes.map((change) => {
+  const { kind, diff } = object(change);
+  const type = object(kind).type;
+  return (type === 'add' || type === 'delete') && typeof diff === 'string' ? { [type]: { content: diff } } : change;
+}) : changes);
+/** The engine asks every time for a patch that does not list its files, or that asks for a folder (`unnamedFiles`, `asksFolder`). */
+const alwaysAsked = (input: Record<string, unknown>): boolean => {
+  const { changes, grantRoot } = input;
+  return (grantRoot ?? null) !== null || !Array.isArray(changes) || !changes.length || changes.some((change) => !text(object(change).path));
+};
 /** The host a network approval is for, shown whether or not a command comes with it. */
 const network = (value: unknown): string => {
   const c = object(value);
@@ -45,18 +67,19 @@ export function permissionDescription(permission: Permission) {
   return {
     title: t(command ? 'ask.command' : file ? 'ask.file' : tool === 'WebFetch' ? 'ask.page' : mcp ? 'ask.mcp' : 'ask.other', { tool }),
     note: text(i.reason) || text(i.description),
-    body: command ? [Array.isArray(i.command) ? i.command.map(argument).join(' ') : text(i.command) || text(input), i.networkApprovalContext ? network(i.networkApprovalContext) : ''].filter(Boolean).join('\n') : file ? text(i.file_path) || text(i.path) || text(i.notebook_path) || paths(i.changes) : page(text(i.url)),
+    body: command ? [Array.isArray(i.command) ? i.command.map(argument).join(' ') : text(i.command) || text(input), i.networkApprovalContext ? network(i.networkApprovalContext) : ''].filter(Boolean).join('\n') : file ? text(i.file_path) || text(i.path) || text(i.notebook_path) || files(i) : page(text(i.url)),
     cwd: text(i.cwd), command, file, mcp, unprotected: tool === 'command' && i.outsideSandbox === true,
     // The tool's name does not say what is asked, so no "Always" answers it (engine `asked_every_time`).
-    everyTime: (tool === 'command' && i.outsideSandbox === true) || tool === 'permissions' || tool.endsWith('__elicitation')
-      || (file && (tool === 'fileChange' ? changedPaths(i) : [i.file_path, i.path, i.notebook_path]).some((p) => /(^|[\\/])(\.claude|\.mcp\.json|\.codex|\.agents)[. ]*([\\/]|$)/i.test(text(p)))),
+    everyTime: (tool === 'command' && i.outsideSandbox === true) || tool === 'permissions' || tool === 'call_mcp_tool' || tool.endsWith('__elicitation')
+      || (tool === 'fileChange' && alwaysAsked(i))
+      || (file && (tool === 'fileChange' ? changedPaths(i) : [i.file_path, i.path, i.notebook_path]).some((p) => /(^|[\\/])(\.claude|\.mcp\.json|\.codex|\.agents|\.git)[. ]*([\\/]|$)/i.test(text(p)))),
   };
 }
 
 /** Edits show their proposed lines before permission is given. */
 export function PermissionDetails(props: { permission: Permission }) {
   const d = () => permissionDescription(props.permission);
-  const change = createMemo(() => changeOf({ id: props.permission.requestId, name: props.permission.tool, input: props.permission.tool === 'fileChange' ? object(props.permission.input).changes ?? props.permission.input : props.permission.input }));
+  const change = createMemo(() => changeOf({ id: props.permission.requestId, name: props.permission.tool, input: props.permission.tool === 'fileChange' ? readable(object(props.permission.input).changes ?? props.permission.input) : props.permission.input }));
   const parts = () => props.permission.tool.split('__');
   return (
     <>

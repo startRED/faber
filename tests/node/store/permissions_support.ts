@@ -56,3 +56,22 @@ export function stores(t: TestContext, { profiles = [], external = [] }: { profi
   const before = connectStoreRoots(roots);
   t.after(() => connectStoreRoots(before));
 }
+
+/** What `work` answers, and the longest it kept the main loop to itself, in milliseconds of this thread's own work. */
+export async function held<T>(work: () => Promise<T>): Promise<{ answer: T; most: number }> {
+  const used = (): number => {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
+  };
+  let [most, going, since] = [0, true, used()];
+  const turns = (async () => {
+    while (going) {
+      await new Promise((done) => void setImmediate(done));
+      const now = used();
+      [most, since] = [Math.max(most, now - since), now];
+    }
+  })();
+  const answer = await work().finally(() => void (going = false));
+  await turns;
+  return { answer, most };
+}

@@ -214,6 +214,30 @@ async function savesAsThePersonWould() {
   assert.equal(readFileSync(path.join(home, 'seen'), 'utf8').trim(), '[b].txt\na.txt', 'the hook sees the files');
   assert.equal(readFileSync(path.join(home, 'network'), 'utf8'), '');
   assert.equal(run(site, 'show', 'HEAD:a.txt'), 'marked\n', 'their filter ran');
+  // Which files go through it may be said in their own list for every repository; one of the repository's named there is refused.
+  put(path.join(home, '.config/git/attributes'), 'secret.txt filter=mark\nvault.txt filter=vault\n');
+  for (const name of ['secret.txt', 'vault.txt']) put(path.join(site, name), 'new\n');
+  await save(service, copy, ['secret.txt'], 'feat: secret');
+  assert.equal(run(site, 'show', 'HEAD:secret.txt'), 'marked\n', 'and never in clear');
+  run(site, 'config', 'filter.vault.clean', 'cat');
+  await assert.rejects(save(service, copy, ['vault.txt'], 'feat: vault'), { key: 'error.commit.filter', detail: 'vault.txt' });
+  // So is one of a list they keep elsewhere: under XDG_CONFIG_HOME, or where a path read from the project's folder leads.
+  put(path.join(home, 'xdg/git/attributes'), 'cellar.txt filter=vault\n');
+  put(path.join(home, 'lists/attributes'), 'attic.txt filter=vault\n');
+  const refusedByName = async (name) => {
+    put(path.join(site, name), 'new\n');
+    await assert.rejects(save(service, copy, [name], 'feat: vault'), { key: 'error.commit.filter', detail: name });
+    rmSync(path.join(site, name));
+  };
+  process.env.XDG_CONFIG_HOME = path.join(home, 'xdg');
+  await refusedByName('cellar.txt').finally(() => delete process.env.XDG_CONFIG_HOME);
+  run(home, 'config', '--global', 'core.attributesFile', '../home/lists/attributes');
+  await refusedByName('attic.txt');
+  run(home, 'config', '--global', '--unset', 'core.attributesFile');
+  rmSync(path.join(site, 'vault.txt'));
+  run(site, 'reset', '-q', '--soft', 'HEAD~1');
+  run(site, 'rm', '-q', '--cached', 'secret.txt');
+  rmSync(path.join(site, 'secret.txt'));
   // Taken out of git and left on the disk: that staging stays theirs.
   run(site, 'rm', '-q', '--cached', 'README.md');
   await assert.rejects(save(service, copy, ['README.md'], 'feat: x'), { key: 'error.commit.partial' });

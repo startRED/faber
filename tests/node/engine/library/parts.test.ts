@@ -74,3 +74,18 @@ test('a step tells its words, a damaged conversation can be removed, and the rec
   await w.run('remove_damaged_conversation', { id: 'bad' });
   assert.ok(!existsSync(copy) && existsSync(join(w.dataDir, 'conversations', 'bad.json')), 'the original stays untouched');
 });
+
+test('a conversation is exported with its last words when its file cannot be written', async () => {
+  const w = await libraryWorld();
+  seed(w, 'c', [
+    { id: 'view', name: 'ShowView', input: { id: 'plan', title: 'The plan' }, ok: true },
+    { id: 'read', name: 'Read', input: { file_path: 'a.txt' } },
+  ]);
+  await w.services.conversations.saved('c');
+  Object.assign(w.store.conversations, { write: async () => assert.fail('the disk is full') });
+  w.services.conversations.message('c', 'r', (m) => void (m.text = 'Only in memory.'));
+  await assert.rejects(w.services.conversations.saved('c'), { key: 'error.chat.saveFailed' });
+  const { markdown } = (await w.run('conversation_markdown', { id: 'c' })) as { markdown: string };
+  assert.match(markdown, /Only in memory\./);
+  assert.match(markdown, /The plan/);
+});

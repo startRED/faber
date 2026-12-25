@@ -5,6 +5,7 @@ import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
+import type { WithLeaving } from '../conversations.ts';
 import type { Rewinding } from '../rewind.ts';
 import type { Done } from './calls.ts';
 import { handOver, type HistoryThread, takeBack } from './history.ts';
@@ -31,6 +32,9 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
   const unfinished = (id: string, folder: string | null): boolean => rewind.waitsFor(id, folder) !== null;
   const taken = (folder: string): boolean => [...admission].some((other) => overlap(other, folder));
 
+  /** It is being deleted: nobody could undo what a restore changes. */
+  const leaving = (id: string): boolean => (s.conversations as Partial<WithLeaving>).leaving?.(id) ?? false;
+
   /** The process that is open knows what was undone, so it ends first. */
   const apply = (id: string, saved: RewindSavedConversation): void => {
     s.sessions.retire(id, true);
@@ -52,7 +56,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       await writers.located(() => {
         const waits = rewind.waitsFor(id, folder);
         if (waits) throw waits;
-        if (taken(folder)) throw new Fail('error.rewind.busy');
+        if (taken(folder) || leaving(id)) throw new Fail('error.rewind.busy');
         if (writers.running(folder).length > 0) throw new Fail('error.rewind.running');
         if (!now) throw new Fail('error.rewind.unavailable');
         admission.add(folder);
@@ -64,7 +68,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
         if (!c || !now) throw new Fail('error.conversationGone');
         return await work(now, folder, c);
       } finally {
-        admission.delete(folder);
+        rewind.leave(folder);
         rewind.resume();
       }
     } finally {
@@ -143,7 +147,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       try {
         await now.call('cleanupProject', root).catch((error: unknown) => s.log(`the files of a cut restore were not tidied: ${error instanceof Fail ? error.key : String(error)}`));
       } finally {
-        admission.delete(root);
+        rewind.leave(root);
       }
     }
     // Each folder waits for its own restore alone, from the step on in which it is known which they are.

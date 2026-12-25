@@ -111,6 +111,8 @@ export class CodexServer {
     const process = this.process;
     process.onExit(() => inbox.hear({ kind: 'exit' }));
     process.onLine((line) => inbox.hear({ kind: 'line', line }));
+    // Faber closed while it started.
+    if (life.stopping) void this.end().catch(() => {});
     const svc = newService({
       options: { ...options, clock },
       process,
@@ -180,6 +182,13 @@ export class CodexServer {
    */
   tools(tools: CodexDelivery): void {
     this.inbox.tell({ kind: 'tools', tools });
+  }
+  /** Ends the process and all it started now, whatever a turn still owes. */
+  async end(): Promise<void> {
+    const { life } = this;
+    life.alive = false;
+    life.stopping = true;
+    if (await this.process?.kill()) life.confirmed = true;
   }
   /** Stops the process once its last conversation closes; new conversations go to a server with the new settings. */
   retire(): void {

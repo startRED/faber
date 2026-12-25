@@ -7,6 +7,7 @@ import type { LiveSession } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { QueuedTurn } from '../../shared/model.ts';
+import { hasTakenBack } from '../sessions/level.ts';
 import { DELIVERY_UNKNOWN } from '../silence.ts';
 import { researchQuestion } from './research.ts';
 
@@ -15,12 +16,19 @@ export { queueWaits };
 
 /** A return that waits for the person: only they send it on. */
 export const needsSend = (q: QueuedTurn): boolean => typeof q.wake?.waitRestart === 'object';
+/** The last turn was one Faber began by itself, and an account it may not spend on alone refused it: nothing ran, and it says
+ * nothing of what the person wrote, who may spend there. Otherwise than 2.0, which holds their message until they send it. */
+export const refusedAlone = (c: Read): boolean => {
+  const last = c.messages.at(-1);
+  if (last?.status !== 'error' || (last.error !== 'error.billedPerUse' && last.error !== 'error.billingUnknown')) return false;
+  return c.messages.findLast((m) => m.role === 'user')?.wake !== undefined;
+};
 /** What goes out after this reply: the head after a good one, and only Faber's own oldest after one that failed. */
 export const nextQueued = (c: Read): number => {
   const last = c.messages.at(-1);
   const queued = c.queued ?? [];
   // None at all: the first message of the conversation was not kept, and this one came right behind it.
-  if (!last || last.status === 'done') return queued.findIndex((q) => !q.held && !needsSend(q));
+  if (!last || last.status === 'done' || refusedAlone(c)) return queued.findIndex((q) => !q.held && !needsSend(q));
   if (last.status === 'error' && !c.keepGoing && last.error !== DELIVERY_UNKNOWN) return queued.findIndex((q) => q.wake !== undefined && !needsSend(q));
   return -1;
 };
@@ -45,6 +53,8 @@ const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'w
 export const coordinates = (q: Pick<QueuedTurn, 'wake'>): boolean => q.wake !== undefined && JOINING.has(q.wake.why);
 /** Whether the message at the head may go into the running turn: same vendor, model and effort, or Auto on a turn Auto chose. */
 export const joins = (c: Read, q: QueuedTurn, live: LiveSession): boolean => {
+  // Its turn may go on for hours with what the person took back.
+  if (hasTakenBack(live)) return false;
   // Research runs at a level of its own, so it never joins a turn of another.
   if ((q.wake && !coordinates(q)) || researchQuestion(q.text) !== undefined) return false;
   const { vendor, model, effort } = q.choice;

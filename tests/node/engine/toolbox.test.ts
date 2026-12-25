@@ -6,7 +6,7 @@ import type { Permissions } from '../../../src/contract/driver.ts';
 import type { TurnRef } from '../../../src/contract/state.ts';
 import { buildTools } from '../../../src/engine/tools.ts';
 import * as box from '../../../src/projects/toolbox.ts';
-import { InstallRefused } from '../../../src/projects/tools/kits.ts';
+import { InstallRefused, launchName } from '../../../src/projects/tools/kits.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
 import { item, NODE, server, shop } from '../projects/support/tool_store.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -253,6 +253,24 @@ test('a switch says so on its card and reaches the store', async () => {
   await a.click(call, true);
   assert.match((await a.heard(call))[1], /^Disabled careful\./);
   assert.deepEqual((await a.store.kits.selection()).disabled, ['careful']);
+});
+
+test('an agent that switches a server off, removes or replaces it has every session that was given it hear so', async () => {
+  const a = await agent('ask', { settings: { faberTrust: true } });
+  const told: unknown[][] = [];
+  Object.assign(a.s.sessions, { serverGone: (...what: unknown[]) => void told.push(what) });
+  const KEEPS = /this conversation keeps its existing tools\.$/;
+  assert.match((await a.ask({ set_enabled: { id: 'careful', enabled: false } }))[1], KEEPS);
+  assert.deepEqual(told, []);
+  for (const [input, says] of [[{ repair: 'pages' }, /with its next turn\.$/], [{ set_enabled: { id: 'pages', enabled: false } }, /lose them when their current turn ends/], [{ set_enabled: { id: 'pages', enabled: true } }, KEEPS], [{ remove: 'pages' }, /lose them when their current turn ends/]] as const) {
+    const [ok, text] = await a.ask(input);
+    assert.equal(ok, true, JSON.stringify(input));
+    assert.match(text, says);
+  }
+  assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
+  a.state.refusal = new InstallRefused('held', 'no');
+  assert.equal((await a.ask({ set_enabled: { id: 'pages', enabled: false } }))[0], false);
+  assert.equal(told.length, 3, 'it was not switched off');
 });
 
 // ---- Updates and repairs ----
