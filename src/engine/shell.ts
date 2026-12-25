@@ -10,8 +10,8 @@ import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
 import { mediaOf } from './media.ts';
+import { remember, rules } from './projects/recents.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
-import { recentsRules } from '../store/recents.ts';
 import { insideFolder } from '../store/workspace.ts';
 
 const CRASHES = 'crashes.jsonl';
@@ -86,35 +86,13 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   await locked();
   const chat = id ?? s.conversations.create({ area: 'chat' }).id;
   s.sessions.retire(chat, true);
-  // Until src/engine/projects.ts is written: then `s.projects.workIn(chat, folder ?? null)`.
-  s.conversations.edit(chat, 'projects', (record) => {
-    if (folder === undefined) delete record.workingFolder;
-    else record.workingFolder = folder;
-  });
+  s.projects.workIn(chat, folder ?? null);
   // A session belongs to the folder it began in.
   s.sessions.forgetAll(chat);
   s.news.say('listed', { conversation: chat });
-  if (folder !== undefined) await noteFolder(s, folder);
+  if (folder !== undefined) await remember(s, (now) => rules.used(now, folder));
   const { sessionStartCards: _cards, codexGoalIntent: _intent, ...shown } = s.conversations.get(chat) ?? (await s.conversations.open(chat));
   return { ...shown, messages: [] };
-}
-/** Remembering is a courtesy: choosing a folder never fails because the list could not be written. */
-async function noteFolder(s: Services, folder: string): Promise<void> {
-  const rules = recentsRules(checkedFolder);
-  try {
-    for (let kept = false; !kept; ) {
-      const before = s.store.recents.now();
-      const used = await rules.used(before, folder);
-      if (!used) return;
-      // Looking at the folders takes a while: what another folder or environment added meanwhile is taken in first.
-      await s.store.recents.change((now) => {
-        kept = now === before;
-        return kept ? used.recents : now;
-      });
-    }
-  } catch {
-    s.log('the recent folders were not saved');
-  }
 }
 
 export const shell: LeafFactory<'shell'> = (s) => ({
