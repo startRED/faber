@@ -87,6 +87,20 @@ test('a page the turn wrote is kept with its reply, as it was, and the folder is
   await rename(project, join(folder, 'moved'));
 });
 
+test('the folder of a reply is let go when its conversation is deleted in the middle of it', async (t) => {
+  const { working, call, s, project, folder } = await opened(t);
+  const { id } = await working('project');
+  await call('remove', { id, discard: true });
+  assert.equal(s.conversations.get(id), undefined);
+  // A folder somebody holds cannot be moved.
+  let moved = false;
+  for (let tries = 0; !moved && tries < 100; tries += 1) {
+    await settled();
+    moved = await rename(project, join(folder, 'moved')).then(() => true, () => false);
+  }
+  assert.ok(moved);
+});
+
 test('a turn that ran in another mode than the one asked for says so on its reply', async (t) => {
   for (const [vendor, note] of [['claude', 'mode.fallback.auto'], ['local', 'mode.fallback.local']] as const) {
     const { working, lastOf, live, mode, says, s } = await opened(t, { vendor });
