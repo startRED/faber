@@ -1,6 +1,6 @@
 // The one card on which an agent offers a larger version of a small request.
 import { trimEnd } from '../../lib/text.ts';
-import { field, isRecord } from '../../lib/json.ts';
+import { asText, field } from '../../lib/json.ts';
 
 export const BIGGER_NOT_HERE = "Faber offers a larger version only for a project's own agent.";
 export const BIGGER_ONCE = 'Already offered once in this conversation. Do the request as asked.';
@@ -28,12 +28,8 @@ export function biggerCard(input: unknown): BiggerCard | undefined {
   if (question === '' || asked === '' || bigger === '') return undefined;
   return { bigger: true, questions: [{ question, options: [{ label: asked }, { label: bigger }] }] };
 }
-/** The one thing the person picked or typed, from the answers the screen sends by question. */
-export const pickedOf = (answers: unknown): string | undefined => {
-  const [first] = isRecord(answers) ? Object.values(answers) : [];
-  const one = Array.isArray(first) ? first[0] : first;
-  return typeof one === 'string' ? one : undefined;
-};
+/** What the person picked or typed: the screen sends the answers by the question's words. */
+export const pickedOf = ({ questions: [{ question }] }: BiggerCard, answers: unknown): string | undefined => asText(field(answers, question)) ?? undefined;
 /** What the agent reads once the card is answered. Skipped, denied and the first choice all mean the request as asked. */
 export function biggerReply({ questions: [{ options }] }: BiggerCard, answer: string | undefined): string {
   const said = trimEnd(answer ?? '').trimStart();

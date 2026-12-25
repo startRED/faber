@@ -119,5 +119,5 @@ test('the larger offer puts the request as asked first, and the reply says what 
   for (const bad of [{ question: 'q', asked: ' ', bigger: 'b' }, { question: 'q', asked: 'a' }, { question: 'q', asked: ' (recommended)', bigger: 'b' }, 'x']) assert.equal(biggerCard(bad), undefined);
   const badged = biggerCard({ question: 'q', asked: 'Fix it (Recommended)', bigger: 'More  (RECOMMENDED)\u{feff} ' })!;
   assert.deepEqual(badged.questions[0].options, [{ label: 'Fix it' }, { label: 'More' }]);
-  assert.deepEqual([pickedOf({ q: 'a' }), pickedOf({ q: ['b', 'c'] }), pickedOf(null)], ['a', 'b', undefined]);
+  assert.deepEqual([pickedOf(badged, { q: 'a' }), pickedOf(badged, { other: 'b' }), pickedOf(badged, null)], ['a', undefined, undefined]);
 });
