@@ -116,8 +116,8 @@ export interface Conversations {
    * names: the next start cuts it. Only `changes` calls this, with the session retired. False when it is not in memory.
    */
   restored(id: string, saved: RewindSavedConversation): boolean;
-  /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
-  saved(id: string): Promise<void>;
+  /** Saves pending changes. A piece choice is rolled back on failure and reports the storage error inline. */
+  saved(id: string, pieces?: Conversation['pieceValues']): Promise<void>;
   /**
    * Answers what `work` answers, once every conversation it changed is on the disk: only what it changed itself, whoever else
    * writes in the same one, and also a conversation it was never told of. A save that fails is no failure of the work: it is
@@ -756,7 +756,7 @@ export interface Copies {
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
-  folder(conversation: string): string | null;
+  folder(conversation: string, copy?: WorkCopy): string | null;
   /** The data folder its copy is in, or the chosen one; null when it has none or that drive is away. */
   storage(conversation: string): string | null;
   /** Throws `error.copy.unsaved` when the copy holds what is found nowhere else, with a few of the files, unless `discard`. */

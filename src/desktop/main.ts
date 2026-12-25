@@ -1,6 +1,7 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
+import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { askedAhead, AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -390,6 +391,17 @@ function loadedTexts() {
   return lastTexts ?? { open: 'Open Faber' };
 }
 
+function revealItem(file: string): Promise<number | null> {
+  if (!path.isAbsolute(file) || /["\r\n]/.test(file)) throw new Error('error.file.show');
+  const explorer = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe');
+  return new Promise((resolve, reject) => {
+    const child = spawn(explorer, [`/select,"${file}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('exit', resolve);
+    child.unref();
+  });
+}
+
 /** What the engine asks of this process (`ShellCalls`). */
 const shellHandlers: HandlersOf<ShellCalls> = {
   ...views.handlers,
@@ -417,7 +429,7 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   showConversation: ({ id }) => showConversation(id),
   reveal: ({ path: file }) => {
     if (testmode.hidden) throw new Error('error.host.noWindow');
-    return revealed(file, (path) => shell.showItemInFolder(path));
+    return revealed(file, process.platform === 'win32' ? revealItem : (path) => shell.showItemInFolder(path));
   },
   openLink: ({ url }) => openLink(url),
   setTexts: async ({ texts }) => {

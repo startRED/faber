@@ -110,7 +110,6 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
       all.some((g) => g.conversationIds.includes(source.id)) ? all.map((g) => (g.conversationIds.includes(source.id) ? { ...g, conversationIds: [...g.conversationIds, id] } : g)) : all,
     );
   }
-  const from = folderOf(s, { ...source, workingFolder: source.workingFolder }) as string;
   const to = join(s.chatDir, id);
   // A moved project's earlier file cards still belong to its Chat workspace.
   if (source.workingFolder === undefined && (await isFolder(join(s.chatDir, source.id)))) await copyFolder(nativePath(join(s.chatDir, source.id)), nativePath(to));
@@ -130,7 +129,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   // The resend carries what the selected message carried: its images and attached files. A chat workspace copy already holds
   // the files, so they are taken out of it and saved again under the same names by the send.
   const picked = source.messages[at]!;
-  const kept = source.area === 'chat' ? join(from, 'attachments') : join(s.dataDir, 'attachments', source.id);
+  const kept = source.area === 'chat' ? join(folderOf(s, source) as string, 'attachments') : join(s.dataDir, 'attachments', source.id);
   const files: Attachment[] = [];
   for (const name of picked.attachments ?? []) {
     const bytes = await readFile(join(kept, name)).catch(() => undefined);
