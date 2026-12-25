@@ -6,8 +6,8 @@
 //   node scripts/compare/break.mjs [--cases <texts, with semicolons>] [--workers 2] [--no-rust] [--keep] [--report <file>]
 //
 // Needs the reference program (`FABER_REFERENCE`), or `--no-rust`. Exit 1 when something broke.
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -87,6 +87,32 @@ class World {
     await this.engine.exited;
   }
 
+  /** From here on the conversations are of a project: a folder with a commit, open in Faber. `copies`: each works in a copy of its own. */
+  async inProject(copies = false) {
+    this.site = path.join(this.folder, 'site');
+    rmSync(this.site, { recursive: true, force: true });
+    mkdirSync(this.site);
+    for (const [name, text] of Object.entries(SITE)) writeFileSync(path.join(this.site, name), text);
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: this.site, windowsHide: true, stdio: 'ignore' });
+    for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'first']]) git(...args);
+    const { ok, error } = await this.engine.call('open_folders', { paths: [this.site] });
+    if (!ok?.[0]) throw new Error(`the project does not open: ${JSON.stringify(error)}`);
+    this.project = ok[0].id;
+    const { error: why } = await this.engine.call('project_copies', { projectId: this.project, on: copies });
+    if (why) throw new Error(`the copies cannot be set: ${JSON.stringify(why)}`);
+  }
+
+  /** Ends Faber by force at the change number `count` that the disk tells of under `folder`; false when there were fewer. */
+  killedAt(count, folder, only = '') {
+    let seen = 0;
+    const eyes = watch(folder, { recursive: true }, (_, name) => {
+      if (!String(name).replaceAll('\\', '/').startsWith(only)) return;
+      seen += 1;
+      if (seen === count) this.engine.child.kill('SIGKILL');
+    });
+    return () => { eyes.close(); return seen >= count; };
+  }
+
   note() { for (const { pid } of calls(this.folder)) this.pids.add(pid); }
 
   /** The words are the person's, once in the whole case. `id` of the answer, or undefined when nobody answered any more. */
@@ -94,7 +120,7 @@ class World {
     const one = { text, vendor, id, answered: false };
     this.sent.push(one);
     try {
-      const { ok, error } = await this.engine.call('send', { req: { ...(id && { conversationId: id }), area: 'chat', text, images: [], files: [], choice: { vendor } }, ...more });
+      const { ok, error } = await this.engine.call('send', { req: { ...(id && { conversationId: id }), ...(this.project ? { area: 'project', projectId: this.project } : { area: 'chat' }), text, images: [], files: [], choice: { vendor } }, ...more });
       Object.assign(one, { answered: error === undefined, refused: error, id: ok ?? id });
       return ok;
     } catch {
@@ -151,7 +177,8 @@ class World {
 
   /** The Rust program on a copy of the folder as it lies now: it opens every conversation and shows the same words. */
   async rust(views, when) {
-    if (!opts.rust) return;
+    // What a rewind left half done is put right in the project's real folder: only one program may do that.
+    if (!opts.rust || (this.site && this.saved)) return;
     const copy = Object.assign(Object.create(World.prototype), { folder: `${this.folder}-rust`, clis: [], broken: this.broken, pids: this.pids });
     rmSync(copy.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     for (const dir of ['home', 'tmp', 'fake']) mkdirSync(path.join(copy.folder, dir), { recursive: true });
@@ -232,6 +259,8 @@ class World {
   }
 }
 
+const SITE = { 'price.js': 'export const price = () => 2;\n', 'about.txt': 'About us\n', 'gone.txt': 'Here from the start\n', 'mine.txt': 'Of the person\n' };
+
 /** The recorded reply, one word every `ms`. */
 const slowly = (vendor, ms) => CHAT[vendor].flatMap((line) => (line.includes(WORDS[vendor]) ? [line, { faber_pause: ms }] : [line]));
 /** The recorded reply with something else after its first words. */
@@ -295,10 +324,13 @@ for (const vendor of ['claude', 'codex']) {
 
 // ---- A save half done ----
 
-const SAVES = { 'its conversation': '/data/conversations/[^/]+$', 'the list': '/data/conversation-list', 'the ledger': '/data/budget', 'the files before the turn': '/data/rewind/', 'the texts it was given': '/data/sent/' };
+// Each with how many saves come before the one that breaks. What the files of a project were is written by the native part, which
+// no fault here reaches: the cases of a project below end Faber at a change of the disk instead.
+const SAVES = { 'its conversation': '/data/conversations/[^/]+$', 'the list': '/data/conversation-list', 'the ledger': '/data/budget', 'the texts it was given': '/data/sent/' };
+const SKIPS = { 'its conversation': [0, 1, 2, 4], 'the ledger': [0, 2] };
 for (const [what, at] of Object.entries(SAVES)) {
   for (const how of ['half', 'beforeMove', 'afterMove']) {
-    for (const skip of what === 'its conversation' ? [0, 1, 2, 4] : [0, 2]) {
+    for (const skip of SKIPS[what] ?? [0]) {
       add(`saving/${what}, ${how}, save ${skip + 1}`, async (w) => {
         w.use('claude', slowly('claude', 40));
         await w.start({ faults: true });
@@ -308,11 +340,103 @@ for (const [what, at] of Object.entries(SAVES)) {
         // Some are written only as Faber closes.
         w.note();
         if (w.engine.ended === undefined) await w.engine.stop();
-        if (!existsSync(path.join(w.folder, 'fake/hits.txt'))) w.told = 'no such save';
-        else if (id === undefined) w.told = 'it was gone before it answered';
+        w.ok(existsSync(path.join(w.folder, 'fake/hits.txt')), 'no such save: the case proves nothing');
+        if (id === undefined) w.told = 'it was gone before it answered';
         await w.again();
       });
     }
+  }
+}
+
+// ---- The files of a project: what they were before the turn, and a rewind ----
+
+/** A turn in which the AI changes, adds and removes files. */
+const edited = async (w) => {
+  w.use('claude', heldAt('claude'));
+  await w.start();
+  await w.inProject();
+  const id = await w.send('Raise the price.');
+  await w.streaming(id);
+  const at = (name) => path.join(w.site, name);
+  writeFileSync(at('price.js'), 'export const price = () => 3;\n');
+  writeFileSync(at('new.txt'), 'Made by the AI\n');
+  rmSync(at('gone.txt'));
+  return id;
+};
+const files = (w) => Object.fromEntries(readdirSync(w.site).filter((name) => !name.startsWith('.')).map((name) => [name, readFileSync(path.join(w.site, name), 'utf8')]));
+const { 'gone.txt': _, ...LEFT } = { ...SITE, 'price.js': 'export const price = () => 3;\n', 'new.txt': 'Made by the AI\n' };
+const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+/** Back to before the turn, as the person asks for it: looked at first, then done. */
+const rewound = async (w, id) => {
+  const messageId = (await w.open(id)).messages.find((m) => m.role === 'user').id;
+  const request = { conversationId: id, messageId, mode: 'files', savedVersions: [] };
+  const seen = await w.engine.call('rewind_preview', { request });
+  if (process.env.BREAK_TIMES) console.log(JSON.stringify([seen, (await w.engine.call('rewind_points', { id })).ok]));
+  if (seen.error) return seen;
+  return w.engine.call('rewind_restore', { request });
+};
+for (const count of [1, 3, 6, 10, 15, 25]) {
+  add(`project/killed as the files before the turn are kept, change ${count}`, async (w) => {
+    await w.start();
+    await w.inProject();
+    w.use('claude', slowly('claude', 40));
+    const over = w.killedAt(count, path.join(w.folder, 'data'), 'rewind');
+    void w.send('Raise the price.');
+    await Promise.race([w.engine.exited, sleep(6000)]);
+    if (!over()) { w.told = 'fewer changes'; await w.kill(); }
+    w.ok(same(files(w), SITE), `the project's files changed: ${JSON.stringify(files(w))}`);
+    await w.again();
+  });
+  add(`project/killed as the turn's files are recorded, change ${count}`, async (w) => {
+    await edited(w);
+    const over = w.killedAt(count, path.join(w.folder, 'data'), 'rewind');
+    w.write('fake/release', '');
+    await Promise.race([w.engine.exited, sleep(6000)]);
+    if (!over()) { w.told = 'fewer changes'; await w.kill(); }
+    w.ok(same(files(w), LEFT), `the project's files changed: ${JSON.stringify(files(w))}`);
+    await w.again();
+  });
+}
+for (const count of [1, 5, 15, 40]) {
+  add(`project/killed as its copy is made, change ${count}`, async (w) => {
+    await w.start();
+    await w.inProject(true);
+    const over = w.killedAt(count, path.join(w.folder, 'data'), 'copies');
+    void w.send('Raise the price.');
+    await Promise.race([w.engine.exited, sleep(8000)]);
+    if (!over()) { w.told = 'fewer changes'; await w.kill(); }
+    w.ok(same(files(w), SITE), `the project's own files changed: ${JSON.stringify(files(w))}`);
+    await w.again();
+  });
+}
+for (const [what, folder] of Object.entries({ 'its record': 'data', 'the project': 'site' })) {
+  for (const count of [1, 2, 4, 7, 11]) {
+    add(`project/killed in the middle of a rewind, change ${count} of ${what}`, async (w) => {
+      const id = await edited(w);
+      w.write('fake/release', '');
+      await w.engine.idle();
+      const over = w.killedAt(count, path.join(w.folder, folder), folder === 'data' ? 'rewind' : '');
+      await Promise.race([rewound(w, id).catch(() => {}), w.engine.exited]);
+      await Promise.race([w.engine.exited, sleep(500)]);
+      if (!over()) { w.told = 'fewer changes'; await w.kill(); }
+      // Whole texts only, each the old one or the AI's, and what nobody touched as it was.
+      const now = files(w);
+      w.note();
+      await w.nobody('after the end by force');
+      await w.start();
+      // It is put right as Faber starts, before anything else may be done in the conversation.
+      await w.open(id);
+      const after = files(w);
+      w.ok(same(after, SITE) || same(after, LEFT), `the project is neither before nor after the rewind: ${JSON.stringify(after)}; when Faber ended: ${JSON.stringify(now)}`);
+      if (!same(after, SITE)) {
+        const again = await rewound(w, id);
+        w.ok(again.error === undefined && same(files(w), SITE), `it cannot be asked again: ${JSON.stringify(again).slice(0, 400)}, ${JSON.stringify(files(w))}`);
+      }
+      await w.check();
+      await w.goesOn(id);
+      w.site = undefined;
+      await w.end();
+    });
   }
 }
 

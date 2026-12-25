@@ -1,74 +1,57 @@
 // Deleting a folder of Faber's own that an AI, or a program it started, could write in. Node's `rm` is not for those: where
 // Windows refuses to delete a link it goes through it and deletes what is behind, and its retries are counted again at each
 // level of the tree, so one file in use holds it for minutes.
-import { realpath, unlink } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { join } from 'node:path';
 import { codeOf, missing } from '../lib/files.ts';
-import { type MemoryDirectory, openMemoryDirectory, removeTree } from '../native/index.ts';
+import { openMemoryDirectory, openRemoval } from '../native/index.ts';
+import type { NativeFailure, Removal } from '../native/types.ts';
 
 /** How long one folder is tried for, all of it together: a file in use for longer than that is not let go in a moment. */
 const LIMIT = 3_000;
 const AGAIN = 100;
-
-type Refused = { readonly why: unknown } | undefined;
-const refusal = (why: unknown): Refused => (missing(why) ? undefined : { why });
-/** One try at a folder with all in it, a link itself or a file. */
-const taken = (path: string): Promise<Refused> =>
-  removeTree(path)
-    .catch((why: unknown) => {
-      if (codeOf(why) !== 'NotADirectory') throw why;
-      return unlink(path);
-    })
-    .then(() => undefined, refusal);
-
-/**
- * Deletes what can be deleted, each thing once, and gives the first refusal. The native call never goes through a link, but it
- * stops at the first thing that will not go: then the rest goes piece by piece, while the folder it is in is held open so that
- * nobody can put a link in its place.
- */
-const once = async (path: string, until: number): Promise<Refused> => {
-  const all = await taken(path);
-  if (!all || process.platform !== 'win32') return all;
-  let held: MemoryDirectory;
-  try {
-    // A link, or a file: nothing of it is ours to go into.
-    held = await openMemoryDirectory(path);
-  } catch {
-    return all;
-  }
-  let first: Refused;
-  try {
-    for (const name of await held.names(1_000_000)) {
-      if (performance.now() >= until) return first ?? all;
-      const left = await once(join(path, name), until);
-      first ??= left;
-    }
-  } catch (why) {
-    first ??= { why };
-  } finally {
-    held.close();
-  }
-  return first ?? taken(path);
-};
+const SHARING_VIOLATION = 32;
 
 /**
  * Removes a folder and all in it; one that is gone already is fine. A link in it, or in its place, goes itself, and what it
- * leads to stays. What is in use is tried again until `limit`, one time for the whole folder; then it throws the refusal, with
- * everything else gone.
+ * leads to stays, also when a program puts it there meanwhile. What is in use is tried again until `limit`, one time for the
+ * whole folder; then it throws the first refusal, or `TimedOut` when it was refused nothing and the folder was only too big.
  */
-export const removeFolder = async (path: string, limit = LIMIT): Promise<void> => {
+export const removeFolder = (path: string, limit = LIMIT): Promise<void> => removed(() => openRemoval(path), limit);
+
+/**
+ * `removeFolder` for `inside` (with `/`) of a folder that others may write in: a link anywhere below `root`, also one put there
+ * meanwhile, is refused, and nothing is removed. Links in `root` itself are followed. Every folder on the way is held while the
+ * removal is opened, the one to remove too: so none can be renamed, and none is empty, which it must be to be made a link where
+ * it stands. Only a local drive of Windows can be held so. Elsewhere the caller's own check is all there is.
+ */
+export const removeWithin = (root: string, inside: string, limit = LIMIT): Promise<void> =>
+  removed(async () => {
+    const real = await realpath(root);
+    const path = join(real, inside);
+    if (process.platform !== 'win32' || !/^(?:\\\\\?\\)?[a-z]:/i.test(real)) return openRemoval(path);
+    using _held = await openMemoryDirectory(real, { relative: inside });
+    return await openRemoval(path);
+  }, limit);
+
+const removed = async (open: () => Promise<Removal>, limit: number): Promise<void> => {
   const until = performance.now() + limit;
-  // Links above it are the person's (a data folder on another drive). The folder itself is not looked through.
-  const above = await realpath(dirname(path)).catch((error: unknown) => {
-    if (missing(error)) return undefined;
-    throw error;
-  });
-  if (above === undefined) return;
-  const place = join(above, basename(path));
-  for (;;) {
-    const left = await once(place, until);
-    if (!left) return;
-    if (performance.now() + AGAIN >= until) throw left.why;
-    await new Promise((resolve) => setTimeout(resolve, AGAIN));
+  const left = (): number => Math.max(1, Math.ceil(until - performance.now()));
+  const tried = async <T>(work: () => Promise<T>, again: (error: unknown) => boolean): Promise<T> => {
+    for (;;) {
+      try {
+        return await work();
+      } catch (error) {
+        if (missing(error) || !again(error) || performance.now() + AGAIN >= until) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, AGAIN));
+    }
+  };
+  try {
+    using tree = await tried(open, (error) => (error as Partial<NativeFailure>).osCode === SHARING_VIOLATION);
+    // A file in the folder's place never becomes a folder.
+    await tried(() => tree.attempt(left()), (error) => codeOf(error) !== 'NotADirectory');
+  } catch (error) {
+    if (!missing(error)) throw error;
   }
 };
