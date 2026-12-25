@@ -40,6 +40,7 @@ test('a goal that breaks twice starts one conversation, and the same failure aft
   assert.deepEqual([c.title, c.goalFix, c.projectId, c.startedBy, c.keepGoing], [WORDS, b.project, b.project, undefined, undefined]);
   assert.equal((await b.goal()).state, 'fixing');
   assert.deepEqual([saved(b).day.started, saved(b).items[0]?.conversation], [1, id], 'counted on the disk');
+  assert.match(readFileSync(b.file, 'utf8'), /"usd": 0\.0\b/, 'a whole number of dollars is spelled as the first engine spells it');
 
   await b.advance(7 * HOUR);
   assert.deepEqual([b.w.runs, b.w.sent.length], [2, 1], 'while it works nothing else starts, however long it takes');
