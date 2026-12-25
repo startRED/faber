@@ -13,7 +13,7 @@ not required.
 
 In scope:
 
-- the app: the screen, the Tauri shell and the fixed list of commands it exposes;
+- the app: the screen, the Electron shell and the fixed list of commands it exposes;
 - the engine, including how it starts the AI command-line tools and stores conversations;
 - the updater and the release signing, including the signature check on updates.
 

@@ -13,7 +13,7 @@ Read on 2026-11-23 from antigravity.google (/download, /docs/cli/install) and th
 3. downloads it, refuses it unless its SHA-512 matches, and copies it to `%LOCALAPPDATA%\agy\bin\agy.exe`;
 4. runs `agy.exe install` (PATH and shell settings), ignoring its failure.
 
-Faber's Install (`engine-store/src/install.rs`) does the same without PowerShell. Of Cloud Storage only that folder is
+Faber's Install (`src/store/install.ts`) does the same without PowerShell. Of Cloud Storage only that folder is
 official, redirects included; the version holds only letters, digits and `.-+`; an existing `agy.exe` is never written over;
 `agy.exe install` runs with no input, hidden, ended after 60 s. Outside Windows, as for the other two, the card offers the
 official page.

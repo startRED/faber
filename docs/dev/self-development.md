@@ -41,7 +41,7 @@ or after 150 seconds, and every conversation is then stopped. It prints, per req
 the conversations started, the plan's steps and a verdict, then per vendor how many big requests started two or more
 conversations or planned three or more steps, and how many small ones started none (that one must stay 6 of 6), with
 tokens and dollars at API price. Run it before and after a change to the agent's instructions or tools
-(`engine-drivers/src/persona.rs`, `engine-drivers/src/sibling.rs`); `cargo test -p faber-engine --example leader_eval` checks its counting.
+(`src/drivers/persona.ts`, `src/drivers/sibling.ts`); `cargo test -p faber-engine --example leader_eval` checks its counting.
 
 `cargo run -p faber-engine --example fanout_eval [-- runs children]` measures what a wave of reports costs a lead: a Haiku
 lead starts `children` Haiku conversations that each write one file, waits and checks them. Runs alternate report batching

@@ -67,7 +67,7 @@ yes/no question. The owner's own words and screenshots stay in the private notes
 | C001 | Thread hints | A notice that is not an error never looks like one: one short calm line, details behind a link. A permission mode is not a notice at all: it lives in Settings. | advisory |
 | C002 | `reason.pace.*` keys, Auto pacing | Never alarm about quota unless it is really near the limit; say what happened in plain words ("Codex is spending fast this week; Auto used Claude to save it"). | `tests/ui/quota.check.ts` |
 | C003 | `ui/Thread.tsx` answer header, Auto | Show what is known as soon as it is known: Auto's chosen model appears when the answer starts streaming, not when it ends. | advisory |
-| C004 | Updater, `tauri.conf.json` | Updates install by themselves into the app's own folder (never the data folder), never pop a window or steal focus, and never interrupt running work. | tests in `src-tauri/src/update.rs` |
+| C004 | Updater, `tauri.conf.json` | Updates install by themselves into the app's own folder (never the data folder), never pop a window or steal focus, and never interrupt running work. | tests in `src/desktop/update.ts` |
 | C005 | Area homes, `ui/Welcome.tsx`, `ui/Ambient.tsx` | Every area's home has the quality of the Chat home: same structure, light, composer position and "pick up where you left off". | `testkit/src/screen/homes.rs` |
 | C006 | Anything that starts a process or a window | Never open a visible window or console and never steal focus: people play full-screen games while Faber works. | advisory |
 | C007 | `ui/locales/*` | No broken characters: a "?" in place of an accented letter is a bug, and the locale checks fail on one. | `tests/ui/mojibake.check.ts` |

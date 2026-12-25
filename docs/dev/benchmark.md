@@ -1,5 +1,8 @@
 # Benchmark
 
+The runner was an example of the Rust engine and left with it. The requests and proofs stay in `bench/`; running them
+again needs a runner over `src/`.
+
 The light benchmark: how to run it, what it measures and what it leaves out. The plan it follows is "Goals" in [product/README.md](../product/README.md#goals).
 
 ## Run it
@@ -20,7 +23,7 @@ Start it by hand at below-normal priority so a game in front keeps the processor
 | `--cap-usd`, `--cap-tokens`, `--per-run-usd` | 8, 3000000, 1.5 | The run's cap in API-equivalent dollars and first-time tokens, and what one side of one request may spend |
 | `--plain-model`, `--plain-effort` | claude-sonnet-5-6 medium | The plain CLI's model, the everyday default Faber itself starts on |
 | `--judge-model`, `--judge-effort` | strongest measured profile of the selected vendor | Optional overrides for the fresh judge; default model and effort come from `route::PROFILES`, ordered by intelligence then agent score |
-| `--parts-model m@e` | Auto | [Parts](bench-parts.md#measured-on-2026-11-28): both trials of a pair on one model, but the router's |
+| `--parts-model m@e` | Auto | both trials of a pair on one model, but the router's |
 | `--partial-cost`, `--typed`, `--reopen` | off | [Costs per message](bench-messages.md): go on without a side call's price; Auto reads the draft; Faber restarts between messages |
 | `--busy-account` | off | Skip the wait for a quiet account (below). Dollars still come from each CLI's report; `results.json` records `accountQuiet: false` |
 | `--dir`, `--run-id` | the system temp folder's `faber-bench`, the time | Where the run folder `<dir>/<run-id>/` goes |
@@ -66,7 +69,6 @@ Claude judges disable tools and settings sources. Codex judges use an ephemeral 
 
 ## Paired project parts
 
-Each part Faber adds to a project turn, switched off one at a time in paired runs: [Paired project parts](bench-parts.md).
 
 ## Reading quality totals
 

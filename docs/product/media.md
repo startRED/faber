@@ -72,5 +72,5 @@ launchers load the checked local files and disable automatic model downloads. No
 
 The skill bodies are static text read only when used; discovery grows by two descriptions or one index sentence. Every
 model the skills mention runs as a one-shot command that exits (R125). Delivery checks
-(`engine-projects/src/guide.rs`, `engine/src/engine/kits.rs`) establish that both AIs receive the skills, not that the
+(`src/projects/guide.ts`, `src/engine/kits.ts`) establish that both AIs receive the skills, not that the
 sound is better: that needs the paired video runs in [benchmark](../dev/benchmark.md#request-coverage).

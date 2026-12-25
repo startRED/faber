@@ -97,7 +97,6 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/show-view.md](design/show-view.md) | The views the AI draws in a reply: the `show_view` and `view_guide` tools, where they show, the isolated frame, the three-frame cap |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | How a change is proven: the test commands, what each kind of test covers and CI |
-| [dev/testing-rust.md](dev/testing-rust.md) | Only for the Rust reference crates: `cargo t`, its screen tests, quarantine, build slots and output |
 | [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
 | [dev/windows-installer.md](dev/windows-installer.md) | Before changing how the Electron Faber is packed, installed, updated or removed on Windows, or how it takes over from 2.0 |
@@ -111,14 +110,12 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/antigravity-folders.md](dev/antigravity-folders.md) | What the Antigravity CLI lets Faber refuse before it happens, and what stays unprotected |
 | [dev/antigravity-session.md](dev/antigravity-session.md) | How Faber runs an Antigravity conversation: start, modes, stop, resume, tools and what it cannot do |
 | [dev/antigravity-install.md](dev/antigravity-install.md) | How Antigravity installs its CLI, read from its own installer, and how Faber does the same |
-| [dev/build-folders.md](dev/build-folders.md) | Build-cache cleanup, disk budget and preserving exact proof artifacts |
 | [dev/fair-bench.md](dev/fair-bench.md) | The fair benchmark against TL-ADE: the meter, the suite and real-work tiers, the notes |
 | [dev/release-1.0.md](dev/release-1.0.md) | Before cutting 1.0: the release checklist |
 | [research/adaptive-workflow-pilots.md](research/adaptive-workflow-pilots.md) | Proposed adaptable workflows, evidence and low-cost comparisons |
 | [dev/benchmark.md](dev/benchmark.md) | Running the light benchmark: the one command, what a run measures, what it leaves out |
 | [dev/done-gate-eval.md](dev/done-gate-eval.md) | The 20-task real-session false-"done" suite, the 10-case contract suite, offline proof validation and live runner |
 | [dev/bench-messages.md](dev/bench-messages.md) | Benchmark requests with a second message, runs that go on without a side call's price, and the tables per message |
-| [dev/bench-parts.md](dev/bench-parts.md) | The benchmark's paired runs that switch off one part Faber adds to a turn, and what each part is |
 | [dev/week-test.md](dev/week-test.md) | The 12-request multi-day week test across layperson-direct, expert-direct and layperson-faber arms |
 | [research/aside-study.md](research/aside-study.md) | A static study of another app's browser and desk, and the build order the browser lane follows |
 | [research/harness-study-2026-11.md](research/harness-study-2026-11.md) | Before changing how the lead agent reviews, verifies, hands off or asks: what measured studies and user complaints say raises quality and cuts cost, and which figures are still unverified |

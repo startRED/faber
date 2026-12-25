@@ -90,7 +90,7 @@ that only mentions the name, as in a commit message, is refused too.
   Outside the registered-copy case below, a working folder inside a Store is refused. Before every guarded approval,
   including a remembered one, a metadata-only scan of every Store refuses symbolic
   links, multiply linked files, unreadable entries and more than 100,000 entries, without holding a file against Faber's own
-  saves. `look` in `engine-store/src/permissions.rs` leaves bulk to the path rule: pages of old tool output (a linked page is
+  saves. `look` in `src/store/permissions.ts` leaves bulk to the path rule: pages of old tool output (a linked page is
   refused when read), `reports`, catalog files (digest-checked at launch) and project files in working copies. A copy or
   report that is a link has its real place denied, a copy's checked too. Rules at the top of a copy and any other folder
   are checked. What remains: a file whose second name an unsandboxed program or package cache left in a

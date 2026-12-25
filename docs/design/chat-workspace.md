@@ -39,7 +39,7 @@ place as the only open Faber, so the folder can be moved and opening Faber again
 
 A window opens at 1280x800 logical px, centred on the main screen. Where the work area (the screen less the taskbar) is
 smaller, it opens that much smaller, 8 px a side left free, so nothing starts under the taskbar (`opening_size`,
-`src-tauri/src/main.rs`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
+`src/desktop/main.ts`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
 common laptop sizes and scales and was not measured on a real laptop. Size and place are not remembered. Hidden test runs
 stay 1280x800 offscreen.
 

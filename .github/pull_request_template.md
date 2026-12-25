@@ -13,7 +13,7 @@
 ## Checks run
 
 - [ ] `npm run lint`, `npm run typecheck`, `npm run docs`, `npm run build`
-- [ ] `cargo fmt --all --check`, `npm run test:scripts`, `node scripts/cargo.mjs t --claims`
+- [ ] `npm run proof`
 - [ ] The heavy suites and Clippy run in CI; a maintainer queues and lands an approved pull request
 
 ## For user-facing or state and process changes

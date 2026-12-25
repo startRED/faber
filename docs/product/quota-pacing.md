@@ -88,7 +88,7 @@ Both vendors' counters are read by commands that answer locally, so a reading co
 - During Faber's own requests both CLIs already send their windows with the stream (Claude's rate-limit events, Codex's
   rate-limit updates); those go through the same recording.
 
-When it is read (`engine-core/src/cadence.rs`, tested with a fake clock): on start, then every 15 minutes whether the window is
+When it is read (`src/core/cadence.ts`, tested with a fake clock): on start, then every 15 minutes whether the window is
 visible or hidden (the owner’s ceiling is a reading never more than 30 minutes old). A vendor still counting Faber's own use
 (a turn of it running, or work that ended in the last 30 minutes and is not counted yet) is read after its debounce gap
 instead of the 15 minutes, when a known window expires or its reading is older than that gap, so a turn whose own stream keeps the readings

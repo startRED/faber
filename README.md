@@ -49,8 +49,8 @@ Codex and Antigravity programs on your own computer and resells nothing. You nee
 and nothing about your use is reported to us. You sign in to each tool the way its maker built it, and Faber never
 reads those sign-in files.
 
-It is built to stay light: a Rust engine and a native window instead of a bundled browser, so it opens fast and
-stays out of the way while the AI tools do the heavy work. AI agents do most of the typing, and Faber is the tool
+It is TypeScript on Electron, with one small native piece for what Node cannot do on Windows, and it stays out of the
+way while the AI tools do the heavy work. AI agents do most of the typing, and Faber is the tool
 used to build Faber.
 
 ## One request, start to finish
@@ -307,7 +307,7 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 | Question | Answer |
 | :--- | :--- |
-| What it is | A desktop app (Rust engine, SolidJS screen, Tauri 2 shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
+| What it is | A desktop app (TypeScript engine, SolidJS screen, Electron shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
 | What it is not | An API client or a fork of those tools. It holds no API key, reads none of their sign-in files and ships no model |
 | Harness rules | A rule like "never touch this folder" denies Claude Code's file edits there in every mode, and Codex keeps it read-only in its guarded modes. Not yet on Codex in Full access, on Antigravity, or on commands the AI runs |
 | Long runs | Keep going stops by itself after 200 working turns or six failures in a row. A standing goal tied to one of your checks opens at most two fixes a day, and none once the day's cost reaches US$2 at API prices |
@@ -321,22 +321,16 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 <br />
 
-You need Node 24 or newer, a stable Rust toolchain and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-for your system. On Windows that means the C++ build tools and WebView2. On Linux it means:
+You need Node 24 or newer. No Rust: the one native piece is committed, built, in `native/prebuilt/`.
+
+Then run `npm ci` and `npm run dev` to build the screen and open the app; `npm run dist` builds the Windows installer.
+Windows is the platform Faber is built for: the native piece exists for it only. Before a change goes in, this exits 0:
 
 ```bash
-sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+npm run proof
 ```
 
-Then run `npm ci` and `npm run dev` to open the Tauri app with live reload. Windows is the primary platform.
-macOS and Linux are community-supported. Before a change goes in, all of these exit 0:
-
-```bash
-npm run lint && npm run typecheck && npm run docs && npm run build && cargo fmt --all --check && npm run test:scripts && node scripts/cargo.mjs t --claims
-```
-
-`node scripts/cargo.mjs t` runs the tests that depend on the files you changed; `t --all` runs the full suite,
-including the hidden-window screen tests on Windows.
+It runs lint, types, docs, the screen build and the tests of what changed; `npm run test:all` runs every test.
 
 </details>
 

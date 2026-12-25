@@ -1,7 +1,6 @@
 # Testing
 
-How a change to the app is proven (R629). Nothing is compiled: Node 24 runs the TypeScript as it is. The Rust crates kept
-as the reference have [their own runner](testing-rust.md).
+How a change to the app is proven (R629). Nothing is compiled: Node 24 runs the TypeScript as it is.
 
 ## The commands
 
@@ -39,12 +38,7 @@ The hosted suite runs them all; `npm test -- --no-budget` runs them here.
 Every Electron a test opens has `FABER_HIDDEN=1` and its own data folder, so it never takes the person's screen or
 touches their data. The test switches are ignored by an installed Faber (`src/desktop/testmode.ts`).
 
-## Against the Rust engine
-
-`scripts/compare/` plays one conversation against both engines and shows each difference
-([how](../../tests/compare/README.md)). It needs the Rust reference program.
-
 ## In CI
 
-`.github/workflows/ts.yml` runs lint, types, Node tests, docs, the screen build and the screen checks on Windows, on
-`check/ts-*` branches and by hand.
+`.github/workflows/ci.yml` runs lint, types, docs, the build, the script tests, the Node tests, the screen checks and the
+screen scenarios on Windows, for what each change touches.

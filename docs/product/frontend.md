@@ -90,7 +90,7 @@ The first-party craft/proof instructions distinguish this task from an operation
 narrow composition and reduced-motion still, and require a before/during/after rehearsal with trustworthy coverage.
 An empty, gapped or unfinished capture cannot establish a pass, including when a third-party tool prints one.
 
-The delivery checks live inside `engine-projects/src/guide.rs` and `engine/src/engine/kits.rs`: file creation/repair, lazy
+The delivery checks live inside `src/projects/guide.ts` and `src/engine/kits.ts`: file creation/repair, lazy
 discovery, both vendors and areas, isolated requests, guarded modes, unchanged/resumed sessions and directory safety.
 The existing guide checks still cover its words and screen language. These checks establish delivery, not a measured
 improvement in generated design quality. That needs paired task runs and independent visual judgment.

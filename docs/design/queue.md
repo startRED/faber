@@ -72,7 +72,7 @@
 - Compact and clear continuations wait behind existing messages. After an error, Faber's own queued messages can
   continue oldest first while the person's queued messages remain held; Stop holds both. Keep going keeps its failure
   waits and limit. Clearing starts the fresh session with any waiting messages before the handoff note.
-- Checks: `engine/tests/compact.rs` and `engine/tests/keep_going.rs` cover continuation order and failed-turn wakes.
+- Checks: `tests/node/engine/compact.test.ts` and `tests/node/engine/keep_going.test.ts` cover continuation order and failed-turn wakes.
 - Checks: `tests/ui/edit-queued.check.ts` covers keys, focus and draft recovery, including a recreated app;
   `testkit/src/screen/app.rs` sends the edited words through the real command to the fake CLI.
 

@@ -187,7 +187,7 @@ frames) and checked against today's code. It fills the steps of R161 and never b
     - **Edges:** a conversation with no turn yet has nothing to copy, so the tab says so; a quota stop shows the usual
       quota message; a 720 px window shows the tab over the running list with a back arrow, as the side chat does.
     - Check: `tests/ui/quick-question.check.ts` asks while a recorded turn runs and proves the main turn, its queue and
-      its CLI session did not change; `engine/tests/` proves the fork and the read-only tool list.
+      its CLI session did not change; `tests/node/engine/` proves the fork and the read-only tool list.
 
 **Across all of them:**
 

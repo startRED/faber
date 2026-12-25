@@ -58,7 +58,7 @@ suffix, rather than the channel library's package version. The protocol number r
 
 ## Who may do what
 
-From `hello` and the OS peer process ID, Faber knows who is calling (`Caller` in `host/src/reach.rs`):
+From `hello` and the OS peer process ID, Faber knows who is calling (`Caller` in `src/host/reach.ts`):
 
 1. A valid token from this run's secret names `Agent { conversation: Some(id) }`.
 2. Otherwise, a process inside one of Faber's CLI jobs on Windows (`winproc::in_any_cli_job`) or with `agentDepth >= 1` is

@@ -124,7 +124,7 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
 
 ## Why a turn was cut
 
-Three endings read alike and are acted on apart. `engine-core/src/failure.rs` is the one recogniser, for the drivers and the
+Three endings read alike and are acted on apart. `src/core/failure.ts` is the one recogniser, for the drivers and the
 recovery:
 
 - **The plan's limit** (session, weekly, monthly spend) moves the work or waits, until the reset the CLI's own event gave. A
@@ -134,7 +134,7 @@ recovery:
 - **A busy service or a lost connection** (a drop, a PC that slept, an answer that stopped arriving) goes on by itself in the
   same session, up to five times: after 2, 4, 8, 16 and 30 seconds, or 5, 15, 60, 120 and 300 for a connection. Stop ends the
   wait. A process about to be replaced, an account billed per use and a model on this PC are not retried. A message sent
-  meanwhile goes out after the retry (`engine/src/engine/overload.rs`).
+  meanwhile goes out after the retry (`src/engine/overload.ts`).
 
 A Claude Code too old for the model (`reason.fail.cliTooOld`) says how to update it, since no other message would pass. The
 process that failed closes with the reply, and one that got ready while the person typed is dropped once Claude Code changed on
@@ -155,7 +155,7 @@ The assistant writes the answer in Markdown. Inline media links, visual pieces, 
 ## Before and after
 
 Where the agent shows it ([views](show-view.md), `source: before_after`), for the latest finished project answer that has
-pictures from both sides (`engine/src/engine/pictures.rs`), one quiet row draws (`ui/BeforeAfter.tsx`): a small label in the third ink, then for
+pictures from both sides (`src/engine/pictures.ts`), one quiet row draws (`ui/BeforeAfter.tsx`): a small label in the third ink, then for
 each page its before and after thumbnails side by side, 96 × 60 px, each captioned "Before" or "After" in the small
 size. A thumbnail opens the shared picture viewer, whose arrows move through that answer's pictures only, in the row's
 order. A page missing either picture, an answer with none, or one still running adds nothing to the row. The thread reads every

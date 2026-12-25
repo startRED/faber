@@ -161,8 +161,8 @@ Metadata is capped at 36 KiB; stored job limits are 35 for building games, 11 fo
 and 14 for any remaining job, checked in engine tests. Only metadata and localized words ship.
 
 Checks: `tests/ui/catalog.check.ts`, `tests/ui/plugins.check.ts`, `engine/tests/plugins.rs`,
-`engine-projects/src/tools/plugins.rs` and `plugin_delivery.rs`, `tests/ui/kits.check.ts`, `engine/tests/locales.rs` (each shipped name, each locale),
-`engine/src/engine/kits.rs` (native resume and oversize discovery), `engine/tests/tools.rs`, `engine/tests/tool_inventory.rs`, and existing MCP checks.
+`src/projects/tools/plugins.ts` and `plugin_delivery.rs`, `tests/ui/kits.check.ts`, `engine/tests/locales.rs` (each shipped name, each locale),
+`src/engine/kits.ts` (native resume and oversize discovery), `tests/node/engine/tools.test.ts`, `engine/tests/tool_inventory.rs`, and existing MCP checks.
 Cards checked in code review: C007 (localized UTF-8), C009 (shared context menu policy), C011 (management placement).
 Catalog is not a C005 work home; no composer is added to satisfy that card.
 

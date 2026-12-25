@@ -49,7 +49,7 @@ medium code, math and research.
 ## Lean starts
 
 What a Claude Code project session is started without, because nobody uses it (`lean_env` and `UNKEPT_TOOLS`,
-`engine-drivers/src/claude.rs`). Each variable is set on the process, never in the settings Faber passes: a value the
+`src/drivers/claude.ts`). Each variable is set on the process, never in the settings Faber passes: a value the
 person has in their environment, or in the `env` block of their own Claude Code settings, stays theirs.
 
 | Session | Left out | How |
@@ -77,7 +77,7 @@ Two cuts were looked at on 2026-12-24 and left out:
   Verify report may hold 20 failures of 8 lines of 300 characters, about 12,000 tokens, and a page read by Faber's browser
   24,000 characters, so both would lose their middle. A thread's setting also replaces the person's own `config.toml`.
 
-Checks: `engine-drivers/src/claude.rs` (`each_role_starts_without_the_text_it_never_uses`,
+Checks: `src/drivers/claude.ts` (`each_role_starts_without_the_text_it_never_uses`,
 `a_value_the_person_set_is_never_replaced`, `a_reviewers_process_gets_the_lean_variables_and_keeps_the_persons_hooks`).
 
 ## Antigravity benchmark profiles

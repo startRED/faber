@@ -4,8 +4,8 @@ How Faber is built and updated, what makes it better over time, and the curated 
 
 ## Architecture
 
-Faber's desktop app and engine are TypeScript on Electron (R629). Windows is the primary platform. macOS and Linux are
-community-supported; the native addon is committed for Windows only, so they have none yet.
+Faber's desktop app and engine are TypeScript on Electron (R629). Windows is the primary platform. The native addon is
+committed for Windows only, so macOS and Linux have no build yet.
 
 ```text
 Main process (Electron, src/desktop/): window, tray, updates, the browser pane

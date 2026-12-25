@@ -14,8 +14,8 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   in through each CLI's own flow, and the CLI binaries run unmodified.
 - Never bundle third-party tools, skills, models or MCP servers: the curated catalog downloads them from their source.
 - No vendor names (Claude, Anthropic, Codex, OpenAI, ChatGPT, Gemini, Google) in product, feature or package names.
-- Child processes never go through a shell (`engine-store/src/cli.rs` resolves npm's real executable); code that builds a shell
-  line (`host/src/terminal.rs`) checks every piece first. Unit tests never spawn processes, touch real git or call a real CLI.
+- Child processes never go through a shell (`src/store/cli.ts` resolves npm's real executable); code that builds a shell
+  line (`src/host/terminal.ts`) checks every piece first. Unit tests never spawn processes, touch real git or call a real CLI.
 - Every text on screen lives in `ui/locales/`, each language written by hand, never machine-translated; English (`en.ts`)
   is the source and a native speaker reviews each new language. The engine returns keys (`error.*`, `reason.*`).
 - What's-new entries are written once a week by one session, never per change ([how](docs/dev/whats-new.md), R557). A decision
@@ -44,8 +44,7 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 Stack (R629): TypeScript on Electron. `src/` is the engine and desktop app, run by Node 24 as it is ([map, rules and how
 to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` Node tests, screen checks and scenarios;
 `assets/` what app and screen both read. `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process
-calls), so nobody else compiles. The Rust crates (`engine*/`, `host/`, `channel/`, `cli/`, `src-tauri/`, `testkit/`,
-`builds/`) are the reference of the move: change them only for security or data loss. Windows is the primary platform.
+calls), so nobody else compiles. Windows is the primary platform.
 [Memory and processes](docs/product/architecture.md#architecture).
 
 ## Proof commands
@@ -57,12 +56,11 @@ npm run proof
 ```
 
 It runs lint, types, docs, the screen build, the check of the committed native binary, the lane claim, the unshown-text
-check and the tests of what changed (`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and opens the app; `npm run dist` builds
-the Windows installer. Screen scenarios and the comparison with the Rust engine are not part of it
-([testing](docs/dev/testing.md)). A command over two minutes runs in the background: wait for its notice, never a `sleep`
-or `until` loop, never poll CI. Only a change to `native/`, `winproc/` or the Rust crates needs Rust: compile through
-`node scripts/cargo.mjs <cargo arguments>`, and on the maintainer's PC, where Rust lives outside the default folders,
-export this first:
+check and the tests of what changed (`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and
+opens the app; `npm run dist` builds the Windows installer ([testing](docs/dev/testing.md)). A command over two minutes
+runs in the background: wait for its notice, never a `sleep` or `until` loop, never poll CI. Only a change to `native/`
+or `winproc/` needs Rust (`node scripts/native-build.mjs`); on the maintainer's PC, where Rust lives outside the default
+folders, export this first:
 
 ```bash
 export RUSTUP_HOME='E:\Apps\rust\rustup' CARGO_HOME='E:\Apps\rust\cargo' PATH="/e/Apps/zig:/e/Apps/rust/cargo/bin:$PATH"

@@ -17,7 +17,7 @@ One pure data table (`engine-core/src/action_plan.rs`, wired by `engine/src/engi
   prior-subject history, clears consecutive debug failure counters, records a quiet `wake.cleared` act, and passes a
   1-line non-code handoff.
 - **Carry on to the end by default (R603)**: project requests with a `done_when` contract or medium/large size carry on
-  automatically up to `AUTO_CARRY_ON_MAX` (20) turns in `engine/src/engine/carry_on.rs`, while preserving all safety
+  automatically up to `AUTO_CARRY_ON_MAX` (20) turns in `src/engine/carry_on.ts`, while preserving all safety
   guards (Stop, unanswered questions, unchanged files, failing checks, and quota pacing).
 - **Debugging with confidence and second opinion**: project bug reports ask the AI to reproduce first and report its
   root cause with a confidence percentage. A failed check escalates the plan (`escalate_after_failure`). When confidence
@@ -28,7 +28,7 @@ One pure data table (`engine-core/src/action_plan.rs`, wired by `engine/src/engi
 
 ## Risk-sized review (R604)
 
-`engine/src/engine/review.rs` scales independent review by `ReviewDepth`:
+`src/engine/review.ts` scales independent review by `ReviewDepth`:
 
 - `None`: small, low-risk changes skip review and reply immediately (`Next: stop (not needed for small low-risk work)`).
 - `Single`: medium risk or medium/large non-high-risk changes run one independent reviewer (other maker if available
@@ -41,7 +41,7 @@ it (R146).
 
 ## Auto-discovered project checks (R603)
 
-When a project has no `## Proof commands` block in `AGENTS.md` or `CLAUDE.md`, `engine-projects/src/project/checks.rs`
+When a project has no `## Proof commands` block in `AGENTS.md` or `CLAUDE.md`, `src/projects/project/checks.ts`
 discovers safe standard checks using `symlink_metadata` (never following repo symlinks) and validates every command
 through `command_tokens`:
 
@@ -56,7 +56,7 @@ Discovered checks that pass validation are marked `ProofView::auto_found = true`
 
 ## Compact project map at start
 
-`engine-projects/src/project_map.rs` scans a project root deterministically with zero LLM calls, zero child processes,
+`src/projects/project_map.ts` scans a project root deterministically with zero LLM calls, zero child processes,
 and `symlink_metadata` (never following symlinks) to produce a compact summary (`<= 1,500` bytes: stack, top-level
 folders, entry points, key config files, and discovered checks). Results are cached per project root by structural
 fingerprint (`CACHE_CAP = 32`) and injected once into the 6 KiB `faber-start-card` at session start (`rules::card_with_context`),
@@ -64,7 +64,7 @@ adding zero per-turn overhead.
 
 ## Global preferences memory
 
-`engine-store/src/global_memory.rs` stores cross-project preferences (`language`, `taste`, `stack`, `lesson`) in
+`src/store/global_memory.ts` stores cross-project preferences (`language`, `taste`, `stack`, `lesson`) in
 `<data_dir>/global-memory.json`, never touching `~/.claude`, `~/.codex`, or CLI credentials. Mutations require
 `Write Person` host commands (`global_memory_add`, `global_memory_remove`, `global_memory_promote`, `global_memory_dismiss`),
 viewable and editable inside a closed fold under Settings > General > You (`ui/GlobalMemory.tsx`, zero DOM when closed).
@@ -78,7 +78,7 @@ for the person to keep or dismiss.
 Background AI work runs only on expiring subscription quota (`engine-core/src/budget.rs::expiring_quota_candidate`):
 `Billing::Subscription`, fresh reading (`<= 1 h`), no overage/paid fallback/counting/shared-account jump,
 all vendor-wide windows below 80%, and a live window with `<= 20%` remaining (`> 10 min` left) and `>= 30%` unused quota.
-`engine/src/engine/expiring_quota.rs` rides on the existing 30-second `watch_accounts` tick (checked every 5 minutes,
+`src/engine/expiring_quota.ts` rides on the existing 30-second `watch_accounts` tick (checked every 5 minutes,
 at most once per expiring window via cooldown, zero new timers/processes at rest) and runs one bounded read-only pass
 tagged `UsagePart::Watcher` on a quiet, unpaused project with off-hours watching enabled. Standing goals record zero-spend
 passing script checks, fixes, and expiring-quota reviews in `Goals::Day` and surface a calm one-line morning summary
@@ -86,7 +86,7 @@ passing script checks, fixes, and expiring-quota reviews in `Goals::Day` and sur
 
 ## Engine-enforced limits, durable pause and 1-to-1 approvals (R619)
 
-`engine-core/src/project_guard.rs` and `engine/src/engine/project_guard.rs` enforce project-level limits in code rather
+`src/core/project_guard.ts` and `src/engine/project_guard.ts` enforce project-level limits in code rather
 than prompt hints (`Project::paused`, `Project::limits`, `project_pause` and `project_limits` in `Person` reach):
 
 - **Durable whole-project pause**: `set_project_paused(id, true)` persists `paused = true` to `projects.json` before

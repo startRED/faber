@@ -1,7 +1,7 @@
 # The fair benchmark against TL-ADE
 
 How Faber's own test system is measured against TL-ADE's, for the floor of R113 (5x less time and processes, 3x less
-memory and CPU). The goal and what landed are in [testing](testing-rust.md#fabers-own-test-system), item 6.
+memory and CPU). The goal and what landed are in the history of the test suite, item 6.
 
 - The meter is `faber-bench` (`testkit/src/bin/faber-bench.rs`, Windows only). It runs one command in a fresh job object
   (started suspended, joined, resumed) below normal priority, with no window, no shell and its output thrown away (a log

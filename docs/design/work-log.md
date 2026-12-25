@@ -109,7 +109,7 @@ drawn the same way, never as code. The reply keeps a quiet final score and stop 
 round details exist in the page only while their view is open. No timer or new process is added by the screen.
 
 A Codex item that completes with no status of its own, such as `imageView` when the agent looks at a picture, is a
-finished step (`engine-drivers/src/codex.rs`): until 2026-11-12 every picture an agent looked at showed as a failed step.
+finished step (`src/drivers/codex.ts`): until 2026-11-12 every picture an agent looked at showed as a failed step.
 
 ## A quiet trail
 

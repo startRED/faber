@@ -66,7 +66,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - The move runs in the host at the next start, before the engine exists; each host holds `storage-move/start.lock` for
   its life, so no session, kit, install, storage change or other Faber meets a moving tool; the first frame shows "Moving your tools",
   the item number and its bytes. It runs only for the folder still chosen, checked again as a new choice is, with none
-  of the chosen folder, its parent or `Faber-storage` in a project. Per tool (`engine-projects/src/tools/moving.rs` has
+  of the chosen folder, its parent or `Faber-storage` in a project. Per tool (`src/projects/tools/moving.ts` has
   the order): copy to `move-staging` hashing and flushing every file and folder, publish, read the source again by
   content, read the copy back where it lies following no link, set the original aside in `storage-move/old/<attempt>/`,
   then write and flush `tools/locations/<id>.json`, the switch. A tool with an update half done, in two kinds, already at
