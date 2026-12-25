@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -13,7 +13,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import { unheard } from '../../../src/engine/turns/history.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
 import type { Message, Vendor } from '../../../src/shared/model.ts';
-import { type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
+import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
 import { standIns } from './support/modules.ts';
 
 const deskOf = async (t: TestContext, options: Partial<DeskOptions> = {}) => {
@@ -493,4 +493,23 @@ test('an app of a call reaches the tools after its reply ended too, and keeps th
   assert.equal(desk.s.turns.busy(id), false);
   asking = true;
   assert.equal(desk.s.turns.busy(id), true);
+});
+
+test('the end of a turn removes the temporary files of a chat\'s own folder, before the next turn makes its own', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working();
+  const tmp = join(desk.live.get(id)?.folder ?? assert.fail(), '.faber/tmp');
+  await mkdir(join(tmp, 'deep'), { recursive: true });
+  await writeFile(join(tmp, 'deep/left.txt'), 'x');
+  ends(desk, id);
+  await desk.s.turns.send(asks('And now?', { conversationId: id }));
+  await until(() => sent(desk).at(-1)?.includes('And now?'));
+  assert.ok(!existsSync(tmp), 'gone by the time the next turn has a session');
+  // A folder the person chose is theirs, and so is what is in it.
+  const own = join(desk.live.get(id)?.folder ?? '', '.faber/tmp/kept');
+  await mkdir(own, { recursive: true });
+  desk.s.conversations.edit(id, 'projects', (c) => void (c.workingFolder = join(own, '../../..')));
+  ends(desk, id);
+  await new Promise((done) => setTimeout(done, 150));
+  assert.ok(existsSync(own));
 });
