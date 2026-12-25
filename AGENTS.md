@@ -20,7 +20,7 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   is the source and a native speaker reviews each new language. The engine returns keys (`error.*`, `reason.*`).
 - What's-new entries are written once a week by one session, never per change ([how](docs/dev/whats-new.md), R557). A decision
   row is only for a direction the owner chose or a rule that changes what a person gets; one that goes against a row goes to him.
-- Memory is a feature: with no CLI running Faber stays under 500 MB and the end-to-end test fails above 400 MB (R125). Aim
+- Memory is a feature: with no CLI running Faber stays under 625 MB and the end-to-end test fails above 500 MB (R630). Aim
   for the lightest result; a change to processes, long-lived state or how much the screen keeps drawn states its memory and
   processor cost in the commit body; a process or big DOM kept alive needs a reason and a measurement. Telemetry is off by default.
 - At most three lanes at once, one per area ([lanes](docs/dev/workflow.md#lanes)); no manager of leads, no conversations

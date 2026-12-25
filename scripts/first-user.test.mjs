@@ -323,7 +323,7 @@ test('focused Chat report identifies prepared replay rather than claiming first-
 
 test('the Haiku reviewer excludes customizations while retaining normal authentication and permission settings', async () => {
   const source = readFileSync(new URL('./first-user.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('function reviewer(kind, home) {');
+  const start = source.indexOf('function reviewer(kind, home, standIn) {');
   const end = source.indexOf('/** The app, hidden', start);
   assert.ok(start >= 0 && end > start, 'exercise the actual reviewer constructor');
   const invocations = [];

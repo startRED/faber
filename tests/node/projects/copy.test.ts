@@ -654,6 +654,22 @@ test('a linked build folder and a link inside one keep what they lead to', async
   free();
 });
 
+test('what a cleanup set aside and could not finish goes with the next one, and never what git keeps', async () => {
+  const { copy, git, clean } = stopped();
+  const aside = ['target', 'apps/web/node_modules'].map((path) => path.replace(/([^/]+)$/, '.faber-clean-$1/$1'));
+  for (const folder of aside) {
+    put(join(copy.path, folder, 'cache'));
+    put(join(copy.path, folder, '../.gitignore'), '*\n');
+  }
+  put(join(copy.path, 'target/debug/cache'));
+  git.tracked = 'apps/web/package.json\0apps/web/.faber-clean-node_modules/node_modules/cache\0';
+  assert.deepEqual(await clean(), ['target'], 'the build folder made since goes too');
+  assert.deepEqual(aside.map((folder) => existsSync(join(copy.path, folder, '..'))), [false, true]);
+  git.tracked = 'apps/web/package.json\0';
+  await clean();
+  assert.equal(existsSync(join(copy.path, 'apps/web/.faber-clean-node_modules')), false);
+});
+
 test('nothing goes once the copy is no longer idle, and a new build is not touched', async () => {
   const { copy, clean } = stopped();
   put(join(copy.path, 'target/old'), 'old');

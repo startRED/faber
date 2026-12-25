@@ -580,7 +580,7 @@ test('nothing is read or removed while a game is in front', async () => {
   assert.deepEqual([s.git.said().length, existsSync(join(path, 'target'))], [before, true]);
 });
 
-test('what a sweep removes goes in the background, what the person deletes does not', async () => {
+test('what a sweep removes goes with rests, what the person deletes does not', async () => {
   const gone: string[] = [];
   const s = setup({ room: async () => 2 ** 50, inUse: () => false, erase: async (path) => (gone.push(path), rmSync(path, { recursive: true })) });
   const built = await idle(s, 'built', { updatedAt: 1 });

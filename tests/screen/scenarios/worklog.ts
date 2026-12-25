@@ -8,7 +8,7 @@ import { css } from '../driver/page.ts';
 const ID = 'creative-worklog';
 const TITLE = 'Synthetic draft comparison';
 const PRIVATE = ['SYNTHETIC_PRIVATE_FIRST_7e13', 'SYNTHETIC_PRIVATE_SECOND_9b42'];
-const BUDGET_MB = 400;
+const BUDGET_MB = 500;
 
 async function worklog(ctx: Ctx, language: string): Promise<void> {
   startSettings(ctx, language);

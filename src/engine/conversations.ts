@@ -24,11 +24,11 @@ import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
 import { checkedFolder } from '../store/permissions.ts';
-import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { LATER, type WithLater } from './conversations/later.ts';
+import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -42,8 +42,6 @@ const SAVE_AFTER = 100;
 const RECENT = 15 * 60_000;
 const LET_GO_EVERY = 5 * 60_000;
 const CLOSING = 3_000;
-/** How long the folder of a deleted conversation is tried for: what the AI started there may take a moment to end. */
-const FOLDER_LIMIT = 10_000;
 /** A save that failed is tried again by itself: until it goes through, only memory has the change. */
 const RETRY_AFTER = 5_000;
 /** The longest the list is kept with no news of a change: a done card leaves it by the clock alone. */
@@ -79,7 +77,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const installing = installHold(s);
   /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
   const removed = new Set<string>();
-  const cleaning = new Set<Promise<void>>();
+  const leftovers = leftoversOf(s);
   let onScreen: string | undefined;
   /** The list as last built, with the last rows made of it, until something may have changed one. */
   let built: { readonly at: number; readonly list: readonly Summary[]; last?: { readonly asked: string; readonly rows: ConversationRow[] } } | undefined;
@@ -240,11 +238,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
-  const clean = (folder: string): void => {
-    const done = removeFolder(folder, FOLDER_LIMIT).catch(() => s.log('a folder of a deleted conversation stayed'));
-    cleaning.add(done);
-    void done.then(() => cleaning.delete(done));
-  };
   /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
   const remove = async (id: string, discard = false): Promise<void> => {
     if (!validId(id)) return;
@@ -284,7 +277,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
     // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
-    if (!head?.temporary) for (const folder of [join(s.chatDir, id), join(s.dataDir, 'attachments', id)]) clean(folder);
+    if (!head?.temporary) leftovers.remove(id);
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
@@ -575,14 +568,16 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       letGoLater();
       // The previous run ended before it could remove them.
       for (const id of await s.store.conversations.temporaryIds()) await closeSaying(id);
+      await leftovers.resume();
     },
     async stop() {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
-      await closeOtherTemporary();
-      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
+      // chat, which goes only after its app, git and a restore.
       await saves.flushAll().catch(() => {});
-      await Promise.all(cleaning);
+      await closeOtherTemporary();
+      await leftovers.stop();
     },
     async last() {
       await saveAll();

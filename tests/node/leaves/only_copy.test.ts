@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { moveStatus, realMover } from '../../../src/host/storage_choice/storage_move.ts';
+import { openChoice } from '../../../src/host/storage_choice.ts';
 import { plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
 import { fresh, open, put, read, shelf, skill } from '../projects/support/tool_depot.ts';
+import { SKILL } from '../projects/support/tool_files.ts';
 
 const NOTES = 'plugin/skills/careful';
 const disk = { free: async () => Infinity, flush: async () => {} };
@@ -160,4 +163,126 @@ test('at every step of a move, with its place then taken or free and the drive h
       }
     }
   }
+});
+
+test('a list written again names a tool on a drive that is away, and its folder is there when the drive returns', async () => {
+  for (const others of [1, 2]) {
+    const f = await installed();
+    await run(f.data, f.target, undefined, disk);
+    const extra = await Promise.all(['other', 'third'].slice(0, others).map((id) => skill(join(f.data, id), { id })));
+    const store = (): ReturnType<typeof open> => open(f.data, { items: [f.item, ...extra.map((e) => e.item)], newStorage: f.target });
+    for (const e of extra) await open(f.data, { items: [f.item, ...extra.map((x) => x.item)] }).installFrom(e.item, e.sources);
+    put(join(f.copy, 'mine.txt'), 'the person\'s');
+    rmSync(join(f.root, 'installed.json'));
+    renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+    await store().prune();
+    assert.equal((JSON.parse(read(f.root, 'installed.json')) as Record<string, string>)['careful'], 'unknown');
+    renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+    await store().prune();
+    assert.ok(existsSync(join(f.copy, 'mine.txt')), `${others} at home`);
+  }
+});
+
+test('a list written again judges a tool where its record says it lives', async () => {
+  const f = await installed();
+  const { item: other, sources } = await skill(join(f.data, 'two'), { id: 'other' });
+  await open(f.data, { items: [f.item, other] }).installFrom(other, sources);
+  put(join(f.original, 'SKILL.md'), 'changed by the person');
+  put(join(f.copy, 'SKILL.md'), SKILL);
+  rmSync(join(f.root, 'installed.json'));
+  await open(f.data, { items: [f.item, other], newStorage: f.target }).prune();
+  assert.equal(read(f.original, 'SKILL.md'), 'changed by the person');
+});
+
+test('nothing is listed while a shelf cannot be read', async () => {
+  const f = await installed();
+  rmSync(join(f.root, 'installed.json'));
+  put(join(f.root, 'servers'), 'not a folder');
+  assert.equal(await f.store().prune(), undefined);
+  assert.ok(!existsSync(join(f.root, 'installed.json')) && existsSync(join(f.original, 'SKILL.md')));
+});
+
+test('a held original stays held when the list is lost and written again', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  rmSync(join(f.root, 'installed.json'));
+  // Nothing but what is held accounts for it now.
+  rmSync(f.original, { recursive: true });
+  renameSync(f.drive, `${f.drive}.away`);
+  rmSync(join(f.root, 'locations'), { recursive: true, force: true });
+  put(join(f.root, 'plugin/skills/unrelated/SKILL.md'), 'x');
+  await f.store().prune();
+  await recover(f.data, disk);
+  await removeOld(f.data).catch(() => {});
+  assert.ok(existsSync(join(f.original, 'SKILL.md')) || existsSync(f.held));
+});
+
+test('with no list, a move cut before its switch still puts the original back', async () => {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, disk), /crash/);
+  rmSync(join(f.root, 'installed.json'));
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await recover(f.data, disk);
+  await removeOld(f.data).catch(() => {});
+  assert.ok(existsSync(join(f.original, 'SKILL.md')));
+});
+
+test('a tool whose drive is gone can be removed, and what is there is set aside when it returns', async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  put(join(f.copy, 'mine.txt'), 'the person\'s');
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await f.store().remove('careful', 'person');
+  assert.ok(!(await f.store().installed()).has('careful'));
+  await removeOld(f.data);
+  renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+  await f.store().prune();
+  assert.ok(!existsSync(f.copy) && existsSync(join(f.target, 'tools/forgotten/careful/mine.txt')));
+});
+
+test('a copy switched off on the drive is the live one when a cut move is recovered', async () => {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'switched') throw new Error('crash');
+  }, disk));
+  put(join(f.data, 'storage-move/journal.json'), JSON.stringify({ attempt: 'b'.repeat(32), target: join(f.target, 'tools'), items: [{ id: 'careful', folder: NOTES, published: true }] }));
+  await f.store().setEnabled('careful', false, 'person');
+  await recover(f.data, disk);
+  assert.ok(existsSync(join(f.target, 'tools/disabled/careful/SKILL.md')) && existsSync(join(f.root, 'locations/careful.json')) && !existsSync(f.original));
+});
+
+test('a record that spells the drive in another case deletes no copy', { skip: process.platform !== 'win32' }, async () => {
+  const f = await installed();
+  await run(f.data, f.target, undefined, disk);
+  const there = join(f.target, 'tools');
+  for (const spelled of [there[0]!.toLowerCase() + there.slice(1), there.toUpperCase()]) {
+    put(join(f.root, 'locations/careful.json'), JSON.stringify(spelled));
+    await f.store().prune();
+    assert.ok(existsSync(join(f.copy, 'SKILL.md')), spelled);
+  }
+});
+
+test('a tool a move leaves out for a copy already there is said to have stayed', async () => {
+  const f = await installed();
+  put(join(f.target, 'tools/disabled/careful/SKILL.md'), 'forgotten');
+  const outcome = await run(f.data, f.target, undefined, disk);
+  assert.deepEqual(outcome.left, [{ id: 'careful', reason: 'reason.storage.moveFailed' }]);
+});
+
+test('what a cut write left beside its file goes at the next check', async () => {
+  const f = await installed();
+  const left = [join(f.root, 'installed.json.0123456789ab.tmp'), join(f.root, 'locations/careful.json.0123456789ab.tmp'), join(f.data, 'storage-move/journal.json.0123456789ab.tmp')];
+  for (const file of left) put(file, 'x');
+  await f.store().prune();
+  assert.deepEqual(left.map((file) => existsSync(file)), [false, false, false]);
+});
+
+test('Storage says what an original waiting to go back takes', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  const choice = await openChoice(f.data, false);
+  const status = await moveStatus(f.data, choice, false, realMover);
+  assert.ok((status.heldBytes ?? 0) > 0 && status.oldBytes === 0);
 });

@@ -60,7 +60,7 @@ test('the README reads the list of chosen places, then clears them, before it de
 // changes these pages in the same commit.
 test('the pages say the box in the uninstaller keeps the conversations while it never removes them', () => {
   assert.notEqual(profile, data);
-  const removed = [...read('installer/windows/faber.nsi').matchAll(/RMDir \/r "\$(?:LOCAL)?APPDATA\\([^"]+)"/g)].map((m) => m[1]);
+  const removed = [...read('installer/windows/faber.nsi').matchAll(/Push "\$(?:LOCAL)?APPDATA\\([^"]+)"\s+Call un\.RemoveTree/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(removed)], ['${BUNDLEID}']);
   assert.match(section(), /\*\*Delete the application data\*\*[^.]*does not remove/);
 });
