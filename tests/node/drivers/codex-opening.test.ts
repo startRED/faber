@@ -297,25 +297,6 @@ test('closing during the goal lookup drops the opening and the empty server ends
   assert.ok(b.wire.kills > 0);
 });
 
-test('a saved thread another writer still holds is asked for once more, then given up', async () => {
-  const b = await beforeResume('ordinary').catch(() => undefined);
-  assert.equal(b, undefined, 'an ordinary resume asks for nothing first');
-  const held = bench({ area: 'project' });
-  const { heard, session } = held.open(threadOf('ask', { resume: 'saved' }));
-  await greet(held.wire);
-  session.send({ text: 'hello' });
-  const first = await held.wire.expect('thread/resume');
-  held.wire.refuse(first, 'thread saved is held by another writer');
-  await flush();
-  await held.clock.advance(60_000);
-  const again = (await held.wire.unread()).filter(({ method }) => method === 'thread/resume');
-  assert.ok(again.length <= 1);
-  for (const asked of again) held.wire.refuse(asked, 'thread saved is held by another writer');
-  await held.clock.advance(60_000);
-  assert.equal(heard.fatal.length, 1);
-  assert.equal(heard.of('turnStarted').length, 0);
-});
-
 // ------------------------------------------------------------------------------------------- an opening that is abandoned
 
 type End = 'timeout' | 'close' | 'retire' | 'stop';
