@@ -15,7 +15,6 @@ import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
 import { buildEngine, type Engine, type World } from '../engine/build.ts';
 import { installGate } from '../engine/install_gate.ts';
-import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { appTools } from '../engine/tools.ts';
 import { pluginsOff } from '../engine/tools/start_reports.ts';
@@ -43,6 +42,7 @@ import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { type InstallCalls, installCalls } from './install.ts';
 import { gitService } from './git.ts';
+import { publicNet } from './net.ts';
 import { hostStore } from './store.ts';
 import { shortRun } from './tools.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
@@ -147,7 +147,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
     programs,
     launcher: clis,
     git: gitService(),
-    net: notPorted('net'),
+    net: publicNet(),
     shell: outside.shell,
     workers: pool,
     tell,
