@@ -12,11 +12,12 @@
 // 2.0's places exactly, and swaps the files in whole or not at all.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { needsOf, walk } from './package-files.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const LIST = 'resources/installed-files.txt';
@@ -75,9 +76,6 @@ export function removals(files) {
   return [...files.map((file) => `Delete "$INSTDIR\\${file}"`), ...deepest.map((folder) => `RMDir "$INSTDIR\\${folder}"`)].join('\r\n') + '\r\n';
 }
 
-const walk = (folder, at = '') => readdirSync(path.join(folder, at), { withFileTypes: true })
-  .flatMap((entry) => (entry.isDirectory() ? walk(folder, `${at}${entry.name}/`) : [`${at}${entry.name}`]));
-
 function run(file, args, options = {}) {
   const result = spawnSync(file, args, { cwd: root, stdio: 'inherit', windowsHide: true, shell: false, ...options });
   if (result.error) throw result.error;
@@ -94,17 +92,38 @@ function scripts(from, to, take = () => true) {
   }
 }
 
+/** The addon, in `resources` once: the app and the command line both look there first (src/native/index.ts). */
+const ADDON = 'native/prebuilt';
+/** What runs by itself: the window's process, the engine's, its worker threads and the command line. */
+export const APP = ['src/desktop/main.js', 'src/host/main.js', 'src/worker/entry.js'];
+export const CLI = 'src/cli/main.js';
+/** The packages the engine uses, and what of them runs. */
+const PACKAGES = { marked: ['package.json', 'LICENSE', 'lib/marked.esm.js'] };
+
+/** The files `entries` need, or an error that names what the package lacks. */
+export function packedFor(entries, staged) {
+  const { needed, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON] });
+  if (missing.length) throw new Error(`The package lacks what the app opens:\n  ${missing.join('\n  ')}`);
+  return needed;
+}
+
 /** What goes into `app.asar`: the real app, or the small one of the proof, which uses the real updater and draft move. */
-function stageApp(to, version, smoke) {
+export function stageApp(to, version, smoke, screen = path.join(root, 'dist')) {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (smoke) {
     scripts(path.join(root, 'src/desktop'), path.join(to, 'src/desktop'), (file) => /^(update|legacy_drafts)\b/.test(file));
     scripts(path.join(root, 'installer/smoke'), path.join(to, 'installer/smoke'));
     renameSync(path.join(to, 'installer/smoke/cli'), path.join(to, 'src/cli'));
   } else {
-    if (!existsSync(path.join(root, 'dist/index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
-    scripts(path.join(root, 'src'), path.join(to, 'src'), (file) => !file.endsWith('.d.ts'));
-    cpSync(path.join(root, 'dist'), path.join(to, 'dist'), { recursive: true });
+    if (!existsSync(path.join(screen, 'index.html'))) throw new Error('Run `npm run build` first: there is no screen in dist/');
+    scripts(path.join(root, 'src'), path.join(to, 'src'), (file) => !/\.d\.ts$|(^|\/)README\.md$/.test(file));
+    // The words the engine and the shell say by themselves.
+    scripts(path.join(root, 'ui/locales'), path.join(to, 'ui/locales'));
+    cpSync(path.join(root, 'assets'), path.join(to, 'assets'), { recursive: true });
+    cpSync(screen, path.join(to, 'dist'), { recursive: true });
+    for (const [name, files] of Object.entries(PACKAGES)) {
+      for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(to, 'node_modules', name, file));
+    }
   }
   const { description, author, license } = pkg;
   const main = smoke ? 'installer/smoke/main.js' : 'src/desktop/main.js';
@@ -153,7 +172,16 @@ async function nsis(tools) {
   return file;
 }
 
-export async function dist({ smoke = false, version, product = 'Faber', extra, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
+/** Makes a package trust another update key, so the proof can offer it updates without the owner's. */
+function trust(staged, key) {
+  const file = path.join(staged, 'src/desktop/update/release.js');
+  const parts = readFileSync(file, 'utf8').split(/'dW50cnVzdGVkIGNvbW1lbnQ6[A-Za-z0-9+/=]+'/);
+  if (parts.length !== 2 || !/^[A-Za-z0-9+/=]+$/.test(key)) throw new Error('The update key is not in its place once');
+  writeFileSync(file, parts.join(`'${key}'`));
+}
+
+/** `key` stands in for the update key in a package of the proof; `installer: false` stops at the unpacked app. */
+export async function dist({ smoke = false, version, product = 'Faber', extra, key, installer: packed = true, define = [], out = path.join(root, 'dist-installer'), electron } = {}) {
   if (process.platform !== 'win32') throw new Error('The Windows installer is built on Windows');
   if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(product) || define.some((name) => !/^[A-Z_]+$/.test(name))) throw new Error('Not a name');
   const need = createRequire(path.join(root, 'installer/package.json'));
@@ -176,13 +204,19 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   }
   mkdirSync(staged, { recursive: true });
   stageApp(staged, version, smoke);
+  if (key) trust(staged, key);
   mkdirSync(path.join(app, 'resources'), { recursive: true });
+  if (!smoke) packedFor([...APP, CLI], staged);
+  await asar.createPackage(staged, path.join(app, 'resources/app.asar'));
   // Windows cannot load a native module from inside the archive.
-  await asar.createPackageWithOptions(staged, path.join(app, 'resources/app.asar'), { unpack: '*.{node,exe,dll}' });
-  // The command line runs from plain files (installer/cli/faber.c says why): the same scripts, without the screen.
+  if (!smoke) copyFileSync(path.join(root, ADDON, 'win32-x64/faber-native.node'), path.join(app, 'resources/faber-native.node'));
+  // The command line runs from plain files (installer/cli/faber.c says why): only the scripts it needs.
   const cli = path.join(app, 'resources/cli');
-  cpSync(path.join(staged, 'src'), path.join(cli, 'src'), { recursive: true });
-  copyFileSync(path.join(staged, 'package.json'), path.join(cli, 'package.json'));
+  const own = smoke ? walk(path.join(staged, 'src')).map((file) => `src/${file}`) : packedFor([CLI], staged);
+  for (const file of ['package.json', ...own]) {
+    mkdirSync(path.dirname(path.join(cli, file)), { recursive: true });
+    copyFileSync(path.join(staged, file), path.join(cli, file));
+  }
   if (extra) cpSync(extra, path.join(app, 'resources'), { recursive: true });
   mkdirSync(path.join(app, 'bin'));
   copyFileSync(path.join(root, 'installer/cli/faber.exe'), path.join(app, 'bin/faber.exe'));
@@ -204,6 +238,8 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   const unfiles = path.join(work, 'removals.nsh');
   writeFileSync(unfiles, removals(files));
   const kilobytes = Math.ceil(walk(app).reduce((sum, file) => sum + statSync(path.join(app, file)).size, 0) / 1024);
+  const installedMegabytes = (kilobytes * 1024) / 1e6;
+  if (!packed) return { app, installedMegabytes };
   const installer = path.join(out, `${product}_${version}_x64-setup.exe`);
   rmSync(installer, { force: true });
   const real = product === 'Faber';
@@ -215,7 +251,7 @@ export async function dist({ smoke = false, version, product = 'Faber', extra, d
   const compiler = await nsis(path.join(out, 'tools'));
   run(compiler, ['-V2', '-WX', '-INPUTCHARSET', 'UTF8', ...Object.entries(defines).map(([name, value]) => `-D${name}=${value}`),
     ...define.map((name) => `-D${name}`), 'faber.nsi'], { cwd: path.join(root, 'installer/windows') });
-  return { installer, megabytes: statSync(installer).size / 1e6, installedMegabytes: (kilobytes * 1024) / 1e6 };
+  return { app, installer, megabytes: statSync(installer).size / 1e6, installedMegabytes };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
