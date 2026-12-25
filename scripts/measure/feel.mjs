@@ -8,6 +8,7 @@
 //                         own, hidden, to see that this script works; its numbers mean nothing
 //   ... --try <checkout> --out <folder> --full            the same with every count of a real run: on a hosted Windows, two
 //                         checkouts one after the other, again and again, say what a change did
+//   ... --stages clicks,tools,scroll,type,stream,text,hour    only these parts, and the starts
 //
 // Only a thrown-away hosted Windows gives numbers: both Fabers use the person's own folders there. `--build` changes two
 // things in that machine's copy of the sources, never in a release: the packed app takes a debugging port, and its two Node
@@ -25,7 +26,7 @@ import { environment, openPage, ROOT, sleep } from './lib.mjs';
 const { values: options } = parseArgs({
   options: {
     build: { type: 'boolean' }, profile: { type: 'boolean' }, try: { type: 'string' }, full: { type: 'boolean' }, out: { type: 'string' },
-    runs: { type: 'string', default: '5' }, rounds: { type: 'string', default: '40' }, only: { type: 'string' },
+    runs: { type: 'string', default: '5' }, rounds: { type: 'string', default: '40' }, only: { type: 'string' }, stages: { type: 'string' },
   },
 });
 const PAGE = 9333;
@@ -35,6 +36,8 @@ if (!options.try && !hosted) throw new Error('Only a fresh GitHub-hosted Windows
 const quick = !!options.try;
 /** Few of each, only to see that it works. */
 const short = quick && !options.full;
+/** Whether this part of a run is asked for; every part is when `--stages` names none. The starts always are. */
+const wants = (stage) => !options.stages || options.stages.split(',').includes(stage);
 
 // ---- the app under measure -----------------------------------------------------------------------------------------------
 
@@ -273,7 +276,7 @@ async function measure(which, note, { rounds, trace }) {
   const PRESSED = (name) => `${area(name)}.getAttribute('aria-pressed') === 'true'`;
   const escape = () => key('Escape', 27);
   const gone = (selector) => page.run(`new Promise((done) => { const look = () => document.querySelector(${JSON.stringify(selector)}) ? setTimeout(look, 20) : done(true); look(); })`);
-  await during('clicking', async () => {
+  if (wants('clicks')) await during('clicking', async () => {
     await clicks('open a chat', opens(SHORT.slice(0, some)));
     await clicks('open a chat of 1,000 messages', opens(LONG.slice(0, short ? 1 : 4)));
     await clicks('open the 28 MB chat', opens([HUGE]));
@@ -288,7 +291,7 @@ async function measure(which, note, { rounds, trace }) {
     await clicks('go to Chat', [[area('chat'), PRESSED('chat')]]);
   });
   await shot('clicked');
-  for (let i = 0; i < some; i += 1) {
+  for (let i = 0; i < some && wants('tools'); i += 1) {
     add('the engine gives the list of tools (ms)', await page.run(`window.__feel.ask('tools_list')`));
     await sleep(300);
   }
@@ -309,8 +312,10 @@ async function measure(which, note, { rounds, trace }) {
     await page.run(`new Promise((done, fail) => { const until = Date.now() + 20000; const look = () => { if (${SHOWS(one.marker)}) return done(true); if (Date.now() > until) return fail(new Error('the end was not reached')); const box = document.querySelector('.thread .col').parentElement; box.scrollTop = box.scrollHeight; setTimeout(look, 100); }; look(); })`);
     await settle(1000);
   };
-  await scroll(LONG[0], 'scroll 1,000 messages');
-  await scroll(HUGE, 'scroll the 28 MB chat');
+  if (wants('scroll')) {
+    await scroll(LONG[0], 'scroll 1,000 messages');
+    await scroll(HUGE, 'scroll the 28 MB chat');
+  }
 
   const type = async (name, letters) => {
     await page.run(`${BOX}.focus()`);
@@ -327,7 +332,7 @@ async function measure(which, note, { rounds, trace }) {
     await sleep(100);
   };
   const letters = short ? 10 : 60;
-  await during('typing', () => type('type a letter (ms)', letters));
+  if (wants('type')) await during('typing', () => type('type a letter (ms)', letters));
 
   const send = async (words, first) => {
     await page.run(`${BOX}.focus()`);
@@ -340,70 +345,77 @@ async function measure(which, note, { rounds, trace }) {
     if (first) await page.run(`new Promise((done, fail) => { const until = Date.now() + 40000; const look = () => ${SHOWS(first)} ? done(true) : Date.now() > until ? fail(new Error('no reply: ' + document.querySelector('.thread')?.textContent.slice(-300))) : setTimeout(look, 30); look(); })`);
     return said;
   };
-  await click(ROW(STREAM.title), SHOWS(STREAM.marker));
-  await settle(3000);
-  add('send a message: on the screen (ms)', (await send('Please go on with the long work', 'export function step0')).done);
-  const pings = await page.run(`window.__feel.pings().then((end) => { window.__feelPings = end; return true; })`);
-  if (!pings) throw new Error('the engine was not asked');
-  await sleep(500);
-  await during('while a reply streams', () => sleep(short ? 3000 : 15_000));
-  await shot('streaming');
-  await during('typing while a reply streams', () => type('type a letter while a reply streams (ms)', letters));
-  await during('clicking while a reply streams', async () => {
-    const streams = [ROW(STREAM.title), `${ROW(STREAM.title)}?.getAttribute('aria-current') && !${SHOWS(SHORT[1].marker)} && ${SHOWS('export function step0')}`];
-    await clicks('switch chats while a reply streams', Array.from({ length: some }, (_, i) => (i % 2 ? streams : opens([SHORT[1]])[0])));
-    await clicks('open a row\'s menu while a reply streams', Array.from({ length: some }, () => [ROW(SHORT[0].title), `document.querySelector('.cmenu')`, 'right', escape]));
-  });
-  for (const ms of await page.run('window.__feelPings()')) add('the engine answers while a reply streams (ms)', ms);
-  if (await page.run(SHOWS('END-REPLY-END'))) throw new Error('the reply ended before the measure did');
-  await click(ROW(STREAM.title), `document.querySelector('.composer .send.stop')`);
-  await click(`document.querySelector('.composer .send.stop')`);
-  await settle(3000);
+  if (wants('stream')) {
+    await click(ROW(STREAM.title), SHOWS(STREAM.marker));
+    await settle(3000);
+    add('send a message: on the screen (ms)', (await send('Please go on with the long work', 'export function step0')).done);
+    const pings = await page.run(`window.__feel.pings().then((end) => { window.__feelPings = end; return true; })`);
+    if (!pings) throw new Error('the engine was not asked');
+    await sleep(500);
+    await during('while a reply streams', () => sleep(short ? 3000 : 15_000));
+    await shot('streaming');
+    await during('typing while a reply streams', () => type('type a letter while a reply streams (ms)', letters));
+    await during('clicking while a reply streams', async () => {
+      const streams = [ROW(STREAM.title), `${ROW(STREAM.title)}?.getAttribute('aria-current') && !${SHOWS(SHORT[1].marker)} && ${SHOWS('export function step0')}`];
+      await clicks('switch chats while a reply streams', Array.from({ length: some }, (_, i) => (i % 2 ? streams : opens([SHORT[1]])[0])));
+      await clicks('open a row\'s menu while a reply streams', Array.from({ length: some }, () => [ROW(SHORT[0].title), `document.querySelector('.cmenu')`, 'right', escape]));
+    });
+    for (const ms of await page.run('window.__feelPings()')) add('the engine answers while a reply streams (ms)', ms);
+    if (await page.run(SHOWS('END-REPLY-END'))) throw new Error('the reply ended before the measure did');
+    await click(ROW(STREAM.title), `document.querySelector('.composer .send.stop')`);
+    await click(`document.querySelector('.composer .send.stop')`);
+    await settle(3000);
+  }
 
-  // One long text without steps: the screen reads its last stretch again at every piece.
-  say('text');
-  await click(ROW(TEXT.title), SHOWS(TEXT.marker));
-  await settle(3000);
-  await send('Please write it all in one go', 'export function step0');
-  await during('while one long text streams', () => sleep(short ? 3000 : 15_000));
-  await during('typing while one long text streams', () => type('type a letter while one long text streams (ms)', letters));
-  if (await page.run(SHOWS('END-TEXT-END'))) throw new Error('the long text ended before the measure did');
-  await click(`document.querySelector('.composer .send.stop')`);
-  await settle(3000);
+  if (wants('text')) {
+    // One long text without steps: the screen reads its last stretch again at every piece.
+    say('text');
+    await click(ROW(TEXT.title), SHOWS(TEXT.marker));
+    await settle(3000);
+    await send('Please write it all in one go', 'export function step0');
+    await during('while one long text streams', () => sleep(short ? 3000 : 15_000));
+    await during('typing while one long text streams', () => type('type a letter while one long text streams (ms)', letters));
+    if (await page.run(SHOWS('END-TEXT-END'))) throw new Error('the long text ended before the measure did');
+    await click(`document.querySelector('.composer .send.stop')`);
+    await settle(3000);
+  }
 
-  // An hour with Faber, without its pauses: a message every minute and a half, and around it chats, a menu, Settings, scrolling.
-  say('short');
-  await click(ROW(USED.title), SHOWS(USED.marker));
-  await during('use', async () => {
-    for (let i = 0; i < rounds; i += 1) {
-      const open = [...SHORT, ...LONG][(i * 7) % 76];
-      await click(ROW(open.title), SHOWS(open.marker));
-      if (i % 4 === 3) {
-        await click(area('projects'), PRESSED('projects'));
-        await click(ROW(WORK[i % 20].title), SHOWS(WORK[i % 20].marker));
-        await click(area('chat'), PRESSED('chat'));
-      }
-      await sleep(250);
-      await press(await place(ROW(SHORT[0].title)), 'right');
-      await sleep(150);
-      await escape();
-      await click(ROW(USED.title), SHOWS(USED.marker)).catch(() => click(ROW(USED.title)));
-      add('send a message: on the screen (ms)', (await send(`Message number ${i} of this hour.`)).done);
-      await page.run(`new Promise((done, fail) => { const until = Date.now() + 40000; const look = () => document.querySelector('.composer .send.stop') ? (Date.now() > until ? fail(new Error('the short reply did not end')) : setTimeout(look, 50)) : done(true); setTimeout(look, 700); })`);
-      if (i % 5 === 0) {
-        await click(`document.querySelector('[data-restore=settings]')`, `document.querySelector('.settings')`);
+  if (wants('hour')) {
+    // An hour with Faber, without its pauses: a message every minute and a half, and around it chats, a menu, Settings, scrolling.
+    say('short');
+    await click(ROW(USED.title), SHOWS(USED.marker));
+    await during('use', async () => {
+      for (let i = 0; i < rounds; i += 1) {
+        const open = [...SHORT, ...LONG][(i * 7) % 76];
+        await click(ROW(open.title), SHOWS(open.marker));
+        if (i % 4 === 3) {
+          await click(area('projects'), PRESSED('projects'));
+          await click(ROW(WORK[i % 20].title), SHOWS(WORK[i % 20].marker));
+          await click(area('chat'), PRESSED('chat'));
+        }
+        await sleep(250);
+        await press(await place(ROW(SHORT[0].title)), 'right');
+        await sleep(150);
         await escape();
-        await gone('.settings');
+        await click(ROW(USED.title), SHOWS(USED.marker)).catch(() => click(ROW(USED.title)));
+        add('send a message: on the screen (ms)', (await send(`Message number ${i} of this hour.`)).done);
+        await page.run(`new Promise((done, fail) => { const until = Date.now() + 40000; const look = () => document.querySelector('.composer .send.stop') ? (Date.now() > until ? fail(new Error('the short reply did not end')) : setTimeout(look, 50)) : done(true); setTimeout(look, 700); })`);
+        if (i % 5 === 0) {
+          await click(`document.querySelector('[data-restore=settings]')`, `document.querySelector('.settings')`);
+          await escape();
+          await gone('.settings');
+        }
+        await sleep(150);
       }
-      await sleep(150);
-    }
-  });
-  await settle(30_000);
-  await shot('used');
-  const after = await memory(app);
-  add('memory after an hour of use (MB)', after.total);
-  parts.push({ which, at: 'after use', ...after });
-  await during('typing after an hour of use', () => type('type a letter after an hour of use (ms)', letters));
+    });
+    await settle(30_000);
+    await shot('used');
+    const after = await memory(app);
+    add('memory after an hour of use (MB)', after.total);
+    parts.push({ which, at: 'after use', ...after });
+    await during('typing after an hour of use', () => type('type a letter after an hour of use (ms)', letters));
+  }
+
   for (const loop of Object.values(loops)) loop?.close();
   running = null;
   await stop(app);
