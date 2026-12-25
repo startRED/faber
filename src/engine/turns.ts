@@ -117,6 +117,8 @@ interface Asked {
 }
 /** What stands in the conversation for a turn Codex began, and what goes out if that turn has to move to another AI. */
 const NATIVE_CONTINUATION = 'Continue the task from where you left off.';
+/** What would go on with a reply that is over. */
+const LATE: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords']);
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
 const AUTO_REASONS = new Set(['reason.autoDefault', 'reason.autoOnly', 'reason.autoImmediate', 'reason.autoSimple']);
 /** Before a message that goes out again: a process that ended may have read it, and even begun it. */
@@ -978,6 +980,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const under = open.get(conversation);
     const turn = under?.sid === sid ? under : undefined;
     const live = s.sessions.live(conversation);
+    // An approved plan ends its reply while the process still closes: it may tell what it used, and starts no more work.
+    const over = turn !== undefined && replyOf(turn)?.status === 'done';
+    if (over && LATE.has(event.type)) return;
     if (event.type === 'writers') return void writers.set(conversation, { ...event, sid });
     watch.hear(conversation, sid);
     switch (event.type) {
@@ -1004,7 +1009,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'progressCall':
       case 'reviewCall':
       case 'helperCall':
-        if (!turn) return refuse(live, event);
+        if (!turn || over) return refuse(live, event);
         return void s.answer(refOf(turn), event, (ok, words, pictures) => live?.session.helperReply(event.id, ok, words, pictures));
       case 'teamCall':
         return live?.session.helperReply(event.id, false, 'Team is available only to helpers.');

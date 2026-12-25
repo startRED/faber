@@ -789,6 +789,23 @@ test('going on planning hands over the message that waited behind the card, stil
   assert.deepEqual([c?.queued ?? [], c?.messages[2]?.text, d.approvals.mode(id), d.live.get(id)?.permissions], [[], 'Explain the second step.', 'plan', 'plan']);
 });
 
+test('an approved plan is the end of its reply: late words, steps and calls of the process that closes do nothing', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('project');
+  d.says(id, { type: 'text', text: 'The plan.' });
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'ok');
+  const before = structuredClone(d.lastOf(id));
+  assert.deepEqual([before.status, d.s.turns.current(id)?.reply], ['done', turn.reply], 'its process still closes');
+  d.says(id, { type: 'text', text: 'And more.' });
+  d.says(id, { type: 'thinking', text: 'Hm.' });
+  d.says(id, { type: 'tool', id: 'late', name: 'Write', input: { file_path: 'a.txt', content: 'x' } });
+  d.says(id, { type: 'childWords', parent: 'late', text: 'Mine.' });
+  d.says(id, { type: 'helperCall', id: 'call', tool: 'helper', input: { task: 'x' } } as never);
+  assert.deepEqual(d.lastOf(id), before);
+  assert.deepEqual(d.commands.map(({ command }) => command).filter((c) => c.kind === 'helperReply').map((c) => 'text' in c && c.text), ['The turn has ended.']);
+});
+
 test("Codex's finished plan waits after its turn and a restart, and goes once another turn starts", async () => {
   const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
