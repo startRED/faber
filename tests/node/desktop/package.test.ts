@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, CLI, fileList, joinApp, packedFor, stageApp } from '../../../scripts/dist.mjs';
+import { APP, CLI, fileList, joinApp, packedFor, previousFiles, stageApp } from '../../../scripts/dist.mjs';
 import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
@@ -38,12 +38,73 @@ test('the installer puts the command line in place after the program it starts, 
   assert.throws(() => fileList(['faber.exe']), /bin/);
 });
 
-// NSIS's own `RMDir /r` goes through a junction and empties the folder it leads to.
-test('the uninstaller removes whole folders without going through a link in them', () => {
-  const script = readFileSync(path.resolve(import.meta.dirname, '../../../installer/windows/faber.nsi'), 'utf8');
-  const uninstall = script.slice(script.indexOf('Section Uninstall'));
-  assert.doesNotMatch(uninstall, /RMDir \/r/);
-  assert.equal(uninstall.match(/Call un\.RemoveTree/g)?.length, 3);
+const installer = readFileSync(path.resolve(import.meta.dirname, '../../../installer/windows/faber.nsi'), 'utf8');
+const transaction = readFileSync(path.resolve(import.meta.dirname, '../../../installer/windows/transaction.nsh'), 'utf8');
+const uninstall = installer.slice(installer.indexOf('Section Uninstall'));
+const body = (name: string) => transaction.split('Function ${un}' + name)[1]?.split('FunctionEnd')[0] ?? '';
+
+test('repair publishes the whole package after saving the old manifest, including stale files', () => {
+  assert.match(body('Save'), /inspect before[\s\S]*?PhaseChange preparing saving[\s\S]*?save before/);
+  assert.match(installer, /Call Save[\s\S]*?PhaseChange saving publishing[\s\S]*?publish after[\s\S]*?PhaseChange publishing installed/);
+  assert.doesNotMatch(installer, /RemoveStale/);
+});
+
+test('a blocked rollback leaves the journal, both trees and the next sign-in intact, without opening a mixed version', () => {
+  const rollback = body('Rollback');
+  assert.match(rollback, /withdraw after[\s\S]*?\$Blocked = 1\s+Return[\s\S]*?publishing saving[\s\S]*?restore before[\s\S]*?\$Blocked = 1\s+Return[\s\S]*?saving preparing[\s\S]*?Clean/);
+  assert.doesNotMatch(rollback, /Delete|RMDir/);
+  assert.match(installer, /Function OpenAgain\s+\$\{If\} \$Incomplete = 1[\s\S]*?Return[\s\S]*?Exec /);
+  assert.match(installer, /Call Rollback\s+\$\{If\} \$Incomplete = 1[\s\S]*?\$\{Else\}[\s\S]*?DeleteRegValue/);
+});
+
+test('the old transaction is recovered before the disk check or any new staging', () => {
+  assert.match(installer, /Section Install[\s\S]*?Call LockFolder[\s\S]*?GetDiskFreeSpaceExW[\s\S]*?Call Prepare/);
+  assert.match(body('LockFolder'), /Call .*Recover/);
+  assert.match(body('Recover'), /\.installed[\s\S]*?Finish[\s\S]*?\.removed[\s\S]*?Finish[\s\S]*?\.publishing[\s\S]*?\.saving[\s\S]*?Rollback/);
+});
+
+test('only profile cleanup recurses, and only the two profile roots can reach it', () => {
+  assert.doesNotMatch(installer + transaction, /RMDir \/r|\.faber-\*|FindFirst/);
+  const roots = [...uninstall.matchAll(/Push "([^"]+)"\s+Call un\.RemoveTree/g)].map((match) => match[1]);
+  assert.deepEqual(roots, ['$APPDATA\\${BUNDLEID}', '$LOCALAPPDATA\\${BUNDLEID}']);
+  assert.equal(uninstall.match(/Call un\.RemoveTree/g)?.length, roots.length);
+  assert.match(body('Clean'), /clean after "\$New"[\s\S]*?clean before "\$Old"/);
+  assert.match(body('CheckPath'), /0x410[\s\S]*?0x400/);
+});
+
+test('existing destinations require ownership before the swap, with just three names for 2.0', () => {
+  assert.deepEqual(previousFiles.two, ['uninstall.exe', 'faber.exe', 'bin\\faber.exe']);
+  assert.match(installer, /Call PreviousFiles[\s\S]*?check after[\s\S]*?Abort[\s\S]*?Call SwapIn/);
+  assert.match(body('OneFile'), /"check"[\s\S]*?before\.txt[\s\S]*?FileRead[\s\S]*?\$3 == "\$R1\$/);
+  for (const file of ['../other', 'bin/*', 'C:/data', '/file', 'a?b']) {
+    assert.throws(() => fileList([...previousFiles.two, file]), /cannot name/);
+  }
+});
+
+test('uninstall stages the whole list before committing removal, including the edition', () => {
+  assert.match(uninstall, /CopyFileW[\s\S]*?Call un\.Save[\s\S]*?Call un\.Rollback[\s\S]*?Abort[\s\S]*?Call un\.CommitRemoval[\s\S]*?edition_remove[\s\S]*?Call un\.Finish/);
+  assert.match(body('Finish'), /DeleteRegKey HKCU "\$\{UNINSTKEY\}"[\s\S]*?removed preparing[\s\S]*?Clean/);
+  assert.doesNotMatch(uninstall, /Delete "\$INSTDIR|UNFILES/);
+});
+
+test('both operations hold one exclusive, delete-on-close file in the destination', () => {
+  assert.match(installer, /Section Install[\s\S]*?Call LockFolder/);
+  assert.match(uninstall, /Section Uninstall\s+Call un\.LockFolder/);
+  assert.match(body('LockFolder'), /CreateFileW\(w "\$INSTDIR\\\.faber-install\.lock", i 0x10000, i 0, p 0, i 1, i 0x04000000[\s\S]*?EXIT_BUSY/);
+});
+
+test('the proof waits for reader exits and runs the command still registered after failure', () => {
+  const proof = readFileSync(path.resolve(import.meta.dirname, '../../../scripts/prove-install.mjs'), 'utf8');
+  assert.match(proof, /await pause\(500\);\s+assert\.ok\(lives\(reader\)/);
+  assert.match(proof, /reader\.send\('read'[\s\S]*?assert\.ok\(sizeRead > 0/);
+  assert.match(proof, /asset\(BAD\)[\s\S]*?const retry = reg\(ONCE, '!Faber-install'\)[\s\S]*?retry\.slice/);
+});
+
+test('only Faber can inherit 1.0, in place and after the sidecar is closed', () => {
+  assert.ok(previousFiles.one.includes('resources\\faber-sidecar.exe'));
+  assert.match(installer, /Function FindLegacy[\s\S]*?!if "\$\{PRODUCT\}" == "Faber"[\s\S]*?UninstallString[\s\S]*?\/currentuser/);
+  assert.match(installer, /Function FolderFits[\s\S]*?\$0 != \$Legacy\s+StrCpy \$2 0/);
+  assert.match(installer, /CreateFileW\(w "\$INSTDIR\\resources\\faber-sidecar\.exe", i 0x40000000[\s\S]*?EXIT_FOLDER[\s\S]*?Abort/);
 });
 
 // Windows' Restart Manager ends everybody who has a file open: a backup that reads faber.exe would be closed with it.

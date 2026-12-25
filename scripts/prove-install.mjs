@@ -11,13 +11,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { appendFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { freemem } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
+import { exerciseInstall } from './probe-install.mjs';
 import { calling, closeWindow, consoles, eventually, faber, holdersOf, onScreen, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
@@ -288,12 +289,57 @@ async function prove() {
     const two = path.join(work, asset(TWO.version));
     assert.equal(digest(two), TWO.sha256);
 
+    keep({ now: 'repair, a held update and uninstall, an interruption, rollback and ownership' });
+    await exerciseInstall({ setup: path.join(made, asset(NEXT)), version: NEXT, folder: standard, work, product: 'Faber' });
+    rmSync(standard, { recursive: true });
+    said('repair, file ownership, interrupted rollback, concurrent and held uninstall');
+
+    keep({ now: 'the folder and running sidecar of 1.0' });
+    {
+      const key = '27536615-8ccf-50e9-9bb7-91b15cd04c36';
+      const old = 'HKCU\\Software\\' + key;
+      const entry = UNINSTALL.replace(/Faber$/, key);
+      const setup = path.join(made, asset(GOOD));
+      const other = path.join(work, 'other Faber');
+      const sidecar = path.join(standard, 'resources/faber-sidecar.exe');
+      const uninstaller = path.join(standard, 'Uninstall faber.exe');
+      mkdirSync(path.dirname(sidecar), { recursive: true });
+      copyFileSync(process.execPath, sidecar);
+      writeFileSync(uninstaller, '1.0');
+      for (const [where, name, value] of [[old, 'InstallLocation', standard], [entry, 'UninstallString', `"${uninstaller}" /currentuser`]]) {
+        assert.equal(run('reg.exe', ['add', where, '/v', name, '/d', value, '/f']).status, 0);
+        assert.equal(reg(where, name), value);
+      }
+      assert.equal(install(setup, `/S /UPDATE /D=${other}`).code, 81);
+      assert.ok(!existsSync(other));
+      const host = spawn(sidecar, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+      try {
+        await eventually('sidecar did not start', () => processesOf(sidecar).some((item) => item.pid === host.pid));
+        assert.equal(install(setup, `/S /UPDATE /D=${standard}`).code, 81);
+        assert.ok(processesOf(sidecar).some((item) => item.pid === host.pid));
+        assert.equal(readFileSync(uninstaller, 'utf8'), '1.0');
+        assert.equal(reg(old, 'InstallLocation'), standard);
+      } finally {
+        host.kill();
+        await eventually('sidecar did not close', () => host.exitCode !== null || host.signalCode !== null);
+      }
+      assert.equal(install(setup, '/S /UPDATE').code, 0);
+      registered(GOOD, standard);
+      assert.ok(!existsSync(sidecar) && !existsSync(uninstaller));
+      assert.equal(reg(old, 'InstallLocation'), undefined);
+      assert.equal(reg(entry, 'UninstallString'), undefined);
+      await uninstall(standard);
+      said('1.0 stayed in place until the sidecar closed, then upgraded in its own folder');
+    }
+
     // ==== somebody else has Faber's program open: they are never ended, and what cannot be replaced stays whole
     keep({ now: 'another program has faber.exe open' });
     {
       const program = path.join(standard, 'faber.exe');
       const good = path.join(made, asset(GOOD));
-      const reading = () => spawn(process.execPath, ['-e', 'require("fs").openSync(process.argv[1], "r"); setInterval(() => {}, 1000)', program], { stdio: 'ignore' });
+      const reading = () => spawn(process.execPath, ['-e',
+        'const fs = require("fs"), fd = fs.openSync(process.argv[1], "r"); process.on("message", () => process.send(fs.fstatSync(fd).size))', program],
+      { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
       const holding = () => spawn('powershell.exe', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${program}', 'Open', 'Read', 'Read'); Start-Sleep 600`], { stdio: 'ignore', windowsHide: true });
       const lives = (child) => child.exitCode === null && child.signalCode === null;
       const named = (child) => eventually('Windows does not name who has it open', () => holdersOf(program).some((who) => who.startsWith(`${child.pid} `)), 30_000);
@@ -306,7 +352,13 @@ async function prove() {
         if (running) await answers(GOOD, clean);
         for (const who of holdersOf(program)) if (!who.startsWith(`${reader.pid} `)) others.add(who.replace(/^\d+ /, ''));
         assert.equal(install(good, '/S').code, 0, `round ${round}`);
+        await pause(500);
         assert.ok(lives(reader), `round ${round}: the reader was ended`);
+        let sizeRead;
+        reader.once('message', (size) => { sizeRead = size; });
+        reader.send('read', (error) => { if (error) sizeRead = 0; });
+        await eventually('the reader did not answer', () => sizeRead !== undefined, 10_000);
+        assert.ok(sizeRead > 0, 'the reader still has its original file open');
         if (running) await eventually('Faber was not closed', () => processesOf(program).length === 0, 30_000);
         reader.kill();
       }
@@ -316,6 +368,7 @@ async function prove() {
       const files = walk(standard);
       const refused = install(path.join(made, asset(NEXT)), `/S /UPDATE /STATE=${work}`);
       assert.notEqual(refused.code, 0);
+      await pause(500);
       assert.ok(lives(held));
       assert.deepEqual([digest(program), walk(standard)], [old, files], 'the Faber before is whole');
       registered(GOOD, standard);
@@ -323,6 +376,7 @@ async function prove() {
       assert.match(why, /install-failed a file could not be replaced: .*faber\.exe; open in: \S/);
       assert.match(why, /install-undone the failed install was undone/);
       assert.equal(install(path.join(standard, 'uninstall.exe'), `/S _?=${standard}`).code, 82);
+      await pause(500);
       assert.ok(lives(held));
       assert.deepEqual(walk(standard), files, 'the refused uninstall took nothing');
       held.kill();
@@ -375,6 +429,15 @@ async function prove() {
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     registered(TWO.version, place);
     const twoMB = Math.round(walk(place).reduce((sum, file) => sum + statSync(path.join(place, file)).size, 0) / 1e6);
+    const personalDll = path.join(place, 'ffmpeg.dll');
+    assert.ok(!existsSync(personalDll));
+    writeFileSync(personalDll, 'personal');
+    const beforeCollision = digest(exe);
+    assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 2);
+    assert.equal(readFileSync(personalDll, 'utf8'), 'personal');
+    assert.equal(digest(exe), beforeCollision);
+    registered(TWO.version, place);
+    rmSync(personalDll);
     patchTwo();
     cpSync(place, path.dirname(older.exe), { recursive: true });
     const strays = { 'faber.exe.kept-by-hand': 'mine', 'locales/mine.txt': 'mine too' };
@@ -837,10 +900,12 @@ async function prove() {
     // ==== an installer ended half way, as by a power cut: Windows runs it again at the next sign-in
     keep({ now: 'an installer ended half way, as by a power cut' });
     const ONCE = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
+    const beforeCut = walk(place).map((name) => [name, digest(path.join(place, name))]);
     const commandWas = digest(path.join(place, 'bin/faber.exe'));
     writeFileSync(path.join(place, 'die-once'), '');
     assert.equal(install(path.join(made, asset(NEXT)), `/S /UPDATE /D=${place}`).code, 9);
-    assert.ok(readdirSync(place).some((name) => name.startsWith('.faber-old')), 'it was half way');
+    const interrupted = path.join(place, '.faber-transaction');
+    assert.ok(existsSync(path.join(interrupted, 'Faber.publishing')) && existsSync(path.join(interrupted, 'old/faber.exe')), 'it was half way');
     // No command line beside files of two versions; and the next install that fails gives the old one back.
     const commandLine = path.join(place, 'bin/faber.exe');
     assert.ok(!existsSync(commandLine), 'half way there is no command line');
@@ -848,7 +913,11 @@ async function prove() {
     assert.equal(command, `"${path.join(made, asset(NEXT))}" /S /UPDATE /D=${place}`);
     assert.notEqual(install(path.join(made, asset(BAD)), `/S /UPDATE /D=${place}`).code, 0);
     assert.equal(digest(commandLine), commandWas, 'the command line is back after the undo');
-    assert.equal(install(path.join(made, asset(NEXT)), command.slice(command.indexOf('/S'))).code, 0);
+    assert.deepEqual(walk(place).map((name) => [name, digest(path.join(place, name))]), beforeCut);
+    registered(GOOD, place);
+    const retry = reg(ONCE, '!Faber-install');
+    assert.equal(retry, command, 'the failed installer preserved the pending recovery');
+    assert.equal(install(path.join(made, asset(NEXT)), retry.slice(retry.indexOf('/S'))).code, 0);
     assert.equal(reg(ONCE, '!Faber-install'), undefined);
     assert.ok(!readdirSync(place).some((name) => name.startsWith('.faber-')));
     registered(NEXT, place);
