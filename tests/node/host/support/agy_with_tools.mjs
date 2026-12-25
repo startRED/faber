@@ -29,7 +29,8 @@ const start = async ({ command, args, env }) => {
 const used = async () => {
   if (existsSync(join(world, 'deaf'))) {
     server.stdout.pause();
-    for (let i = 0; i < 2000; i += 1) server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next++, method: 'tools/list', params: {} })}\n`);
+    // Each answer is 30 KB and the pipe holds 64. Faber lets a CLI go that leaves more than 32 answers waiting.
+    for (let i = 0; i < 16; i += 1) server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next++, method: 'tools/list', params: {} })}\n`);
     return JSON.stringify({ tools: [], said: 'deaf' });
   }
   const { tools } = await ask('tools/list', {});
