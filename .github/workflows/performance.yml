@@ -4,7 +4,7 @@ name: performance
 # publishes nothing and reads no secret.
 on:
   push:
-    branches: ['check/ts-performance-*']
+    branches: ['check/ts-rewind-*']
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,9 +51,7 @@ jobs:
           # Neither app meets a release to download in the middle of a run.
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 github.com`r`n127.0.0.1 api.github.com"
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - run: node scripts/measure/feel.mjs --out "$env:RUNNER_TEMP/measured" --runs 5
-      - if: always()
-        run: node scripts/measure/feel.mjs --profile --out "$env:RUNNER_TEMP/measured/profile"
+      - run: node scripts/measure/undo.mjs --out "$env:RUNNER_TEMP/measured/undo.json" --runs 3 --files 100,300
       - if: always()
         shell: pwsh
         run: Set-Content "$env:SystemRoot\System32\drivers\etc\hosts" '127.0.0.1 localhost'
