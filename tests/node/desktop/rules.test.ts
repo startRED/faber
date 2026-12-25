@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { publicHttps } from '../../../src/desktop/address.ts';
 import { createLink } from '../../../src/desktop/link.ts';
-import { clean, withLine } from '../../../src/desktop/log.ts';
+import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
 import { answerTo, builtOrTold, dataFolder, frameColor, loaderHashes, navigationAllowed, openingSize, profileFolder, screenPath, screenPolicy } from '../../../src/desktop/rules.ts';
 
