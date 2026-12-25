@@ -44,7 +44,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
   after(() => store.close().finally(() => pool.close()));
   await store.projects.change(() => [{ id: 'p', name: 'P', path: project, separateCopies: true }]);
   const told: AppEvent[] = [];
-  const records = new Map<string, Partial<Conversation>>([['c', { id: 'c', area: 'project', projectId: 'p' }], ['chat', { id: 'chat', area: 'chat' }]]);
+  const records = new Map<string, Partial<Conversation>>([['c', { id: 'c', area: 'project', projectId: 'p', messages: [] }], ['chat', { id: 'chat', area: 'chat', messages: [] }]]);
   const live = new Map<string, LiveSession>();
   const [working, shown] = [new Map<string, string>(), [] as string[]];
   const conversations: Partial<Conversations> = {

@@ -18,9 +18,6 @@ const DOCS = [item('context7', 'research', { server: server() }), { 'run.js': '1
 
 const user = (text: string): Message => ({ id: `u-${text}`, role: 'user', text, at: 0 }) as Message;
 const reply = (id: string, over: Partial<Message> = {}): Message => ({ id, role: 'assistant', text: '', at: 0, vendor: 'codex', ...over }) as Message;
-const until = async (done: () => boolean): Promise<void> => {
-  for (let n = 0; n < 200 && !done(); n++) await new Promise((next) => setTimeout(next, 5));
-};
 /** The tools module with this catalog; `c` is the project's conversation and answers with `r`. */
 async function bench(goods: Shop, parts: CatalogParts = {}, around: Parameters<typeof toolsBench>[2] = {}): Promise<ToolsBench & { ask(over?: Parameters<ToolsBench['start']>[0]): Promise<ToolDelivery> }> {
   const made = await toolsBench({ catalog: (s) => catalogKit(s, goods.kits, parts) }, {}, around);
@@ -217,21 +214,21 @@ test('the reply says which tools it got, not again while they stay, and offers a
   await goods.remove('context7');
   const { ask, records, working, shown, engine } = await bench(goods);
   const messages = records.get('c')!.messages!;
-  const started = (id: string): void => {
+  const started = async (id: string, delivery: ToolDelivery): Promise<void> => {
     working.set('c', id);
     engine.services.news.say('turnStarted', { conversation: 'c', reply: id, sid: 1, vendor: 'codex' });
+    await delivery.report?.(id);
   };
   // A session prepared ahead: its reply comes later, and a question on the side says nothing on it.
-  await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
+  const first = await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
   await ask({ vendor: 'codex', request: 'read', helper: 'aside' });
   assert.deepEqual([messages[1]!.toolKit, shown], [undefined, []]);
-  started('r');
-  await until(() => shown.length > 0);
+  await started('r', first);
   assert.deepEqual([messages[1]!.toolKit?.ids, messages[1]!.toolKit?.suggested, shown], [['systematic-debugging'], 'context7', ['r']]);
   assert.deepEqual(messages[1]!.acts, [{ kind: 'kit', actor: { who: 'faber' }, what: 'act.kit.chose', params: { ids: 'systematic-debugging' }, change: 'toolKit' }]);
   messages.push(user('more'), reply('r2'));
-  started('r2');
-  await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
+  const next = await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
+  await started('r2', next);
   assert.deepEqual([messages[3]!.toolKit, messages[3]!.acts], [undefined, undefined]);
 });
 
@@ -240,6 +237,28 @@ test('a conversation keeps to the skills it was handed, and one on this PC to no
   assert.deepEqual((await ask({ vendor: 'local' })).skillIds, []);
   records.set('c', { ...records.get('c'), delegatedSkills: ['design-taste'] });
   assert.deepEqual((await ask({ request: '@systematic-debugging' })).skillIds, ['design-taste']);
+});
+
+test('a resumed Claude session warns about a damaged skill without retaining servers', async () => {
+  const goods = await shop([DEBUG, DOCS]);
+  const { ask, records } = await bench(goods);
+  const record = records.get('c')!;
+  records.set('c', { ...record, sessions: { claude: 'native' }, sessionKits: { claude: ['native', ['systematic-debugging', 'context7'], null] } });
+  rewrite(join(goods.folder('systematic-debugging'), 'SKILL.md'), 'corrupt');
+  await goods.kits.changed(true);
+  const delivery = await ask({ vendor: 'claude', request: 'go on' });
+  await delivery.report?.('r');
+  assert.deepEqual([delivery.servers, record.messages![1]!.toolKit?.error], [[], 'error.tools.reinstall']);
+});
+
+test('a failed launch leaves no kit on the current or next reply', async () => {
+  const { ask, records, working, engine, shown } = await bench(await shop([DEBUG]));
+  working.set('c', 'r');
+  const delivery = await ask({ request: '@systematic-debugging' });
+  delivery.release();
+  records.get('c')!.messages!.push(user('more'), reply('r2'));
+  engine.services.news.say('turnStarted', { conversation: 'c', reply: 'r2', sid: 2, vendor: 'claude' });
+  assert.deepEqual(shown, []);
 });
 
 test('a Codex thread keeps the servers it began with while they stand', async () => {

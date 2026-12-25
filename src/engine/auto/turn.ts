@@ -18,6 +18,7 @@ export interface Request {
   readonly conversation: string;
   readonly text: string;
   readonly attached: number;
+  readonly images?: number;
   readonly fileBytes: number;
   readonly only?: Vendor;
   readonly before?: Pick;
@@ -268,7 +269,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       lastReads.delete(id);
       guesses.forget(id);
     },
-    async route({ conversation: id, text, attached, fileBytes, only, before }) {
+    async route({ conversation: id, text, attached, images = 0, fileBytes, only, before }) {
       const asked = turnOf(id);
       if (!asked) return null;
       const first = asked.earlier.length === 0;
@@ -296,7 +297,7 @@ export const routerOf = (s: Services, auto: Auto, guesses: Guesses, busy: Busy, 
       const now = turnOf(id);
       if (now?.reply !== asked.reply) return null;
       const verdict = answer?.read ?? null;
-      const reading = readingAt(now.c, Array.from(text).length, attached, fileBytes, held);
+      const reading = readingAt(now.c, Array.from(text).length, images, fileBytes, held);
       const routed = verdict && tableAt(now, verdict.asked, held, inside, reading);
       if (verdict) {
         lastReads.set(id, { reply: now.reply, read: verdict });

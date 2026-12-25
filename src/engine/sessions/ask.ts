@@ -74,12 +74,14 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
     const startedAt = s.clock.now();
     const { promise, resolve } = Promise.withResolvers<string | null>();
     let words = '';
+    let sent = false;
     let counted = false;
     let priced = false;
     let paid = (): void => {};
     let session: Session | undefined;
     let disown = (): void => {};
     const count = (event: EngineEvent | undefined): void => {
+      if (!sent) return;
       const { cost, incomplete } = event ? freshPrice(event, model) : { cost: null, incomplete: true };
       // A price is added once, however often the CLI says it.
       if (priced) return;
@@ -147,11 +149,32 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
       spare.hear(sink);
       spare = undefined;
     } else {
-      session = s.drivers[vendor].open({ launch, sink });
-      disown = owns(session);
+      try {
+        session = s.drivers[vendor].open({ launch, sink });
+        if (over) {
+          session.close();
+          return promise;
+        }
+        disown = owns(session);
+      } catch (e) {
+        end(null);
+        throw e;
+      }
     }
-    paid = s.routing.paying?.(vendor) ?? paid;
-    session.send({ text: question.text, ...(question.images && { images: question.images }) });
+    const opened = session;
+    const send = (): void => {
+      if (over) return;
+      try {
+        paid = s.routing.paying?.(vendor) ?? paid;
+        sent = true;
+        opened.send({ text: question.text, ...(question.images && { images: question.images }) });
+      } catch (e) {
+        stop();
+        s.log(`a question on the side was not sent: ${e instanceof Error ? e.message : 'unknown'}`);
+      }
+    };
+    if (question.dispatch) question.dispatch(send);
+    else send();
     return promise;
   };
   return {

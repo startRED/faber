@@ -89,10 +89,9 @@ export function cards(s: Services): Cards {
     } catch (e) {
       const before = current(folder) ?? current(NOTHING);
       if (before) return before;
-      if (await goneFrom(folder)) {
-        const copy = last.get(folder)?.rules;
-        return together(copy, current(main) ?? copy ?? refuse('error.memory.approvalsRead', e));
-      }
+      const copy = last.get(folder)?.rules;
+      const fallback = current(main) ?? copy;
+      if (fallback && (await goneFrom(folder))) return together(copy, fallback);
       return refuse('error.memory.approvalsRead', e);
     }
     if (!lost && !kept.length) {

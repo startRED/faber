@@ -55,7 +55,7 @@ export interface KitPart extends Pick<ToolDelivery, 'catalogReady' | 'root' | 'p
   /** What the session is started with, for `sessionIdentity`. */
   readonly kit?: StartedWith & { readonly ids: readonly string[]; readonly saved?: SavedServers };
   /** Puts on the reply which tools this start chose; only for the conversation's own session. */
-  report?(): Promise<void>;
+  report?(reply: string): Promise<void>;
 }
 /** The installed catalog as a start and the list of servers read it (`engine/kits.ts`). */
 export interface CatalogKit {
@@ -235,13 +235,12 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
       given.release();
       throw e;
     }
-    if (helper === 'offers' || helper === 'off') await report?.().catch(() => s.log('the tools of a reply could not be written down'));
-    if (helper === 'offers' && projectId !== undefined) {
+    if (!helps && projectId !== undefined) {
       const added = new Set([...given.servers, ...own.servers].map((server: ServerLaunch) => server.name));
       started.set(conversation, { key: keyOf(projectId, vendor), added, folder });
     }
     const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, own.identity), ...(kit.saved ? { saved: { now: joined(kit.saved.now, own.identity), merge: kit.saved.merge } } : {}) } };
-    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...chosen, disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
+    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...chosen, ...(!helps && report ? { report } : {}), disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
   };
 
   const heard = (conversation: string, sid: number, servers: readonly Reported[]): void => {

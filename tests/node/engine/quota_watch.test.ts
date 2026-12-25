@@ -268,6 +268,7 @@ test('what Auto learned is forgotten, and a forget that was not saved says so', 
 test('an answer the person goes on from was kept; one asked again was not good enough', async () => {
   const d = await routingDesk();
   d.sent('c', 'and now this', {}, [{ role: 'user', text: 'x' }, { reason: 'reason.route.code.medium' }]);
+  d.s.news.say('answerKept', { reason: 'reason.route.code.medium' });
   d.turn('c', 'claude');
   await settle();
   assert.deepEqual(d.disk.learned.kinds.code?.marks, ['kept']);

@@ -780,6 +780,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
   };
 
+  s.news.on('turnStarted', ({ conversation, sid, reply }) => {
+    const held = open.get(conversation);
+    if (held?.sid !== sid || held.unsent || !held.kit.report) return;
+    const { report } = held.kit;
+    delete held.kit.report;
+    void report(reply).catch(() => s.log('the tools of a reply could not be written down'));
+  });
   s.news.on('work', ({ conversation }) => rest(conversation));
   s.news.on('gone', ({ conversation, removed }) => {
     retire(conversation, true);
@@ -792,7 +799,14 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   // What runs goes on as it began; the next turn of each starts with the new settings.
   s.news.on('settings', ({ before, after }) => {
     const areas = staleAreas(before, after);
-    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) leave(id, held);
+    const replies = before.replyStyle !== after.replyStyle || before.replyStyleText !== after.replyStyleText || before.language !== after.language;
+    for (const [id, held] of open) {
+      if (!areas.some((area) => s.conversations.get(id)?.area === area)) continue;
+      if (replies) {
+        held.retiring = true;
+        rest(id);
+      } else leave(id, held);
+    }
     for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
