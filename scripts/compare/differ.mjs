@@ -50,8 +50,11 @@ function valueEnd(text, at) {
   return text.length;
 }
 const OPEN_POINT = /("id":\s*"[^"]*",\s*"messageId":\s*"[^"]*"[^{}]*"coverage":\s*\{[^{}]*\},\s*)("sealed":\s*)false(,\s*"cursor":\s*)(\{[^{}]*\})/g;
+const AUTHOR = '"unknown_author":';
 function openText(a, b) {
   let text = b;
+  // That console again: the point of the next turn says that something else may write in the folder.
+  if (b.startsWith('{"info":') && a.includes(`${AUTHOR}true`)) text = text.replace(`${AUTHOR}false`, `${AUTHOR}true`);
   for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
     const from = text.indexOf(`${point}${sealed}true${cursor}`);
     if (from < 0) continue;
@@ -96,11 +99,22 @@ function waitingAsRust(a, b) {
 export function openAsRust(a, b) {
   if (typeof a === 'string' && typeof b === 'string') return a === b ? b : openText(a, b);
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
-  const waiting = waitingAsRust(a, b);
+  const waiting = waitingAsRust(a, b) ?? stoppedAsRust(a, b);
   if (waiting) return waiting;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
   return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
+}
+
+const UNASKED = 'sent control_request interrupt, recorded (no input expected)';
+/**
+ * A process that is closed while it only waits: Rust holds that console for work still going on and asks for a stop first, which
+ * the recording, ended by then, does not know. Null when anything else differs in number.
+ */
+function stoppedAsRust(a, b) {
+  const [asked, more] = [a.sent, b.sent].every(Array.isArray) ? [a.sent.at(-1), a.sent.length - b.sent.length] : [];
+  if (more !== 1 || asked?.request?.subtype !== 'interrupt' || b.mismatches || a.mismatches?.length !== 1 || a.mismatches[0] !== UNASKED) return null;
+  return { ...b, sent: [...b.sent, asked], mismatches: a.mismatches };
 }
 
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */

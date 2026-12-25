@@ -161,6 +161,22 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('a stop that Rust alone asks of a process at rest, and the author it suspects, are accepted, and no other way round', () => {
+  const stop = { type: 'control_request', request_id: 'faber-1', request: { subtype: 'interrupt' } };
+  const call = (sent, mismatches) => ({ vendor: 'claude', args: [], sent, ...(mismatches && { mismatches }) });
+  const unasked = ['sent control_request interrupt, recorded (no input expected)'];
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  assert.equal(found(call(['hi', stop], unasked), call(['hi'])), 0);
+  assert.notEqual(found(call(['hi']), call(['hi', stop], unasked)), 0, 'never the other way round');
+  assert.notEqual(found(call(['hi', stop]), call(['hi'])), 0, 'a stop the recording waits for');
+  assert.notEqual(found(call(['hi', stop], unasked), call(['ho'])), 0);
+  assert.notEqual(found(call(['hi', 'more', stop], unasked), call(['hi'])), 0);
+  const record = (author, id = 1) => `{"info":{"id":"<id ${id}>"},"writers":["turn:<id 2>"],"unknown_author":${author}}`;
+  assert.equal(found({ file: record(true) }, { file: record(false) }), 0);
+  assert.notEqual(found({ file: record(false) }, { file: record(true) }), 0);
+  assert.notEqual(found({ file: record(true) }, { file: record(false, 3) }), 0);
+});
+
 test('a point that Rust alone left open is accepted in the record of its chat too, once both records have one form', () => {
   const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
   const chat = (info, space) => ({ steps: [], says: {}, calls: [], files: { 'data/conversations/<id 1>.json': JSON.stringify({ id: '<id 1>', title: 'One', messages: [{ id: '<id 3>', role: 'user', rewind: info }] }, null, space) } });
