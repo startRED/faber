@@ -26,7 +26,7 @@ import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { LATER } from './conversations/later.ts';
-import { type Leaving, leftoversOf } from './conversations/leftovers.ts';
+import { leftoversOf } from './conversations/leftovers.ts';
 import { afterReading, atRest, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -260,9 +260,17 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       );
     };
   };
-  /** The steps that can fail come first, so a deletion that stops leaves the conversation whole. */
   const leaving = new Set<string>();
-  const remove = async (id: string, discard = false, known?: Conversation): Promise<void> => {
+  const removing = new Map<string, Promise<void>>();
+  const remove = (id: string, discard = false, known?: Conversation): Promise<void> => {
+    const pending = removing.get(id);
+    // The person's word to lose the work of its copy counts also when the first deletion stops for want of it.
+    if (pending) return discard ? pending.catch(() => remove(id, true, known)) : pending;
+    const task = removeOnce(id, discard, known).finally(() => removing.delete(id));
+    removing.set(id, task);
+    return task;
+  };
+  const removeOnce = async (id: string, discard: boolean, known?: Conversation): Promise<void> => {
     if (!validId(id)) return;
     const head = memory.get(id)?.record ?? known ?? (await s.store.conversations.head(id).catch(() => {
       throw new Fail('error.chat.deleteFailed');
@@ -275,7 +283,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
-    let folders: Leaving | undefined;
     let draft: Entry | undefined;
     try {
       putBack = await leaveGroups(id);
@@ -295,14 +302,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       }
       await saves.drop(id);
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
-      // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
-      // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
-      if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
       await s.store.conversations.remove(id, head?.temporary);
     } catch (e) {
       if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
-      await folders?.stay();
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -316,7 +319,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
-    folders?.go();
+    // Temporary chats own only listed files. An unreadable record may have chosen this folder.
+    if (head && !head.temporary) await leftovers.remove(id, head.workingFolder);
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
@@ -647,11 +651,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     async stop() {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
+      // No clean-up begins while the rest is saved.
+      const cleaned = leftovers.stop();
       // At once: the end of a Windows session gives a few seconds, and another module may take them all, as may a temporary
       // chat, which goes only after its app, git and a restore. A file held for a moment is tried again at once too.
       await saveAll();
       await closeOtherTemporary();
-      await leftovers.stop();
+      await cleaned;
     },
     async last() {
       await saveAll();
