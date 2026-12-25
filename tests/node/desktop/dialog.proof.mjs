@@ -3,7 +3,7 @@
 // that has no Faber: `node tests/node/desktop/dialog.proof.mjs`.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { freePort, page, root } from './window.proof.mjs';
@@ -38,7 +38,12 @@ const answer = (folder) => {
 
 try {
   const screen = await page({ port, running: () => child.exitCode === null, output: () => '' }, 'faber://app/index.html');
-  while (!(await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false))) await wait(100);
+  for (const over = performance.now() + 60_000; ; await wait(100)) {
+    if (await screen.run('typeof ask === "function" && !!document.querySelector("button")').catch(() => false)) break;
+    if (performance.now() < over) continue;
+    const seen = await screen.run('JSON.stringify([location.href, document.visibilityState, typeof ask, document.body.innerText, heard.slice(0, 3)])').catch(String);
+    assert.fail(`the engine never answered: ${seen}; ${JSON.stringify(existsSync(data) ? readdirSync(data) : 'no data folder')}`);
+  }
   let turn = 0;
   /** Sends the command, answers its dialog and gives what the command said. */
   const chosen = async (command, args, folder) => {
