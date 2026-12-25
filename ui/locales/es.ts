@@ -1744,6 +1744,7 @@ export const es: Messages = {
   'error.rewind.storage': 'No se pudo leer o guardar el historial de archivos. Vuelve a intentarlo.',
   'error.rewind.tooLarge': 'Este archivo es demasiado grande para guardar una copia.',
   'error.rewind.unavailable': 'La copia de los archivos de este mensaje no está disponible.',
+  'note.rewind.half': 'La restauración se interrumpió: algunos archivos volvieron atrás y otros no. Elige Rehacer para dejar los archivos como estaban antes.',
   'note.rewind.oldHandle': 'Otra aplicación que ya tenga un archivo abierto podría cambiarlo después de restaurarlo.',
   'note.rewind.recovery': 'La restauración se interrumpió',
   'note.rewind.savedMessages': 'La IA continuará a partir de los mensajes guardados',

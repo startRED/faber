@@ -34,6 +34,12 @@ export interface Restored {
   readonly result: RewindResult;
   readonly conversation: RewindSavedConversation | null;
 }
+export interface Recovered {
+  /** What the conversation becomes; null: nothing changes. */
+  readonly conversation: RewindSavedConversation | null;
+  /** Some files went back and others did not: the person has to be told. */
+  readonly mixed: boolean;
+}
 /** A file as it is now. */
 interface Current {
   readonly identity: Bytes;
@@ -527,9 +533,10 @@ export class Restorer extends Store {
 
   // ------------------------------------------------------------------------------------------------------------ recovery
 
-  /** Finishes the restores of a conversation that were cut. Answers what the conversation becomes; null: nothing changes. */
-  async recoverConversation({ id, saved }: Conversing): Promise<RewindSavedConversation | null> {
+  /** Finishes the restores of a conversation that were cut. */
+  async recoverConversation({ id, saved }: Conversing): Promise<Recovered> {
     let changed: RewindSavedConversation | null = null;
+    let mixed = false;
     for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
       const journal = copyOf(pending);
       await this.#recoverTemporaries(journal);
@@ -541,18 +548,22 @@ export class Restorer extends Store {
         const current = changed ?? saved;
         if (!sameMessages(current.messages, journal.after.messages)) journal.before = journal.after = taken(current);
         const resume = (root: ProtectedRoot | null): Promise<Restored> => this.#redoFiles(root, journal, []);
-        const { conversation } = await (journal.operations.length ? this.#inFolder(journal, resume) : resume(null));
+        const { conversation, result } = await (journal.operations.length ? this.#inFolder(journal, resume) : resume(null));
+        mixed ||= result.partial;
         if (!conversation) throw new Fail('error.rewind.recovery');
         changed = conversation;
         continue;
       }
       if (journal.files_done) changed = journal.redo ? journal.before : journal.after;
       // Half of the files moved: the messages stay, and what was saved remains there to be undone.
-      else journal.after = changed ? taken(changed) : saved;
+      else {
+        journal.after = changed ? taken(changed) : saved;
+        mixed ||= journal.operations.some((operation) => operation.applied);
+      }
       journal.files_done = true;
       await this.#commit(journal);
     }
-    return changed;
+    return { conversation: changed, mixed };
   }
   async #classify(root: ProtectedRoot, journal: Journal): Promise<void> {
     for (const operation of journal.operations) {

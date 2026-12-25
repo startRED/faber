@@ -612,6 +612,36 @@ test('a cut restore of a conversation that is gone holds nothing', async () => {
   assert.deepEqual([next.port.blocked(other), next.read('a.txt')], [false, 'before']);
 });
 
+test('a restore that was cut half way says so, and can still be undone', async () => {
+  for (const half of [true, false]) {
+    const folder = newFolder('desk');
+    const disk = new Map<string, Conversation>();
+    const cut = await bench({
+      folder, disk,
+      open: around(async (name, run) => {
+        if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+        return run();
+      }),
+    });
+    const { id, message } = await worked(cut);
+    const whole = structuredClone(disk.get(id)) as Conversation;
+    const { id: journal } = await cut.restore(id, message);
+    await cut.engine.stop();
+    const [name = ''] = readdirSync(join(cut.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+    const path = join(cut.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+    // Cut after its first file, or before it: nobody knows how many were still to come.
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), files_done: false }));
+    if (!half) writeFileSync(join(cut.project, 'a.txt'), 'after');
+    disk.set(id, whole);
+    const next = await bench({ folder, disk });
+    const now = disk.get(id);
+    assert.deepEqual([now?.messages.length, now?.rewindNotice], [2, half ? 'note.rewind.half' : undefined]);
+    const [redo] = (await next.call('rewind_redos', { id })) as RewindRedoInfo[];
+    await next.call('rewind_redo', { request: { conversationId: id, id: redo?.id ?? '', savedVersions: ['a.txt'] } });
+    assert.deepEqual([next.read('a.txt'), next.s.conversations.get(id)?.rewindNotice], ['after', 'note.rewind.savedMessages']);
+  }
+});
+
 test('a journal nobody can read keeps the turns of its own folder from starting, and no other', async () => {
   const folder = newFolder('desk');
   const disk = new Map<string, Conversation>();

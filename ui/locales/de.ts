@@ -1578,6 +1578,7 @@ export const de: Messages = {
   'error.rewind.storage': 'Der Dateiverlauf konnte nicht gelesen oder gespeichert werden. Versuche es erneut.',
   'error.rewind.tooLarge': 'Diese Datei ist zu groß für eine Dateikopie.',
   'error.rewind.unavailable': 'Die Dateikopie dieser Nachricht ist nicht verfügbar.',
+  'note.rewind.half': 'Die Wiederherstellung wurde unterbrochen: Einige Dateien sind zurückgesetzt, andere nicht. Mit „Wiederholen“ sind die Dateien wieder so wie davor.',
   'note.rewind.oldHandle': 'Eine andere App mit einer bereits geöffneten Datei kann sie nach der Wiederherstellung ändern.',
   'note.rewind.recovery': 'Die Wiederherstellung wurde unterbrochen',
   'note.rewind.savedMessages': 'Die KI setzt mit den gespeicherten Nachrichten fort',

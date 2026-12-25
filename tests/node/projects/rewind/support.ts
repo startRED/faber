@@ -107,9 +107,11 @@ export class Desk {
   async redo(id: string, at: number, savedVersions: string[] = []): Promise<RewindResult> {
     return this.applied(await this.history.redo({ conversationId: CONVERSATION, id, savedVersions }, this.conversation, at));
   }
-  async recover(): Promise<void> {
-    const changed = await this.history.recoverConversation(this.conversation);
-    if (changed) this.saved = taken(changed);
+  /** Answers whether only some of the files went back. */
+  async recover(): Promise<boolean> {
+    const { conversation, mixed } = await this.history.recoverConversation(this.conversation);
+    if (conversation) this.saved = taken(conversation);
+    return mixed;
   }
   /** The one folder of the history. */
   get store(): string {
