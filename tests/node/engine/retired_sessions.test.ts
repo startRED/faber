@@ -13,7 +13,7 @@ import { openDesk, settled, until } from './support/desk.ts';
 const root = temporaryFolder('retired-sessions');
 let desks = 0;
 
-const world = async (vendor: Vendor, area: Area) => {
+const world = async (vendor: Vendor, area: Area, permissions?: 'ask' | 'dontAsk') => {
   const opened: { launch: SessionOpen['launch']; heard: string[]; sink: (event: EngineEvent) => void }[] = [];
   const driver = {
     probe: async () => {}, runs: (mode: string) => mode, close: async () => {}, retireServer: () => {},
@@ -24,7 +24,7 @@ const world = async (vendor: Vendor, area: Area) => {
     },
   };
   const delivery = async () => ({ servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: false }, release: () => {} });
-  const d = await openDesk({ folder: join(root, String((desks += 1))), vendor, replaced: { sessions: (s) => sessions(Object.assign(s, { drivers: { claude: driver, codex: driver } as unknown as Services['drivers'] })), tools: () => ({ port: { busy: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery, servers: () => {} } as never }) } });
+  const d = await openDesk({ folder: join(root, String((desks += 1))), vendor, ...(permissions ? { settings: { permissions } } : {}), replaced: { sessions: (s) => sessions(Object.assign(s, { drivers: { claude: driver, codex: driver } as unknown as Services['drivers'] })), tools: () => ({ port: { busy: () => false, tuning: async () => ({}), own: async () => undefined, standing: async () => ({ all: '' }), delivery, servers: () => {} } as never }) } });
   const { id } = d.s.conversations.create({ area, ...(area === 'project' ? { projectId: 'p' } : {}), choice: { vendor } });
   const say = async (event: EngineEvent): Promise<void> => {
     opened.at(-1)?.sink(event);
@@ -63,7 +63,7 @@ test('a session retired by a settings change stays for the work at hand and clos
   for (const vendor of ['claude', 'codex'] as const) {
     for (const area of ['chat', 'project'] as const) {
       for (const [name, end] of Object.entries(ENDS)) {
-        const w = await world(vendor, area);
+        const w = await world(vendor, area, 'ask');
         await w.send();
         await w.retire();
         w.d.s.news.say('work', { conversation: w.id });
@@ -121,4 +121,20 @@ test('Codex threads past the number of warm processes, and past the idle time, a
   await settled();
   assert.ok(ids.every((id) => w.d.s.sessions.live(id)), 'a thread was let go');
   assert.ok(w.opened.every((one) => !one.heard.includes('close')));
+});
+
+// Ported from `engine/tests/toolbox.rs`.
+test('a Chat session is started without the plan, the catalog, the browser or other conversations, and a project one with them', async () => {
+  for (const vendor of ['claude', 'codex'] as const) {
+    for (const area of ['chat', 'project'] as const) {
+      const w = await world(vendor, area, 'ask');
+      await w.send();
+      const { launch } = w.opened[0]!;
+      const project = area === 'project';
+      assert.deepEqual([launch.progress, launch.conversations, launch.leads], [project, project, project], `${vendor} ${area}`);
+      if (!project) assert.deepEqual([launch.verify, launch.browse], [false, false], vendor);
+      // Tests run without asking only where commands already do; Codex holds the tool everywhere and checks each call.
+      else assert.equal(launch.verify, vendor === 'codex', vendor);
+    }
+  }
 });
