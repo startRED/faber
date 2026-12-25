@@ -1,19 +1,20 @@
 // The Rust engine and the TypeScript one, given the same work and compared: answers, events, what the CLIs were sent and the
 // files left on disk. How to write a case: tests/compare/README.md.
 //
-//   node scripts/compare/run.mjs [--cases <text or glob>] [--engine both|rust|ts|golden] [--workers 4] [--all]
+//   node scripts/compare/run.mjs [--cases <text or glob>] [--engine both|rust|ts|golden] [--workers 4] [--all] [--report <file>]
 //   node scripts/compare/run.mjs record [--cases ...]     stores the Rust answers in tests/compare/golden/
 //   node scripts/compare/run.mjs coverage                 the commands no case calls
 //
 // both     runs Rust and TypeScript and compares them (the default)
 // golden   runs TypeScript and compares it with what `record` stored: needs no Rust program, which is what CI runs
+// --report writes what became of each command: equal, different, missing (not written yet) or unreached
 // rust, ts runs one engine twice and compares it with itself, to find what is not steady
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { differences, explanations, unexplained } from './differ.mjs';
+import { differences, explanations, judge, unexplained } from './differ.mjs';
 import { program, ROOT } from './engine.mjs';
 import { play } from './play.mjs';
 
@@ -30,7 +31,7 @@ function options(argv) {
     if (['record', 'coverage'].includes(arg)) opts.mode = arg;
     else if (arg === '--all') opts.all = true;
     else if (arg === '--keep') opts.keep = true;
-    else if (['--cases', '--engine', '--workers'].includes(arg) && argv[i + 1]) opts[arg.slice(2)] = argv[++i];
+    else if (['--cases', '--engine', '--workers', '--report'].includes(arg) && argv[i + 1]) opts[arg.slice(2)] = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!['both', 'rust', 'ts', 'golden'].includes(opts.engine)) throw new Error('--engine is both, rust, ts or golden');
@@ -109,6 +110,7 @@ async function main() {
   const run = path.join(WORLDS, String(process.pid).padStart(6, '0'));
   const texts = new Map();
   const results = [];
+  const tally = new Map();
   // The slowest first, so no long case is left alone at the end.
   const queue = list.map((test, i) => ({ test, i })).sort((a, b) => (b.test.slow ?? 0) - (a.test.slow ?? 0));
   const work = async () => {
@@ -127,6 +129,7 @@ async function main() {
       } else {
         const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(goldenFile(test.name), 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
         found = unexplained(test.name, differences(a, b), accepted);
+        judge(tally, a, b, found);
       }
       const failed = problems.length || found.length;
       console.log(`${failed ? 'FAIL' : 'ok  '} ${test.name} ${(Math.max(...plays.map((one) => one.ms)) / 1000).toFixed(1)}s${plays[0].trace.length ? ` (${plays[0].trace.join(', ')})` : ''}`);
@@ -149,6 +152,12 @@ async function main() {
   }
   if (!opts.keep) rmSync(run, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   else console.log(`worlds kept in ${run}`);
+  if (tally.size && kinds.includes('ts')) {
+    const of = (state) => [...tally].filter(([, held]) => held === state).map(([name]) => name).sort();
+    console.log(`commands: ${of('equal').length} equal, ${of('different').length} different, ${of('missing').length} not written, ${of('unreached').length} not reached`);
+    for (const [state, words] of [['different', 'different'], ['missing', 'not written']]) if (of(state).length) console.log(`  ${words}: ${of(state).join(' ')}`);
+    if (opts.report) writeFileSync(opts.report, `${JSON.stringify(Object.fromEntries([...tally].sort(([a], [b]) => (a < b ? -1 : 1))), null, 1)}\n`);
+  }
   const failed = results.filter((one) => one.failed).length;
   if (!opts.cases) for (const entry of accepted.filter((one) => !one.used)) console.log(`never needed in explained.json: ${entry.where}`);
   console.log(`${results.length - failed} of ${results.length} cases equal, in ${((Date.now() - begun) / 1000).toFixed(0)} s`);

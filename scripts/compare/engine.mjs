@@ -9,9 +9,9 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const FAKE = path.join(ROOT, 'scripts/compare/fake-cli.mjs');
 const VENDORS = ['claude', 'codex', 'gemini'];
 
-/** How each engine starts. `FABER_REFERENCE` names the Rust program (`channel/examples/reference.rs`). */
+/** How each engine starts. `FABER_REFERENCE` names the Rust program (`channel/examples/reference.rs`), `FABER_TS_HOST` another `src/host/main.ts`. */
 export function program(kind) {
-  if (kind === 'ts') return [process.execPath, [path.join(ROOT, 'src/host/main.ts')]];
+  if (kind === 'ts') return [process.execPath, [process.env.FABER_TS_HOST ?? path.join(ROOT, 'src/host/main.ts')]];
   return [process.env.FABER_REFERENCE ?? path.resolve(ROOT, '../ts-refbin/reference.exe'), []];
 }
 

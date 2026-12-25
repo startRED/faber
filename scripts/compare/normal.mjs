@@ -129,6 +129,8 @@ export class Normal {
     if ((field === 'request' || field === 'id') && typeof value === 'string' && /^[0-9a-f]{8}$/.test(value)) return this.named('request', value);
     // A commit Faber makes carries the time it was made.
     if (field === 'commit' && typeof value === 'string' && /^[0-9a-f]{7,40}$/.test(value)) return this.named('commit', value);
+    // What the person was shown of the app command, by a digest that takes in the folder's path.
+    if (field === 'seen' && /^[0-9a-f]{64}$/.test(value)) return '<digest of the app command>';
     if (field in RANDOM && value) return `<${field}>`;
     if (field in MOVING && typeof value === 'number') return `<${field}>`;
     if (field === 'sessionGuideDigests') for (const digest of Object.values(value ?? {})) this.digests.add(digest);
@@ -201,6 +203,8 @@ export function folded(said) {
       continue;
     }
     const { type, conversationId, ...rest } = event;
+    // What a shell prints and when it ends is the shell's; the commands' answers are compared.
+    if (type === 'terminal' || type === 'terminalExit') continue;
     const list = place(conversationId ?? 'everywhere');
     if (type === 'message') {
       const key = `${conversationId} ${rest.message.id}`;

@@ -10,6 +10,7 @@ node scripts/compare/run.mjs --engine golden          # TypeScript against the s
 node scripts/compare/run.mjs --engine rust            # Rust against itself: what is not steady
 node scripts/compare/run.mjs record                   # store the Rust answers in golden/
 node scripts/compare/run.mjs coverage                 # commands no case gets a good answer from
+node scripts/compare/run.mjs --report commands-now.json  # each command: equal, different, missing (not written yet) or unreached
 ```
 
 The Rust program is `../ts-refbin/reference.exe`, or the path in `FABER_REFERENCE`; it is built from

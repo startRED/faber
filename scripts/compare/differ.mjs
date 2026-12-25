@@ -20,6 +20,26 @@ export function differences(a, b, where = '', out = []) {
   return out;
 }
 
+/** Said of a command nobody wrote yet, as of a name that does not exist. */
+const absent = (step) => step?.error === 'error.host.unknownCommand';
+
+/**
+ * Adds one case to `tally`, a Map of command to `equal`, `different`, `missing` (one engine has the command and the other
+ * does not) or `unreached` (the case broke before it). The worst thing seen of a command is what it stays.
+ */
+export function judge(tally, a, b, found) {
+  const order = ['equal', 'unreached', 'different', 'missing'];
+  const parted = new Set(found.map(({ where }) => /^\/steps\/(\d+)\//.exec(where)?.[1]).filter(Boolean));
+  a.steps.forEach((step, i) => {
+    if (!step.command) return;
+    const other = b.steps[i];
+    const state = !other ? 'unreached' : absent(other) !== absent(step) ? 'missing' : parted.has(String(i)) ? 'different' : 'equal';
+    const held = tally.get(step.command);
+    // A step not reached says nothing against one that was.
+    if (held === undefined || held === 'unreached' || (state !== 'unreached' && order.indexOf(state) > order.indexOf(held))) tally.set(step.command, state);
+  });
+}
+
 /** `[{case, where, reason}]`: `case` and `where` are regular expressions over the case's name and the place. */
 export function explanations(file) {
   return JSON.parse(readFileSync(file, 'utf8')).map((entry) => {
