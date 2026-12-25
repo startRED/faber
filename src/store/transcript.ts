@@ -186,7 +186,6 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
   const appendBeside = async (conversation: string, call: string, name: string, text: string): Promise<void> => {
     const path = join(await madeFolder(conversation, call), name);
     await refuseLink(path);
-    await refuseLink(`${path}.tmp`);
     await locks.run(path, () => replaceFile(disk, path, text));
   };
 

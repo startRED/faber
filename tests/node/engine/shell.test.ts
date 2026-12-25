@@ -60,6 +60,14 @@ test('chat_folder: the person picks where a chat works, before its first message
   assert.ok(callsOf(world, 'retired').includes(made.id));
 });
 
+test('folders used at the same moment are all remembered', async (t) => {
+  const world = await opened(t);
+  const names = ['one', 'two', 'three'].map((name) => join(root, name));
+  for (const name of names) mkdirSync(name);
+  await Promise.all(names.map((path) => world.ask('chat_folder', { scratch: false, path })));
+  assert.deepEqual([...world.s.store.recents.now().folders].sort(), [...names].sort());
+});
+
 test('chat_folder refuses sign-ins, a missing folder, a chat under way, and says when there is no window', async (t) => {
   const world = await opened(t);
   const { id } = await chat(world);

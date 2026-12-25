@@ -32,7 +32,8 @@ test('a full disk keeps the old file, says so and removes the half-written one',
   const removed: string[] = [];
   const full: Disk = { write: async () => { throw broken('ENOSPC'); }, rename: async () => assert.fail('it moved a file that was not written'), flush: async () => {}, remove: async (p) => { removed.push(p); } };
   await assert.rejects(replaceFile(full, 'x.json', '{}'), key('error.store.full'));
-  assert.deepEqual(removed, ['x.json.tmp']);
+  assert.equal(removed.length, 1);
+  assert.match(removed[0]!, /^x\.json\.[0-9a-f]{12}\.tmp$/);
 });
 
 test('a busy file is tried again on Windows alone, and at most nine times', async () => {
