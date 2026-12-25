@@ -702,7 +702,7 @@ test('no restore begins in a conversation that is on its way out, and one that s
   }
 });
 
-test('of two deletions at once, the one that fails lets no restore into the other', async () => {
+test('two deletions at once share one end, and no restore gets in between', async () => {
   const answer = Promise.withResolvers<void>();
   let [asked, looks] = [0, 0];
   const desk: Bench = await bench({
@@ -717,10 +717,10 @@ test('of two deletions at once, the one that fails lets no restore into the othe
   desk.s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: desk.project, root: desk.project, branch: 'faber/held', sub: '' }));
   const goes = keyOf(desk.s.conversations.remove(id));
   await until(() => asked === 2);
-  assert.equal(await keyOf(desk.s.conversations.remove(id)), 'error.copy.unsaved');
+  const again = keyOf(desk.s.conversations.remove(id));
   assert.equal(await keyOf(desk.restore(id, message)), 'error.rewind.busy');
   answer.resolve();
-  assert.deepEqual([await goes, desk.read('a.txt')], ['ok', 'after']);
+  assert.deepEqual([await goes, await again, looks, desk.read('a.txt')], ['ok', 'ok', 1, 'after']);
 });
 
 test('a restore whose end was not saved holds its folder until it is finished', async () => {
