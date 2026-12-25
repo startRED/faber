@@ -14,6 +14,7 @@ import { newId } from '../../../../src/lib/ids.ts';
 import * as native from '../../../../src/native/index.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
+import { JOBS } from '../../../../src/worker/jobs.ts';
 import { openStore, type Store } from '../../../../src/store/store.ts';
 import { temporaryFolder } from '../../temp.ts';
 
@@ -59,6 +60,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true 
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
       log: () => {},
+      workers: { run: async (name: keyof typeof JOBS, ...args: never[]) => (JOBS[name] as (...args: never[]) => unknown)(...args), close: async () => {} } as unknown as Services['workers'],
       switches: { automatic: () => true, off: () => false },
       shell: (async (name: string) => {
         asked.push(name);
