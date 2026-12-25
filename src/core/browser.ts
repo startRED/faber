@@ -14,7 +14,7 @@ import { mask } from './browser/mask.ts';
 import {
   ALL, kindWords, named, screenFromName, sizesOf, viewportName, viewportWords, type Kind, type Screen, type Viewport,
 } from './screens.ts';
-import { asciiLower, count, lines, nthAt, take, trim, trimStart, words } from './text.ts';
+import { asciiLower, charCount as count, lines, nthAt, takeChars as take, trim, trimStart, words } from '../lib/text.ts';
 
 /** The name both drivers give the call, whatever the CLI calls it, so the screen and the engine know one name. */
 export const TOOL = 'Browser';

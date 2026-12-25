@@ -2,13 +2,12 @@
 //! output and input cross to Node over private pipes, so a terminal nobody reads slows its own program and nothing else.
 
 use crate::pipe::RawEnd;
-use crate::process::{RawTree, Stream, TreeState, executable, hold, plain};
+use crate::process::{RawChange, RawTree, Stream, TreeState, executable, hold, plain};
 use crate::{Later, Notify, closed, fail, later, lock};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
 use napi_derive::napi;
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
-use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
@@ -22,7 +21,7 @@ pub struct RawPtyOptions {
     pub file: String,
     pub args: Vec<String>,
     pub cwd: String,
-    pub env: HashMap<String, Option<String>>,
+    pub env: Vec<RawChange>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -65,14 +64,32 @@ fn worker(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     thread::Builder::new().name(name.into()).stack_size(256 * 1024).spawn(work).map(drop)
 }
 
+/// Keeps the program's name on it while this is open. One that cannot be read (an app alias) is launched all the same.
+fn hold_name(file: &std::path::Path) -> Option<File> {
+    let mut open = File::options();
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut open, 1); // FILE_SHARE_READ
+    open.read(true).open(file).ok()
+}
+
 fn open(options: RawPtyOptions) -> io::Result<RawPty> {
     plain(&options.args, &options.env)?;
+    let file = executable(&options.file)?;
+    // The launcher opens the home folder in place of one that is not there, and a search of PATHEXT for a program that is gone:
+    // held open, this one cannot go between here and its start.
+    let _program = hold_name(&file);
+    if !std::path::Path::new(&options.cwd).is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    // The first terminal loads a `conpty.dll` by bare name when it finds one.
+    #[cfg(windows)]
+    faber_winproc::ignore_current_folder_libraries()?;
     let (output, mut to_node) = pair(false)?;
     let (input, mut from_node) = pair(true)?;
-    let mut command = CommandBuilder::new(executable(&options.file)?);
+    let mut command = CommandBuilder::new(&file);
     command.args(&options.args);
     command.cwd(&options.cwd);
-    for (name, value) in &options.env {
+    for RawChange { name, value } in &options.env {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),

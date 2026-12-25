@@ -6,7 +6,8 @@ import { paneBrowser } from '../../../src/host/pane/agent.ts';
 import { browserPane } from '../../../src/host/pane/commands.ts';
 import { addExtension, followMode, setExtension } from '../../../src/host/pane/developer.ts';
 import { close, heard } from '../../../src/host/pane/lifecycle.ts';
-import { named, type Request, type Step, viewportName } from '../../../src/host/pane/pending.ts';
+import type { Request, Step } from '../../../src/core/browser.ts';
+import { named, viewportName } from '../../../src/core/screens.ts';
 import { clearConversation, go, history, park, pick, place, setRound, setSize, showPage, step, stepTabs } from '../../../src/host/pane/person.ts';
 import { IDLE } from '../../../src/host/pane/rules.ts';
 import { cookieProfiles, cookieSites, forgetCookies, heldSites, importCookies } from '../../../src/host/pane/signins.ts';
@@ -385,10 +386,13 @@ test("the page's errors reach the screen a few times a second at most, and start
   assert.deepEqual(world.pane.errors.list(), []);
 });
 
+/** A flow of steps, each action as the step it is. */
+const stepsOf = (...steps: (Step | Request)[]): Request => ({ kind: 'steps', steps: steps.map((s) => (s.kind === 'wait' || s.kind === 'assert' || s.kind === 'act' ? s : { kind: 'act', request: s })) });
+
 test('a flow runs its steps in order, stops at the first that fails and reads once', async () => {
   const world = makeWorld();
   await world.open('c', 't1', A);
-  const flow = async (...steps: Step[]) => (await world.wait(world.agent('c', 't1', { kind: 'steps', steps }))).steps;
+  const flow = async (...steps: (Step | Request)[]) => (await world.wait(world.agent('c', 't1', stepsOf(...steps)))).steps;
   const first = await flow(click('More'), { kind: 'assert', text: 'hello', absent: false }, { kind: 'assert', text: 'gone', absent: true }, { kind: 'back' });
   assert.deepEqual(first, ['1. click "More" - done', '2. check "hello" is on the page - done', '3. check "gone" is gone - failed: that text is still on the page']);
   assert.deepEqual([ran(world, 'click'), ran(world, 'back')], [1, 0]);
@@ -403,7 +407,7 @@ test('a flow never goes on after the person took the pane, and a drag ends befor
   const world = makeWorld();
   await world.open('c', 't1', A);
   park(world.pane, 7, 0);
-  const running = world.agent('c', 't1', { kind: 'steps', steps: [click('More'), { kind: 'wait', text: null, seconds: 10 }, click('Next')] });
+  const running = world.agent('c', 't1', stepsOf(click('More'), { kind: 'wait', text: null, seconds: 10 }, click('Next')));
   await world.pass(5_000);
   await world.wait(place(world.pane, 7, 1, box));
   park(world.pane, 7, 1);

@@ -1,0 +1,19 @@
+{
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [
+            { "name": "node:child_process", "message": "Start programs through src/native: they run held in a job, and Node's own children could inherit their pipes." },
+            { "name": "child_process", "message": "Start programs through src/native: they run held in a job, and Node's own children could inherit their pipes." }
+          ]
+        }]
+      }
+    },
+    {
+      "files": ["src/desktop/autostart.ts", "src/desktop/update.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    }
+  ]
+}

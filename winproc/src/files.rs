@@ -4,14 +4,24 @@ pub use crate::rewind::platform::{open_catalog_file, open_plain_file};
 use std::io;
 use std::path::Path;
 
+/// A path as Windows reads it. A zero byte would cut it short and name something else.
+#[cfg(windows)]
+pub(crate) fn wide(path: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut name: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if name.contains(&0) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a zero byte in a path"));
+    }
+    name.push(0);
+    Ok(name)
+}
+
 /// Moves `from` to `to` only while nothing is at `to`: an existing file or folder there, even an empty one, is never
 /// replaced (`AlreadyExists`). Where the system cannot promise that, it moves nothing (`Unsupported`).
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
-        let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-        let (from, to) = (wide(from), wide(to));
+        let (from, to) = (wide(from)?, wide(to)?);
         // No MOVEFILE_REPLACE_EXISTING: the move fails when the destination exists.
         // SAFETY: both strings are NUL-terminated and outlive the call.
         let moved = unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0) };

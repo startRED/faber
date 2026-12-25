@@ -6,11 +6,13 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(import.meta.dirname, '..');
-// The root Cargo.toml gives `winproc` its edition; the lock and the profile are the addon's own.
-const SOURCES = ['Cargo.toml', 'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/src', 'winproc/Cargo.toml', 'winproc/src'];
+const repository = path.resolve(import.meta.dirname, '..');
+// No Visual C++ runtime to install, and the same bytes from the same sources.
+const FLAGS = ['-Ctarget-feature=+crt-static', '-Clink-arg=/Brepro'];
+// The lock and the profile are the addon's own.
+const SOURCES = ['.cargo/config.toml', 'native/Cargo.toml', 'native/Cargo.lock', 'native/build.rs', 'native/src', 'winproc/Cargo.toml', 'winproc/src'];
 
-function filesOf(entry) {
+function filesOf(root, entry) {
   if (!existsSync(path.join(root, entry))) return [];
   if (path.extname(entry)) return [entry];
   return readdirSync(path.join(root, entry), { recursive: true, withFileTypes: true })
@@ -19,16 +21,19 @@ function filesOf(entry) {
 }
 
 /** One hash of everything the binary is made of. Line endings do not count: a checkout may change them. */
-export function sourceHash() {
+export function sourceHash(root = repository) {
   const hash = createHash('sha256');
-  for (const file of SOURCES.flatMap(filesOf).sort()) {
+  // All `winproc` takes from the root manifest that reaches the binary; its version may change with every release.
+  hash.update(/^edition = .*$/m.exec(readFileSync(path.join(root, 'Cargo.toml'), 'utf8'))?.[0].trim() ?? '');
+  hash.update(FLAGS.join('\0'));
+  for (const file of SOURCES.flatMap((entry) => filesOf(root, entry)).sort()) {
     const text = readFileSync(path.join(root, file), 'utf8').replaceAll('\r\n', '\n');
     hash.update(`${file}\0${text.length}\0${text}`);
   }
   return hash.digest('hex');
 }
 
-export const prebuiltFolder = (target = `${process.platform}-${process.arch}`) => path.join(root, 'native', 'prebuilt', target);
+export const prebuiltFolder = (target = `${process.platform}-${process.arch}`) => path.join(repository, 'native', 'prebuilt', target);
 
 /** Why the committed binary is not the one of these sources, or null. */
 export function staleness(folder = prebuiltFolder()) {
@@ -39,15 +44,16 @@ export function staleness(folder = prebuiltFolder()) {
 }
 
 function build() {
+  const root = repository;
   // Taken before the build, so an edit made while it runs shows as stale.
   const sources = sourceHash();
   const flags = [
-    // No Visual C++ runtime to install, the same bytes from the same sources, and no folder names of this PC inside.
-    ...(process.platform === 'win32' ? ['-Ctarget-feature=+crt-static', '-Clink-arg=/Brepro'] : []),
+    ...(process.platform === 'win32' ? FLAGS : []),
+    // No folder names of this PC inside.
     `--remap-path-prefix=${root}=faber`,
     ...(process.env.CARGO_HOME ? [`--remap-path-prefix=${process.env.CARGO_HOME}=cargo`] : []),
   ];
-  const args = ['build', '--release', '--manifest-path', 'native/Cargo.toml', '-j', '4', '--message-format', 'json-render-diagnostics'];
+  const args = ['build', '--release', '--manifest-path', 'native/Cargo.toml', '--message-format', 'json-render-diagnostics'];
   const built = spawnSync(process.execPath, [path.join(root, 'scripts', 'cargo.mjs'), ...args], {
     cwd: root,
     env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\u{1f}') },

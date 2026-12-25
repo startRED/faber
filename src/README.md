@@ -33,6 +33,9 @@ and is reported as one.
 `engine/build.ts` builds each module once and hands every one the same `Services` (`contract/ports.ts`). While it builds, a
 module may keep `services` but use only what stands above the ports there; from `start` on it may call every port.
 
+A tool the agent calls arrives at `turns` as an event; `services.answer` hands it to the module that named it in `calls`, or in
+`tools` for a tool with a name of its own, and refuses one nobody answers.
+
 ## Who owns which state
 
 There is no object that holds everything and no lock around the engine. JavaScript runs one callback at a time, so a change is
@@ -41,7 +44,7 @@ safe until the first `await`; after one, ask again whether what you knew still s
 
 - **A conversation's record** belongs to `conversations`. A module changes it with `conversations.edit(id, owner, change)`, and
   the type lets it touch only the fields listed for that owner in `FieldsOf` (`contract/state.ts`). Everybody reads it with
-  `get`; nobody keeps the object across an `await`.
+  `get`; nobody keeps the object across an `await`. Only `waitingOn` has two writers: `waits` sets it and `turns` ends it.
 - **A message** is changed with `conversations.message` or `conversations.tool`. `turns` writes the reply while it streams;
   `sessions` the session's own marks; `approvals` cards and parked requests; `waits` halts and automatic answers; `checks` the
   checks; `routing` the pace and recovery notes; `memory` the lesson note; `pulls` the followed pull request; `changes` the

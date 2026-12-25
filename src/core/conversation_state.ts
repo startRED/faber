@@ -4,7 +4,7 @@
 import type { Conversation, EndKind, Message, Outcome, Plan, ReplyState, RunStateName, Status, WrapUp } from '../shared/model.ts';
 import { edited } from './nudge.ts';
 import { request, start } from './proof.ts';
-import { isSpace, lines, nthAt, trim, trimEnd, words } from './text.ts';
+import { isSpace, lines, nthAt, trim, trimEnd, words } from '../lib/text.ts';
 
 /** Where a conversation stands: the one set of states the sidebar, the running list and the command line all use. */
 export type State = RunStateName;

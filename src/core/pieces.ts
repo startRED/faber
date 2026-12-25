@@ -5,7 +5,7 @@ import { decode } from '../shared/codec/json.ts';
 import { pieceData } from '../shared/codec/model.ts';
 import type { Conversation, Message, PieceData, SavedValue, VisualPiece } from '../shared/model.ts';
 import type { PieceValue } from '../shared/pieces.ts';
-import { count, trim, trimEnd } from './text.ts';
+import { charCount as count, trim, trimEnd } from '../lib/text.ts';
 
 const ITEMS = 12;
 const SOURCE_BYTES = 8192;
