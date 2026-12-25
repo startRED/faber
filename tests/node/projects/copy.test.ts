@@ -14,7 +14,7 @@ import { onlyHere, rebuilt } from '../../../src/projects/project/copy/unsaved.ts
 import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
 import { exchanged } from './exchange.ts';
-import { scripted, workIn } from './git_support.ts';
+import { bare, scripted, workIn } from './git_support.ts';
 import { HEAD, LOOSE, repository, type Repo } from './repo.ts';
 
 const base = realpathSync.native(temporaryFolder('copy'));
@@ -205,6 +205,29 @@ test('what only the copy holds is told apart from what a branch, the project or 
   assert.equal((await unsaved(scripted(() => false), { ...copy, root: join(root, 'gone') })).other, true, 'the repository cannot be read');
 });
 
+test('commits only a submodule of the copy has are kept, wherever its git folder is', async () => {
+  const { root, git, copy } = await setup();
+  Object.assign(git, { held: true, merged: true });
+  const asked: string[] = [];
+  let only: string | false = '';
+  const wrapped = { ...git, execute: async (call: Parameters<Repo['execute']>[0]) => {
+    const args = bare(call.args);
+    if (!args[0]?.startsWith('--git-dir=')) return git.execute(call);
+    assert.equal(args.slice(1).join(' '), 'rev-list --max-count=1 HEAD --branches --glob=refs/stas[h] --not --remotes');
+    asked.push(args[0].slice('--git-dir='.length));
+    return { success: only !== false, stdout: Buffer.from(only || '') };
+  } };
+  const own = join(root, '.git/worktrees', ID, 'modules');
+  for (const place of [join(own, 'libs/a'), join(own, 'libs/a/modules/deep'), join(copy.path, 'vendor/b/.git')]) put(join(place, 'HEAD'));
+  git.tracked = `100644 ${HEAD} 0\tsrc/a\x00160000 ${HEAD} 0\tvendor/b\x00160000 ${HEAD} 0\tnot/there\0`;
+  assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [false, true]);
+  assert.deepEqual(asked.slice(0, 3), [join(own, 'libs', 'a'), join(own, 'libs', 'a', 'modules', 'deep'), join(copy.path, 'vendor/b/.git')]);
+  for (const answer of [`${LOOSE}\n`, false] as const) {
+    only = answer;
+    assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [true, false], String(answer));
+  }
+});
+
 test('a copy has landed only when nothing of it is anywhere else', async () => {
   const { git, copy } = await setup();
   assert.equal(await merged(git, copy), false);
@@ -229,8 +252,9 @@ test('a squash lands when each file the branch changed is the same in the person
     if (line.startsWith('for-each-ref')) return 'refs/remotes/origin/main\n';
     if (line.startsWith('merge-base --is')) return false;
     if (line.startsWith('merge-base')) return 'f0f0';
-    if (line.startsWith('diff --name-only -z --no-renames f0f0')) return files;
-    if (line.startsWith('diff --quiet')) return args[3] === same && args.slice(5).join() === '--,a,b' ? '' : false;
+    const full = '--no-renames --no-ext-diff --no-textconv --ignore-submodules=none';
+    if (line.startsWith(`diff --name-only -z ${full} f0f0`)) return files;
+    if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args.slice(8).join() === '--,a,b' ? '' : false;
     return line.startsWith('status') ? '' : HEAD;
   });
   assert.equal(await merged(git('refs/heads/main', 'a\0b\0'), copy), true);
