@@ -21,6 +21,9 @@ import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/po
 import type { Read, TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Choice, Conversation, Image, Message, PermissionMode, Pick as ModelPick, QueuedTurn, Wake } from '../shared/model.ts';
+import { heldBy } from './auto/held.ts';
+import { commandWakeText } from './command_wait.ts';
+import { validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
@@ -105,6 +108,8 @@ interface Asked {
   readonly choice: Choice;
   readonly wake?: Wake;
 }
+/** What stands in the conversation for a turn Codex began, and what goes out if that turn has to move to another AI. */
+const NATIVE_CONTINUATION = 'Continue the task from where you left off.';
 const KEPT_REASONS = new Set(['reason.interrupted', 'reason.complete']);
 const AUTO_REASONS = new Set(['reason.autoDefault', 'reason.autoOnly', 'reason.autoImmediate', 'reason.autoSimple']);
 /** Before a message that goes out again: a process that ended may have read it, and even begun it. */
@@ -671,8 +676,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       m.cacheWriteTokens = (m.cacheWriteTokens ?? 0) + cacheWriteTokens;
       m.cacheWrite1hTokens = (m.cacheWrite1hTokens ?? 0) + cacheWrite1hTokens;
       if (incomplete) m.incomplete = true;
-      const cards = ok ? (m.permissions ?? []).filter((p) => vendor === 'codex' && p.tool === 'ExitPlanMode') : [];
-      if (cards.length) m.permissions = cards;
+      // Codex answers a plan after its turn: that card stays, and a list all were answered from is kept empty, as Rust does.
+      if (ok && vendor === 'codex' && m.permissions) m.permissions = m.permissions.filter((p) => p.tool === 'ExitPlanMode');
       else delete m.permissions;
       delete m.openingSession;
       offers(m, c);
@@ -918,9 +923,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       case 'steerFailed':
         return steerFailed(conversation, event.tag);
       case 'ownTurn':
-        // Nobody sent it, and no reply is there for it.
-        if (!turn) live?.session.interrupt();
-        return;
+        return ownTurn(conversation, live);
       default:
     }
     if (!turn) return;
@@ -950,9 +953,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return handOver(turn);
       case 'cursor': {
         const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
-        const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
+        const c = s.conversations.get(conversation);
+        // A temporary chat has nothing to go back to: its CLI keeps no session.
+        const session = c?.temporary ? undefined : c?.sessions[live?.vendor ?? 'claude'];
         history().cursor?.(refOf(turn), cursor, session);
-        if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
+        const point = session === undefined ? undefined : { session, cursor };
+        if (point && validPoint(point, live?.vendor ?? 'claude')) change(turn, (m) => void (m.nativePoint = point));
         return;
       }
       case 'cacheWarm':
@@ -1167,6 +1173,47 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     screen.show(conversation, before, true);
     show(turn, true);
   };
+  /**
+   * A turn the CLI began by itself: Claude Code when a command it left running ends, Codex when it goes on with its goal. It
+   * runs already, so it joins the conversation under a quiet line, and its words have a reply to land in. Where none may run it
+   * is stopped, so nothing works unseen.
+   */
+  const ownTurn = (conversation: string, live: LiveSession | undefined): void => {
+    const c = s.conversations.get(conversation);
+    if (!live || !c || open.has(conversation)) return;
+    const { sid, vendor } = live;
+    // Codex may go on with its goal right before the compaction it was asked for: that one goes on holding the queue.
+    const compacting = c.compacting === true && vendor !== 'codex';
+    const wake: Wake = { why: vendor === 'codex' ? 'wake.nativeContinuation' : 'wake.commandDone' };
+    const may = !ending.has(conversation) && !compacting && !c.stopped && c.archivedAt === undefined && c.messages.at(-1)?.status !== 'streaming';
+    if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) return live.session.interrupt();
+    const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
+    const held = heldBy(c.messages, live);
+    const pick: ModelPick = { vendor, model: live.model ?? null, effort: live.effort ?? held?.effort ?? 'medium', reason: held?.reason ?? 'reason.autoDefault', pace: null };
+    const at = s.clock.now();
+    const question: Message = { ...newMessage(s.newId(), 'user', text, at), wake, acts: [wakeAct(wake, text)] };
+    const model = c.messages.findLast((m) => m.role === 'assistant' && m.vendor === vendor)?.model ?? live.model;
+    const reply: Message = {
+      ...newMessage(s.newId(), 'assistant', '', at),
+      vendor,
+      ...(model === undefined ? {} : { model }),
+      ...(held ? { reason: held.reason } : {}),
+      tools: [],
+      status: 'streaming',
+    };
+    const work: Dispatch = { conversation, reply: reply.id, pick, text, images: [], byHand: false };
+    const turn: Turn = { ...newStream(reply), conversation, reply: reply.id, sid, retried: false, resumed: false, admitted: false, steering: [], work };
+    open.set(conversation, turn);
+    s.conversations.append(conversation, [question, reply]);
+    reach.set(reply.id, true);
+    s.conversations.edit(conversation, 'turns', (r) => void (r.updatedAt = at));
+    watch.listen(refOf(turn));
+    s.news.say('turnStarted', { ...refOf(turn), vendor });
+    s.news.say('listed', { conversation });
+    showQueue(conversation);
+    screen.show(conversation, question.id, true);
+    show(turn, true);
+  };
   /** The turn did not take it: it stays in the queue, and goes out as the next one. */
   const steerFailed = (conversation: string, tag: string): void => {
     history().forgetSteer?.(tag);
@@ -1198,6 +1245,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (!c) throw new Fail('error.conversationGone');
       // The person may have changed it meanwhile, taken it back, or stopped everything.
       const item = c.queued?.find((q) => q.id === asked.id);
+      // The agent began a turn by itself meanwhile: this one goes out when that ends.
+      if (open.has(id)) return over();
       if (!item || waiting.cut) {
         over();
         if (!sendAsked(id)) drain(id);
