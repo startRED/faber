@@ -1,17 +1,21 @@
+// Keep going, in its rules and in a conversation. Ported from the tests of `engine/src/engine/keep_going.rs` and of
+// `engine/tests/keep_going.rs`.
+//
+// Left out, with whose they are: the ones on Codex goals and on a shared service that disconnects (sessions), on the estimate,
+// economy mode and the plan (plans), on teams and sibling questions (siblings), on follow-ups and conclusions (lane turn and
+// plans), and the ones that pick another AI inside a turn (routing: `anotherMove` and `switched` are what they use).
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { after, test } from 'node:test';
-import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
 import { snap } from '../../../src/core/budget.ts';
 import { CONTINUE, CONTINUE_ON_THIS_PC } from '../../../src/engine/keep_going.ts';
 import { awayOf, backoff, failure, MAX_FAILED, MAX_TURNS, next, rest } from '../../../src/engine/waits/next.ts';
 import { STOP, stopAt, stripStop } from '../../../src/engine/waits/stop_line.ts';
 import type { Conversation, KeepGoing, Message } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled } from './support/desk.ts';
 
-const root = mkdtempSync(join(resolve('node_modules/.cache'), 'keep-going-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+const root = temporaryFolder('keep-going');
 let count = 0;
 const desk = (more: Partial<DeskOptions> = {}): Promise<Desk> => openDesk({ folder: join(root, `${(count += 1)}`), ...more });
 const going = (more: Partial<KeepGoing> = {}): KeepGoing => ({ turns: 0, work: 0, failed: 0, idle: 0, since: 0, switches: 0, answered: 0, ...more });
@@ -80,7 +84,8 @@ test('every stop line leaves the reply, and the places in it move back with it',
 
 // ---- In a conversation ----
 
-const messages = (d: Desk, id: string): readonly Readonly<Message>[] => d.s.conversations.get(id)?.messages ?? [];
+/** One that nobody used for a while went back to its file. */
+const messages = (d: Desk, id: string): readonly Readonly<Message>[] => (d.s.conversations.get(id) ?? d.disk.get(id))?.messages ?? [];
 const keep = (d: Desk, id: string): KeepGoing | undefined => d.s.conversations.get(id)?.keepGoing;
 const wakes = (d: Desk, id: string): readonly (string | undefined)[] => messages(d, id).filter((m) => m.role === 'user').map((m) => m.wake?.why);
 const halts = (d: Desk): readonly string[] => d.told.flatMap((e) => (e.type === 'halted' ? [e.why] : []));
@@ -395,18 +400,19 @@ test('a project that was paused, or a goal with no money left, sends nothing mor
 test('it survives a restart: a rest goes on for what is left of it, and a command that went with Faber does not', async () => {
   const disk = new Map<string, Conversation>();
   const first = await desk({ disk });
-  const [resting, waiting] = [await started(first), await started(first)];
+  const resting = await started(first);
   await answers(first, resting, '', { ok: false });
   await passes(first, 60);
   await answers(first, resting, '', { ok: false });
+  const waiting = await started(first);
   first.around.work.set(waiting, running('cargo build'));
-  first.done(waiting);
-  first.s.conversations.edit(waiting, 'waits', (c) => void (c.keepGoing = { ...(c.keepGoing as KeepGoing), waiting: { why: 'command', until: first.clock.now() / 1000 + 900 } }));
+  await answers(first, waiting, 'Building.', { secs: 5 });
+  assert.equal(keep(first, waiting)?.waiting?.why, 'command');
   await first.s.conversations.saved(resting);
   await first.s.conversations.saved(waiting);
   await first.engine.stop();
 
-  const d = await desk({ disk, start: first.clock.now() + 100_000 });
+  const d = await desk({ disk, start: first.clock.now() + 95_000 });
   assert.equal(keep(d, resting)?.waiting?.why, 'retry');
   assert.equal(keep(d, waiting)?.waiting?.why, 'start');
   await passes(d, 19);
@@ -414,7 +420,9 @@ test('it survives a restart: a rest goes on for what is left of it, and a comman
   await passes(d, 1);
   assert.equal(messages(d, waiting).length, 4);
   assert.equal(messages(d, resting).length, 4);
-  await passes(d, 180);
+  await passes(d, 179);
+  assert.equal(messages(d, resting).length, 4);
+  await passes(d, 2);
   assert.equal(messages(d, resting).length, 6);
 });
 

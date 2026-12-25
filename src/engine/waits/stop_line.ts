@@ -17,7 +17,7 @@ export const stopAt = (text: string): number | null => {
   const start = end - STOP.length;
   if (start < 0 || !says(text.slice(start, end))) return null;
   const line = text.lastIndexOf('\n', start - 1) + 1;
-  const alone = [...text.slice(line, start)].every((c) => isSpace(c) || isMark(c));
+  const alone = text.slice(line, start).split('').every((c) => isSpace(c) || isMark(c));
   return trimEnd(text.slice(0, alone ? line : start)).length;
 };
 
