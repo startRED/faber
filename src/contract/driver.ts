@@ -207,8 +207,8 @@ export interface Driver {
   retireServer?(key: ServerKey): void;
   /** Account windows read with a local request that spends nothing. */
   readAccount?(): Promise<readonly EngineEvent[]>;
-  /** The models the account lists. */
-  models?(): Promise<readonly ModelInfo[]>;
+  /** The models the account lists. `account` hears, from the same process, what `readAccount` would give. */
+  models?(account?: (events: readonly EngineEvent[]) => void): Promise<readonly ModelInfo[]>;
   close(): Promise<void>;
 }
 

@@ -171,7 +171,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const readModels = async (): Promise<void> => {
     if (!s.launcher.cli('codex')) models = [];
-    else models = (await s.drivers.codex.models?.()) ?? models;
+    else models = (await s.drivers.codex.models?.(watch.codexSaid)) ?? models;
     if (!closing) s.tell({ type: 'list' });
   };
   /** One account that does not answer never keeps the others from being read. */
@@ -277,8 +277,8 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     async start() {
       await accounts.open();
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
-      watch.start();
       void readModels().catch((e: unknown) => s.log(`the models of an account were not read: ${e instanceof Error ? e.message : 'unknown'}`));
+      watch.start();
     },
     async stop() {
       closing = true;
