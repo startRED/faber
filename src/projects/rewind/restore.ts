@@ -14,7 +14,7 @@ import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
 import { FILE_LIMIT, RETENTION, isKey } from './budget.ts';
-import { CapturePolicy, PathCheck, allowed, fileAbove } from './policy.ts';
+import { CapturePolicy, PathCheck, allowed, fileAbove, sharedFolder } from './policy.ts';
 import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
 
@@ -302,6 +302,10 @@ export class Restorer extends Store {
     const later = own.filter((point) => point.conversation === first.conversation).sort((a, b) => a.sequence - b.sequence);
     // A file another conversation may have written since has no certain author.
     const unknown = own.length > later.length || later.some((point) => point.unknown_author || !point.after);
+    // Also one that is open on a folder inside this one, or around it.
+    const others = new Set([...this.points.values()].filter((point) => point.folder !== first.folder && point.conversation !== first.conversation && point.info.at >= first.info.at).map(({ root }) => root));
+    const shared = [...others].map((other) => sharedFolder(first.root, other)).filter((folder) => folder !== null);
+    const inShared = (path: string): boolean => shared.some((folder) => folder === '' || path.toLowerCase().startsWith(`${folder}/`));
     const paths = new Set<string>();
     for (const { before, after } of later) for (const snapshot of [before, after]) if (snapshot) for (const path of [...snapshot.files.keys(), ...snapshot.absent]) paths.add(path);
     const changes = new Map<string, Change>();
@@ -311,7 +315,7 @@ export class Restorer extends Store {
       let post: Image | null | undefined;
       for (const { after } of later) if (after) post = known(after, path);
       if (post !== undefined && sameBytes(target, post)) continue;
-      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || changedBetween(later, path) });
+      changes.set(path, { target, post: post ?? null, unknown: unknown || post === undefined || inShared(path) || changedBetween(later, path) });
     }
     return WINDOWS ? joinRenamed(first.root, first.before, changes) : changes;
   }

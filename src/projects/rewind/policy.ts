@@ -134,3 +134,9 @@ export const fileAbove = (root: string, path: string): string | undefined => {
   }
   return undefined;
 };
+/** What two open folders share, as a path from `root`: '' for all of it, `sub` for one inside it, null for nothing. In lower case. */
+export const sharedFolder = (root: string, other: string): string | null => {
+  const [own, theirs] = [root, other].map((path) => written(realOf(path) ?? path)) as [string, string];
+  if (own === theirs || own.startsWith(`${theirs}/`)) return '';
+  return theirs.startsWith(`${own}/`) ? theirs.slice(own.length + 1) : null;
+};

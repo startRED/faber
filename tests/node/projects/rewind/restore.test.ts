@@ -592,3 +592,22 @@ test('a folder of tracked files that became a file comes back whole, though git 
   await s.history.acknowledge(id);
   assert.deepEqual([(await s.redo(id, 4)).partial, s.read('d')], [false, 'after']);
 });
+
+test('what a conversation in a folder inside this one, or around it, wrote meanwhile has to be chosen', async () => {
+  const other = '7c1f8f0e-4a0b-4c0e-9d5c-0d2f3f1f6a11';
+  for (const [mine, theirs, expected] of [['', 'sub', ['sub/x']], ['sub', '', ['x']], ['', 'elsewhere/../sub', ['sub/x']], ['sub', 'sub two', []]] as const) {
+    const s = await Desk.start();
+    for (const name of ['sub/x', 'y', 'sub two/z']) s.write(name, 'before');
+    const top = mine === '' ? s.folder : join(s.folder, mine);
+    const names = mine === '' ? ['sub/x', 'y'] : ['x'];
+    s.git.names = names;
+    await s.capture('m1', 1, { root: top });
+    s.git.names = [];
+    await s.capture('m2', 2, { root: join(s.folder, theirs), conversation: other });
+    for (const name of ['sub/x', 'y', 'sub two/z']) s.write(name, 'after');
+    s.git.names = names;
+    await s.history.seal(await s.history.scanSeal(top), 3);
+    const { files } = await s.history.previewRestore(s.request('m1', 'files'));
+    assert.deepEqual([files.map(({ path }) => path), files.filter(({ conflict }) => conflict).map(({ path }) => path)], [names, expected], `${mine} and ${theirs}`);
+  }
+});
