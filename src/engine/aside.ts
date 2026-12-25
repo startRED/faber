@@ -18,6 +18,7 @@ import type { Conversation, Message, Vendor } from '../shared/model.ts';
 import type { Store as OpenStore } from '../store/store.ts';
 import { counted } from './helpers/run.ts';
 import { withLanguageNote } from './reply_language.ts';
+import type { RoutingPlus } from './routing.ts';
 import type { QuotaNews } from './routing/paid.ts';
 
 /** The turns the side thread keeps, and what a question carries of its last answered ones. */
@@ -192,6 +193,7 @@ export const asides = (s: Services) => {
       given = true;
       const disown = counted(s, session);
       asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
+      (s.routing as RoutingPlus).asking(vendor);
       const turns = threads.get(conversation) ?? [];
       turns.push({ id, question: words, answer: '', vendor, model, state: 'running', error: null });
       threads.set(conversation, turns.slice(-KEPT));

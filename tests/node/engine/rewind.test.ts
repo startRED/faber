@@ -201,7 +201,7 @@ test("a turn that begins beside a process the AI left behind says that the files
     open: async (options) => {
       const thread = await openHistory(options);
       const call = (name: string, ...args: never[]): Promise<unknown> => {
-        if (name === 'capture') suspected.push((args[0] as { unknownAuthor: boolean }).unknownAuthor);
+        if (name === 'capture') suspected.push((args as unknown as [{ unknownAuthor: boolean }])[0].unknownAuthor);
         return (thread.call as (...all: unknown[]) => Promise<unknown>)(name, ...args);
       };
       return { ...thread, call: call as HistoryThread['call'] };

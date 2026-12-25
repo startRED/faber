@@ -192,6 +192,20 @@ test('a question on the side does not settle the answer that still runs', async 
   assert.equal(load(d.disk.ledger).unbounded.claude, 1);
 });
 
+test('a question beside the answers is in flight until it is paid, and settles none that was never asked', async () => {
+  const d = await routingDesk();
+  const title = { part: 'title', vendor: 'claude', model: 'claude-haiku-5-5', startedAt: 3, costUsd: 0.01, incomplete: false } as const;
+  d.sent('c', 'Fix it.');
+  d.turn('c', 'claude');
+  d.port.asking('claude');
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 2, 'a Faber that dies now knows that both cost something');
+  d.port.spent(title);
+  d.port.spent(title);
+  await settle();
+  assert.equal(load(d.disk.ledger).unbounded.claude, 1);
+});
+
 test('a turn that ends without a price counts as one of unknown cost', async () => {
   const d = await routingDesk();
   d.sent('c', 'Fix it.');

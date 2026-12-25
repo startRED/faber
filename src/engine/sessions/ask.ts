@@ -5,6 +5,7 @@ import type { EngineEvent, Launch, Session, ToolDelivery } from '../../contract/
 import type { Services, SideQuestion } from '../../contract/ports.ts';
 import { freshPrice } from '../../core/usage.ts';
 import { unlessMissing } from '../not_ported.ts';
+import type { RoutingPlus } from '../routing.ts';
 import { byteLength } from '../../lib/text.ts';
 import type { WorkerMemory } from '../worker_memory.ts';
 
@@ -142,6 +143,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
       session = s.drivers[vendor].open({ launch, sink });
       disown = owns(session);
     }
+    (s.routing as RoutingPlus).asking(vendor);
     session.send({ text: question.text, ...(question.images && { images: question.images }) });
     return promise;
   };

@@ -42,6 +42,8 @@ export interface RoutingPlus extends Routing {
   account(vendor: Vendor): Promise<AccountStatus>;
   /** The models Antigravity listed at its last check. */
   antigravityModels(): readonly ModelInfo[] | undefined;
+  /** A question of this AI beside the conversations' own answers is in flight, until its `spent`. */
+  asking(vendor: Vendor): void;
   /** The latest reading of each quota window. */
   quotas(): QuotaReading[];
   /** An answer was asked again (`again`: the first request, word for word) on this choice. */
@@ -131,6 +133,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
 
   const spent: Routing['spent'] = (work) => {
     const began = work.part === 'main' && work.conversation !== undefined ? flight.settled(work.vendor, work.conversation) : undefined;
+    if (work.part !== 'main') flight.answered(work.vendor);
     accounts.spent({ ...work, startedAt: began ?? work.startedAt });
     tellUsage();
   };
@@ -231,6 +234,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     },
     antigravityModels: antigravity.models,
     quotas,
+    asking: flight.asking,
     redone: learned.redone,
     overloaded: overload.again,
     stopRest: overload.stop,

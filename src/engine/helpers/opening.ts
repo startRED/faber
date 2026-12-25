@@ -14,6 +14,7 @@ import type { PermissionMode, Vendor, WebSearch } from '../../shared/model.ts';
 import { withResources } from '../kits.ts';
 import type { Start as DeliveryStart } from '../mcp_servers.ts';
 import { unlessMissing } from '../not_ported.ts';
+import type { RoutingPlus } from '../routing.ts';
 import { GOAL_CAP } from '../siblings/rules.ts';
 import { type Level, levelOf, looking } from '../sessions/level.ts';
 import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
@@ -154,6 +155,7 @@ export const opening = (crew: Crew) => {
       const session = s.drivers[vendor].open({ launch, sink: sink(), ...(copy ? { copy } : {}) });
       given = true;
       const disown = counted(s, session);
+      (s.routing as RoutingPlus).asking(vendor);
       enter({
         ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session,
         prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
