@@ -188,9 +188,19 @@ export const scenarios: Scenario[] = [
       await page.waitFor('the inline-file removal metadata to be saved', `(async () => (await (${read()})).inlined?.length === 1)()`);
       await page.fill(css('.composer textarea'), "The person's replacement words");
       await page.waitFor('the replacement words to be saved', `localStorage.getItem('faber.unsent.new-chat-') === "The person's replacement words"`);
+      // The app starts its CLIs in its first seconds; as in the Rust scenario, close only once none has started for 2 s.
+      let last = { starts: -1, at: Date.now() };
+      await eventually("the app's CLI starts to settle", 20_000, () => {
+        const log = path.join(ctx.sandbox.state, 'cli.log');
+        const starts = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => / started /.test(line)).length : 0;
+        if (starts !== last.starts) last = { starts, at: Date.now() };
+        return Date.now() - last.at >= 2000;
+      });
       await ctx.close(app);
       app = await ctx.launch(claudeChat());
       page = app.page;
+      // Printed when this fails: what the page kept is its own, not the engine's.
+      ctx.notes.push(`after the restart: ${JSON.stringify(await page.eval("({ words: localStorage.getItem('faber.unsent.new-chat-'), box: document.querySelector('.composer textarea')?.value ?? null })"))}`);
       await page.waitFor('the edited text to return without an obsolete file chip', `document.querySelector('.composer textarea')?.value === "The person's replacement words" && document.querySelectorAll('.composer .attach-row .thumb').length === 0`);
       await page.waitFor('obsolete private inline-file metadata to leave durable storage', `(async () => (await (${read()})).empty === true)()`);
     },
