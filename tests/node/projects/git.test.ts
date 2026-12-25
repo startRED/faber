@@ -276,6 +276,42 @@ test('a git that writes is over only once nothing it started is left, and one th
   }
 });
 
+test('Git waits for its first lookup and keeps the answer after a timeout', async (t) => {
+  const root = temporaryFolder('git-first');
+  const before = process.env.PATH;
+  const file = join(root, windows ? 'git.exe' : 'git');
+  writeFileSync(file, '');
+  const info = await fs.stat(file);
+  const slow = Promise.withResolvers<void>();
+  process.env.PATH = root;
+  const stat = t.mock.method(fs, 'stat', async (path: string) => {
+    if (path !== file) throw new Error('missing');
+    await slow.promise;
+    return info;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    process.env.PATH = before;
+    stat.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const clock = testClock();
+  const pc = computer((_, program) => program.exit(0));
+  const git = gitService({ clock, spawn: pc.spawn, env: {} });
+  const first = git.refresh();
+  assert.equal(git.missing(), undefined);
+  clock.tick(10_000);
+  await assert.rejects(Promise.resolve(first), failsAs('command'));
+  assert.equal(git.missing(), undefined);
+  const call = git.execute(invocation(root, ['status']));
+  assert.equal(pc.started.length, 0);
+  slow.resolve();
+  await call;
+  assert.equal(git.missing(), false);
+  assert.equal(pc.started[0]?.options.file, file);
+  assert.equal(stat.mock.calls.filter(({ arguments: args }) => args[0] === file).length, 1);
+});
+
 test('Git keeps its last result during an asynchronous refresh', async (t) => {
   const root = temporaryFolder('git-refresh');
   const before = process.env.PATH;

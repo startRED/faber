@@ -244,7 +244,7 @@ export function createAppView(host: AppViewHost): AppView {
   };
 
   async function ask(own: Entry, command: string, args: Record<string, unknown>): Promise<unknown> {
-    const { COMMANDS } = await late(import('../../contract/commands.ts'), CALL, 'app control timed out');
+    const { COMMANDS } = await import('../../contract/commands.ts');
     if (!own.open) throw new Error('app session revoked');
     if (command === 'set_clock') return null;
     const kind = Object.hasOwn(COMMANDS, command) ? COMMANDS[command as keyof typeof COMMANDS].kind : null;

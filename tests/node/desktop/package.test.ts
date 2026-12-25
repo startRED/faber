@@ -92,6 +92,17 @@ test('desktop startup defers agent commands and test edition migration', () => {
   }
 });
 
+for (const [file, target] of [
+  ['desktop/edition/first', './bring.js'],
+  ['worker/entry', './jobs.js'],
+  ['desktop/pane/app-view', '../../contract/commands.js'],
+] as const) {
+  test(`${file} waits for its bundled code without a timeout`, () => {
+    const code = readFileSync(path.join(staged, 'src', `${file}.js`), 'utf8');
+    assert.ok(code.includes(`await import('${target}')`));
+  });
+}
+
 test('a start reads a few scripts, not one for each module of the engine', async () => {
   const joined = path.join(folder, 'joined');
   cpSync(staged, joined, { recursive: true });

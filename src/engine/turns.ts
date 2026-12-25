@@ -1953,17 +1953,30 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (isBlank(text)) throw new Fail('error.queueEmpty');
       checkResearch(s, text);
       await loaded(id);
+      if (saving.has(turnId)) throw new Fail('error.queueChanged');
+      const at = s.clock.now();
+      const turn = open.get(id);
+      saving.add(turnId);
+      try {
+        await s.conversations.saveDraft(id, (c) => {
+          c.queued = edited(c.queued ?? [], turnId, text);
+          c.updatedAt = Math.max(c.updatedAt, at);
+        });
+      } finally {
+        saving.delete(turnId);
+      }
       if (outside) computerOf(s)?.unattended(id, turnId);
-      inQueue(id, (queued) => edited(queued, turnId, text));
       soft('routing.queued', () => s.routing.queued.drop(turnId), undefined);
       edits.set(turnId, text);
-      s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       // Its new words are read again, unless the person told it to wait.
       if (!s.conversations.get(id)?.queued?.find((q) => q.id === turnId)?.after) timedByFaber.set(turnId, id);
       showQueue(id);
+      if (turn && turn === open.get(id) && turn.passed) handOver(turn);
+      else if (turn && !taken(id) && !sendAsked(id)) drain(id);
     },
     async send_queued({ id, turnId, cut }, { outside }) {
       await loaded(id);
+      if (saving.has(turnId)) throw new Fail('error.queueChanged');
       if (outside) computerOf(s)?.unattended(id, turnId);
       await (cut ? cutIn : sendQueued)(id, turnId);
     },
