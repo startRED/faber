@@ -95,6 +95,8 @@ interface Turn extends Stream {
   passed?: boolean;
   /** What was said ahead of its words about files the person took back. */
   undone?: string;
+  /** Its CLI asked the person something, so it had read the words. */
+  asked?: boolean;
   /** Why it did not end well, as the CLI said before its `done`. */
   why?: string;
   /** Messages handed to it and not taken in yet, oldest first. */
@@ -564,9 +566,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     end(turn);
   };
-  /** The process went before the first word: nobody knows whether it read the question. A reply that says something shows it did. */
+  /**
+   * The process went before the first word: nobody knows whether it read the question. A reply that says something, asked
+   * something (a plan may have no words of its own) or was ended by its CLI shows it did.
+   */
   const doubt = (turn: Turn): void => {
-    if (!nothingSaid(replyOf(turn))) {
+    const reply = replyOf(turn);
+    if (!nothingSaid(reply) || turn.asked || reply?.status === 'done') {
       reach.delete(turn.reply);
       const said = s.conversations.get(turn.conversation)?.messages ?? [];
       maybeRead.delete(said[said.findLastIndex((m) => m.id === turn.reply) - 1]?.id ?? '');
@@ -959,6 +965,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     watch.hear(conversation, sid);
     switch (event.type) {
       case 'permission':
+        if (turn) turn.asked = true;
         return permission(turn, live, event);
       case 'permissionWithdrawn':
         return withdrawn(conversation, event.requestId);
