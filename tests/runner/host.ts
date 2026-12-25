@@ -75,8 +75,6 @@ async function run(): Promise<void> {
   contents.debugger.attach('1.3');
   const send = (method: string, params: object = {}) => contents.debugger.sendCommand(method, params);
   await send('Page.enable');
-  // The page behaves as a focused one while the window never takes the person's focus.
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   const look = standInLook();
   const source = [
     `if (location.origin === ${JSON.stringify(ORIGIN)} && window === top) (${shell})(${JSON.stringify(look)});`,
