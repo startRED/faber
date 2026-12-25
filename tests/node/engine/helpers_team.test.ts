@@ -4,6 +4,9 @@ import { test, type TestContext } from 'node:test';
 import { NO_ANSWER, workerPrompt } from '../../../src/drivers/helper.ts';
 import { framed } from '../../../src/engine/helpers/team.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
+import { helperTeam } from '../../../src/shared/codec/model.ts';
+import type { HelperTeam } from '../../../src/shared/model.ts';
+import { later, laterKept } from '../later.ts';
 import { settled, until } from './support/desk.ts';
 import { type CrewDesk, crewDesk, type Helper } from './support/helpers.ts';
 
@@ -212,6 +215,16 @@ for (const [vendor, on] of LEADS)
     assert.ok(h1?.notes[0]?.[1].startsWith('Message from helper Piece 0, not from the person;'));
     assert.doesNotMatch(h1?.notes[0]?.[1] ?? '', /person following/);
   });
+
+test('what a later Faber wrote with a helper stays when its team speaks', async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0] } = await d.crew(2);
+  d.s.conversations.tool(id, 'h0', (tool) => void (tool.team = later(helperTeam, tool.team as HelperTeam)));
+  h0?.team('tell', { do: 'tell', to: 'Piece 1', text: 'Use bar.' });
+  const team = d.tool(id, 'h0')?.team as HelperTeam;
+  assert.equal(team.messages?.length, 1);
+  assert.equal(laterKept(helperTeam, team), 1);
+});
 
 test('a form the lead got wrong is refused in plain words', async (t) => {
   const d = await crewDesk(t);

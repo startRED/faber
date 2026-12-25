@@ -10,6 +10,7 @@ import { FIRST, type Found, type Look, MAX_FAILS, delay, found, kind, start as s
 import { queueWaits } from '../core/model.ts';
 import { command } from '../core/nudge.ts';
 import { pickModel } from '../core/router.ts';
+import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Follow, FollowState, Message, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
 import type { GoalsPlus } from './goals.ts';
@@ -248,7 +249,7 @@ export function watcher(s: Services, reader: PrReader, archiveFinished: (convers
     const [watch, at] = [follows.get(id), followedIn(get(id))];
     if (!watch || !at) return;
     watch.fails = 0;
-    const f = structuredClone(at.follow);
+    const f = cloned(at.follow);
     const [next, changed] = step(f, look, s.clock.now());
     if (f.head !== at.follow.head) watch.pushed = false;
     answerWait(id, f, look);

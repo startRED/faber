@@ -1,11 +1,14 @@
 // What the history keeps on disk (`points/*.json`, `journals/*.json`), as `rewindSavedPoint` and `rewindJournal` of
 // src/shared/codec write it. A folder's history names tens of thousands of files, so in memory their security data and
 // identities are one-byte strings instead of lists of numbers, and equal ones are shared while a history is read.
-import { type Codec, type Field, type Writing, bool, byteOrder, def, list, nullable, opt, req, set, str, struct, tuple, u64 } from '../../shared/codec/codec.ts';
+import { type Codec, type Field, type Writing, bool, byteOrder, def, keepingUnknown, list, nullable, opt, req, set, str, struct, tuple, u64 } from '../../shared/codec/codec.ts';
 import { rewindMode, rewindSavedConversation } from '../../shared/codec/projects.ts';
 import { rewindPoint } from '../../shared/codec/model.ts';
 import type { RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindMode, RewindSavedConversation } from '../../shared/projects.ts';
+
+/** What a later Faber wrote in a conversation comes back with an undo or a redo too. */
+const savedConversation = keepingUnknown(rewindSavedConversation);
 
 /** Bytes as text of one byte per character, compared with `===`. */
 export type Bytes = string;
@@ -216,7 +219,7 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     sequence: req(u64),
     before: req(snapshot),
     after: nullable(snapshot),
-    saved: req(rewindSavedConversation),
+    saved: req(savedConversation),
     writers: req(list(str)),
     unknown_author: req(bool),
     review_shared: opt(bool) as Field<boolean>,
@@ -244,8 +247,8 @@ export const recordsWith = (pool: Pool = NO_POOL): Records => {
     at: req(u64),
     expires: req(u64),
     operations: req(list(operation)),
-    before: req(rewindSavedConversation),
-    after: req(rewindSavedConversation),
+    before: req(savedConversation),
+    after: req(savedConversation),
     files_done: req(bool),
     conversation_done: req(bool),
     redo: req(bool),

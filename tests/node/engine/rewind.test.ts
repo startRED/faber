@@ -11,9 +11,11 @@ import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/
 import { newId } from '../../../src/lib/ids.ts';
 import { GitError } from '../../../src/projects/project/git.ts';
 import { type Verifier, verifier } from '../../../src/projects/verify.ts';
+import { message as messageCodec } from '../../../src/shared/codec/model.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation, RewindPoint } from '../../../src/shared/model.ts';
 import type { RewindMode, RewindPreview, RewindRedoInfo, RewindResult } from '../../../src/shared/projects.ts';
+import { later, laterKept } from '../later.ts';
 import { Listing, newFolder } from '../projects/rewind/support.ts';
 import { printed, silent } from '../projects/verify_support.ts';
 import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
@@ -134,6 +136,17 @@ test('a restore puts the files and the messages back, and can be undone', async 
   assert.deepEqual(((await desk.call('rewind_redo', { request })) as RewindResult).restored, ['a.txt']);
   assert.equal(desk.read('a.txt'), 'later');
   assert.deepEqual(desk.s.conversations.get(id)?.messages, before);
+});
+
+test('what a later Faber wrote in the messages comes back when an undo is undone', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  desk.s.conversations.message(id, message, (m) => void Object.assign(m, later(messageCodec, m)));
+  const { id: undone } = await desk.restore(id, message);
+  assert.deepEqual(desk.s.conversations.get(id)?.messages, []);
+  await desk.call('rewind_redo', { request: { conversationId: id, id: undone, savedVersions: [] } });
+  const [back] = desk.s.conversations.get(id)?.messages ?? [];
+  assert.ok(back?.id === message && laterKept(messageCodec, back) === 1);
 });
 
 test('restoring only the files tells the next turn, once, and the reply says that the session started again', async () => {

@@ -6,6 +6,7 @@ import { appKey, ownAccess } from '../core/model.ts';
 import { allows } from '../store/permissions.ts';
 import type { TranscriptStore } from '../store/transcript.ts';
 import type { Services } from '../contract/ports.ts';
+import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
 import type { Conversation, Message, WorkCopy } from '../shared/model.ts';
@@ -71,7 +72,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
     throw e;
   }
 
-  const messages = structuredClone(retained) as Message[];
+  const messages = cloned(retained) as Message[];
   const now = s.clock.now();
   for (const m of messages) {
     settle(m, now, s.newId);

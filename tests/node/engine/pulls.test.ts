@@ -8,6 +8,8 @@ import { type PullPort, pullsWith } from '../../../src/engine/pulls.ts';
 import type { Reply } from '../../../src/projects/project/remote.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Follow } from '../../../src/shared/model.ts';
+import { follow as followCodec } from '../../../src/shared/codec/model.ts';
+import { later, laterKept } from '../later.ts';
 import { temporaryFolder } from '../temp.ts';
 import { scripted } from '../projects/git_support.ts';
 import { type World, conversation, message, rest, world } from './git_support.ts';
@@ -120,6 +122,16 @@ test('red checks wake the agent once, and merged ends the following with no turn
   await settled();
   assert.equal(s.calls.length, asked, 'a merged pull request is not read again');
   assert.equal(s.port.following('one'), false);
+});
+
+test('what a later Faber wrote with a followed pull request stays after a look', async () => {
+  const [s, c] = await opened();
+  const at = c.messages.find((m) => m.follow) ?? assert.fail();
+  at.follow = later(followCodec, at.follow as Follow);
+  await looks(s, red);
+  assert.deepEqual(line(c), [3, 'failing']);
+  assert.equal(laterKept(followCodec, followOf(c) as Follow), 1);
+  await s.stop();
 });
 
 test('a conversation that is done is put away as soon as its pull request is merged or closed, and one with work left stays', async () => {

@@ -149,7 +149,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
     if (!entry) return;
-    // Everything changed so far is on the disk already. Written again it would lose what a later Faber put in the file.
+    // Everything changed so far is on the disk already. Written again it would be the same.
     if (entry.kept && !saves.pending(id)) return;
     entry.kept = true;
     changed();

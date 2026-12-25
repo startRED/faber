@@ -13,9 +13,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
-import { type Codec, type Writing, parseJson } from '../shared/codec/codec.ts';
+import { type Codec, type Writing, keepingUnknown, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
-import { conversation as conversationCodec, message as messageCodec, toolUse } from '../shared/codec/model.ts';
+import { conversation, message, toolUse as step } from '../shared/codec/model.ts';
 import { recordEarlier } from '../shared/codec/store.ts';
 import type { Conversation, Message, ToolUse } from '../shared/model.ts';
 import type { RecordPart } from '../shared/store.ts';
@@ -36,6 +36,10 @@ const MARK = '{"earlierMessages":';
 const NEWEST = '"newestMessages":[';
 
 type Json = Record<string, unknown>;
+/** A later Faber may have written the record: what this one does not know goes back as it came. */
+const conversationCodec = keepingUnknown(conversation);
+const messageCodec = keepingUnknown(message);
+const toolUse = keepingUnknown(step);
 
 /** Where a message lies: message number `index` of the part `file`. */
 interface Home {
@@ -363,8 +367,12 @@ const PART_NAME = /^[0-9a-fA-F]{32}\.json$/;
 const split = (main: Buffer): Split | undefined => {
   if (!main.subarray(0, MARK.length).equals(Buffer.from(MARK))) return undefined;
   const fields = parseJson(utf8(main)) as Json;
+  const { earlierMessages } = fields;
   fields.messages = fields.newestMessages;
-  return { fields, parts: namedParts(main, fields.earlierMessages) };
+  // Names of the file, not of the conversation: they would stay as fields it does not know.
+  delete fields.newestMessages;
+  delete fields.earlierMessages;
+  return { fields, parts: namedParts(main, earlierMessages) };
 };
 const namedParts = (main: Buffer, earlierMessages: unknown): RecordPart[] => {
   const { newest, parts } = fromWire(recordEarlier, earlierMessages);
