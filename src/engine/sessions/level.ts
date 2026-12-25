@@ -35,7 +35,7 @@ export const hasTakenBack = (live: LiveSession & { readonly narrowed?: boolean; 
 /**
  * The person narrowed something since this session opened (its level, publishing, the web, their hooks, the project itself): no
  * turn may begin in it by itself. What is read from the disk (servers, protected paths) it only knows from who changed it
- * (`WithTakenBack` of sessions.ts); the trust in a project's settings has no way back.
+ * (`Sessions.wider`, `serverGone` and `neverTouch`); the trust in a project's settings has no way back.
  */
 export const widerThanNow = (s: Services, conversation: string, live: LiveSession & { readonly tuning?: Tuning; readonly userHooks?: boolean }): boolean => {
   if (hasTakenBack(live)) return true;

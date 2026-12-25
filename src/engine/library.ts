@@ -4,7 +4,6 @@ import { detect as piecesOf, saveValue } from '../core/pieces.ts';
 import { list as visualsOf } from '../projects/visual.ts';
 import { find as findMentions } from '../projects/mention.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
-import type { WithAdvertised } from './sessions.ts';
 import type { Read } from '../contract/state.ts';
 import type { Search } from '../store/search.ts';
 import type { TranscriptStore } from '../store/transcript.ts';
@@ -41,9 +40,8 @@ const found = (s: Services, id: string): Promise<Read | null> =>
 /** The last advertised commands: the conversation's own, else what any session of that AI said last. No CLI is started. */
 function commandsOf(s: Services, id: string | null | undefined, vendor: Vendor | null | undefined): AgentCommand[] {
   const own = id == null ? undefined : s.conversations.get(id);
-  const { advertised } = s.sessions as Partial<WithAdvertised>;
   return VENDORS.filter((v) => vendor == null || v === vendor).flatMap((v) =>
-    (own?.commands?.[v] ?? advertised?.get(v) ?? []).map((command) => ({ ...command, vendor: v })),
+    (own?.commands?.[v] ?? s.sessions.advertised.get(v) ?? []).map((command) => ({ ...command, vendor: v })),
   );
 }
 

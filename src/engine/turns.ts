@@ -35,7 +35,6 @@ import { interrupted, reasonHeard } from './agy.ts';
 import { DELIVERY_UNKNOWN, SHARED_STOPPED, SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
-import type { WithDraft } from './sessions/warm.ts';
 import { hasTakenBack, widerThanNow } from './sessions/level.ts';
 import { reopen } from './archive.ts';
 import { branch, branchHere } from './branch.ts';
@@ -63,7 +62,6 @@ import { checkResearch, planResearch } from './research.ts';
 import { computerOf } from './computer.ts';
 import { hasOpenPermission, holdReturns } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
-import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, readsCommands, release, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -347,7 +345,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!stands(turn)) return;
     show(turn, true);
     const wanted = (): boolean => open.get(conversation) === turn;
-    const started = await (s.sessions as WithReset).start(conversation, pick, 'turn', wanted).catch((e: unknown) => {
+    const started = await s.sessions.start(conversation, pick, 'turn', wanted).catch((e: unknown) => {
       // The person stopped it: how its start ended is nobody's error.
       if (wanted()) throw e;
       return null;
@@ -384,7 +382,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
     }
     const text = textFor(turn, work, fresh, reset ?? false);
-    const { ahead, body, images } = (s.sessions as Partial<WithFirst>).first?.(conversation, text, work.images) ?? { ahead: '', body: text, images: work.images };
+    const { ahead, body, images } = s.sessions.first(conversation, text, work.images);
     computerOf(s)?.turn(conversation, reply, false);
     // Before it goes: the driver may say at once that it never left.
     reach.set(reply, true);
@@ -581,7 +579,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     turn.stopWaiting?.();
     written.letGo(conversation);
     computerOf(s)?.endTurn(conversation);
-    (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
+    s.sessions.commands.turnOver(conversation, turn.sid);
     const reply = replyOf(turn);
     if (!reply) return void open.delete(conversation);
     // A reply a fatal error cut still has the words that were held back for a closing block.
@@ -1369,7 +1367,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (closing || !may || outOfMoney(c, wake) || soft('checks.running', () => s.checks.running(conversation), false)) {
       cut(conversation, live, c.compacting === true);
       // Each one it would begin costs tokens and is cut too.
-      if (wider) (s.sessions as Partial<WithTakenBack>).wider?.(conversation);
+      if (wider) s.sessions.wider(conversation);
       return;
     }
     const text = vendor === 'codex' ? NATIVE_CONTINUATION : commandWakeText(c);
@@ -1584,7 +1582,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     s.sessions.context.drop(id);
     if (byPerson) soft('waits.off', () => s.waits.off(id), undefined);
     soft('helpers.stop', () => s.helpers.stop(id, `${byPerson ? 'an explicit stop request' : turn && watch.silenced(id, turn.reply) ? 'the silence watchdog' : 'the engine'} interrupted the calling conversation`), undefined);
-    soft('sessions.stopReplaced', () => (s.sessions as Partial<WithReplaced>).stopReplaced?.(id), undefined);
+    soft('sessions.stopReplaced', () => s.sessions.stopReplaced(id), undefined);
     const live = s.sessions.live(id);
     if (turn && (rested || live?.sid !== turn.sid)) {
       // Its CLI never had it, is gone, or rests after a cut: there is nothing to wait for. What runs beside the turn still stops.
@@ -1604,7 +1602,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** The person's own Stop. */
   const stoppedByPerson = (id: string): void => {
-    soft('sessions.holdGoal', () => (s.sessions as Partial<WithGoal>).holdGoal?.(id), undefined);
+    soft('sessions.holdGoal', () => s.sessions.holdGoal(id), undefined);
     interrupt(id, true);
   };
   /** The reply stops and this waiting message is the next turn. The others go on waiting as they were: the person only put one first. */
@@ -1667,7 +1665,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (known && waits()) roomInQueue(known);
     const access = level && { level, epoch: newEpoch(), revision: newEpoch() };
     // Its session may be starting since the person began to type.
-    const draft = known ? undefined : (s.sessions as Partial<WithDraft>).takeDraft?.(area);
+    const draft = known ? undefined : s.sessions.takeDraft(area);
     if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
     const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
     if (person) await others(id);
@@ -1695,7 +1693,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
   // contract-request: `keepChild` belongs in the port: a helper of Faber's own says its words through it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithAgain & WithChildPages & WithInputs & WithMoves = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithChildPages & WithInputs & WithMoves = {
     shrink: inputs.shrink,
     moving(id) {
       const { promise, resolve } = Promise.withResolvers<void>();

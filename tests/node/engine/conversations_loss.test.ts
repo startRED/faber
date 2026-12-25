@@ -17,6 +17,7 @@ import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { sanitizeLedger } from '../../../src/store/ledger.ts';
 import { openStore } from '../../../src/store/store.ts';
 import { temporaryFolder } from '../temp.ts';
+import { quietSessions } from './support/quiet.ts';
 
 const root = temporaryFolder('conversations-loss');
 let worlds = 0;
@@ -35,7 +36,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${++worlds}`), more
       shell: (async (name: string, args: unknown) => void shell.push([name, args])) as never,
       ...world,
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }) }), sessions: fixed({ ...quietSessions, retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false }), ...more },
   );
   t.after(async () => {
     await engine.stop();

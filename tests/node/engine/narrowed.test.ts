@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { snap } from '../../../src/core/budget.ts';
-import type { WithTakenBack } from '../../../src/engine/sessions.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
 import { flush, greet, openAs, turnEnded, turnStarted } from '../drivers/codex-wire.ts';
 import { keyOf, settled } from './support/desk.ts';
@@ -21,7 +20,7 @@ const picks = async (w: World, change: object): Promise<void> => {
   await settings(w, change);
   w.d.s.news.say('settings', { before, after: w.d.s.store.settings.now(), picked: [] } as never);
 };
-const takenBack = (w: World) => w.d.s.sessions as unknown as WithTakenBack;
+const takenBack = (w: World) => w.d.s.sessions;
 /** Its session was given this tool server. */
 const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);

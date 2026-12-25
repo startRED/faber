@@ -1,24 +1,17 @@
 // The person starts to type: what will answer starts now, so the first words come sooner. Nothing here is shown or saved, and
 // nothing outlives two minutes without a message.
 import type { ServerKey } from '../../contract/driver.ts';
-import type { Services, SideQuestion } from '../../contract/ports.ts';
+import type { Services, Sessions, SideQuestion } from '../../contract/ports.ts';
 import { ROUTER } from '../../core/route.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { WarmRequest } from '../../shared/engine.ts';
-import type { Area, Pick } from '../../shared/model.ts';
+import type { Pick } from '../../shared/model.ts';
 import { routerInstructions } from '../auto/guess.ts';
 import { heldBy } from '../auto/held.ts';
 import { installHold } from '../install_gate.ts';
 import { NO_TOOLS } from './ask.ts';
 import { levelOf } from './level.ts';
 
-/** contract-request: `Sessions.takeDraft` and `Sessions.dropDraft`. */
-export interface WithDraft {
-  /** The blank conversation started while the person typed, for the message that begins it. It is theirs from then on. */
-  takeDraft(area: Area): string | undefined;
-  /** The blank conversation goes, and the process started for it. */
-  dropDraft(): void;
-}
 export interface WarmParts {
   /** How long a prepared process waits for the message. */
   readonly idle: number;
@@ -54,7 +47,7 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     servers.set(whose, done);
   };
 
-  const takeDraft: WithDraft['takeDraft'] = (area) => {
+  const takeDraft: Sessions['takeDraft'] = (area) => {
     const c = draft && s.conversations.get(draft.id);
     if (!draft || !c || area !== 'chat' || c.messages.length > 0) return undefined;
     const { id, letGo } = draft;

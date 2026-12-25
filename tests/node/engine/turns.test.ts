@@ -9,7 +9,6 @@ import { contextMessages, newMessage } from '../../../src/core/model.ts';
 import { notPorted } from '../../../src/engine/not_ported.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { mayRunOf } from '../../../src/engine/routing/may_run.ts';
-import type { WithAgain } from '../../../src/engine/sessions.ts';
 import { overloadOf } from '../../../src/engine/overload.ts';
 import type { WithMoves } from '../../../src/engine/move_chat.ts';
 import { BOUND } from '../../../src/engine/silence.ts';
@@ -873,7 +872,7 @@ test('a turn that moved to another AI with the conversation in its text is told 
     await desk.call('send_queued', { id, turnId, cut: false });
     await settled();
     desk.says(id, { type: 'injected', tag: turnId });
-    assert.ok((desk.s.turns as unknown as WithAgain).startAgain(id));
+    assert.ok(desk.s.turns.startAgain(id));
     await settled();
     assert.match(sent(desk).at(-1) ?? '', /It is open\.[^]*And tomorrow\?[^]*And on Friday\?/);
   }

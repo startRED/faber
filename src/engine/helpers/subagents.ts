@@ -8,11 +8,6 @@ import { asText, field } from '../../lib/json.ts';
 import type { Area, RunsOn, Vendor } from '../../shared/model.ts';
 import { codexIds, factorOf, strongestOf, subscribed } from './choice.ts';
 
-/** contract-request: `LiveSession.subagents`, as its session was started with. */
-export interface WithSubagents {
-  readonly subagents?: Subagents;
-}
-
 /** Whether an agent has the helper tool: a model on this PC hands work to a subscription, so without one there is nobody. */
 export const offersHelper = (s: Services, area: Area, vendor: Vendor): 'offers' | 'off' =>
   area === 'project' && (vendor !== 'local' || s.routing.vendors().some((v) => subscribed(s, v))) ? 'offers' : 'off';
@@ -56,6 +51,6 @@ export const startsOn = ({ read, build }: Subagents, input: unknown): RunsOn | u
 };
 /** The same for a step of the agent itself, on the session that runs it. */
 export const stepRunsOn = (live: LiveSession | undefined, { name, input, parent }: Extract<EngineEvent, { type: 'tool' }>): RunsOn | undefined => {
-  const { subagents } = (live ?? {}) as WithSubagents;
+  const subagents = live?.subagents;
   return subagents && parent === undefined && (name === 'Agent' || name === 'Task') ? startsOn(subagents, input) : undefined;
 };

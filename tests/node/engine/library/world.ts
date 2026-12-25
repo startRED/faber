@@ -19,6 +19,7 @@ import { openRoot } from '../../../../src/native/index.ts';
 import type { Project } from '../../../../src/shared/model.ts';
 import type { Store } from '../../../../src/store/store.ts';
 import { temporaryFolder } from '../../temp.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const pool = workers();
 after(() => pool.close());
@@ -47,7 +48,7 @@ export async function libraryWorld(projects: Project[] = []): Promise<LibraryWor
   let module: ReturnType<typeof library> | undefined;
   const { services } = buildModules(
     world as unknown as Partial<Services>,
-    { conversations, turns: () => ({ port: { running: () => ({ items: [] }), busy: () => false, current: () => undefined } as never }), sessions: () => ({ port: { retire: () => {} } as never }) },
+    { conversations, turns: () => ({ port: { running: () => ({ items: [] }), busy: () => false, current: () => undefined } as never }), sessions: () => ({ port: { ...quietSessions, retire: () => {} } as never }) },
     [(s) => (module = library(s))],
   );
   const handlers = module?.handlers ?? {};

@@ -15,6 +15,7 @@ import { Fail } from '../../../../src/shared/failure.ts';
 import type { Conversation, Project, Vendor } from '../../../../src/shared/model.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { temporaryFolder } from '../../temp.ts';
+import { quietSessions } from './quiet.ts';
 
 export interface ToolsBench {
   readonly data: string;
@@ -97,7 +98,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     conversations: standIn(conversations),
     projects: standIn(port),
     turns: standIn(turns),
-    sessions: standIn({ live: (id: string) => live.get(id) }),
+    sessions: standIn({ ...quietSessions, live: (id: string) => live.get(id) }),
     tools: (s) => buildTools(s, parts),
     ...replaced,
   });

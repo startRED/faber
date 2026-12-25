@@ -12,7 +12,6 @@ import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, KeepGoing, KeepWait, Message, Wake } from '../shared/model.ts';
-import type { WithGoal } from './sessions.ts';
 import { DELIVERY_UNKNOWN } from './silence.ts';
 import { needsSend, permissionHoldsReturn } from './wait/rules.ts';
 import { awayOf, BUSY_RETRY, COMMAND_GRACE, COMMAND_OWN, failure, MAX_MOVES, next, type Next, QUICK_MS, RETRY, START_WAIT } from './waits/next.ts';
@@ -466,7 +465,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
       if (!on) return off(id, false);
       s.conversations.edit(id, 'waits', (r) => void (r.keepGoing = { turns: 0, work: 0, failed: 0, idle: 0, since: s.clock.now(), switches: 0, answered: 0 }));
       // The goal that a Stop held in Codex's own thread may go on again.
-      (s.sessions as Partial<WithGoal>).rearmGoal?.(id);
+      s.sessions.rearmGoal(id);
       others.dropOwnTurns(id);
       s.turns.showQueue(id);
       moved(id);

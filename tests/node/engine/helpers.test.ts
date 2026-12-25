@@ -7,7 +7,6 @@ import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver
 import type { LiveSession } from '../../../src/contract/ports.ts';
 import { PROFILES } from '../../../src/core/route.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
-import type { WithCommands } from '../../../src/engine/sessions.ts';
 import { toldNote } from '../../../src/drivers/helper.ts';
 import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { newMessage, ownAccess } from '../../../src/core/model.ts';
@@ -304,7 +303,7 @@ for (const known of [true, false])
   });
 
 forBoth('the commands of a helper are on the list of the conversation until its process is gone', 1, async (d, id, h0) => {
-  const list = () => (d.s.sessions as unknown as WithCommands).commands.list().items.map(({ conversationId, vendor, state }) => [conversationId, vendor, state]);
+  const list = () => d.s.sessions.commands.list().items.map(({ conversationId, vendor, state }) => [conversationId, vendor, state]);
   const row = (state: string) => [id, h0?.vendor, state];
   h0?.says(start('check'));
   h0?.says(start('server'));

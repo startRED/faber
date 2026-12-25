@@ -25,6 +25,7 @@ import type { Lesson } from '../../../../src/shared/store.ts';
 import type { Store } from '../../../../src/store/store.ts';
 import { SKILL_NOTE } from '../../../../src/store/lessons.ts';
 import { temporaryFolder } from '../../temp.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 export const PROJECT = 'project';
 const skillsOf = (folder: string): string => join(folder, '.agents', 'skills');
@@ -89,7 +90,7 @@ async function open(dataDir: string, folder: string): Promise<World> {
       tools,
       projects: () => ({ port: { get: (id: string) => (id === PROJECT ? project : undefined), folder: async () => folder } as never }),
       turns: () => ({ port: { current: (id: string) => (now.current.has(id) ? { conversation: id } : undefined), show: (id: string) => void shown.push(id), running: () => [], busy: () => false } as never }),
-      sessions: () => ({ port: { retire: () => {}, ask: async (question: SideQuestion) => {
+      sessions: () => ({ port: { ...quietSessions, retire: () => {}, ask: async (question: SideQuestion) => {
         asked.push(question);
         return said(question);
       } } as never }),

@@ -9,6 +9,7 @@ import { moveToProject } from '../../../../src/engine/move_chat.ts';
 import type { Message } from '../../../../src/shared/model.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const said = (id: string, role: Message['role'], more: Partial<Message> = {}): Message => ({ id, role, text: id, at: 1, ...more });
 
@@ -19,7 +20,7 @@ test('an edit after moving copies every inherited attachment first, and publishe
   const sent: unknown[] = [];
   Object.assign(s, {
     turns: { busy: () => false, running: () => ({ items: [] }), current: () => undefined, moving: () => () => {}, send: async (request: { conversationId: string }) => (sent.push(request), request.conversationId) },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
     changes: { blocked: () => false, writing: () => false },
     copies: { folder: () => null, branched: async (_source: string, _of: unknown, create: (copy: null) => Promise<void>) => create(null) },
   } as unknown as Partial<Services>);

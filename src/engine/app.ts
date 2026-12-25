@@ -26,7 +26,6 @@ import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.
 import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
 import { sayOffset } from './clock_offset.ts';
-import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
@@ -99,7 +98,7 @@ const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppSt
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
-    background: (s.sessions as Partial<WithCommands>).commands?.list?.() ?? { revision: 0, items: [] },
+    background: s.sessions.commands.list(),
     // contract-request: `listed` shows every follow-up; the first engine kept only the ready ones.
     conversations: [...s.conversations.listed()],
     projects: (await projectsNow(s)).map(hideAutomation),
