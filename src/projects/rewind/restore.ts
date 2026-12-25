@@ -515,7 +515,10 @@ export class Restorer extends Store {
   async #lock(root: ProtectedRoot, path: string): Promise<void> {
     // Elsewhere it is part of the protection, which goes back with the file.
     if (process.platform !== 'win32') return;
-    await using(root.openFile(path), async (file) => chmod(await file.resolvedPath(), 0o400)).catch(() => {});
+    await using(root.openFile(path), async (file) => {
+      const there = await file.resolvedPath();
+      if (there !== null) await chmod(there, 0o400);
+    }).catch(() => {});
   }
   async #desired(folder: string, image: Image | null): Promise<DesiredFile | null> {
     return image && { bytes: await this.blob(folder, image), protection: rawOf(image.protection) };
