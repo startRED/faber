@@ -9,6 +9,7 @@ import { carryOnText, leftUndone } from './carry_on.ts';
 import { type ClosedReplies, closedReplies, LEADER_WAIT } from './closed.ts';
 import { commandWaits } from './command_wait.ts';
 import { keepGoing } from './keep_going.ts';
+import { type BroughtBack, resumeCut } from './resume_cut.ts';
 import { savedWaits } from './wait.ts';
 import { others as theirs } from './waits/others.ts';
 import { ACCOUNT, BILLED, QUOTA, room as rooms, UNKNOWN } from './waits/room.ts';
@@ -33,6 +34,8 @@ export interface WaitsPlus extends Waits {
   switched(conversation: string): void;
   /** Leaders the last close cut off, with the members that owe them nothing: they go on after a while. */
   resumeLeaders(teams: ReadonlyMap<string, readonly string[]>): void;
+  /** Once at start, after the update's own: what closing Faber cut is marked, and goes on after a while. */
+  resumeCut(back: BroughtBack): Promise<void>;
   readonly closed: ClosedReplies;
 }
 // contract-request: `startScan` on the store's conversations, which it already has.
@@ -114,6 +117,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
         for (const [id, members] of teams) await closed.leader(id, members, saved.resumeQueued).catch(t.lost);
       });
     },
+    resumeCut: resumeCut(s, t, closed, saved.resumeQueued),
     closed,
     resumeQueued: saved.resumeQueued,
   };
