@@ -8,7 +8,7 @@
 // second world made the same way, and the answers and both repositories must be equal. `--alone` leaves that engine out.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
@@ -258,7 +258,7 @@ async function keepsWhatOnlyACopyHas() {
   // An old defect, kept as it was: `check-ignore` refuses the literal pathspecs every call of Faber asks for, so with the real
   // git no build folder is ever cleared. When that is mended, this line and the sweep's `workTarget` turn round.
   const freed = await cleanup(service, { data, id: 'one', copy, idle: 9 * 86_400_000, wait: 7 * 86_400_000, running: false, whileIdle: (act) => act() });
-  assert.deepEqual([freed.bytes, existsSync(path.join(copy.path, 'target/out.bin'))], [0, true]);
+  assert.deepEqual([freed, existsSync(path.join(copy.path, 'target/out.bin'))], [[], true]);
   await setAside(data, 'one', copy).finish(service);
   assert.ok(!existsSync(copy.path));
   assert.equal(run(site, 'for-each-ref', '--format=%(refname)').trim(), 'refs/heads/main');
@@ -288,6 +288,53 @@ async function keepsTheWorkOfRelatedCopies() {
   await until(() => !w.run(w.site, 'for-each-ref').includes(first.branch), 'the first branch to go');
   await asks();
   assert.equal(w.run(w.site, 'log', '-1', '--format=%s', second.branch).trim(), 'only in the two copies');
+}
+
+/** A difference from the first engine: it takes the folder as it is, and the next save would commit every file as deleted. */
+async function makesACutCopyAgain() {
+  const { site, data, real, run } = worldAt('cut');
+  const service = serviceIn(real);
+  const plan = { folder: site, data, id: 'cut', branch: 'faber/work-cut' };
+  const copy = await make(service, plan);
+  // What git leaves when it is ended half way: some files, a lock, no index, and the work tree locked.
+  const own = path.join(site, '.git/worktrees/cut');
+  renameSync(path.join(own, 'index'), path.join(own, 'index.lock'));
+  put(path.join(own, 'locked'), 'initializing');
+  rmSync(path.join(copy.path, 'src'), { recursive: true });
+  assert.deepEqual(await make(service, plan), copy);
+  assert.equal(run(copy.path, 'status', '--porcelain'), '', 'every file is there');
+  assert.ok(existsSync(path.join(copy.path, 'src/price.js')));
+  // One cut short and never made again goes whole, with its branch.
+  renameSync(path.join(own, 'index'), path.join(own, 'index.lock'));
+  put(path.join(own, 'locked'), 'initializing');
+  await remove(service, data, 'cut', copy);
+  assert.equal(run(site, 'for-each-ref', '--format=%(refname)').trim(), 'refs/heads/main');
+  assert.equal(run(site, 'worktree', 'list').trim().split('\n').length, 1);
+}
+
+/** A difference from the first engine: its `worktree prune` forgot every work tree whose folder was missing just then. */
+async function leavesTheirWorkTreesAlone() {
+  const { site, data, real, run } = worldAt('away');
+  const service = serviceIn(real);
+  const [theirs, away] = [path.join(real, 'usb'), path.join(real, 'unplugged')];
+  run(site, 'worktree', 'add', '-q', '--detach', theirs);
+  put(path.join(theirs, 'staged.txt'), 'staged\n');
+  run(theirs, 'add', '-A');
+  renameSync(theirs, away);
+  const plan = { folder: site, data, id: 'one', branch: 'faber/work-one' };
+  const copy = await make(service, plan);
+  await remove(service, data, 'one', copy);
+  // The folder deleted by hand: the copy is made again where it was.
+  rmSync((await make(service, plan)).path, { recursive: true });
+  await setAside(data, 'one', await make(service, plan)).finish(service);
+  renameSync(away, theirs);
+  assert.equal(run(theirs, 'status', '--porcelain'), 'A  staged.txt\n', 'the drive is back, and so is what was staged');
+  // The data folder moved: the old place of a branch does not hold it.
+  const before = await make(service, plan);
+  const moved = path.join(real, 'moved');
+  renameSync(data, moved);
+  const again = await make(service, { ...plan, data: moved });
+  assert.notEqual(again.path, before.path);
 }
 
 // ---- Steps compared with the first engine ----
@@ -388,6 +435,8 @@ try {
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
   await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);
   await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);
+  await step('a copy git was ended in the middle of is made again, or goes whole', makesACutCopyAgain);
+  await step('a work tree of theirs on a drive that is away stays theirs', leavesTheirWorkTreesAlone);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
   await step('the sweep', sweeps);
   if (!alone) await step('the copy of a first message', firstMessage);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -13,7 +13,8 @@ import { removeTree } from '../../../src/projects/project/copy/tree.ts';
 import { onlyHere, rebuilt } from '../../../src/projects/project/copy/unsaved.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import { temporaryFolder } from '../temp.ts';
-import { scripted } from './git_support.ts';
+import { exchanged } from './exchange.ts';
+import { scripted, workIn } from './git_support.ts';
 import { HEAD, LOOSE, repository, type Repo } from './repo.ts';
 
 const base = realpathSync.native(temporaryFolder('copy'));
@@ -138,7 +139,7 @@ test('a copy is a work tree of its own branch from the head the person has, and 
   const { data, root, git, copy } = await setup();
   const path = join(home(data), ID);
   assert.deepEqual(copy, { path, branch: 'faber/work-1111', root, base: 'refs/heads/main' });
-  assert.deepEqual(git.said().slice(-3), ['worktree prune', 'rev-parse --verify --quiet refs/heads/faber/work-1111', `worktree add -b faber/work-1111 -- ${path} ${HEAD}`]);
+  assert.deepEqual(git.said().slice(-3), ['worktree list --porcelain -z', 'rev-parse --verify --quiet refs/heads/faber/work-1111', `worktree add -b faber/work-1111 -- ${path} ${HEAD}`]);
   const again = () => make(git, { folder: root, data, id: ID, branch: copy.branch });
   assert.deepEqual(await again(), copy);
   assert.equal(git.said().filter((line) => line.startsWith('worktree add')).length, 1, 'the one in place is used');
@@ -247,14 +248,17 @@ test('a removal takes the copy and its branch, and only from Faber\'s own folder
   assert.ok(existsSync(join(root, 'keep')) && existsSync(copy.path));
   await remove(git, data, ID, copy);
   assert.equal(existsSync(copy.path), false);
-  assert.deepEqual(git.said().slice(-3), [`worktree remove --force -- ${copy.path}`, 'worktree prune', `branch -D ${copy.branch}`]);
+  assert.deepEqual(git.said().slice(-3), ['worktree list --porcelain -z', `worktree remove --force --force -- ${copy.path}`, `branch -D ${copy.branch}`]);
   assert.equal(await accepted(data, ID), null, 'nothing is left to finish');
 });
 
-test('a removal git could not finish goes as files, and one that is cut short is written down', async () => {
+test('a removal a program is in the way of ends later, and one that is cut short is written down', { skip: !windows }, async () => {
   const { data, git, copy } = await setup();
   put(join(copy.path, 'src/app.js'));
-  git.busy = true;
+  const free = workIn(join(copy.path, 'src'));
+  await assert.rejects(remove(git, data, ID, copy), failsWith('error.copy.busy'));
+  assert.deepEqual(await accepted(data, ID), copy, 'what is left says whose it was');
+  free();
   await remove(git, data, ID, copy);
   assert.equal(existsSync(copy.path), false);
   put(join(home(data), '.removing-one'), JSON.stringify({ ...copy, path: '/moved/away' }));
@@ -263,6 +267,38 @@ test('a removal git could not finish goes as files, and one that is cut short is
   assert.equal(await accepted(data, 'two'), null);
   put(join(home(data), 'three', 'file'));
   assert.deepEqual(await found(data, () => true), ['one', 'three', 'two']);
+});
+
+test('a copy git was stopped in the middle of is made again, whole', async () => {
+  for (const cut of ['no index', 'nothing yet'] as const) {
+    const { data, root, git, copy } = await setup();
+    if (cut === 'no index') {
+      rmSync(join(root, '.git/worktrees', ID, 'index'));
+      put(join(copy.path, 'one-of-many.txt'));
+    } else {
+      rmSync(copy.path, { recursive: true });
+      mkdirSync(copy.path);
+    }
+    assert.deepEqual(await make(git, { folder: root, data, id: ID, branch: copy.branch }), copy, cut);
+    assert.deepEqual(git.said().slice(-3), [`worktree remove --force --force -- ${copy.path}`, `rev-parse --verify --quiet refs/heads/${copy.branch}`, `worktree add -- ${copy.path} ${copy.branch}`]);
+    assert.deepEqual(readdirSync(home(data)), [ID], 'nothing of the first one is left');
+    assert.ok(!existsSync(join(copy.path, 'one-of-many.txt')));
+  }
+  const { data, root, git, copy } = await setup();
+  rmSync(join(copy.path, '.git'));
+  put(join(copy.path, 'somebody.txt'));
+  writeFileSync(join(copy.path, '.branch'), 'other');
+  await assert.rejects(make(git, { folder: root, data, id: ID, branch: copy.branch }), failsWith('error.copy.failed'));
+  assert.ok(existsSync(join(copy.path, 'somebody.txt')), 'a folder with files that git says nothing of is left alone');
+});
+
+test('git forgets only this copy, and an older place of its branch that is gone', async () => {
+  const { data, git, copy } = await setup();
+  const [persons, moved] = [join(base, 'usb', 'their-tree'), join(base, 'old-data', 'copies', ID)];
+  git.trees.set(persons, 'their-work');
+  git.trees.set(moved, copy.branch);
+  await remove(git, data, ID, copy);
+  assert.deepEqual([...git.trees.keys()], [persons], 'a work tree on a drive that is away stays');
 });
 
 test('a retired copy is made again only after its branch is gone', async () => {
@@ -322,6 +358,16 @@ test('removing a folder never follows a link out of it', async () => {
   assert.ok(existsSync(join(outside, 'keep')));
 });
 
+test('a deletion loses nothing outside when folders become links while it runs', { skip: !windows }, async () => {
+  let changed = 0;
+  for (let round = 0; round < 6; round++) {
+    const found = await exchanged(fresh(), removeTree);
+    changed += found.changed;
+    assert.equal(found.lost, 0, `round ${round}`);
+  }
+  assert.ok(changed >= 6, `${changed} folders were exchanged`);
+});
+
 test('a chosen drive\'s folder is known by its name and its marker', async () => {
   const data = join(base, 'data');
   const root = join(fresh(), 'Faber-storage');
@@ -332,28 +378,25 @@ test('a chosen drive\'s folder is known by its name and its marker', async () =>
   assert.ok(ownsExternalRoot(data, root));
   put(join(root, '.faber-owner'), `${data.slice(0, -1)}X`);
   assert.equal(ownsExternalRoot(data, root), false);
-  // Its copies are locked, so that a prune while the drive is away does not forget them.
+  // Its copies are locked, so that git's own housekeeping while the drive is away does not forget them.
   const git = commits([]);
   await make(git, { folder: '/repo', data: root, id: ID, branch: 'faber/a' });
   const path = join(home(root), ID);
   assert.deepEqual(git.calls.filter(({ args }) => args[0] === 'worktree').map(({ args }) => args.join(' ')), [
-    `worktree unlock -- ${path}`, 'worktree prune', `worktree add --lock -b faber/a -- ${path} ${HEAD}`,
+    'worktree list --porcelain -z', `worktree add --lock -b faber/a -- ${path} ${HEAD}`,
   ]);
 });
 
 // ---- making room ----
 
-const stopped = (): { data: string; copy: WorkCopy; git: Repo; root: string; clean: (with_?: Partial<Cleaning>) => Promise<[number, number]> } => {
+const stopped = (): { data: string; copy: WorkCopy; git: Repo; root: string; clean: (with_?: Partial<Cleaning>) => Promise<string[]> } => {
   const [data, root] = [fresh(), fresh()];
   const path = join(home(data), 'idle-copy');
   mkdirSync(path, { recursive: true });
   const copy: WorkCopy = { path, root, branch: 'faber/idle-copy' };
   const git = repository(root);
   git.ignored = true;
-  const clean = async (more: Partial<Cleaning> = {}): Promise<[number, number]> => {
-    const { bytes, inspected } = await cleanup(git, { data, id: 'idle-copy', copy, idle: 7 * DAY, running: false, whileIdle: (act) => act(), ...more });
-    return [bytes, inspected];
-  };
+  const clean = (more: Partial<Cleaning> = {}): Promise<string[]> => cleanup(git, { data, id: 'idle-copy', copy, idle: 7 * DAY, running: false, whileIdle: (act) => act(), ...more });
   return { data, copy, git, root, clean };
 };
 
@@ -375,16 +418,16 @@ test('idle ignored build folders are removed, and the copy stays openable', asyn
   const { copy, git, clean } = stopped();
   put(join(copy.path, 'target/debug/cache'), 'cache');
   put(join(copy.path, 'source.rs'), 'source');
-  assert.deepEqual(await clean({ idle: 6 * DAY }), [0, 0]);
-  assert.deepEqual(await clean({ running: true, idle: 30 * DAY }), [0, 0]);
+  assert.deepEqual(await clean({ idle: 6 * DAY }), []);
+  assert.deepEqual(await clean({ running: true, idle: 30 * DAY }), []);
   assert.equal(git.calls.length, 0, 'a running copy is never looked at');
-  assert.deepEqual(await clean(), [5, 3]);
+  assert.deepEqual(await clean(), ['target']);
   assert.equal(existsSync(join(copy.path, 'target')), false);
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
   assert.equal(readFileSync(join(copy.path, 'source.rs'), 'utf8'), 'source');
   assert.ok(git.said().includes('check-ignore --quiet -- target/'));
   const asked = git.calls.length;
-  assert.deepEqual(await clean(), [0, 0]);
+  assert.deepEqual(await clean(), []);
   assert.equal(git.calls.length, asked, 'a copy already clean is never asked to git');
   assert.equal(BUILD_KEEP, 7 * DAY);
 });
@@ -395,8 +438,8 @@ test('a copy pressed for room frees its build folders after an hour', async () =
   put(join(copy.path, 'apps/web/node_modules/pkg/index.js'), 'x');
   put(join(copy.path, 'target/debug/cache'), 'cache');
   git.tracked = 'apps/web/package.json\0';
-  assert.deepEqual(await clean({ idle: hour - 1000, wait: hour }), [0, 0]);
-  assert.equal((await clean({ idle: hour, wait: hour }))[0], 6);
+  assert.deepEqual(await clean({ idle: hour - 1000, wait: hour }), []);
+  assert.deepEqual(await clean({ idle: hour, wait: hour }), ['target', 'apps/web/node_modules']);
   assert.ok(!existsSync(join(copy.path, 'target')) && !existsSync(join(copy.path, 'apps/web/node_modules')));
 });
 
@@ -404,10 +447,10 @@ test('a tracked folder and one git does not ignore are kept', async () => {
   const { copy, git, clean } = stopped();
   put(join(copy.path, 'dist/app.js'), 'tracked');
   git.tracked = 'Dist/app.js\0';
-  assert.equal((await clean())[0], 0);
+  assert.deepEqual(await clean(), []);
   git.tracked = '';
   git.ignored = false;
-  assert.equal((await clean())[0], 0);
+  assert.deepEqual(await clean(), []);
   assert.ok(existsSync(join(copy.path, 'dist/app.js')));
 });
 
@@ -415,11 +458,11 @@ test('a cleanup never leaves the copy, nor works in the project itself', async (
   const { copy, git, root, clean } = stopped();
   put(join(root, 'target/keep'));
   put(join(copy.path, 'target/keep'));
-  assert.deepEqual(await clean({ copy: { ...copy, path: root } }), [0, 0]);
-  assert.deepEqual(await clean({ copy: { ...copy, root: copy.path } }), [0, 0]);
+  assert.deepEqual(await clean({ copy: { ...copy, path: root } }), []);
+  assert.deepEqual(await clean({ copy: { ...copy, root: copy.path } }), []);
   rmSync(copy.path, { recursive: true });
   symlinkSync(root, copy.path, 'junction');
-  assert.deepEqual(await clean(), [0, 0]);
+  assert.deepEqual(await clean(), []);
   assert.ok(existsSync(join(root, 'target/keep')));
   assert.equal(git.calls.length, 0);
 });
@@ -430,7 +473,7 @@ test('only the five names go, at the top and beside a manifest at most two folde
   const gone = ['target', 'node_modules', '.next', 'dist', '__pycache__', 'apps/web/node_modules'];
   const kept = ['__pitch', '.cache', 'unknown/node_modules', 'apps/deep/web/node_modules'];
   for (const name of [...gone, ...kept]) put(join(copy.path, name, 'cache'), 'cache');
-  assert.deepEqual(await clean(), [30, 12]);
+  assert.deepEqual(await clean(), gone);
   assert.deepEqual(gone.filter((name) => existsSync(join(copy.path, name))), []);
   assert.deepEqual(kept.filter((name) => !existsSync(join(copy.path, name, 'cache'))), []);
 });
@@ -441,20 +484,24 @@ test('a linked build folder and a link inside one keep what they lead to', async
   mkdirSync(join(copy.path, 'dist'));
   symlinkSync(join(root, 'outside'), join(copy.path, 'target'), 'junction');
   symlinkSync(join(root, 'outside'), join(copy.path, 'dist/link'), 'junction');
-  assert.equal((await clean())[0], 0);
+  assert.deepEqual(await clean(), ['dist'], 'a build folder that is itself a link stays');
   assert.ok(existsSync(join(copy.path, 'target/keep')));
-  assert.ok(existsSync(join(copy.path, '.faber-clean-dist/dist/link/keep')), 'what could not go stays, ignored');
-  assert.equal(readFileSync(join(copy.path, '.faber-clean-dist/.gitignore'), 'utf8'), '*\n');
+  assert.ok(!existsSync(join(copy.path, '.faber-clean-dist')));
+  assert.equal(readFileSync(join(root, 'outside/keep'), 'utf8'), 'outside');
+  put(join(copy.path, 'dist/used'), 'used');
+  const free = workIn(join(copy.path, 'dist'));
+  assert.deepEqual(await clean(), windows ? [] : ['dist']);
+  free();
 });
 
 test('nothing goes once the copy is no longer idle, and a new build is not touched', async () => {
   const { copy, clean } = stopped();
   put(join(copy.path, 'target/old'), 'old');
-  assert.deepEqual(await clean({ whileIdle: () => {} }), [0, 0]);
+  assert.deepEqual(await clean({ whileIdle: () => {} }), []);
   assert.ok(existsSync(join(copy.path, 'target/old')));
   let calls = 0;
   const freed = await clean({ whileIdle: (act) => { calls++; act(); put(join(copy.path, 'target/new'), 'running reply'); } });
-  assert.deepEqual([freed, calls], [[3, 2], 1]);
+  assert.deepEqual([freed, calls], [['target'], 1]);
   assert.equal(readFileSync(join(copy.path, 'target/new'), 'utf8'), 'running reply');
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
 });
