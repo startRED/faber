@@ -60,12 +60,20 @@ mod locale;
 #[cfg(windows)]
 pub use locale::user_language;
 #[cfg(windows)]
+mod desktop;
+#[cfg(windows)]
 mod pipe;
+#[cfg(windows)]
+mod plain_pipe;
 #[cfg(windows)]
 mod user_file;
 pub use files::{create_cloned, open_catalog_file, open_plain_file, open_regular, rename_new, single_name, unlinked};
 #[cfg(windows)]
+pub use desktop::Desktop;
+#[cfg(windows)]
 pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};
+#[cfg(windows)]
+pub use plain_pipe::{StopPipe, UserPipe, node_fd, open_user_pipe, private_pair};
 #[cfg(windows)]
 pub use user_file::write_user_only;
 #[cfg(windows)]
@@ -78,7 +86,7 @@ pub use refusal::{Refusal, Why};
 pub mod process_tree;
 
 #[cfg(windows)]
-pub use launch::{Child, Output, spawn_detached, spawn_in_job};
+pub use launch::{Child, Output, spawn_detached, spawn_in_job, spawn_in_job_plain};
 
 #[cfg(windows)]
 mod launch {
@@ -370,11 +378,6 @@ mod launch {
     {
         use std::fs::OpenOptions;
         use std::os::windows::io::BorrowedHandle;
-        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
-        if !std::path::Path::new(command.get_program()).is_absolute() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the CLI executable path must be resolved before launch"));
-        }
-        let mut text = CommandText::new(command)?;
         // SAFETY: the caller keeps this job open through creation; the duplicate belongs only to this process.
         let job_handle = unsafe { BorrowedHandle::borrow_raw(job as HANDLE) }.try_clone_to_owned()?;
         // A private, first-instance pipe keeps another local process from replacing the CLI's standard streams.
@@ -407,14 +410,48 @@ mod launch {
                     Poll::Pending => return Err(io::Error::other("the child pipe did not connect")),
                 }
             }
-            // SAFETY: only the three child ends are inheritable, and HANDLE_LIST restricts inheritance to them.
-            if unsafe { SetHandleInformation(client.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
             Ok((server, client))
         };
         let ((stdin, input), (stdout, output), (stderr, error)) = (pipe(true)?, pipe(false)?, pipe(false)?);
-        let handles = [input.as_raw_handle(), output.as_raw_handle(), error.as_raw_handle()];
+        let child = create_in_job(command, job, flags, None, [input, output, error])?;
+        let output = Output { pipe: stdout, exit: child.exit.clone(), job: job_handle, stopped: false };
+        Ok((child, stdin, output, stderr))
+    }
+
+    /// `spawn_in_job` for a caller with an event loop of its own: plain overlapped ends (`private_pair`) for standard input,
+    /// output and error, and the desktop to run on, if not the person's. The caller ends the job when the root exits.
+    pub fn spawn_in_job_plain(
+        command: &std::process::Command,
+        job: isize,
+        flags: u32,
+        desktop: Option<&str>,
+    ) -> io::Result<(Child, [OwnedHandle; 3])> {
+        let pipe = super::plain_pipe::private_pair;
+        let ((stdin, input), (stdout, output), (stderr, error)) = (pipe(true)?, pipe(false)?, pipe(false)?);
+        Ok((create_in_job(command, job, flags, desktop, [input, output, error])?, [stdin, stdout, stderr]))
+    }
+
+    /// Creates the suspended process inside `job`, inheriting `stdio` (its input, output and error) and nothing else.
+    fn create_in_job(
+        command: &std::process::Command,
+        job: isize,
+        flags: u32,
+        desktop: Option<&str>,
+        stdio: [std::fs::File; 3],
+    ) -> io::Result<Child> {
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+        if !std::path::Path::new(command.get_program()).is_absolute() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the CLI executable path must be resolved before launch"));
+        }
+        let mut text = CommandText::new(command)?;
+        let mut desktop = desktop.map(|name| wide(OsStr::new(name))).transpose()?;
+        for end in &stdio {
+            // SAFETY: only the three child ends are inheritable, and HANDLE_LIST restricts inheritance to them.
+            if unsafe { SetHandleInformation(end.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        let handles = stdio.each_ref().map(|end| end.as_raw_handle());
         let jobs = [job as HANDLE];
         let mut bytes = 0;
         // SAFETY: the first call obtains the required size; the aligned allocation lives through process creation.
@@ -454,6 +491,7 @@ mod launch {
             startup.StartupInfo.hStdInput = handles[0];
             startup.StartupInfo.hStdOutput = handles[1];
             startup.StartupInfo.hStdError = handles[2];
+            startup.StartupInfo.lpDesktop = desktop.as_mut().map_or(std::ptr::null_mut(), |name| name.as_mut_ptr());
             startup.lpAttributeList = attributes.ptr();
             let mut info: PROCESS_INFORMATION = std::mem::zeroed();
             if CreateProcessW(
@@ -474,12 +512,7 @@ mod launch {
             let process = OwnedHandle::from_raw_handle(info.hProcess);
             let thread = OwnedHandle::from_raw_handle(info.hThread);
             let exit = Exit::new(process)?;
-            Ok((
-                Child { exit: exit.clone(), thread, pid: info.dwProcessId, status: None },
-                stdin,
-                Output { pipe: stdout, exit, job: job_handle, stopped: false },
-                stderr,
-            ))
+            Ok(Child { exit, thread, pid: info.dwProcessId, status: None })
         }
     }
 
