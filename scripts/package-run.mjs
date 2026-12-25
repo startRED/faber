@@ -51,6 +51,11 @@ export async function eventually(label, check, ms = 120_000) {
   throw new Error(`${label}${last ? ` (${last.message})` : ''}`);
 }
 
+/** PowerShell that asks the window of process `pid` to close and leaves the process in `$window`. The command line answers a little
+ * before the window is there, and Windows then closes nothing without a word: `$asked` counts the times it took. */
+export const closeWindow = (pid) => `$window = Get-Process -Id ${pid}; $asked = 1
+  while (-not $window.CloseMainWindow()) { if ($window.HasExited -or $asked -ge 600) { throw 'It has no window to close' }; $asked++; Start-Sleep -Milliseconds 50; $window.Refresh() }`;
+
 /** Calls the command line `exe` again and again from `many` places, as scripts and other programs do, also while an update
  * replaces it. `stop` answers how many calls there were and how many found no command line. */
 export function calling(exe, args, env, many = 4) {
@@ -153,6 +158,6 @@ export function faber({ folder, env, data }) {
     read,
     processes: () => processesOf(exe),
     /** Asks each window of process `pid` to close, as its close button does. */
-    closeWindow: (pid) => powershell(`$p = Get-Process -Id ${pid}; [void]$p.CloseMainWindow()`),
+    closeWindow: (pid) => powershell(closeWindow(pid)),
   };
 }

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { folderHeld, programsNamed } from '../src/native/index.ts';
 import { dist } from './dist.mjs';
-import { calling, consoles, eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
+import { calling, closeWindow, consoles, eventually, faber, powershell, processesOf, standIn } from './package-run.mjs';
 
 assert.equal(process.platform, 'win32');
 const root = path.resolve(import.meta.dirname, '..');
@@ -688,8 +688,9 @@ async function prove() {
       expected.push(`C${wait} new`);
       await begin(quiet, `H${wait} new`);
       // One program closes the one and opens the other, so nothing else stands between them.
-      const { newAfter } = JSON.parse(powershell(`$new = Get-Process -Id ${run1.pid}; [void]$new.CloseMainWindow(); Start-Sleep -Milliseconds ${wait};
-        $gone = $new.HasExited; Start-Process -FilePath '${older.exe}'; ConvertTo-Json -Compress @{ newAfter = -not $gone }`));
+      const { stillClosing, asked } = JSON.parse(powershell(`${closeWindow(run1.pid)}; Start-Sleep -Milliseconds ${wait};
+        $gone = $window.HasExited; Start-Process -FilePath '${older.exe}'; ConvertTo-Json -Compress @{ stillClosing = -not $gone; asked = $asked }`));
+      keep({ closing: { wait, stillClosing, asked, pid: run1.pid } });
       let still = 0;
       const outcome = await eventually('Neither Faber came to rest', () => {
         const [olds, news] = [older.processes(), here.processes()];
@@ -706,7 +707,7 @@ async function prove() {
         await older.say(`T${wait} old`, both);
         expected.push(`T${wait} old`);
       }
-      closing.push({ wait, stillClosing: newAfter, outcome });
+      closing.push({ wait, stillClosing, asked, outcome });
       await stop();
       assert.deepEqual(saved(both).filter((text) => / (new|old)$/.test(text)), expected, `after ${wait} ms`);
     }
