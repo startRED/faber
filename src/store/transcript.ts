@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { inBatches } from '../lib/batch.ts';
 import { type Disk, realDisk, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { keyedMutex } from '../lib/mutex.ts';
@@ -313,13 +314,21 @@ export const transcriptStore = (root: string, disk: Disk = realDisk): Transcript
       return texts.join('');
     },
     async copyDetails(source, destination, calls) {
-      for (const [call, pages] of calls) {
-        for (let page = 0; page < pages; page++) {
+      const all = calls.flatMap(([call, pages]) => Array.from({ length: pages }, (_, page): [string, number] => [call, page]));
+      // Each page waits for the disk three times. One that fails ends the copy only once those beside it are done: the caller
+      // then removes the folder, and nothing may be written into it any more.
+      const failed: unknown[] = [];
+      await inBatches(all, async ([call, page]) => {
+        if (failed.length) return;
+        try {
           const entries = await read(source, call, page, true);
           if (!entries) throw fault('corrupt');
           await append(destination, call, page, entries, true);
+        } catch (e) {
+          failed.push(e);
         }
-      }
+      });
+      if (failed.length) throw failed[0];
     },
     appendTool: (conversation, call, page, tool) => appendBeside(conversation, call, `${numbered(page)}.tool.json`, encode(toolUse, tool)),
     appendCall: (conversation, message, tool) => appendBeside(conversation, tool.id, CALL_FILE, encode(transcriptCallRecord, { message, tool })),
