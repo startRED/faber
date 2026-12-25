@@ -207,6 +207,8 @@ test('the record keeps its newest half at the cap, and a line cut short never sw
   const lines = readFileSync(file, 'utf8').trim().split('\n');
   assert.equal(lines[0], line.trim());
   assert.deepEqual(lines.slice(-3), ['{"cut":', '{"n":1}', '{"n":2}']);
+  assert.ok(await log({ kind: 'tools.remove', at: 1, to: null, from: { b: 1, a: [2] } }));
+  assert.ok(readFileSync(file, 'utf8').endsWith('\n{"at":1,"from":{"a":[2],"b":1},"kind":"tools.remove","to":null}\n'), 'the names by order, as in the lines already there');
   await settled();
 });
 
