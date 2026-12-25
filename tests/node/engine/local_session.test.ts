@@ -48,7 +48,7 @@ const played = (options: DeskOptions, run: (played: Played) => Promise<void>) =>
       conversations: port({ get: (id: string) => ({ area: 'chat', title: '', messages: [], sessions: {}, ...desk.records.get(id) }), open: async (id: string) => ({ area: 'chat', ...desk.records.get(id) }), folder: async () => desk.dir, hold: () => () => {}, edit: () => {} }),
       approvals: port({ mode: () => 'ask' }),
       routing: port({ codexModels: () => [], fallback: ({ model }: { model: string }) => ({ vendor: 'local', model, effort: 'medium', reason: '' }) }),
-      tools: port({ tuning: async () => ({}), delivery: async () => (await at.between(), NOTHING) }),
+      tools: port({ tuning: async () => ({}), standing: async () => ({ all: '' }), delivery: async () => (await at.between(), NOTHING) }),
       turns: port({ busy: (id: string) => desk.working.has(id), current: desk.services.turns.current, heard: () => {} }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),

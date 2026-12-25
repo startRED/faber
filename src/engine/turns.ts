@@ -12,7 +12,7 @@ import { candidates } from '../core/route.ts';
 import { sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
-import { isBlank } from '../lib/text.ts';
+import { isBlank, trim } from '../lib/text.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { DoneEvent, EngineEvent } from '../contract/driver.ts';
 import type { Dispatch, LiveSession, ModuleFactory, Turns } from '../contract/ports.ts';
@@ -35,6 +35,7 @@ import { coordinates, edited, first, firstToJoin, joins, marked, MAX_QUEUED, mov
 import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
+import type { WithAgain, WithFirst } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
 import { changeTool, endStep, newStream, settleFacts, type Stream, take, toolIn } from './turns/reply.ts';
 import { endKind } from './turns/running.ts';
@@ -248,10 +249,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     turn.resumed = !fresh;
     if (live.model !== undefined) change(turn, (m) => named(m, pick, live.model as string));
     const text = textFor(turn, work, fresh);
-    live.session.send({ text, images: work.images });
+    const whole = (s.sessions as Partial<WithFirst>).first?.(conversation, text) ?? text;
+    live.session.send({ text: whole, images: work.images });
     contextOf(s)?.handed(conversation, work.text);
     watch.listen(refOf(turn));
-    record(turn, live.given, text);
+    const ahead = trim(whole.slice(0, whole.length - text.length));
+    record(turn, ahead === '' ? live.given : [...live.given, { kind: 'guide', text: ahead }], text);
     s.news.say('turnStarted', { ...refOf(turn), vendor: pick.vendor });
     s.news.say('work', { conversation });
     show(turn, true);
@@ -554,6 +557,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   /** Its CLI no longer has the session this start went on from, in the words each says it. */
   const sessionLost = (message: string): boolean => /no rollout found|no conversation found|already has an active writer/i.test(message);
   const nothingSaid = (m: Readonly<Message> | undefined): boolean => m !== undefined && isBlank(m.text) && !m.thinking && !m.tools?.length;
+  /** On a new session, with what was said before in the message. */
+  const startAgain = (turn: Turn, work: Dispatch): void => {
+    const c = s.conversations.get(turn.conversation);
+    change(turn, (m) => {
+      if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
+      else delete m.note;
+    });
+    turn.retried = true;
+    dispatch(work).catch((e: unknown) => void (open.get(turn.conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
+  };
   const broke = (turn: Turn, event: Extract<EngineEvent, { type: 'error' }>): void => {
     const { conversation, work } = turn;
     if (!event.fatal) {
@@ -585,12 +598,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const silent = c?.tentative?.[vendor] === undefined && !turn.retried && !stopped && nothingSaid(reply) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
       s.sessions.forget(conversation, vendor);
       if (silent) {
-        change(turn, (m) => {
-          if (contextMessages(c as Conversation).findIndex((one) => one.id === turn.reply) > 1) m.note = 'note.historyResent';
-          else delete m.note;
-        });
-        turn.retried = true;
-        dispatch(work as Dispatch).catch((e: unknown) => void (open.get(conversation)?.reply === turn.reply && fail(turn, keyOf(e))));
+        startAgain(turn, work as Dispatch);
         return;
       }
     }
@@ -1048,7 +1056,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     return id;
   };
   // contract-request: `sendQueued` belongs in the port: src/engine/waits/others.ts calls it.
-  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks = {
+  const port: Turns & { readonly sendQueued: typeof sendQueued } & WithHooks & WithAgain = {
+    startAgain(id) {
+      const turn = open.get(id);
+      if (!turn?.work || turn.retried || !nothingSaid(replyOf(turn))) return false;
+      s.sessions.retire(id, true);
+      startAgain(turn, turn.work);
+      return true;
+    },
     send: (req) => send(req),
     sendQueued,
     async sendByItself(conversation, text, wake, id = s.newId()) {

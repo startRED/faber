@@ -69,9 +69,11 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const holders = (): string[] => [...s.conversations.loaded()].map((c) => c.id).filter((id) => holder(id));
   /** All but the switch in Catalog, which is on the disk. */
-  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => {
+  const mayHold = (id: string, { vendor, permissions }: Pick<LiveSession, 'vendor' | 'permissions'>): boolean => permissions === 'dontAsk' && !withheld(vendor) && allowedIn(id);
+  /** A project whose own switch leaves it on. */
+  const allowedIn = (id: string): boolean => {
     const c = s.conversations.get(id);
-    if (c?.area !== 'project' || permissions !== 'dontAsk' || withheld(vendor)) return false;
+    if (c?.area !== 'project') return false;
     const project = c.projectId === undefined ? undefined : s.projects.get(c.projectId);
     return !(project?.disabledMcpServers ?? []).includes(SERVER);
   };
@@ -93,7 +95,8 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
   };
   const turn = (id: string, reply: string, joined: boolean): void => {
     const c = s.conversations.get(id);
-    const message = c && holder(id) ? personsMessage(c, reply) : undefined;
+    const live = holder(id);
+    const message = c && live && mayHold(id, live) ? personsMessage(c, reply) : undefined;
     if (!message || alone.get(id)?.has(message.id)) return endTurn(id);
     const { programsOutOfReach = [...DEFAULT_OUT_OF_REACH] } = s.store.settings.now();
     standing.set(id, joined);
@@ -153,8 +156,7 @@ export const computerUse = (s: Services, { on, windowsPid }: ComputerParts): Com
       return vendor === 'codex' ? 'error.computer.codex' : undefined;
     },
     launch(conversation: string, server: ServerLaunch): ServerLaunch | undefined {
-      const c = s.conversations.get(conversation);
-      if (server.name !== SERVER || c?.area !== 'project' || !seesWindows() || s.approvals.mode(conversation) !== 'dontAsk') return undefined;
+      if (server.name !== SERVER || !allowedIn(conversation) || !seesWindows() || s.approvals.mode(conversation) !== 'dontAsk') return undefined;
       return { ...server, env: { ...server.env, FABER_PID: String(windowsPid), FABER_STATE: fileOf(conversation) } };
     },
     revoke,

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Call } from '../../../src/contract/handlers.ts';
 import { catalogKit, type CatalogParts, EMPTY_RESOURCES, firstInput, guideCompacted, guideDigest, idsToSave, type LiveGuide, liveGuide, narrowDelegatedSkills, resourceDigest, resourcesChanged, resumeResources, type SavedKit, sessionCard, withResources } from '../../../src/engine/kits.ts';
-import type { KitDelivery } from '../../../src/engine/mcp_servers.ts';
+import type { Tools } from '../../../src/contract/ports.ts';
+import type { KitDelivery, WithStanding } from '../../../src/engine/mcp_servers.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { item, rewrite, server, type Shop, shop } from '../projects/support/tool_store.ts';
 import { toolsBench, type ToolsBench } from './support/tools.ts';
@@ -124,6 +125,35 @@ test('a server switched off for the project is not delivered, and the identity t
   assert.deepEqual([off.servers, off.kit?.identity, off.disabledServers], [[], 'servers:none', ['faber-context7']]);
 });
 
+test('a helper gets no tools until its start says what it is for', async () => {
+  const { ask } = await bench(await shop([DEBUG, DOCS]));
+  for (const helper of ['is', 'reviewer'] as const) await assert.rejects(ask({ helper }), { key: 'error.host.notPorted' });
+});
+
+test('what a start may have changes with every switch the person has, and not by itself', async () => {
+  const goods = await shop([DEBUG, DOCS]);
+  const { project, tools, engine, records } = await bench(goods);
+  const now = (vendor: 'claude' | 'codex' = 'claude') => (tools as Tools & WithStanding).standing({ conversation: 'c', vendor, permissions: 'dontAsk', folder: project });
+  const changes: [string, () => unknown, boolean][] = [
+    ['an own server', () => engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call), true],
+    ['its switch', () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), true],
+    ['the switch of a catalog server', () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'faber-context7', enabled: false }, call), false],
+    ['Catalog', () => goods.enable('systematic-debugging', false), false],
+    ['a settings file of the project', () => (mkdirSync(join(project, '.claude')), writeFileSync(join(project, '.claude/settings.json'), '{}')), false],
+    ['the same with a hook', () => writeFileSync(join(project, '.claude/settings.json'), '{"hooks":{"Stop":[]}}'), false],
+    ['the end of the project', () => records.set('c', { id: 'c', area: 'chat' }), false],
+  ];
+  let before = await now();
+  for (const [name, change, own] of changes) {
+    assert.deepEqual(await now(), before, `before ${name}`);
+    await change();
+    const after = await now();
+    assert.notEqual(after.all, before.all, name);
+    assert.equal(after.own !== before.own, own, name);
+    before = after;
+  }
+});
+
 test('the control of the computer is delivered only with what holds it', async () => {
   const goods = await shop([DEBUG, [COMPUTER, { 'SKILL.md': 'x', '../payload': 'whole' }]]);
   const held = await bench(goods);
@@ -143,9 +173,9 @@ test('the reply says which tools it got, not again while they stay, and offers a
     working.set('c', id);
     engine.services.news.say('turnStarted', { conversation: 'c', reply: id, sid: 1, vendor: 'codex' });
   };
-  // A session prepared ahead: its reply comes later, and a helper in between says nothing on it.
+  // A session prepared ahead: its reply comes later, and a question on the side says nothing on it.
   await ask({ vendor: 'codex', request: '@systematic-debugging @context7' });
-  await ask({ vendor: 'codex', request: 'read', helper: 'is' });
+  await ask({ vendor: 'codex', request: 'read', helper: 'aside' });
   assert.deepEqual([messages[1]!.toolKit, shown], [undefined, []]);
   started('r');
   await until(() => shown.length > 0);
