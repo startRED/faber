@@ -1,5 +1,9 @@
 // What a send asks of the routing: who may answer, on which model, and that nobody's money is spent without their word.
 import assert from 'node:assert/strict';
+import type { Signals } from '../../../src/contract/driver.ts';
+import type { Services } from '../../../src/contract/ports.ts';
+import { accountsOf } from '../../../src/engine/routing/books.ts';
+import { testClock } from '../../../src/lib/clock.ts';
 import type { Message } from '../../../src/shared/model.ts';
 import test from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -98,6 +102,21 @@ test('a key in the environment makes Claude billed per use, whatever its status 
   const d = await routingDesk({ env: [['ANTHROPIC_API_KEY', '']] });
   assert.equal(d.port.whyNot('claude', undefined, false, 'turn'), 'error.billedPerUse');
   assert.equal(d.port.usage().find((u) => u.vendor === 'claude')?.billedPerUse, true);
+});
+
+test('a check of Claude that names no plan counts as one missing, unless the CLI is billed per use', () => {
+  const missing = (key: boolean, found: Signals): boolean => {
+    const s = { clock: testClock(1_800_000_000_000), log: () => {}, store: { ledger: { now: newLedger } } };
+    const accounts = accountsOf(s as unknown as Services, { env: () => (key ? [['ANTHROPIC_API_KEY', 'x']] : []), offset: () => 0 });
+    accounts.claudePlan(found);
+    return accounts.account('claude').live.nameless;
+  };
+  for (const key of [false, true]) {
+    assert.equal(missing(key, { billing: 'unknown' }), true);
+    assert.equal(missing(key, { billing: 'usageBilled' }), false);
+    assert.equal(missing(key, { billing: 'subscription', plan: 'max' }), false);
+  }
+  assert.deepEqual([false, true].map((key) => missing(key, { billing: 'subscription' })), [true, false], 'the key in the environment pays');
 });
 
 test('the account check keeps the plan and the billing, and nothing that names the person', async () => {
@@ -454,4 +473,16 @@ test('a reply that was stopped while the router read is left alone', async () =>
   answer.resolve(verdict('code', 'hard'));
   assert.equal(await routing, null);
   assert.equal(d.last('c').acts, undefined);
+});
+
+test('what a reply cut by the close spent is in the ledger, though it is counted after the accounts stopped and its first save fails', async () => {
+  const d = await routingDesk();
+  await d.module.stop?.();
+  d.saves.fails = true;
+  d.port.spent({ part: 'main', conversation: 'c', vendor: 'claude', model: 'claude-sonnet-5-6', startedAt: 2, incomplete: true });
+  await settle();
+  const before = d.saves.ledger;
+  d.saves.fails = false;
+  await d.module.last?.();
+  assert.equal(d.saves.ledger, before + 1);
 });

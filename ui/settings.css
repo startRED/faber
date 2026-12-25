@@ -1,11 +1,11 @@
 /* General > Storage (ui/StorageUse.tsx): one row per kind or project, its size and a bar of its share. */
-.store > * + * { border-top: 1px solid var(--line); }
+.store > :where(:not(:first-child)) { border-top: 1px solid var(--line); }
 .store .btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .store-total { font-size: var(--fs-sm); color: var(--ink); }
 .store-note { padding: 10px 16px; }
 .store-note > p { margin: 0; }
 .store-note > p + p { margin-top: 4px; }
-.store-move > * + * { border-top: 1px solid var(--line); }
+.store-move > :where(:not(:first-child)) { border-top: 1px solid var(--line); }
 .store-move .btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .store-ask { display: grid; gap: 10px; padding: 10px 16px 12px; }
 .store-ask > p { margin: 0; }

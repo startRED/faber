@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
@@ -7,6 +7,7 @@ import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
 import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
+import { modelOf } from '../../../src/store/local_models.ts';
 import { temporaryFolder } from '../temp.ts';
 import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
@@ -61,6 +62,53 @@ test('a model found here joins the list by itself, and one taken off stays off',
 
   rmSync(file);
   assert.equal((await desk.call('local_models', {})).about[added!.model.id], undefined, 'nothing is known of a file that left');
+}));
+
+test('a start opens the worker only for a model file that is not on the list, which is on it before anybody looks', plain(async (desk) => {
+  await desk.start();
+  assert.deepEqual(desk.jobs, [], 'no folder of models: nothing is asked');
+  const file = desk.write('data/local-models/maker/Big/Big.gguf', gguf({ 'big.context_length': 65_536 }));
+  desk.write('data/local-models/maker/Big/mmproj-Big.gguf', gguf());
+  desk.write('data/local-models/maker/Big/notes.txt');
+  await desk.start();
+  await until('it joins the list', () => desk.saved().models.length > 0);
+  assert.deepEqual([desk.jobs, desk.saved().models.map((m) => m.file)], [['localModels'], [file]]);
+  await desk.start();
+  assert.deepEqual(desk.jobs, ['localModels'], 'nothing new');
+  await desk.call('remove_local_model', { id: desk.saved().models[0]!.id });
+  await desk.start();
+  assert.deepEqual([desk.jobs, desk.saved().models], [['localModels'], []], 'one taken off is no news');
+  // The folder of models may be a link to where the files are.
+  const real = path.dirname(desk.write('elsewhere/Other.gguf', gguf({ 'big.context_length': 65_536 })));
+  desk.keep({ models: [modelOf(path.join(real, 'Other.gguf'), 'local-other')] });
+  symlinkSync(real, path.join(desk.dir, 'data/local-models/linked'), 'junction');
+  await desk.start();
+  assert.deepEqual(desk.jobs, ['localModels'], 'the same file by another way');
+  desk.write('elsewhere/Third.gguf', gguf({ 'big.context_length': 65_536 }));
+  await desk.start();
+  await until('it joins the list', () => desk.saved().models.length > 1);
+  assert.deepEqual([desk.jobs.length, desk.saved().models.map((m) => m.name)], [2, ['Other', 'Third']]);
+}));
+
+test('a file that leads no conversation is read once, and again when it is another one or the list is opened', plain(async (desk) => {
+  const words = desk.write('data/local-models/maker/words.gguf', gguf({ 'big.pooling_type': 1 }));
+  await desk.start();
+  await until('it is passed over', () => desk.saved().passed?.length === 1);
+  assert.deepEqual([desk.jobs, desk.saved().models, desk.saved().passed?.[0]?.file, desk.said], [['localModels'], [], words, []]);
+  await desk.start();
+  assert.deepEqual(desk.jobs, ['localModels']);
+  // Its copy ended meanwhile, or a newer Faber can read it.
+  desk.write('data/local-models/maker/words.gguf', gguf({ 'big.context_length': 65_536 }));
+  await desk.start();
+  await until('it joins the list', () => desk.saved().models.length === 1);
+  assert.deepEqual([desk.jobs.length, desk.saved().passed], [2, []]);
+  desk.write('data/local-models/maker/others.gguf', gguf({ 'big.pooling_type': 1 }));
+  await desk.call('local_models', {});
+  desk.jobs.length = 0;
+  await desk.start();
+  assert.deepEqual(desk.jobs, []);
+  await desk.call('local_models', {});
+  assert.equal(desk.jobs.filter((job) => job === 'localModels').length, 2, 'the page looks at every file');
 }));
 
 test('models with the settings LM Studio keeps join the list each under its own name inside Faber', async () => {

@@ -11,7 +11,7 @@ import { coalesced } from '../lib/coalesce.ts';
 import { validId } from '../lib/ids.ts';
 import type { Call, HandlersOf } from '../contract/handlers.ts';
 import { setArchived } from './archive.ts';
-import type { WithClose } from './helpers.ts';
+import type { WithAsking, WithClose } from './helpers.ts';
 import { installHold } from './install_gate.ts';
 import type { SiblingsPlus } from './siblings.ts';
 import type { WithInputs } from './turns.ts';
@@ -28,6 +28,7 @@ import { removeFolder } from '../store/removal.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
+import { LATER, type WithLater } from './conversations/later.ts';
 import { afterReading, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
@@ -109,10 +110,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     retries.delete(id);
   };
   const saves = coalesced(s.clock, SAVE_AFTER, write, saveFailed);
-  const touch = (entry: Entry): void => {
+  const touch = (entry: Entry, wait = SAVE_AFTER): void => {
     changed();
     if (entry.record.messages.length > 0) entry.kept = true;
-    if (entry.kept) saves.mark(entry.record.id);
+    if (entry.kept) saves.mark(entry.record.id, wait);
   };
   const saveNow = async (id: string): Promise<void> => {
     const entry = memory.get(id);
@@ -155,19 +156,19 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     return record;
   };
 
-  const change = (id: string, make: (entry: Entry) => boolean): boolean => {
+  const change = (id: string, make: (entry: Entry) => boolean, wait?: number): boolean => {
     const entry = memory.get(id);
     if (!entry || !make(entry)) return false;
-    touch(entry);
+    touch(entry, wait);
     return true;
   };
-  const changeMessage = (id: string, message: string, make: (message: Message) => void): boolean =>
+  const changeMessage = (id: string, message: string, make: (message: Message) => void, wait?: number): boolean =>
     change(id, ({ record }) => {
       const index = record.messages.findLastIndex((m) => m.id === message);
       if (index < 0) return false;
       make(editable(record, index));
       return true;
-    });
+    }, wait);
 
   const summaryOf = (record: LiveConversation): Summary => {
     const { ended, state: _state, ...row } = summary(record);
@@ -301,6 +302,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
   const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
+    // A helper or a question on the side would end with it, also in an archived one, which is on no running list.
+    if (unlessMissing(() => s.helpers.running(id).length > 0 || (s.helpers as unknown as WithAsking).asking(id), false)) return false;
     if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
@@ -324,7 +327,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   };
 
-  const port: Conversations & WithTemporary = {
+  const port: Conversations & WithTemporary & WithLater = {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
@@ -353,7 +356,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
         make(record as never);
         return true;
       }),
-    message: changeMessage,
+    message: (id, message, make) => changeMessage(id, message, make),
+    messageLater: (id, message, make) => changeMessage(id, message, make, LATER),
     tool: (id, call, make) => {
       const message = memory.get(id)?.record.messages.findLast((m) => m.tools?.some((t) => t.id === call));
       if (!message) return false;
@@ -573,8 +577,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       cancelLetGo();
       for (const id of retries.keys()) stopRetry(id);
       await closeOtherTemporary();
-      await saveAll();
+      // At once: the end of a Windows session gives a few seconds, and another module may take them all.
+      await saves.flushAll().catch(() => {});
       await Promise.all(cleaning);
+    },
+    async last() {
+      await saveAll();
       await s.store.conversations.keepList(true);
       await s.store.settled();
     },

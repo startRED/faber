@@ -624,12 +624,13 @@ export class Restorer extends Store {
 
   // ------------------------------------------------------------------------------------------------------------ recovery
 
-  /** Finishes the restores of a conversation that were cut. */
-  async recoverConversation({ id, saved }: Conversing): Promise<Recovered> {
+  /** Finishes the restores of a conversation that were cut. What they saved can be asked for as long as after any other. */
+  async recoverConversation({ id, saved }: Conversing, at: number): Promise<Recovered> {
     let changed: RewindSavedConversation | null = null;
     let mixed = false;
     for (const pending of this.pending(id).sort((a, b) => a.at - b.at)) {
       const journal = copyOf(pending);
+      journal.expires = Math.max(journal.expires, at + RETENTION);
       await this.#recoverTemporaries(journal);
       // The cut can be between a file's step and the journal's word of it, so the disk is asked. A version nobody expected
       // is kept, never replaced here.
@@ -665,18 +666,14 @@ export class Restorer extends Store {
         operation.applied &&= this.#toUndo(operation, now);
         continue;
       }
-      if (now === undefined) {
-        journal.partial = true;
-        operation.applied = false;
-        operation.after_identity = null;
-        continue;
-      }
-      operation.applied = !this.#differs(now, operation.after);
+      if (now === undefined) journal.partial = true;
+      operation.applied = this.#toUndo(operation, now);
       // Nobody noted which file it became, so undoing asks before it touches it.
       if (!journal.files_done) operation.after_identity = null;
     }
   }
-  /** A redo still has this file to give back; one that cannot be read, or that somebody changed, stays asked for. */
+  /** There is this file to give back, now or by a later redo: also one that cannot be read, or that somebody saved over since.
+   * Asking for the text that the restore left would drop the version from before from every redo. */
   #toUndo(operation: FileOperation, now: Current | null | undefined): boolean {
     return now === undefined || this.#differs(now, operation.before);
   }
@@ -695,7 +692,7 @@ export class Restorer extends Store {
   async #recoverOperation(root: ProtectedRoot, journal: Journal, index: number): Promise<void> {
     const operation = journal.operations[index] as FileOperation;
     const { path } = operation;
-    const name = `.faber-rewind-${journal.id}-${journal.redo ? 'redo-' : ''}${index}`;
+    const name = this.#swapName(journal, index);
     const places = swapPaths(path, name);
     const desired = journal.redo ? operation.before : operation.after;
     const moved = operation.displaced !== null;
@@ -711,14 +708,25 @@ export class Restorer extends Store {
     }
     const now = await this.#left(root, path, desired);
     if (now === undefined) journal.partial = true;
-    if (!journal.redo) operation.applied = now !== undefined && !this.#differs(now, operation.after);
+    if (!journal.redo) operation.applied = this.#toUndo(operation, now);
     else {
       operation.applied &&= this.#toUndo(operation, now);
       // The swap had this very version aside: back under its name it is still the one that the redo replaces.
       if (moved && now && !this.#differs(now, operation.after)) operation.after_identity = now.identity;
     }
-    if (!operation.temporary) return root.finishSwap(path, name);
-    const { temporary } = operation;
+    await this.#recoverPrepared(root, journal, index);
+  }
+  #swapName(journal: Journal, index: number): string {
+    return `.faber-rewind-${journal.id}-${journal.redo ? 'redo-' : ''}${index}`;
+  }
+  /** Removes the version that was being put in place, and ends the swap. */
+  async #recoverPrepared(root: ProtectedRoot, journal: Journal, index: number): Promise<void> {
+    const operation = journal.operations[index] as FileOperation;
+    const { path, temporary } = operation;
+    const name = this.#swapName(journal, index);
+    const places = swapPaths(path, name);
+    const desired = journal.redo ? operation.before : operation.after;
+    if (!temporary) return root.finishSwap(path, name);
     if (temporary.path !== places.prepared || !allowed(journal.root, temporary.path)) throw new Fail('error.rewind.path');
     let file: HeldFile;
     try {
@@ -734,6 +742,8 @@ export class Restorer extends Store {
       // Part of what was being written is no new version; anything else is saved before it goes.
       const whole = desired && (await this.blob(journal.folder, desired).catch(() => null));
       if (!whole?.subarray(0, left.bytes.length).equals(left.bytes)) {
+        // Of a conversation that is gone, its record would be the only copy.
+        if (journal.conversation_done) return false;
         journal.retained.push([temporary.path, await this.saveBytes(journal.folder, left.bytes, left.protection, left.identity)]);
         await this.#commit(journal);
       }
@@ -830,15 +840,36 @@ export class Restorer extends Store {
   async setApart(conversation: string): Promise<void> {
     for (const journal of this.pending(conversation)) await this.#commit({ ...copyOf(journal), conversation_done: true });
   }
+  /** Nobody can ask for these files any more, so a version that a cut left aside goes only where the restore's own file has its
+   * place. Otherwise it goes back to its name, and where somebody made another file meanwhile both stay. */
+  async #putApart(root: ProtectedRoot, journal: Journal): Promise<void> {
+    let left = false;
+    for (const [index, operation] of journal.operations.entries()) {
+      const { path, displaced } = operation;
+      const [had, desired] = journal.redo ? [operation.after, operation.before] : [operation.before, operation.after];
+      const aside = displaced && (await this.current(root, displaced.path).catch(() => undefined));
+      if (displaced && aside !== null) {
+        const now = await this.current(root, path).catch(() => undefined);
+        const done = aside && !this.#differs(aside, had) && now && !this.#differs(now, desired);
+        if (now === null && fileAbove(root.path, path) === undefined) await root.renameNew(displaced.path, path);
+        else if (!done) {
+          left = true;
+          await this.#recoverPrepared(root, journal, index).catch(() => {});
+          continue;
+        }
+      }
+      await this.#recoverOperation(root, journal, index);
+    }
+    journal.files_done = !left;
+    await this.#commit(journal);
+  }
   protected async finishApart(path: string, identity: Bytes): Promise<void> {
     let failed: unknown;
     for (const one of [...this.journals.values()]) {
       if (!one.conversation_done || one.files_done || one.root !== path || one.root_identity !== identity) continue;
       const journal = copyOf(one);
       try {
-        await this.#recoverTemporaries(journal);
-        journal.files_done = true;
-        await this.#commit(journal);
+        await this.#inFolder(journal, (root) => this.#putApart(root, journal));
       } catch (error) {
         // The next one may still go.
         failed ??= error;

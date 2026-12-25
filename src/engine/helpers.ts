@@ -40,6 +40,11 @@ export interface WithAsking {
   asking(conversation: string): boolean;
 }
 
+/** contract-request: `Helpers.workers`: how many of its helpers count in the project's limit. A review never does. */
+export interface WithWorkers {
+  workers(conversation: string): number;
+}
+
 /** contract-request: `Helpers.close`. `stop` with a reason lets a helper report first, up to ten seconds. */
 export interface WithClose {
   /** Every helper of the conversation ends at once, with this on its call. */
@@ -48,7 +53,7 @@ export interface WithClose {
   leave(conversation: string): void;
 }
 
-export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose } => {
+export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpers & WithReleased & WithAsking & WithClose & WithWorkers } => {
   const record = records(s);
   const crew: Crew = { s, record, runs: new Map(), starting: new Map(), ending: new Map(), closing: false };
   const { runs, starting, ending } = crew;
@@ -245,7 +250,8 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const mine = [...runs.values()].filter((run) => run.vendor === vendor);
     if (mine.length === 0) return;
     const its = s.routing.snap(vendor);
-    const paid = its.billing !== 'subscription' && vendor !== 'gemini';
+    // An account that signed out is no plan either: every helper started on a confirmed one.
+    const paid = its.billing !== 'subscription';
     if (!spent && !paid && !its.overageActive && !(its.paidFallback && exhausted(its, s.clock.now() / 1000))) return;
     for (const run of mine) work.end(run, false, 'the other AI would be billed beyond its subscription');
   };
@@ -318,6 +324,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
       },
       start,
       asking: side.busy,
+      workers: (conversation) => [...runs.values(), ...[...starting.values()].filter((one) => one.placed)].filter((one) => one.conversation === conversation && !one.reviewer).length,
     },
     handlers,
     calls: { helperCall, reviewCall: review.call },

@@ -182,7 +182,8 @@ export class Store {
         if (one.kind === 'points') {
           const point = decode(records.point, text);
           const { before } = point;
-          checked(point, one, point.info.id, [...before.files.keys(), ...before.absent, ...before.skipped]);
+          // Nothing opens what was skipped: a link into a folder nobody may read is no reason to lose the point.
+          checked(point, one, point.info.id, [...before.files.keys(), ...before.absent]);
           this.points.set(one.id, point);
         } else {
           const journal = decode(records.journal, text);
