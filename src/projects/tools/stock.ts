@@ -9,7 +9,7 @@ import { byteOrder, map, str } from '../../shared/codec/codec.ts';
 import { decode, encodePretty } from '../../shared/codec/json.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
 import { folderDigest, smallFile } from './kits/files.ts';
-import { fileRoots, sourceRoot } from './location.ts';
+import { fileRoots, sameStore, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
 import { listed, mustBePlain } from './plain.ts';
 import { sameItem } from './same.ts';
@@ -136,7 +136,7 @@ export async function relist(stock: Stock): Promise<void> {
   };
   for (const root of await fileRoots(stock)) {
     for (const shelf of SHELVES) {
-      for (const name of await namesIn(join(root, shelf))) await count(name, validId(name) && (await sourceRoot(stock, name)) === root ? join(root, shelf, name) : undefined);
+      for (const name of await namesIn(join(root, shelf))) await count(name, validId(name) && (await sameStore(await sourceRoot(stock, name), root)) ? join(root, shelf, name) : undefined);
     }
   }
   for (const name of await namesIn(join(stock.root, 'locations'))) if (name.endsWith('.json')) await count(name.slice(0, -'.json'.length));
