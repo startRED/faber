@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { delimiter, dirname, resolve } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_MARK, commandResult, markedEnv, OutputTail, StderrTail } from '../../../src/core/proc.ts';
+import { AGENT_MARK, cliBinary, commandResult, markedEnv, OutputTail, setCli, StderrTail } from '../../../src/core/proc.ts';
 import { CLAUDE_SESSION_VARS } from '../../../src/core/signals.ts';
 
 test('every CLI is marked as an AI and loses the marks of the session that opened Faber', () => {
@@ -21,10 +22,18 @@ test('a conversation gets its identity only with a token', () => {
   assert.equal(markedEnv({ identity: { id: 'one' } })['FABER_CONVERSATION'], null);
 });
 
-test('the shipped command line goes first in PATH and one start can change anything', () => {
-  const cli = { file: 'C:\\f\\faber.exe', folder: 'C:\\f', delimiter: ';' };
-  assert.equal(markedEnv({ cli: { ...cli, path: 'a;b' } })['PATH'], 'C:\\f;a;b');
-  assert.equal(markedEnv({ cli })['PATH'], 'C:\\f');
+test('every child finds the shipped command line, first in PATH, only after it is named', () => {
+  const before = markedEnv();
+  assert.ok(!('PATH' in before) && !('FABER_CLI' in before) && cliBinary() === undefined);
+  const [cli, other] = ['bin', 'other'].map((folder) => resolve(folder, 'faber.exe')) as [string, string];
+  setCli(cli);
+  setCli(other);
+  const env = markedEnv({ budget: { CARGO_MAKEFLAGS: '-j' } });
+  assert.deepEqual([env['FABER_CLI'], env['CARGO_MAKEFLAGS'], cliBinary()], [cli, '-j', cli]);
+  assert.deepEqual(env['PATH']?.split(delimiter), [dirname(cli), ...(process.env['PATH'] ?? '').split(delimiter)]);
+});
+
+test('one start can change anything', () => {
   const env = markedEnv({ budget: { CARGO_MAKEFLAGS: '-j' }, changes: { GONE: null, TEMP: 't', [AGENT_MARK]: null } });
   assert.deepEqual([env['CARGO_MAKEFLAGS'], env['GONE'], env['TEMP'], env[AGENT_MARK]], ['-j', null, 't', null]);
 });

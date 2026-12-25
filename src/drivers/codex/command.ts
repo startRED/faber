@@ -15,7 +15,7 @@ export interface CommandParts {
   /** The CLI whose sandbox holds the command. Without one nothing runs. */
   readonly sandbox: () => Cli | undefined;
   /** Faber's own command line, which reaches only the engine's checked commands and so runs outside the sandbox. */
-  readonly faber?: string;
+  readonly faber?: () => string | undefined;
   readonly windows?: boolean;
   readonly rules?: Pick<typeof permissions, 'commandArgv' | 'faberCommand' | 'prepareTmp'>;
 }
@@ -68,7 +68,8 @@ const outputOf = async (child: NativeChild, stopped: Promise<void>): Promise<Com
 
 export const commandRunner = ({ spawn, sandbox, faber, windows = process.platform === 'win32', rules = permissions }: CommandParts): CommandRunner => {
   const plan = async (cwd: string, input: unknown): Promise<CommandPlan | undefined> => {
-    const own = faber === undefined ? null : rules.faberCommand(input, faber);
+    const shipped = faber?.();
+    const own = shipped === undefined ? null : rules.faberCommand(input, shipped);
     if (isPlanned(own)) return { argv: own, prepareTmp: false };
     const argv = await rules.commandArgv({ root: cwd, tool: 'Bash', input, sandbox: sandbox() ?? null, resolve: findCli });
     // The sandbox of Windows needs the temporary directory it is told about to exist before it starts.
