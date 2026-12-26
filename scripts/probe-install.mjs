@@ -85,7 +85,26 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
     rmSync(journal('personal'));
     assert.ok(!existsSync(at('.faber-install.lock')));
   }
-  assert.equal(await run(setup, `/S /NS /D=${folder}`), 0, 'install');
+  // Left by an earlier Electron Faber or put there by hand: names the new Faber brings, in a folder no list describes.
+  const locale = 'locales/en-US.pak';
+  const leftovers = [locale, 'ffmpeg.dll', 'resources/app.asar', 'faber.exe'];
+  const leave = (names, text) => {
+    for (const name of names) {
+      mkdirSync(path.dirname(at(name)), { recursive: true });
+      writeFileSync(at(name), text);
+    }
+  };
+  const asideIn = (place, names, text) => {
+    assert.deepEqual(readdirSync(at(place), { recursive: true, withFileTypes: true }).filter((item) => item.isFile())
+      .map((item) => path.relative(at(place), path.join(item.parentPath, item.name)).replaceAll('\\', '/')).sort(), names.toSorted());
+    for (const name of names) assert.equal(readFileSync(at(place, name), 'utf8'), text);
+    rmSync(at(place), { recursive: true });
+  };
+  leave([...leftovers, 'version'], 'left before');
+  assert.equal(await run(setup, `/S /NS /D=${folder}`), 0, 'install over leftovers');
+  asideIn('set-aside', leftovers, 'left before');
+  assert.equal(readFileSync(at('version'), 'utf8'), 'left before', 'a name the new Faber does not bring');
+  rmSync(at('version'));
   copyFileSync(at('uninstall.exe'), uninstall);
   const listed = readFileSync(manifest, 'utf8').trim().split('\r\n');
   assert.ok(listed.includes('resources\\app.asar') && listed.includes('bin\\faber.exe'));
@@ -103,6 +122,17 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
   whole();
   rmSync(app);
   assert.equal(await run(setup, update), 0, 'repair');
+  whole();
+
+  // 2.0 left no list of its files, only its version in the registry.
+  const asTwo = () => {
+    assert.equal(spawnSync('reg.exe', ['add', remove + product, '/v', 'DisplayVersion', '/d', '2.0.1-preview.2', '/f', '/reg:64'], { windowsHide: true }).status, 0);
+    for (const name of listed) if (!['faber.exe', 'bin\\faber.exe', 'uninstall.exe'].includes(name)) rmSync(at(name));
+    leave([locale, 'ffmpeg.dll'], 'left before 2.0');
+  };
+  asTwo();
+  assert.equal(await run(setup, update), 0, 'update 2.0 over the leftovers of an earlier Faber');
+  asideIn('set-aside', [locale, 'ffmpeg.dll'], 'left before 2.0');
   whole();
 
   const collision = at('ffmpeg.dll');
@@ -203,11 +233,25 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
   assert.notEqual(list, unlisted);
   writeFileSync(manifest, unlisted);
   writeFileSync(collision, 'personal');
-  assert.equal(await run(setup, update), 2, 'unowned destination');
-  assert.equal(readFileSync(collision, 'utf8'), 'personal');
-  assert.equal(readFileSync(manifest, 'utf8'), unlisted);
+  // What is there already stays there: a file in the way and an earlier `set-aside` with the same name.
+  writeFileSync(at('set-aside'), 'a file, not a folder');
+  leave(['set-aside-2/ffmpeg.dll'], 'earlier');
+  assert.equal(await run(setup, update), 0, 'unowned destination');
+  assert.equal(readFileSync(at('set-aside'), 'utf8'), 'a file, not a folder');
+  assert.equal(readFileSync(at('set-aside-2/ffmpeg.dll'), 'utf8'), 'earlier');
+  asideIn('set-aside-3', ['ffmpeg.dll'], 'personal');
+  rmSync(at('set-aside'));
+  rmSync(at('set-aside-2'), { recursive: true });
+  whole();
+
+  // A folder under the name of a file is never moved.
   rmSync(collision);
-  writeFileSync(manifest, list);
+  mkdirSync(collision);
+  assert.equal(await run(setup, `/S /UPDATE /STATE="${folder}" /D=${folder}`), 2, 'a folder in the way');
+  assert.match(readFileSync(at('update.log'), 'utf8'), /the folder cannot take this file: ffmpeg\.dll/);
+  rmSync(at('update.log'));
+  rmSync(at('update-failed'));
+  rmSync(collision, { recursive: true });
   assert.equal(await run(setup, update), 0);
   whole();
 
@@ -247,11 +291,14 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
 
   // A different original makes recovery distinguishable from a successful reinstall of the same bytes.
   writeFileSync(app, 'previous archive');
+  writeFileSync(manifest, unlisted);
+  writeFileSync(collision, 'personal');
   const cut = start(setup, update, { ...env, FABER_PROBE_CUT: '1' });
   try {
     await until(cut, 'no partial replacement', () =>
       existsSync(journal(product + '.publishing')) && existsSync(app) && !existsSync(at('faber.exe')));
     assert.equal(readFileSync(journal('old/resources/app.asar'), 'utf8'), 'previous archive');
+    assert.equal(readFileSync(journal('old/ffmpeg.dll'), 'utf8'), 'personal');
     assert.ok(cut.child.kill(), 'ended the installer during publication');
   } finally {
     if (!cut.child.killed && cut.child.exitCode === null) cut.child.kill();
@@ -277,6 +324,7 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
     });
   }
   assert.equal(await run(latest, update), 0, 'resume after the cut');
+  asideIn('set-aside', ['ffmpeg.dll'], 'personal');
   whole();
   assert.equal(await run(uninstall, line), 0, 'uninstall');
   assert.equal(registration(), undefined);

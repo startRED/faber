@@ -7,7 +7,8 @@
 ;
 ; The new files are written beside the old ones first and then renamed into place, `faber.exe` last. A full disk, a refused
 ; file or a cancel leaves the old Faber exactly as it was, and a command line still running from `bin\faber.exe` stops
-; nothing: Windows lets a running program be renamed. Files Faber did not install are never touched.
+; nothing: Windows lets a running program be renamed. Files Faber did not install stay; one with the name of a new file moves
+; to `set-aside` in the same folder.
 ;
 ; This Faber's own updater adds `/AFTER=window|tray /PID=<its process> /STATE="<data folder>"`: the installer then waits for it to end,
 ; writes `update-failed` and `update.log` as 2.0 did, and opens Faber again after a complete install or rollback.
@@ -240,16 +241,22 @@ Function CheckFolder
 FunctionEnd
 !endif
 
-; Adds `<seconds> <text>` to the data folder's update.log, in 2.0's format.
+; Adds `<seconds> <text>` to the data folder's update.log, in 2.0's format. 2.0's updater does not say where that is.
 Function Note
   Exch $0
   Push $1
-  ${If} $State != ""
-    Call Seconds
-    Pop $1
+  StrCpy $1 $State
+  ${If} $1 == ""
+  ${AndIf} $Update = 1
+  ${AndIf} ${FileExists} "$APPDATA\${PRODUCT}\update.log"
+    StrCpy $1 "$APPDATA\${PRODUCT}"
+  ${EndIf}
+  ${If} $1 != ""
     ClearErrors
-    FileOpen $2 "$State\update.log" a
+    FileOpen $2 "$1\update.log" a
     ${IfNot} ${Errors}
+      Call Seconds
+      Pop $1
       FileSeek $2 0 END
       FileWrite $2 "$1 $0$\n"
       FileClose $2
@@ -503,9 +510,14 @@ Section Install
     ${Next}
   !endif
   !insertmacro Walk "" check after "$New"
+  ${If} $Blocked <> 1
+    Call TakeAside
+  ${EndIf}
   ${If} $Blocked = 1
     StrCpy $Reason "blocked"
     ${If} $Held == ""
+      Push "install-failed the folder cannot take this file: $R1"
+      Call Note
       MessageBox MB_ICONSTOP "$(otherFolder)" /SD IDOK
     ${Else}
       Push "install-failed a staged file could not be opened: $Held; open in: $Holder"

@@ -444,19 +444,12 @@ async function prove() {
     assert.equal(install(two, `/S /D=${place}`).code, 0);
     registered(TWO.version, place);
     const twoMB = Math.round(walk(place).reduce((sum, file) => sum + statSync(path.join(place, file)).size, 0) / 1e6);
-    const personalDll = path.join(place, 'ffmpeg.dll');
-    assert.ok(!existsSync(personalDll));
-    writeFileSync(personalDll, 'personal');
-    const beforeCollision = digest(exe);
-    assert.equal(install(path.join(made, asset(GOOD)), `/S /UPDATE /D=${place}`).code, 2);
-    assert.equal(readFileSync(personalDll, 'utf8'), 'personal');
-    assert.equal(digest(exe), beforeCollision);
-    registered(TWO.version, place);
-    rmSync(personalDll);
     patchTwo();
     cpSync(place, path.dirname(older.exe), { recursive: true });
-    const strays = { 'faber.exe.kept-by-hand': 'mine', 'locales/mine.txt': 'mine too' };
-    for (const [name, text] of Object.entries(strays)) {
+    const strays = { 'faber.exe.kept-by-hand': 'mine', 'locales/mine.txt': 'mine too', version: '45.1.0' };
+    // Under names the new Faber brings: an Electron Faber from before 2.0 left some on real PCs, and the update stopped there.
+    const leftovers = { 'ffmpeg.dll': 'personal', 'locales/en-US.pak': 'old words', 'locales/pt-BR.pak': 'palavras' };
+    for (const [name, text] of Object.entries({ ...strays, ...leftovers })) {
       mkdirSync(path.dirname(path.join(place, name)), { recursive: true });
       writeFileSync(path.join(place, name), text);
     }
@@ -546,6 +539,10 @@ async function prove() {
     report.installedByTwo = /installed in \d+ ms/.exec(updateLog())?.[0];
     assert.ok(report.installedByTwo, '2.0 noted a good install');
     assert.ok(!existsSync(path.join(place, 'bin/faber.exe.old')) && !readdirSync(place).some((name) => name.startsWith('.faber-')));
+    for (const [name, text] of Object.entries(leftovers)) {
+      assert.notEqual(digest(path.join(place, name)), createHash('sha256').update(text).digest('hex'));
+      strays[`set-aside/${name}`] = text;
+    }
     for (const [name, text] of Object.entries(strays)) assert.equal(readFileSync(path.join(place, name), 'utf8'), text);
     assert.deepEqual(links.map((link) => existsSync(link) && digest(link)), linksBefore);
     assert.equal(reg(RUN, 'Faber'), `"${exe}" --autostart`);
