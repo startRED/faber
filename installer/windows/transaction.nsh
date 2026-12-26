@@ -11,6 +11,7 @@ Var Base
 Var RetryName
 Var Incomplete
 Var Legacy
+Var Aside       ; this install's own `set-aside` folder, once it needs one
 
 !macro PhaseChange from to
   System::Call 'kernel32::MoveFileExW(w "$Txn\${PRODUCT}.${from}", w "$Txn\${PRODUCT}.${to}", i 8) i .r0'
@@ -222,6 +223,7 @@ Function ${un}Move
       Return
     ${EndIf}
     ${If} $1 = 25
+    ${AndIfNot} ${FileExists} "$Txn\empty"
       !insertmacro CloseProgram "${un}" "$INSTDIR\faber.exe" 0
       Pop $0
     ${EndIf}
@@ -316,6 +318,13 @@ Function ${un}OneFile
   ${EndIf}
   ${If} $Action != "publish"
   ${AndIfNot} ${FileExists} "$R3"
+    !if "${un}" == ""
+      ${If} $Action == "back"
+        Call DropEmpty
+      ${ElseIf} $Action == "aside" ; a staged file is gone: `withdraw` would take the one in its place for ours
+        StrCpy $Blocked 1
+      ${EndIf}
+    !endif
     Return
   ${EndIf}
   StrCpy $5 $Base
@@ -326,29 +335,87 @@ Function ${un}OneFile
     Return
   ${EndIf}
   ${If} $Action == "check"
-    ${If} ${FileExists} "$R4"
-      ClearErrors
-      FileOpen $2 "$Txn\before.txt" r
-      ${If} ${Errors}
+    Return
+  ${EndIf}
+  !if "${un}" == ""
+    ${If} $Action == "aside"
+      ${IfNot} ${FileExists} "$R4"
+        Return
+      ${EndIf}
+      ${IfNot} ${FileExists} "$Txn\empty"
+        ClearErrors
+        FileOpen $2 "$Txn\before.txt" r
+        ${If} ${Errors}
+          StrCpy $Blocked 1
+          Return
+        ${EndIf}
+        StrCpy $4 ""
+        ${Do}
+          FileRead $2 $3
+          ${If} ${Errors}
+            ${Break}
+          ${EndIf}
+          ${If} $3 == "$R1$\r$\n" ; the version before put it there
+            FileClose $2
+            Return
+          ${EndIf}
+          StrCpy $4 $3
+        ${Loop}
+        FileClose $2
+        ${If} $4 != "${COMMAND}$\r$\n" ; a failed read looks like the end
+          StrCpy $Blocked 1
+          Return
+        ${EndIf}
+      ${EndIf}
+      Call MoveAside
+      Return
+    ${EndIf}
+  !endif
+  Call ${un}Move
+  !if "${un}" == ""
+    ${If} $Action == "back"
+      Call DropEmpty
+    ${EndIf}
+  !endif
+FunctionEnd
+
+!if "${un}" == ""
+; RMDir leaves a folder that holds anything.
+Function DropEmpty
+  ${Do}
+    ${GetParent} "$R3" $R3
+    RMDir "$R3"
+  ${LoopUntil} $R3 == $Base
+FunctionEnd
+
+; A file that was here, not Faber's, under a name of the new Faber. It never enters $Old, which is emptied: whatever ends
+; this install, and whichever installer recovers it, the file is in its place or in `set-aside`.
+Function MoveAside
+  ${If} $Aside == ""
+    StrCpy $2 1
+    ${Do}
+      StrCpy $Aside "$INSTDIR\set-aside"
+      ${If} $2 > 1
+        StrCpy $Aside "$Aside-$2"
+      ${EndIf}
+      System::Call 'kernel32::CreateDirectoryW(w "$Aside", p 0) i .r0 ? e'
+      Pop $1
+      ${If} $0 <> 0
+        ${Break}
+      ${EndIf}
+      ${If} $1 <> 183 ; ERROR_ALREADY_EXISTS
+        StrCpy $Aside ""
         StrCpy $Blocked 1
         Return
       ${EndIf}
-      ${Do}
-        FileRead $2 $3
-        ${If} ${Errors}
-          StrCpy $Blocked 1
-          ${Break}
-        ${EndIf}
-        ${If} $3 == "$R1$\r$\n"
-          ${Break}
-        ${EndIf}
-      ${Loop}
-      FileClose $2
-    ${EndIf}
-    Return
+      IntOp $2 $2 + 1
+    ${Loop}
   ${EndIf}
-  Call ${un}Move
+  StrCpy $R3 $R4
+  StrCpy $R4 "$Aside\$R1"
+  Call Move
 FunctionEnd
+!endif
 
 Function ${un}Walk
   ClearErrors
@@ -392,6 +459,9 @@ Function ${un}Walk
     ${EndIf}
     Call ${un}OneFile
     !if "${un}" == ""
+      ${If} $Action == "back" ; one that cannot come back does not keep the others
+        StrCpy $Blocked ""
+      ${EndIf}
       !ifdef FAST
         ${If} $Action == "publish"
         ${AndIf} $R1 == "resources\app.asar"
@@ -474,6 +544,13 @@ Function ${un}Rollback
     ${EndIf}
     !insertmacro PhaseChange saving preparing
   ${EndIf}
+  !if "${un}" == ""
+    ${If} $Aside != ""
+      !insertmacro Walk "" back after "$Aside"
+      StrCpy $Blocked ""
+      StrCpy $Aside ""
+    ${EndIf}
+  !endif
   Call ${un}ClearRetry
   Call ${un}Clean
 FunctionEnd
