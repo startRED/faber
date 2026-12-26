@@ -233,6 +233,17 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
   assert.notEqual(list, unlisted);
   writeFileSync(manifest, unlisted);
   writeFileSync(collision, 'personal');
+  // Somebody has it open: nothing changes, and it stays where it was.
+  await withHeld(collision, async () => {
+    assert.equal(await run(setup, `/S /UPDATE /STATE="${folder}" /D=${folder}`), 2, 'a held file in the way');
+  });
+  assert.match(readFileSync(at('update.log'), 'utf8'), /could not be replaced: .*\\ffmpeg\.dll; open in:/);
+  rmSync(at('update.log'));
+  rmSync(at('update-failed'));
+  assert.equal(readFileSync(collision, 'utf8'), 'personal');
+  assert.equal(readFileSync(manifest, 'utf8'), unlisted);
+  assert.ok(!existsSync(at('set-aside')) && !existsSync(journal()) && retry() === undefined);
+
   // What is there already stays there: a file in the way and an earlier `set-aside` with the same name.
   writeFileSync(at('set-aside'), 'a file, not a folder');
   leave(['set-aside-2/ffmpeg.dll'], 'earlier');
@@ -298,7 +309,7 @@ export async function exerciseInstall({ setup, version, folder, work, product, e
     await until(cut, 'no partial replacement', () =>
       existsSync(journal(product + '.publishing')) && existsSync(app) && !existsSync(at('faber.exe')));
     assert.equal(readFileSync(journal('old/resources/app.asar'), 'utf8'), 'previous archive');
-    assert.equal(readFileSync(journal('old/ffmpeg.dll'), 'utf8'), 'personal');
+    assert.equal(readFileSync(at('set-aside/ffmpeg.dll'), 'utf8'), 'personal', 'never in the folder that is emptied');
     assert.ok(cut.child.kill(), 'ended the installer during publication');
   } finally {
     if (!cut.child.killed && cut.child.exitCode === null) cut.child.kill();

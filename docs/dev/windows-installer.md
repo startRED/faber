@@ -30,9 +30,9 @@ Windows sessions. A leftover lock file can be reopened. Both operations recover 
 staging files. If only cleanup remains and a file is still held or a list is incomplete, the next transaction uses a numbered
 sibling of `.faber-transaction`. Cleanup retries in reverse order and never guesses which unlisted files to delete.
 The previous manifest names every file to set aside, the new manifest every file to publish. A missing old file needs
-no backup. An existing file outside the previous manifest, under a name the new one brings, joins the files that move
-out: a failed install puts it back, a finished one leaves it in `set-aside` (or `set-aside-2`, and so on) in the same folder. `aside.txt`
-in the journal names these files. An older Electron Faber left such files under some 2.0 installs. For 2.0 the list is the three programs
+no backup. An existing file outside the previous manifest, under a name the new one brings, moves
+to a new `set-aside` (or `set-aside-2`, and so on) in the same folder just before the swap. It never enters `old`, which is emptied, so
+no recovery can delete it. A failed install puts it back; after a power cut it stays in `set-aside`. An older Electron Faber left such files under some 2.0 installs. For 2.0 the list is the three programs
 above. For 1.0 the installer checks the old registration, requires that folder and checks the sidecar after closing the app.
 
 A rename records each phase. During saving, recovery puts back only files moved to `old`. During publication it first

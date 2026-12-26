@@ -11,6 +11,7 @@ Var Base
 Var RetryName
 Var Incomplete
 Var Legacy
+Var Aside       ; this install's own `set-aside` folder, once it needs one
 
 !macro PhaseChange from to
   System::Call 'kernel32::MoveFileExW(w "$Txn\${PRODUCT}.${from}", w "$Txn\${PRODUCT}.${to}", i 8) i .r0'
@@ -300,12 +301,6 @@ Function ${un}OneFile
       ${EndIf}
     ${Loop}
   ${EndIf}
-  ${If} $Action == "aside"
-    ${If} ${FileExists} "$R3"
-      Call ${un}MoveAside
-    ${EndIf}
-    Return
-  ${EndIf}
   ${If} $Action == "save"
   ${OrIf} $Action == "withdraw"
     ${If} ${FileExists} "$R3"
@@ -322,6 +317,11 @@ Function ${un}OneFile
   ${EndIf}
   ${If} $Action != "publish"
   ${AndIfNot} ${FileExists} "$R3"
+    !if "${un}" == ""
+      ${If} $Action == "back"
+        Call DropEmpty
+      ${EndIf}
+    !endif
     Return
   ${EndIf}
   StrCpy $5 $Base
@@ -332,8 +332,13 @@ Function ${un}OneFile
     Return
   ${EndIf}
   ${If} $Action == "check"
-    ${If} ${FileExists} "$R4"
-      StrCpy $4 1
+    Return
+  ${EndIf}
+  !if "${un}" == ""
+    ${If} $Action == "aside"
+      ${IfNot} ${FileExists} "$R4"
+        Return
+      ${EndIf}
       ${IfNot} ${FileExists} "$Txn\empty"
         ClearErrors
         FileOpen $2 "$Txn\before.txt" r
@@ -346,58 +351,62 @@ Function ${un}OneFile
           ${If} ${Errors}
             ${Break}
           ${EndIf}
-          ${If} $3 == "$R1$\r$\n"
-            StrCpy $4 0
-            ${Break}
+          ${If} $3 == "$R1$\r$\n" ; the version before put it there
+            FileClose $2
+            Return
           ${EndIf}
         ${Loop}
         FileClose $2
       ${EndIf}
-      ${If} $4 = 1 ; not ours: TakeAside
-        ClearErrors
-        FileOpen $2 "$Txn\aside.txt" a
-        FileSeek $2 0 END
-        FileWrite $2 "$R1$\r$\n"
-        ${If} ${Errors}
-          StrCpy $Blocked 1
-        ${EndIf}
-        FileClose $2
-      ${EndIf}
-    ${EndIf}
-    Return
-  ${EndIf}
-  Call ${un}Move
-FunctionEnd
-
-; A file that was in the folder under a name of the new Faber goes from $Old to the first `set-aside` with room for it.
-Function ${un}MoveAside
-  StrCpy $4 $R1
-  ${For} $5 1 99
-    StrCpy $R1 "set-aside\$4"
-    ${If} $5 > 1
-      StrCpy $R1 "set-aside-$5\$4"
-    ${EndIf}
-    StrCpy $R4 "$INSTDIR\$R1"
-    ${If} ${FileExists} "$R4"
-      ${Continue}
-    ${EndIf}
-    StrCpy $Base $INSTDIR
-    Call ${un}CheckPath
-    StrCpy $Base $Old
-    ${If} $Blocked = 1 ; a link in its place
-      StrCpy $Blocked ""
-      ${Continue}
-    ${EndIf}
-    ${GetParent} "$R4" $0
-    ClearErrors
-    CreateDirectory "$0"
-    ${IfNot} ${Errors}
-      Call ${un}Move
+      Call MoveAside
       Return
     ${EndIf}
-  ${Next}
-  StrCpy $Blocked 1
+  !endif
+  Call ${un}Move
+  !if "${un}" == ""
+    ${If} $Action == "back"
+      Call DropEmpty
+    ${EndIf}
+  !endif
 FunctionEnd
+
+!if "${un}" == ""
+; RMDir leaves a folder that holds anything.
+Function DropEmpty
+  ${Do}
+    ${GetParent} "$R3" $R3
+    RMDir "$R3"
+  ${LoopUntil} $R3 == $Base
+FunctionEnd
+
+; A file that was here, not Faber's, under a name of the new Faber. It never enters $Old, which is emptied: whatever ends
+; this install, and whichever installer recovers it, the file is in its place or in `set-aside`.
+Function MoveAside
+  ${If} $Aside == ""
+    StrCpy $2 1
+    ${Do}
+      StrCpy $Aside "$INSTDIR\set-aside"
+      ${If} $2 > 1
+        StrCpy $Aside "$Aside-$2"
+      ${EndIf}
+      System::Call 'kernel32::CreateDirectoryW(w "$Aside", p 0) i .r0 ? e'
+      Pop $1
+      ${If} $0 <> 0
+        ${Break}
+      ${EndIf}
+      ${If} $1 <> 183 ; ERROR_ALREADY_EXISTS
+        StrCpy $Aside ""
+        StrCpy $Blocked 1
+        Return
+      ${EndIf}
+      IntOp $2 $2 + 1
+    ${Loop}
+  ${EndIf}
+  StrCpy $R3 $R4
+  StrCpy $R4 "$Aside\$R1"
+  Call Move
+FunctionEnd
+!endif
 
 Function ${un}Walk
   ClearErrors
@@ -423,14 +432,12 @@ Function ${un}Walk
     Call ${un}NextFile
     ${If} $R1 == ""
       ${If} $7 != "${COMMAND}"
-      ${AndIf} $Action != "aside"
         StrCpy $Blocked 1
       ${EndIf}
       ${Break}
     ${EndIf}
     ${If} $R1 == "${COMMAND}"
     ${AndIf} $7 != "faber.exe"
-    ${AndIf} $Action != "aside"
       StrCpy $Blocked 1
       ${Break}
     ${EndIf}
@@ -483,83 +490,8 @@ Function ${un}FlushMetadata
     ${EndIf}
     StrCpy $R3 "$Txn\package.ini"
     Call Flush
-    ${If} $Blocked <> 1
-    ${AndIf} ${FileExists} "$Txn\aside.txt"
-      StrCpy $R3 "$Txn\aside.txt"
-      Call Flush
-    ${EndIf}
   !endif
 FunctionEnd
-
-!if "${un}" == ""
-; `check` listed the files that were already here, not Faber's, under names of the new Faber. In the old list they move out
-; and come back with the old files; Finish keeps them in `set-aside`. The two programs always end that list.
-Function TakeAside
-  ${IfNot} ${FileExists} "$Txn\aside.txt"
-    Return
-  ${EndIf}
-  ClearErrors
-  FileOpen $3 "$Txn\before.next" w
-  FileOpen $2 "$Txn\aside.txt" r
-  ${If} ${Errors}
-    StrCpy $Blocked 1
-    Return
-  ${EndIf}
-  ${Do}
-    FileRead $2 $1
-    ${If} ${Errors}
-      ${Break}
-    ${EndIf}
-    ${If} $1 != "faber.exe$\r$\n"
-    ${AndIf} $1 != "${COMMAND}$\r$\n"
-      FileWrite $3 $1
-      ${If} ${Errors}
-        StrCpy $Blocked 1
-      ${EndIf}
-    ${EndIf}
-  ${Loop}
-  FileClose $2
-  ClearErrors
-  ${If} ${FileExists} "$Txn\empty"
-    FileWrite $3 "faber.exe$\r$\n${COMMAND}$\r$\n"
-    ${If} ${Errors}
-      StrCpy $Blocked 1
-    ${EndIf}
-  ${Else}
-    FileOpen $2 "$Txn\before.txt" r
-    ${If} ${Errors}
-      StrCpy $Blocked 1
-    ${Else}
-      ${Do}
-        FileRead $2 $1
-        ${If} ${Errors}
-          ${Break}
-        ${EndIf}
-        FileWrite $3 $1
-        ${If} ${Errors}
-          StrCpy $Blocked 1
-        ${EndIf}
-      ${Loop}
-      FileClose $2
-    ${EndIf}
-  ${EndIf}
-  FileClose $3
-  ${If} $Blocked = 1
-    Return
-  ${EndIf}
-  ClearErrors
-  Delete "$Txn\before.txt"
-  Rename "$Txn\before.next" "$Txn\before.txt"
-  ${If} ${FileExists} "$Txn\empty"
-    RMDir "$Txn\empty"
-  ${EndIf}
-  ${If} ${Errors}
-    StrCpy $Blocked 1
-    Return
-  ${EndIf}
-  Call FlushMetadata
-FunctionEnd
-!endif
 
 Function ${un}Save
   !if "${un}" == "un."
@@ -600,6 +532,13 @@ Function ${un}Rollback
     ${EndIf}
     !insertmacro PhaseChange saving preparing
   ${EndIf}
+  !if "${un}" == ""
+    ${If} $Aside != ""
+      !insertmacro Walk "" back after "$Aside"
+      StrCpy $Blocked "" ; what cannot come back stays in `set-aside`
+      StrCpy $Aside ""
+    ${EndIf}
+  !endif
   Call ${un}ClearRetry
   Call ${un}Clean
 FunctionEnd
@@ -624,8 +563,6 @@ Function ${un}Clean
   RMDir "$Old"
   ${IfNot} ${FileExists} "$Old"
   ${AndIfNot} ${FileExists} "$New"
-    Delete "$Txn\before.next"
-    Delete "$Txn\aside.txt"
     Delete "$Txn\before.txt"
     Delete "$Txn\after.txt"
     RMDir "$Txn\empty"
@@ -675,12 +612,6 @@ Function ${un}Finish
         DeleteRegKey HKCU "Software\${ONEKEY}"
       ${EndIf}
     !endif
-    ${If} ${FileExists} "$Txn\aside.txt"
-      !insertmacro Walk "${un}" aside aside "$Old"
-      ${If} $Blocked = 1
-        Return
-      ${EndIf}
-    ${EndIf}
     !insertmacro PhaseChange installed preparing
   ${Else}
     DeleteRegKey HKCU "${UNINSTKEY}"
@@ -719,9 +650,6 @@ Function ${un}Recover
     ${EndIf}
     StrCpy $Phase "preparing"
   ${Else}
-    ; An installer that does not know these two leaves them behind.
-    Delete "$Txn\before.next"
-    Delete "$Txn\aside.txt"
     ClearErrors
     RMDir "$Txn"
     ${If} ${Errors}

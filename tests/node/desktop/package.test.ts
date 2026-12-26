@@ -55,7 +55,7 @@ test('a blocked rollback leaves the journal, both trees and the next sign-in int
   assert.doesNotMatch(rollback, /Delete|RMDir/);
   assert.match(installer, /Function OpenAgain\s+\$\{If\} \$Incomplete = 1[\s\S]*?Return[\s\S]*?Exec /);
   assert.match(installer, /Call Rollback\s+\$\{If\} \$Incomplete = 1[\s\S]*?\$\{Else\}[\s\S]*?install-undone the failed install was undone/);
-  assert.match(rollback, /saving preparing\s+\$\{EndIf\}\s+Call \$\{un\}ClearRetry\s+Call \$\{un\}Clean/);
+  assert.match(rollback, /saving preparing\s+\$\{EndIf\}\s+!if "\$\{un\}" == ""\s+\$\{If\} \$Aside != ""[^!]*!insertmacro Walk "" back after "\$Aside"[^!]*!endif\s+Call \$\{un\}ClearRetry\s+Call \$\{un\}Clean/);
 });
 
 test('the old transaction is recovered before the disk check or any new staging', () => {
@@ -76,7 +76,9 @@ test('only profile cleanup recurses, and only the two profile roots can reach it
 test('existing destinations require ownership before the swap, with just three names for 2.0', () => {
   assert.deepEqual(previousFiles.two, ['uninstall.exe', 'faber.exe', 'bin\\faber.exe']);
   assert.match(installer, /Call PreviousFiles[\s\S]*?check after[\s\S]*?Abort[\s\S]*?Call SwapIn/);
-  assert.match(body('OneFile'), /"check"[\s\S]*?before\.txt[\s\S]*?FileRead[\s\S]*?\$3 == "\$R1\$/);
+  assert.match(installer, /aside after[\s\S]*?\$Blocked = 1\s+Return[\s\S]*?Call Save/);
+  assert.match(transaction, /Function MoveAside[^!]*\$Aside == ""[^!]*CreateDirectoryW/);
+  assert.match(body('OneFile'), /"aside"[\s\S]*?before\.txt[\s\S]*?FileRead[\s\S]*?\$3 == "\$R1\$/);
   for (const file of ['../other', 'bin/*', 'C:/data', '/file', 'a?b']) {
     assert.throws(() => fileList([...previousFiles.two, file]), /cannot name/);
   }
@@ -147,7 +149,7 @@ test('the 1.0 sidecar is checked only after the desktop has had a chance to clos
 test('a staged write lock gets a bounded retry and the existing held-file message', () => {
   assert.match(body('Flush'), /\$\{For\} \$1 1 10\s+.*CreateFileW[\s\S]*?FlushFileBuffers[\s\S]*?Return[\s\S]*?Sleep 100\s+\$\{Next\}\s+Call \$\{un\}FileHeld/);
   assert.match(body('FileHeld'), /StrCpy \$Held \$R3[\s\S]*?HolderOf\s+Pop \$Holder\s+StrCpy \$Blocked 1/);
-  assert.match(installer, /check after "\$New"[\s\S]*?\$Held == ""\s+MessageBox .*\$\(otherFolder\)[\s\S]*?Function \.onInstFailed[\s\S]*?!insertmacro TellHeld/);
+  assert.match(installer, /check after "\$New"[\s\S]*?\$Held == ""\s+Push ".*"\s+Call Note\s+MessageBox .*\$\(otherFolder\)[\s\S]*?Function \.onInstFailed[\s\S]*?!insertmacro TellHeld/);
 });
 
 test('the proof waits for reader exits and runs only a newly pending recovery after rollback', () => {

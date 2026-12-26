@@ -392,6 +392,10 @@ FunctionEnd
 Function SwapIn
   Call ScheduleRetry
   StrCpy $Swapping 1
+  !insertmacro Walk "" aside after "$New"
+  ${If} $Blocked = 1
+    Return
+  ${EndIf}
   Call Save
   ${If} $Blocked = 1
     Return
@@ -510,9 +514,6 @@ Section Install
     ${Next}
   !endif
   !insertmacro Walk "" check after "$New"
-  ${If} $Blocked <> 1
-    Call TakeAside
-  ${EndIf}
   ${If} $Blocked = 1
     StrCpy $Reason "blocked"
     ${If} $Held == ""
