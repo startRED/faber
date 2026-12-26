@@ -34,6 +34,7 @@ jobs:
       contents: write
       actions: write
       checks: read
+      issues: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,6 +68,8 @@ jobs:
               if [ "$status" -ne 3 ]; then exit "$status"; fi
               echo "No shipping change after the newest build at $sha."; exit 0
             }
+            # A bug somebody found and saved is fixed before the next build (docs/dev/found-bugs.md).
+            node scripts/bugs.mjs gate
             git tag "$next" "$sha"
             if git push origin "$next"; then break; fi
             git tag -d "$next"

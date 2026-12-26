@@ -17,6 +17,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
+import { lines, openBugs } from './bugs.mjs';
 import { check, message } from './owed.mjs';
 
 const BASE = 'origin/dev';
@@ -205,6 +206,13 @@ function next(who) {
     console.log(message(owed));
     console.log('No new task until they are fixed. FABER_IGNORE_OWED=1 takes one anyway, for work those wait on.');
     return 1;
+  }
+  // Bugs that hold the next release come before new work. Offline or signed out, a task is still given.
+  try {
+    const bugs = openBugs();
+    if (bugs.length) console.log(['Fix these first: the next release waits for them (docs/dev/found-bugs.md).', ...lines(bugs), ''].join('\n'));
+  } catch {
+    console.log('The found bugs could not be read from GitHub.');
   }
   const { base, files, claims, depends } = state();
   for (const name of finished(files, claims)) {

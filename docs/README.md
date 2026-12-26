@@ -121,6 +121,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [research/harness-rivals-and-build-order-2026-11.md](research/harness-rivals-and-build-order-2026-11.md) | Before borrowing an idea from another harness: what each rival does best, its weakness, and the proposed build order (quality, then cost, then time) |
 | [research/t3code-comparison.md](research/t3code-comparison.md) | Before changing how a conversation shows work, helpers or Faber's own acts: what T3 Code does cleaner, where Faber is ahead, what changed |
 | [dev/workflow.md](dev/workflow.md) | The lanes (how many, how big, how reviewed), lane claims, the task queue, a red base and the numbers given at landing |
+| [dev/found-bugs.md](dev/found-bugs.md) | A bug found along the way: where it is saved and how it holds the next release |
 | [dev/landing.md](dev/landing.md) | Merge on green: the queue, batches and local checks before landing |
 | [dev/whats-new.md](dev/whats-new.md) | Writing a what's-new entry: the words, the kinds, numbers for speed and memory |
 | [dev/sentinel.md](dev/sentinel.md) | The UX sentinel, the visual critique and the first-user review |

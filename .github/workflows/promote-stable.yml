@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      issues: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +72,8 @@ jobs:
               echo "Nothing to promote."; exit 0
             fi
             [ "$status" = 0 ]
+            # A bug somebody found and saved is fixed before the next build (docs/dev/found-bugs.md).
+            node scripts/bugs.mjs gate
             read -r stable commit <<< "$pick"
             # Only code that landed on dev (and so passed its CI) becomes stable.
             git merge-base --is-ancestor "$commit" origin/dev
