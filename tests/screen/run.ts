@@ -21,10 +21,29 @@ const all: Scenario[] = [];
 for (const file of readdirSync(folder).filter((name) => name.endsWith('.ts')).sort()) {
   all.push(...((await import(pathToFileURL(path.join(folder, file)).href)) as { scenarios: Scenario[] }).scenarios);
 }
-// A CI job takes every n-th scenario, so the slow ones of one file spread over the jobs.
+/** Seconds the slow ones took on a hosted machine (2026-12-26), by the start of their names; any other takes about 8. A name that
+ * changed only makes the parts less even. */
+const SLOW: [string, number][] = [
+  ['reply media plays', 151], ['visual answers: one open frame', 92], ['terminal tab: a real shell', 75], ['homes: idle life', 61],
+  ['projects waits: a closed deadline', 60], ['sentinel: the main screens keep', 54], ['sentinel: the native select', 47],
+  ['sentinel: panels move', 47], ['a long answer streaming', 43], ['performance baseline', 40], ['a new project session shows', 39],
+  ['conversation changes: thirty', 37], ['with no CLI running', 29], ['local media plays', 29],
+];
+const seconds = (scenario: Scenario) => SLOW.find(([start]) => scenario.name.startsWith(start))?.[1] ?? 8;
+/** The scenarios of one of `parts` CI jobs, in their own order: the slowest first, each to the job with the least to do. */
+function ofPart(list: Scenario[], part: number, parts: number): Scenario[] {
+  const load = Array.from({ length: parts }, () => 0);
+  const mine = new Set<Scenario>();
+  for (const scenario of list.toSorted((a, b) => seconds(b) - seconds(a))) {
+    const least = load.indexOf(Math.min(...load));
+    load[least]! += seconds(scenario);
+    if (least === part - 1) mine.add(scenario);
+  }
+  return list.filter((scenario) => mine.has(scenario));
+}
 const [part = 1, parts = 1] = (values.shard ?? '1/1').split('/').map(Number);
 if (!(part >= 1 && part <= parts)) throw new Error(`no part ${values.shard}`);
-const chosen = all.filter((scenario) => scenario.name.includes(filter)).filter((_, i) => i % parts === part - 1);
+const chosen = ofPart(all.filter((scenario) => scenario.name.includes(filter)), part, parts);
 if (values.list) {
   console.log(chosen.map((scenario) => scenario.name).join('\n'));
   process.exit(0);

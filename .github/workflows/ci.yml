@@ -94,8 +94,15 @@ jobs:
             # The API lists at most 300 files; more runs everything.
             [ "$(jq '.files | length' <<<"$compare")" -lt 300 ] || { echo "Everything runs: 300 files or more changed"; return; }
             found=$(jq -r '.files[].filename' <<<"$compare" | FABER_VERIFY="$verify" TREE="$tree" node scripts/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
-            if [ "$EVENT" != pull_request ] && grep -q '=false' <<<"$found"; then
-              green "$base" || { echo "Everything runs: $base, the commit this one builds on, is not green (yet)"; return; }
+            if [ "$EVENT" != pull_request ] && grep -q '=false' <<<"$found" && ! green "$base"; then
+              # Landings come faster than CI ends. main is the newest green commit, so what changed since it is all that is unproven.
+              [ "$GITHUB_REF" = refs/heads/dev ] || { echo "Everything runs: $base, the commit this one builds on, is not green (yet)"; return; }
+              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$HEAD") || { echo "Everything runs: the changes since main could not be read"; return; }
+              [ "$(jq -r .status <<<"$compare")" = ahead ] || { echo "Everything runs: this commit does not build on main"; return; }
+              [ "$(jq '.files | length' <<<"$compare")" -lt 300 ] || { echo "Everything runs: 300 files or more changed since main"; return; }
+              base=$(jq -r .merge_base_commit.sha <<<"$compare")
+              green "$base" || { echo "Everything runs: $base, where main is, has no green run"; return; }
+              found=$(jq -r '.files[].filename' <<<"$compare" | node scripts/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
             fi
             scope=$found
           }
@@ -189,7 +196,7 @@ jobs:
           TMP: ${{ runner.temp }}
 
   ui:
-    name: Screen checks (${{ matrix.part }}/4)
+    name: Screen checks (${{ matrix.part }}/3)
     needs: [changes, preflight]
     if: needs.changes.outputs.ui == 'true'
     runs-on: windows-latest
@@ -197,7 +204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,7 +214,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/ui-suite.mjs --shard ${{ matrix.part }}/4 --jobs 1
+      - run: node scripts/ui-suite.mjs --shard ${{ matrix.part }}/3 --jobs 1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -217,7 +224,8 @@ jobs:
           if-no-files-found: ignore
 
   screen:
-    name: Screen scenarios (${{ matrix.part }}/4)
+    # GitHub runs 20 jobs at once for this repository; a whole run starts 17 of them.
+    name: Screen scenarios (${{ matrix.part }}/8)
     needs: [changes, preflight]
     if: needs.changes.outputs.screen == 'true'
     runs-on: windows-latest
@@ -225,7 +233,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,7 +245,7 @@ jobs:
       - run: npm ci
       - run: node node_modules/electron/install.js
       - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
-      - run: node tests/screen/run.ts --shard ${{ matrix.part }}/4
+      - run: node tests/screen/run.ts --shard ${{ matrix.part }}/8
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -247,11 +255,15 @@ jobs:
           if-no-files-found: ignore
 
   proofs:
-    name: Proofs
+    name: Proofs (${{ matrix.part }}/2)
     needs: [changes, preflight]
     if: needs.changes.outputs.screen == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     permissions:
       contents: read
     steps:
@@ -270,43 +282,43 @@ jobs:
       # window.proof.mjs opens the built screen.
       - run: npm run build
       - run: node tests/node/desktop/crashes.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/drafts.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/ends.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/engine.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/pane.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/person.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/profiles.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/questions.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/updates.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/desktop/window.proof.mjs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
       - run: node tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
 
   # The documents run for every change, including words only.

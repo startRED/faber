@@ -26,8 +26,9 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 - At most three lanes at once, one per area ([lanes](docs/dev/workflow.md#lanes)); no manager of leads, no conversations
   sending each other work. Only the owner, or the session he names, adds tasks (at most 15); ask him only what is his
   (direction, taste, money) and go on meanwhile.
-- A lane takes the biggest coherent slice (one feature or fix with its tests, often 300 to 1,000 lines), ships it, checks it
-  in the app built from the base, then takes the next task (`node scripts/tasks.mjs next`). Never wait idle on a helper,
+- Land early (R631): the smallest piece that works on its own, with its tests, ships the moment its proofs pass, several times a
+  day; a big change lands as a row of such pieces. Work that is ready never waits for a slow hosted proof or for the pieces after
+  it ([how](docs/dev/workflow.md#land-early)). Then check it in the app built from the base and go on. Never wait idle on a helper,
   another session or a run: hand out only pieces your next step does not need and read each result when its notice comes (R181).
 - Review by risk: engine state, stored data, permissions, processes and security changes get a fresh session that did not
   write them, from the other vendor when available (else a new read-only session; two for security, R146); the rest ships on proofs.

@@ -16,6 +16,7 @@ test('each path picks its suites', () => {
     ['tests/ui/i18n.check.ts', ['ui']], ['tests/screen/run.ts', ['screen']], ['tests/node/lib.test.ts', ['node']],
     ['tests/fixtures/claude/chat.jsonl', all], ['docs/product-map.md', []], ['docs/design.md', []], ['src/README.md', []],
     ['scripts/land.mjs', []], ['scripts/land.test.mjs', []], ['scripts/ci-scope.mjs', all], ['scripts/numbers.mjs', all],
+    ['installer/windows/faber.nsi', ['node']], ['scripts/prove-install.mjs', ['node']], ['installer/package.json', all], ['scripts/dist.mjs', all],
   ];
   for (const [path, want] of cases) assert.deepEqual(suitesFor(path), want, path);
 });
@@ -78,6 +79,37 @@ test('shared-base proofs have their own groups while obsolete PR and queue runs 
   const concurrency = ci.split('\nconcurrency:\n')[1].split('\njobs:')[0];
   assert.match(concurrency, /group: ci-\$\{\{ github\.ref \}\}-\$\{\{ \(github\.event_name == 'pull_request' \|\| startsWith\(github\.ref, 'refs\/heads\/queue\/'\)\) && 'latest' \|\| github\.run_id \}\}/);
   assert.match(concurrency, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| startsWith\(github\.ref, 'refs\/heads\/queue\/'\) \}\}/);
+});
+
+test('a landing on top of an unproven one checks what both changed, and everything when main is unproven too', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const body = ci.split('      - id: decide\n')[1].split('        run: |\n')[1].split('\n\n  #')[0].split('\n').map((line) => line.slice(10)).join('\n');
+  const gitPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  const bash = process.platform === 'win32' ? path.resolve(gitPath, '../../../bin/bash.exe') : '/bin/bash';
+  const [before, head, main] = ['b', 'a', 'c'].map((letter) => letter.repeat(40));
+  // `gh api <address> …` and the few jq words the step uses, without the network.
+  const mock = `
+    files() { printf '{"status":"ahead","merge_base_commit":{"sha":"%s"},"files":[%s]}' "$1" "$2"; }
+    gh() { case "$2" in
+      *"/compare/${before}...${head}") files ${before} '{"filename":"tests/ui/a.check.ts"}' ;;
+      *"/compare/main...${head}") files ${main} '{"filename":"tests/ui/a.check.ts"},{"filename":"tests/node/b.test.ts"}' ;;
+      *"head_sha=$GREEN&"*) echo 1 ;;
+      *) echo 0 ;;
+    esac; }
+    jq() { node -e 'const at = process.argv.at(-1); const d = JSON.parse(require("fs").readFileSync(0));
+      console.log(at === ".status" ? d.status : at === ".merge_base_commit.sha" ? d.merge_base_commit.sha : at === ".files | length" ? d.files.length : d.files.map((f) => f.filename).join("\\n"))' -- "$@"; }
+  `;
+  const run = (green) => {
+    const result = spawnSync(bash, ['--noprofile', '--norc', '-c', mock + body], {
+      cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8',
+      env: { ...process.env, GREEN: green, EVENT: 'push', BEFORE: before, HEAD: head, GITHUB_REF: 'refs/heads/dev', GITHUB_REPOSITORY: 'owner/repo', GITHUB_OUTPUT: '/dev/null' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split('\n').filter((line) => /=(true|false)$/.test(line)).join(' ');
+  };
+  assert.equal(run(before), 'lints=true node=false ui=true screen=false');
+  assert.equal(run(main), 'lints=true node=true ui=true screen=false');
+  assert.equal(run('none'), 'lints=true node=true ui=true screen=true');
 });
 
 test('main only ever moves forward', () => {
@@ -163,7 +195,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
   };
   await detect(github, context, core);
   assert.equal(unavailable, 'true', 'actual cancelled/runner_id=0 incident must not blame code');
-  for (const name of ['changes', 'preflight', 'docs', 'Lint, types, docs, build', 'Screen checks (1/4)', 'Screen scenarios (2/4)']) {
+  for (const name of ['changes', 'preflight', 'docs', 'Lint, types, docs, build', 'Screen checks (1/3)', 'Screen scenarios (2/8)', 'Proofs (1/2)']) {
     jobs[0].name = name;
     await detect(github, context, core);
     assert.equal(unavailable, 'true', name);

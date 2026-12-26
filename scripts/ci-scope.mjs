@@ -15,6 +15,8 @@ const RULES = [
   { prefixes: ['tests/ui/'], suites: ['ui'] },
   { prefixes: ['tests/screen/'], suites: ['screen'] },
   { prefixes: ['tests/node/'], suites: ['node'] },
+  // The installer's sources and proofs: the node tests read them as text, `installer-proof.yml` and the release run them.
+  { files: ['scripts/prove-install.mjs', 'scripts/probe-install.mjs'], prefixes: ['installer/windows/'], suites: ['node'] },
 ];
 
 function ruleFor(file) {

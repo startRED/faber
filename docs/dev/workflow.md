@@ -9,15 +9,30 @@ Since 2026-11-06 (lean plan, D4) work runs in few lanes that finish:
 - At most three lanes at a time, one per area (a row or heading of [product-map.md](../product-map.md)). No manager of
   leads and no conversations sending each other work: the owner, or the one session he names, writes the task list; a lane
   that finds a follow-up tells that session instead of writing a task.
-- A lane takes the biggest coherent slice (one feature or fix with its tests, often 300 to 1,000 changed lines), ships it
-  with `node scripts/ship.mjs` ([fast lane](landing.md#fast-lane)), checks it working in the app built from the base, and
-  only then takes the next task (`node scripts/tasks.mjs next`). A lane blocked on another lane ships what it has, hands
+- A lane ships each piece of its task as soon as it works ([land early](#land-early)) with `node scripts/ship.mjs`
+  ([fast lane](landing.md#fast-lane)), checks it working in the app built from the base, and takes the next task
+  (`node scripts/tasks.mjs next`) once the last piece landed. A lane blocked on another lane ships what it has, hands
   the rest over in a note and stops; it never sits waiting.
 - Reviews follow the risk. A change to engine state, stored data, permissions, processes or security gets a review from a
   fresh session that did not write it: the other vendor when it is available, the same vendor in a new read-only session
   when its quota is poor (R146); security changes get two. Words, docs, tests and screen-only changes ship on their proofs.
   A change a person sees is also walked as a newcomer and a heavy user, and checked against the taste cards
   ([product-rules.md](../product-rules.md)).
+
+## Land early
+
+Since 2026-12-26 (R631) work reaches `dev` the moment it is ready. `ship.mjs` takes about a minute and a quarter; what kept work out
+was waiting. An update fix of 170 lines stood finished for 20 minutes behind a hosted installer proof that guards the release.
+
+- **A piece** is the smallest change that leaves the app whole and has its test: a fix, one function with its caller, one control, a
+  move without a change in behaviour. Most have under 200 changed lines. No number is a goal: a change that cannot be cut stays whole.
+- **A big change** lands as a row of pieces: first what others build on, last the control a person sees. Until then the new path is
+  reached by its tests alone, and nothing on screen speaks of it. Never collect days of work on a branch to land it at once.
+- **What it waits for:** the proofs `ship.mjs` runs and, when the risk asks for one, the review of that piece. Ask for the review
+  while the proofs run; a small piece is read in minutes.
+- **What it does not wait for:** CI, the pieces after it, and the hosted proofs of what people install (`check/installer-<n>`,
+  `check/edition-<n>`). Those start with the landing and hold the release, which stays a draft until they pass.
+- **No pull request** for our own work: it adds a queue to the same proofs. Pull requests are for people from outside.
 
 ## Lane claims
 
@@ -60,12 +75,8 @@ works on a branch named after the task, and its pull request deletes the task's 
 the next `next` deletes the claims of tasks that left the list. A task whose `Depends:` line names a task still on
 the list waits: `next` skips it. `list` shows who holds what and what waits, `release <name>` gives a task back. CI never runs on `claim/` branches. `node scripts/pace.mjs` prints, for the last day and week, the pull requests landed with their size and time to land, the queue rounds green, red and cancelled with the three checks that failed most by chance (`flaky: <check> ×<n>`, a check that failed and later passed on the same pull request head), and the free tasks.
 
-A task is the size of one pull request: the biggest coherent slice one AI does well, one feature or fix with its tests,
-often 300 to 1,000 changed lines (R490). Each pull request costs a queue run, so a string of 100-line steps of one idea
-costs more than one change. A task that needs much more than 1,000 lines is split into tasks that land one after another,
-each one a working step on its own. Its file names the area, the
-files, what done looks like and the tasks it depends on. Many small pull requests a day keep their quality the same way
-one does: the local proofs, the queue and a review by the other vendor.
+A task is one feature or fix with its tests. Its file names the area, the files, what done looks like and the tasks it
+depends on. A task that needs much more than 1,000 changed lines is split into tasks that land one after another.
 
 New task files go in through a pull request and `land.mjs`, which batches them on top of the pull requests already queued,
 never as a plain push to `queue/<name>`: each landing moves the base, and today every queued commit is then checked
