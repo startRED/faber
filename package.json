@@ -36,29 +36,29 @@
     "test:scripts": "node --test --test-concurrency=2 scripts/runtime-launch.test.mjs scripts/computer-launch.test.mjs scripts/docs.test.mjs scripts/stageshow.test.mjs scripts/pin-tool-server.test.mjs scripts/release-notes.test.mjs scripts/channel.test.mjs scripts/uninstall.test.mjs scripts/latest-json.test.mjs scripts/shots.test.mjs scripts/council.test.mjs scripts/ci-scope.test.mjs scripts/base.test.mjs scripts/numbers.test.mjs scripts/land.test.mjs scripts/tasks.test.mjs scripts/bugs.test.mjs scripts/pace.test.mjs scripts/owed.test.mjs scripts/direction.test.mjs scripts/woff2-only.test.mjs scripts/arrow-cursor.test.mjs scripts/visual-runtime.test.mjs scripts/test-build-isolation.test.mjs scripts/bench/sources.test.mjs scripts/bench/practical.test.mjs scripts/bench/done-gate.test.mjs scripts/bench/week-test.test.mjs scripts/bench/todo.test.mjs scripts/bench/expenses.test.mjs scripts/bench/organize.test.mjs scripts/sidebar-navigation.test.mjs scripts/attachment-limits.test.mjs scripts/live-manifest.test.mjs scripts/cli-qualification.test.mjs scripts/persona-eval.test.mjs scripts/guide-eval.test.mjs scripts/ship.test.mjs scripts/revert-red.test.mjs scripts/real-use.test.mjs scripts/space.test.mjs scripts/worktree-sweep.test.mjs scripts/view-places.test.mjs scripts/mirror.test.mjs scripts/crawl.test.mjs scripts/first-user.test.mjs scripts/test-changed.test.mjs scripts/lanes.test.mjs scripts/shown-texts.test.mjs scripts/compare/fake-cli.test.mjs scripts/retire-check.test.mjs scripts/visual-guard.test.mjs scripts/bench/faber-turn.test.mjs scripts/bench/light.test.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "5.3.0",
-    "@fontsource-variable/bodoni-moda": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
-    "@fontsource-variable/newsreader": "5.3.0",
-    "@fontsource/atkinson-hyperlegible": "5.3.0",
-    "@fontsource/barlow-condensed": "5.3.0",
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource-variable/archivo": "5.3.1",
+    "@fontsource-variable/bodoni-moda": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "dompurify": "3.5.1",
-    "entities": "6.0.1",
-    "marked": "18.1.2",
-    "solid-js": "1.9.17"
+    "dompurify": "3.5.2",
+    "entities": "9.0.0",
+    "marked": "18.4.4",
+    "solid-js": "2.0.6"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.4",
-    "@types/node": "26.6.5",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
     "electron": "45.8.2",
-    "oxlint": "1.90.0",
-    "semver": "6.3.1",
-    "typescript": "7.0.2",
-    "vite": "8.3.7",
-    "vite-plugin-solid": "2.11.14"
+    "oxlint": "1.99.0",
+    "semver": "7.8.6",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vite-plugin-solid": "2.11.17"
   }
 }
