@@ -54,6 +54,43 @@ test('an answer without percentages is read by control requests, before any requ
   assert.equal(reads(d, 'Reply ok.'), 0);
 });
 
+test('the control request comes first, and the slow usage command only when it told nothing', async () => {
+  const d = await routingDesk({ installed: ['claude'], prints: () => usage(), answers: controls });
+  await settle();
+  assert.equal(used(d, 'seven_day'), 0.31);
+  assert.equal(reads(d), 0);
+});
+
+test('a CLI that has only an old copy is not asked for it in words; a free request reads the windows', async () => {
+  const none = (message: unknown): readonly unknown[] => {
+    const { request_id, request } = message as { request_id: string; request: { subtype: string } };
+    const response = request.subtype === 'initialize' ? {} : { session: { total_cost_usd: 0, model_usage: {} }, rate_limits_available: true, rate_limits: null };
+    return [{ type: 'control_response', response: { subtype: 'success', request_id, response } }];
+  };
+  const d = await routingDesk({ installed: ['claude'], prints: (args) => (args.includes('/usage') ? usage() : PROBE), answers: none });
+  await settle();
+  assert.equal(used(d, 'seven_day'), undefined);
+  d.port.signals('claude', { paidFallback: false });
+  d.clock.tick(CLAUDE_GAP * 1000);
+  await focus(d);
+  assert.deepEqual([reads(d), reads(d, 'Reply ok.'), used(d, 'seven_day')], [0, 1, 0.15]);
+});
+
+test('a reading that told nothing is not asked again before the timer', async () => {
+  const d = await routingDesk({ installed: ['claude'], prints: () => NO_WINDOWS });
+  await settle();
+  d.clock.tick(CLAUDE_GAP * 1000);
+  await focus(d);
+  assert.equal(reads(d), 1, 'the vendor limits how often an account may ask');
+  for (let at = CLAUDE_GAP; at < 15 * 60; at += TICK) d.clock.tick(TICK * 1000);
+  await settle();
+  assert.equal(reads(d), 1, 'the look at focus used up the slot');
+  for (let at = 0; at < 5 * 60; at += TICK) d.clock.tick(TICK * 1000);
+  await settle();
+  assert.equal(reads(d), 2);
+  assert.equal(d.logged.filter((line) => line.includes('no quota window')).length, 1, 'said once');
+});
+
 const PROBE = [
   { type: 'rate_limit_event', rate_limit_info: { overageStatus: 'rejected', unifiedWindows: { five_hour: { utilization: 0, resetsAt: NOW + 7000 }, seven_day: { utilization: 0.15, resetsAt: NOW + 400_000 } } } },
   { type: 'result', is_error: false, total_cost_usd: 0.0001 },

@@ -141,7 +141,8 @@ check('quota: a recent reading shows the share as read while still counting; onl
   useLanguage('pt-BR');
   ok(!floorOnly(freshness(usage({ counting: true, readAt: at(540) }), 'codex'), NOW), 'nine minutes on a clock that may be a minute behind');
   ok(floorOnly(freshness(usage({ counting: true, readAt: at(541) }), 'codex'), NOW));
-  ok(!floorOnly(freshness(usage({ readAt: at(3600) }), 'codex'), NOW), 'a settled reading is never a floor, however old');
+  ok(!floorOnly(freshness(usage({ readAt: at(30 * 60) }), 'codex'), NOW), 'a settled reading stands between two timed readings');
+  ok(floorOnly(freshness(usage({ readAt: at(24 * 3600) }), 'codex'), NOW), 'a reading a day old is never shown as the share now');
   ok(floorOnly({ counting: true }, NOW), 'no read time: a floor');
   ok(!floorOnly(freshness(usage({ counting: true, readAt: at(-60) }), 'codex'), NOW), 'read since the clock last moved');
   ok(floorOnly(freshness(usage({ counting: true, readAt: at(-61) }), 'codex'), NOW), 'the system clock went back: age unknown');

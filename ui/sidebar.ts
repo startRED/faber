@@ -176,12 +176,15 @@ const CLOCK_STEP_MS = 60_000;
 /** A reading this recent is shown as read: with the clock’s step, no share shows as read past 10 minutes. */
 export const RECENT_READING_MS = 10 * 60_000 - CLOCK_STEP_MS;
 
-/** Whether the share reads "at least": use that may still be missing from a reading that is no longer recent (C010). */
+/** Past two timed readings (docs/product/quota-pacing.md) no reading is the share now: the account may be used outside Faber. */
+const OLD_READING_MS = 30 * 60_000 + CLOCK_STEP_MS;
+
+/** Whether the share reads "at least": use may be missing from a reading that is no longer recent (C010), or from any old one. */
 export function floorOnly(fresh: Freshness, nowMs: number): boolean {
   // A reading further ahead than the clock’s step means the system clock went back: its age is unknown, so it is not recent.
   const age = fresh.readAt === undefined ? Infinity : nowMs - fresh.readAt * 1000;
   const recent = age >= -CLOCK_STEP_MS && age <= RECENT_READING_MS;
-  return (fresh.counting || !!fresh.uncountedPoints) && !recent;
+  return (!recent && (fresh.counting || !!fresh.uncountedPoints)) || (fresh.readAt !== undefined && age > OLD_READING_MS);
 }
 
 /** What Settings says about one account. An installed CLI is not a connected account: only the CLI saying it is signed in

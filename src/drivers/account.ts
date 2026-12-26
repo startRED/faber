@@ -3,6 +3,7 @@
 import type { Cli, Finished, Launcher, Programs } from '../contract/ports.ts';
 import type { EngineEvent, Signals } from '../contract/driver.ts';
 import { markedEnv } from '../core/proc.ts';
+import type { EnvChanges } from '../native/types.ts';
 import { antigravityPlan, claudePlan, claudeSignals, claudeUsageWindows, isEmpty } from '../core/signals.ts';
 import type { Clock } from '../lib/clock.ts';
 import { field, isRecord } from '../lib/json.ts';
@@ -21,10 +22,17 @@ export interface Asking {
   readonly cwd: string;
   readonly withinMs: number;
 }
+const QUIET = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
+/**
+ * What a reading of Claude Code's quota changes in its environment. With `QUIET` on, the CLI does not fetch its limits: it
+ * answers from a copy another session left, or names no window, and the number on screen stays days old (issue 770). The
+ * reading goes without it, and turns off by name the other traffic the variable stands for.
+ */
+const quotaEnv = (): EnvChanges => markedEnv(process.env[QUIET] === undefined ? {} : { changes: { [QUIET]: null, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1' } });
 /** A short background run, or undefined when it did not start, was late or printed more than a status does. */
-const run = async ({ programs, cli, cwd, withinMs }: Asking, args: readonly string[]): Promise<Finished | undefined> => {
+const run = async ({ programs, cli, cwd, withinMs }: Asking, args: readonly string[], env = markedEnv()): Promise<Finished | undefined> => {
   const ran = await programs
-    .run({ file: cli.command, args: [...cli.prefix, ...args], cwd, env: markedEnv(), withinMs, limit: OUTPUT_LIMIT, background: true })
+    .run({ file: cli.command, args: [...cli.prefix, ...args], cwd, env, withinMs, limit: OUTPUT_LIMIT, background: true })
     .catch(() => undefined);
   return ran === undefined || ran.cut ? undefined : ran;
 };
@@ -95,8 +103,8 @@ export interface Talking extends Omit<Asking, 'programs'> {
  * Starts the CLI, writes `first`, and hands each line to `heard`, which writes more or answers. Undefined when the CLI ended,
  * was late, or printed more than an account's answer. The process is gone when this settles.
  */
-const talk = async <T>({ launcher, clock, cli, cwd, withinMs }: Talking, args: readonly string[], first: unknown, heard: (line: string, say: (message: unknown) => void) => T | 'more' | 'failed'): Promise<T | undefined> => {
-  const opened = await launcher.open({ cli, args, cwd, env: markedEnv(), belowNormal: true }).catch(() => undefined);
+const talk = async <T>({ launcher, clock, cli, cwd, withinMs }: Talking, args: readonly string[], first: unknown, heard: (line: string, say: (message: unknown) => void) => T | 'more' | 'failed', env = markedEnv()): Promise<T | undefined> => {
+  const opened = await launcher.open({ cli, args, cwd, env, belowNormal: true }).catch(() => undefined);
   if (!opened) return undefined;
   const { process } = opened;
   let cancel = (): void => {};
@@ -136,7 +144,7 @@ export type UsageRead = readonly UsageWindow[] | 'spent' | 'noWindows' | 'failed
 
 /** The quota windows by Claude Code's own `/usage`, which answers without a model and says so. `now` in Unix seconds. */
 export const claudeUsage = async (asking: Asking, now: number, offset: number): Promise<UsageRead> => {
-  const ran = await run(asking, ['-p', '/usage', '--output-format', 'json', ...NOTHING_OF_THEIRS]);
+  const ran = await run(asking, ['-p', '/usage', '--output-format', 'json', ...NOTHING_OF_THEIRS], quotaEnv());
   return ran ? usageFrom(textOf(ran.stdout), ran.code, now, offset) : 'failed';
 };
 export const usageFrom = (out: string, code: number | null, now: number, offset: number): UsageRead => {
@@ -200,11 +208,14 @@ export const limitsArgs = (env: (name: string) => string | undefined): readonly 
   ];
 };
 const control = (id: string, request: object): object => ({ type: 'control_request', request_id: id, request });
-/** The windows by control requests alone: no message is sent, and one that looks like model work ends it. Empty when it failed. */
-export const claudeLimits = async (talking: Talking): Promise<readonly EngineEvent[]> => {
+/**
+ * The windows by control requests alone: no message is sent, and one that looks like model work ends it. Empty when it failed;
+ * `noWindows` when the CLI knows the request and has nothing new, so its usage command could only print an old copy.
+ */
+export const claudeLimits = async (talking: Talking): Promise<readonly EngineEvent[] | 'noWindows'> => {
   const [hello, usage] = ['limits-init', 'limits-usage'];
   let waiting = hello;
-  const read = await talk<readonly EngineEvent[]>(talking, limitsArgs((name) => globalThis.process.env[name]), control(hello, { subtype: 'initialize' }), (line, say) => {
+  const read = await talk<readonly EngineEvent[] | 'noWindows'>(talking, limitsArgs((name) => globalThis.process.env[name]), control(hello, { subtype: 'initialize' }), (line, say) => {
     const said = jsonOf(line);
     const type = field(said, 'type');
     if (typeof type !== 'string' || ['assistant', 'stream_event', 'result', 'control_request'].includes(type)) return 'failed';
@@ -212,11 +223,11 @@ export const claudeLimits = async (talking: Talking): Promise<readonly EngineEve
     if (type !== 'control_response' || field(answer, 'request_id') !== waiting) return 'more';
     const inside = field(answer, 'response');
     if (field(answer, 'subtype') !== 'success' || !isRecord(inside)) return 'failed';
-    if (waiting === usage) return usageEvents(inside) ?? 'failed';
+    if (waiting === usage) return usageEvents(inside, talking.clock.now()) ?? (nothingNew(inside) ? 'noWindows' : 'failed');
     waiting = usage;
     say(control(usage, { subtype: 'get_usage', skip_behaviors: true }));
     return 'more';
-  });
+  }, quotaEnv());
   return read ?? [];
 };
 /** `2026-10-14T21:30:00Z` as Unix seconds; only whole, real UTC times. */
@@ -227,12 +238,21 @@ const utcSeconds = (text: unknown): number | null => {
   const ms = Date.UTC(year, month - 1, day, hour, minute, second);
   return new Date(ms).getUTCDate() === day ? ms / 1000 : null;
 };
-export const usageEvents = (report: unknown): readonly EngineEvent[] | null => {
+/** The CLI knew the request, asked no model and gave no window, or only an old copy. */
+const nothingNew = (report: unknown): boolean =>
+  field(report, 'rate_limits_available') === true && at(report, 'session', 'total_cost_usd') === 0 && (field(report, 'rate_limits') === null || Array.isArray(at(report, 'rate_limits', 'model_scoped')));
+/** Older than this and the CLI answered from its own file: as long as the pause between two readings (`CLAUDE_GAP`). */
+const COPY_AGE = 5 * 60;
+/** `now` in Unix milliseconds. */
+export const usageEvents = (report: unknown, now: number): readonly EngineEvent[] | null => {
   const models = at(report, 'session', 'model_usage');
   if (field(report, 'rate_limits_available') !== true || at(report, 'session', 'total_cost_usd') !== 0 || !isRecord(models) || Object.keys(models).length > 0) return null;
   const rates = field(report, 'rate_limits');
   // An answer from the CLI's own cache leaves this list out, and hearing it now does not make it new.
   if (!Array.isArray(field(rates, 'model_scoped'))) return null;
+  // Later versions keep the list in it, and leave out `limits`. The time inside is the server's, so alone it proves nothing here.
+  const asOf = utcSeconds(at(rates, 'seven_day_breakdown', 'as_of'));
+  if (asOf !== null && now / 1000 - asOf > COPY_AGE && !Array.isArray(field(rates, 'limits'))) return null;
   const events: EngineEvent[] = [];
   for (const window of ['five_hour', 'seven_day']) {
     const row = field(rates, window);

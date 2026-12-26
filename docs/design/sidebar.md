@@ -97,7 +97,7 @@ remain usable from the keyboard in both areas.
   smallest size and the third ink. Opened, once its reply ends, the composer's place holds one card of the composer's
   width: the line "This conversation is archived…" in the second ink and a small Unarchive button at its right.
 - The footer opens the running list from either activity count; Needs you takes focus to the first pending request when present. Under it, one line per account (mark, name, thin meter, "62% free"), or a sentence when there is no reading (no usage reported yet, no AI, connect another), and then Settings as a named row, its version and shortcut in the tooltip. Nothing a person opens is only an icon here. The person's name is editable in Settings > General.
-- Each connected account line shows its mark, a thin meter and the share free. A reading with stale uncounted use says “up to” because the free share may be lower (C010, R580). Quota age, reset, other windows, uncounted use and the accrued weekly allowance are still in the tooltip. An unread account keeps its existing explanation instead of a meter. The lines open Accounts and limits.
+- Each connected account line shows its mark, a thin meter and the share free. A reading with stale uncounted use, or any reading older than 30 minutes, says “up to” because the free share may be lower (C010, R580, R632). Quota age, reset, other windows, uncounted use and the accrued weekly allowance are still in the tooltip. An unread account keeps its existing explanation instead of a meter. The lines open Accounts and limits.
 - Search filters titles and project names, then message text, and opens the message ([search.md](search.md#sidebar-search)). The percentage and "stopped" tails
   come with the progress view in Phase 3.
 

@@ -57,15 +57,21 @@ Settings separates whole-account bars from Faber's own spend and explains foreig
 
 ### Quota readings that stay current
 
-Both vendors' counters are read by commands that answer locally, so a reading costs no model tokens:
+Both vendors' counters are read by commands that answer locally, so a reading costs no model tokens. A PC with
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set keeps Claude Code from fetching its limits, so both of its readers run without that variable and
+turn telemetry, error reports and updates off by name instead ([issue 770](https://github.com/startRED/faber/issues/770)):
 
 - Claude Code: a control-only stream sends `initialize`, then `get_usage` with `skip_behaviors: true`. No user message,
   model request, transcript scan or saved session is needed. The correlated successful reply must confirm zero session
-  cost, no model usage, available plan windows and a present `model_scoped` array (absent on cached replies). Window
+  cost, no model usage, available plan windows and a present `model_scoped` array. Window
   utilization is a percentage, with a UTC ISO reset timestamp. This experimental contract is documented by SDK 0.3.312 (paired with CLI 2.1.312); unsupported commands or
   invalid/missing windows retain the previous reading. Synthetic `tests/fixtures/claude/usage-control.jsonl` models that
-  contract; it is not an authenticated capture. Plan checks use this reader; scheduled refreshes try it when the text
-  command returns no percentages. The text command is `claude -p /usage --output-format json` (isolated, no session saved).
+  contract; it is not an authenticated capture. Plan checks and scheduled refreshes both use this reader first (half a
+  second; the text command reads every transcript, about 14 seconds). The text command runs only when the CLI does not know the
+  request. When it knows it and has nothing new, the text could only print an old copy, so it is skipped. An answer from the CLI's own
+  file (up to an hour old, given as if new) carries the old time in `seven_day_breakdown.as_of` and no `limits`: past 5 minutes it is
+  no reading, so the age on screen stays true. A reading that told nothing waits 15 minutes for the next, since the server limits how
+  often an account may ask (HTTP 429, up to an hour). The text command is `claude -p /usage --output-format json` (isolated, no session saved).
   `/usage` is a local
   command; the result reports `num_turns` 0, zero tokens and zero cost, and Faber checks that on every reading: if a CLI
   version ever answered it with a model, the result is thrown away and `/usage` is never run again. Its text gives the session
@@ -117,8 +123,9 @@ Pending requests are never dropped; past 100 the oldest are folded into one reco
 latest end. While anything is pending, or a turn of the vendor is
 running (for decisions as well as for the screen), the reading is marked "still counting" and no discount is believed on it.
 On screen the marker is in the tooltip and for screen readers; the share itself is shown as read while its reading is
-recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old) and reads "at least" only on a
-reading still counting that is no longer recent, or that has no time or is over a minute ahead of that clock (the system clock went back) (R580).
+recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old) and reads "at least" on a
+reading still counting that is no longer recent, or that has no time or is over a minute ahead of that clock (the system clock went back) (R580),
+and on any reading older than 30 minutes, two timed readings: the account may have been used outside Faber since (R632).
 Where the window is the one the conversion was measured on and the request’s model has a measured points-per-dollar (the
 learned weights), the unreported share is added as a separate estimate (cost x points per dollar, minus what the reading has
 already risen since the work began, taken off only when all the pending work is convertible). Work that cannot be converted adds

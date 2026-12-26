@@ -4,7 +4,7 @@
 import type { Services } from '../contract/ports.ts';
 import type { EngineEvent } from '../contract/driver.ts';
 import { STALE_SECS } from '../core/budget.ts';
-import { Cadence, FAST_FOR, gap, TICK } from '../core/cadence.ts';
+import { Cadence, EVERY, FAST_FOR, gap, TICK } from '../core/cadence.ts';
 import { antigravityQuota, type Asking, claudeAccount, claudeLimits, claudeProbe, claudeUsage, type UsageWindow } from '../drivers/account.ts';
 import type { Vendor } from '../shared/model.ts';
 import { type Account, canonicalReset, counting, planFailed, planMissing, plausible } from '../store/ledger.ts';
@@ -77,6 +77,8 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
   let closed = false;
   /** This Claude Code asked a model when given `/usage`: it is never used for a reading again. */
   let usageSpends = false;
+  /** When Claude Code last told no window; minus infinity once it tells them again. */
+  let blindAt = Number.NEGATIVE_INFINITY;
   let probeUnfinishedAt = Number.NEGATIVE_INFINITY;
   let codexFailedAt = Number.NEGATIVE_INFINITY;
   let planCheckedAt = Number.NEGATIVE_INFINITY;
@@ -102,36 +104,47 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
 
   /** Every window was just read: room in all of them ends a limit nobody gave an end to. */
   const whole = (): void => {
+    blindAt = Number.NEGATIVE_INFINITY;
     accounts.readingDone('claude');
     changed('claude');
   };
   const readClaude = async (): Promise<void> => {
     const ask = asking('claude', CLAUDE_LIMIT);
     if (!ask) return;
-    let read = await claudeUsage(ask, now(), accounts.offset());
-    if (closed) return;
-    if (read === 'spent') return void (usageSpends = true);
-    if (typeof read !== 'string') {
-      evidence('claude', quotas('claude', read));
-      return whole();
-    }
-    if (read !== 'noWindows') return;
-    // It names no percentage: the control protocol does, still without a model.
+    // The server limits how often an account may ask, for up to an hour: a reading that told nothing waits for the timer.
+    const free = (): boolean => probeIsFree(accounts.account('claude'), accounts.billing('claude'), now(), probeUnfinishedAt);
+    const askedAt = now();
+    // A tick less than the timer, or the timer's own next reading would be the one left out.
+    if (within(askedAt - blindAt, EVERY - TICK) && !free()) return;
+    // Half a second and no model; the usage command also reads every transcript, for some 14 seconds.
     const said = await claudeLimits({ launcher: s.launcher, clock: s.clock, ...ask });
     if (closed) return;
-    if (said.length > 0) {
+    if (typeof said !== 'string' && said.length > 0) {
       evidence('claude', said);
       return whole();
     }
-    if (!probeIsFree(accounts.account('claude'), accounts.billing('claude'), now(), probeUnfinishedAt)) return;
+    if (blindAt === Number.NEGATIVE_INFINITY) s.log('Claude Code told no quota window: the last reading stays');
+    blindAt = askedAt;
+    if (typeof said !== 'string') {
+      if (usageSpends) return;
+      // An older one does not know the request, and prints the percentages instead.
+      const read = await claudeUsage(ask, now(), accounts.offset());
+      if (closed) return;
+      if (read === 'spent') return void (usageSpends = true);
+      if (typeof read !== 'string') {
+        evidence('claude', quotas('claude', read));
+        return whole();
+      }
+      if (read !== 'noWindows') return;
+    }
+    if (!free()) return;
     // The smallest real request, whose windows are never evidence of an account at rest.
     const probed = await claudeProbe(ask);
     if (closed) return;
     if (probed.windows.length === 0) probeUnfinishedAt = now();
-    read = probed.windows;
     if (probed.signals) heard('claude', [{ type: 'signals', signals: probed.signals }]);
-    if (read.length === 0) return;
-    heard('claude', quotas('claude', read));
+    if (probed.windows.length === 0) return;
+    heard('claude', quotas('claude', probed.windows));
     whole();
   };
   const codexPlan = (events: readonly EngineEvent[]): void => {
@@ -173,7 +186,7 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
     if (closed) return;
     for (const vendor of due) if (vendor !== reading) wanted.add(vendor);
     if (reading !== undefined) return;
-    const next = ORDER.find((vendor) => wanted.delete(vendor) && s.launcher.cli(vendor) !== undefined && !(vendor === 'claude' && usageSpends));
+    const next = ORDER.find((vendor) => wanted.delete(vendor) && s.launcher.cli(vendor) !== undefined);
     if (next === undefined) return;
     reading = next;
     void READ[next]?.()
@@ -230,7 +243,7 @@ export const quotaWatch = (s: Services, { accounts, vendors, running, heard, cha
     changed('claude');
     if (!withWindows || found?.billing !== 'subscription') return;
     const said = await claudeLimits({ launcher: s.launcher, clock: s.clock, ...ask });
-    if (closed || said.length === 0) return;
+    if (closed || typeof said === 'string' || said.length === 0) return;
     evidence('claude', said);
   };
   const beat = (): void => {

@@ -109,7 +109,7 @@ const report = {
   rate_limits: { model_scoped: [], extra_usage: { is_enabled: false }, five_hour: { utilization: 22, resets_at: '2026-10-14T21:30:00Z' }, seven_day: { utilization: 31, resets_at: '2026-10-20T08:00:00.296594+00:00' } },
 };
 test('the control answer is a reading only with no work in it and real windows', () => {
-  assert.deepEqual(usageEvents(report), [
+  assert.deepEqual(usageEvents(report, 0), [
     { type: 'quota', window: 'five_hour', used: 0.22, resetsAt: 1_792_013_400 },
     { type: 'quota', window: 'seven_day', used: 0.31, resetsAt: 1_792_483_200 },
     { type: 'signals', signals: { paidFallback: false } },
@@ -122,11 +122,42 @@ test('the control answer is a reading only with no work in it and real windows',
       (when) => ['rate_limits.seven_day.resets_at', when] as const,
     ),
   ];
-  for (const [path, value] of wrong) assert.equal(usageEvents(changed(report, path, value)), null, `${path}: ${String(value)}`);
+  for (const [path, value] of wrong) assert.equal(usageEvents(changed(report, path, value), 0), null, `${path}: ${String(value)}`);
   for (const name of ['five_hour', 'seven_day']) {
-    const one = usageEvents(changed(report, `rate_limits.${name}.resets_at`, null));
+    const one = usageEvents(changed(report, `rate_limits.${name}.resets_at`, null), 0);
     assert.equal(one?.filter((e) => e.type === 'quota').length, 1, 'a window without a reset hides nothing');
   }
+});
+
+test('a PC that keeps the CLI from extra traffic still gets its quota read, and stays silent otherwise', async (t) => {
+  // With this variable on, Claude Code answers from a copy other sessions left, or names no window at all.
+  const name = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
+  const before = process.env[name];
+  t.after(() => void (before === undefined ? delete process.env[name] : (process.env[name] = before)));
+  const seen = async (): Promise<(Readonly<Record<string, string | null | undefined>> | undefined)[]> => {
+    const envs: (Readonly<Record<string, string | null | undefined>> | undefined)[] = [];
+    const { asking } = printing(() => ended(JSON.stringify(usage())));
+    await claudeUsage({ ...asking, programs: { run: (start) => (envs.push(start.env), asking.programs.run(start)) } }, NOW, 0);
+    const { talk } = talking(() => ['exit']);
+    await claudeLimits({ ...talk, launcher: { open: (start) => (envs.push(start.env), talk.launcher.open(start)) } });
+    return envs;
+  };
+  process.env[name] = '1';
+  const on = await seen();
+  assert.equal(on.length, 2);
+  for (const env of on) assert.deepEqual([env?.[name], env?.DISABLE_TELEMETRY, env?.DISABLE_ERROR_REPORTING, env?.DISABLE_AUTOUPDATER], [null, '1', '1', '1']);
+  delete process.env[name];
+  for (const env of await seen()) assert.ok(env && !(name in env) && !('DISABLE_TELEMETRY' in env), 'nobody else is changed');
+});
+
+test('a copy the CLI kept from an earlier reading is not a new one', () => {
+  // What Claude Code 2.1.357 answers from its own file, when it may not or cannot ask: the old time, and no `limits`.
+  const asOf = (when: string, more: object = {}): object => ({ ...report, rate_limits: { ...report.rate_limits, seven_day_breakdown: { as_of: when }, ...more } });
+  const now = Date.UTC(2026, 9, 14, 20, 0, 0);
+  assert.equal(usageEvents(asOf('2026-10-14T19:50:00.705841+00:00'), now), null);
+  assert.equal(usageEvents(asOf('2026-10-14T19:58:00Z'), now)?.length, 3, 'as recent as any reading');
+  assert.equal(usageEvents(asOf('2026-10-14T19:50:00Z', { limits: [] }), now)?.length, 3, 'just asked: this PC\u2019s clock is wrong');
+  assert.equal(usageEvents(report, now)?.length, 3, 'a CLI that tells no time is believed');
 });
 
 test('account checks start below normal priority', async () => {
@@ -142,6 +173,7 @@ test('account checks start below normal priority', async () => {
 test('the control session sends two requests and no message, and ends', async () => {
   const { process, started, talk } = talking(recorded('claude/usage-control.jsonl'));
   const events = await claudeLimits(talk);
+  assert.ok(typeof events !== 'string');
   assert.equal(events.filter((e) => e.type === 'quota').length, 2);
   assert.deepEqual(process.wrote.map((m) => (m as { type: string }).type), ['control_request', 'control_request']);
   assert.equal(process.killed(), true);
