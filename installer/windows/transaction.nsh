@@ -223,6 +223,7 @@ Function ${un}Move
       Return
     ${EndIf}
     ${If} $1 = 25
+    ${AndIfNot} ${FileExists} "$Txn\empty"
       !insertmacro CloseProgram "${un}" "$INSTDIR\faber.exe" 0
       Pop $0
     ${EndIf}
@@ -320,6 +321,8 @@ Function ${un}OneFile
     !if "${un}" == ""
       ${If} $Action == "back"
         Call DropEmpty
+      ${ElseIf} $Action == "aside" ; a staged file is gone: `withdraw` would take the one in its place for ours
+        StrCpy $Blocked 1
       ${EndIf}
     !endif
     Return
@@ -346,6 +349,7 @@ Function ${un}OneFile
           StrCpy $Blocked 1
           Return
         ${EndIf}
+        StrCpy $4 ""
         ${Do}
           FileRead $2 $3
           ${If} ${Errors}
@@ -355,8 +359,13 @@ Function ${un}OneFile
             FileClose $2
             Return
           ${EndIf}
+          StrCpy $4 $3
         ${Loop}
         FileClose $2
+        ${If} $4 != "${COMMAND}$\r$\n" ; a failed read looks like the end
+          StrCpy $Blocked 1
+          Return
+        ${EndIf}
       ${EndIf}
       Call MoveAside
       Return
@@ -450,6 +459,9 @@ Function ${un}Walk
     ${EndIf}
     Call ${un}OneFile
     !if "${un}" == ""
+      ${If} $Action == "back" ; one that cannot come back does not keep the others
+        StrCpy $Blocked ""
+      ${EndIf}
       !ifdef FAST
         ${If} $Action == "publish"
         ${AndIf} $R1 == "resources\app.asar"
@@ -535,7 +547,7 @@ Function ${un}Rollback
   !if "${un}" == ""
     ${If} $Aside != ""
       !insertmacro Walk "" back after "$Aside"
-      StrCpy $Blocked "" ; what cannot come back stays in `set-aside`
+      StrCpy $Blocked ""
       StrCpy $Aside ""
     ${EndIf}
   !endif

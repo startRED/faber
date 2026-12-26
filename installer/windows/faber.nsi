@@ -527,7 +527,9 @@ Section Install
     Abort
   ${EndIf}
 
+  ; In a folder where no Faber is registered, a `faber.exe` may be anybody's: it moves aside, running or not.
   ${If} $After == ""
+  ${AndIfNot} ${FileExists} "$Txn\empty"
     !insertmacro CloseProgram "" "$INSTDIR\faber.exe" 1
     Pop $0
     ${If} $0 <> 1
