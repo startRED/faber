@@ -1,5 +1,6 @@
 // What a lead and its helpers say to each other while they work: a helper asks its lead or tells a teammate, and the lead
 // answers, tells or waits. Both CLIs wait for their whole batch of calls, so one question gives back every call of that batch.
+import type { UserTurn } from '../../contract/driver.ts';
 import type { LiveSession } from '../../contract/ports.ts';
 import { NO_ANSWER, TEAM_LENGTH, TEAM_LIMIT } from '../../drivers/helper.ts';
 import { asText, field, isRecord } from '../../lib/json.ts';
@@ -95,28 +96,6 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
       expire(run, run.question, ANSWER_WITHIN);
     }
   };
-  /** The lead's CLI waits for a helper and reads nothing before that call returns. */
-  const leadWaits = (conversation: string): boolean => runsIn(crew, conversation).some((one) => one.leadCall !== undefined) || queued(conversation).length > 0;
-  /**
-   * Into the lead's turn at its next step, through the queue: a line written straight to its CLI could begin a turn nobody follows
-   * when that turn just ended or was stopped. False when the lead has no turn that could read it.
-   */
-  const toLead = (run: Run, words: string): boolean => {
-    const { conversation } = run;
-    if (!leadOf(run) || s.turns.current(conversation)?.sid !== run.sid || s.conversations.get(conversation)?.stopped) return false;
-    s.turns.sendByItself(conversation, words, { why: 'wake.helperNote' }).catch((e: unknown) => s.log(`a helper's words did not reach its lead: ${e instanceof Error ? e.message : 'unknown'}`));
-    return true;
-  };
-  /**
-   * A finding goes to the lead while it works on something else, so it can still act on it. False when the lead would read it only beside the report.
-   */
-  const tellLead = (run: Run, text: string): boolean => {
-    const { conversation, call } = run;
-    const words = `${framed(record.name(conversation, call), text)}\nIt goes on working and needs no answer. Act on this now only if it changes what you are doing.`;
-    if (leadWaits(conversation) || !toLead(run, words)) return false;
-    record.message(conversation, [call, 'lead'], 'tell', text);
-    return true;
-  };
   const tell = (conversation: string, from: string, to: Run, text: string): boolean => {
     if (!note(to, `team:${s.newId()}`, framed(from === 'lead' ? null : record.name(conversation, from), text))) return false;
     record.message(conversation, [from, to.call], 'tell', text);
@@ -143,19 +122,15 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
       run.question = id;
       run.questionTimed = false;
       record.message(conversation, [call, 'lead'], 'ask', text, id);
-      const heard = leadWaits(conversation);
+      const heard = runsIn(crew, conversation).some((one) => one.leadCall !== undefined) || queued(conversation).length > 0;
       releaseCalls(conversation, call);
-      if (!heard) toLead(run, question(run));
+      if (!heard) s.sessions.live(conversation)?.session.steer({ text: question(run) } satisfies UserTurn, `team:${id}`);
       expire(run, id, ANSWER_CAP);
       return startTimers(conversation);
     }
     if (act !== 'tell') return reply(false, 'Use who, ask or tell; only one question may wait. Decide yourself.');
     const to = asText(field(input, 'to'));
-    if (to === 'lead') {
-      if (!tellLead(run, text)) return reply(false, 'Not sent: the lead reads nothing before your report now, so put this there and go on. Use ask only when you cannot go on without an answer.');
-      run.sent += 1;
-      return reply(true, 'The lead gets your note at its next step. Go on, and still say it in your report.');
-    }
+    if (to === 'lead') return reply(false, 'Use ask to send a message to the lead.');
     const mate = to === null ? undefined : target(conversation, to);
     if (!mate) return reply(false, 'That teammate has ended or is not in this conversation. Decide yourself.');
     if (mate === run) return reply(false, 'Choose another teammate. Decide yourself.');

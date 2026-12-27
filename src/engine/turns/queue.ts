@@ -47,7 +47,7 @@ export const reportsJoined = (queued: readonly QueuedTurn[], at: number, busy: R
   return queued.toSpliced(at, rest.length + 1, { ...first, text, wake: { ...first.wake, ids } });
 };
 /** What joins the running turn without a turn of its own. */
-const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.helperNote', 'wake.recalled']);
+const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.recalled']);
 /** What agents of one family tell each other: it need not wait for the end of a step's own reply. */
 export const coordinates = (q: Pick<QueuedTurn, 'wake'>): boolean => q.wake !== undefined && JOINING.has(q.wake.why);
 /** Whether the message at the head may go into the running turn: same vendor, model and effort, or Auto on a turn Auto chose. */

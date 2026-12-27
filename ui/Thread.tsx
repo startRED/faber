@@ -1779,7 +1779,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         <For each={queuedIds()}>{(id) => {
           const initial = props.queued!.find((q) => q.id === id)!;
           const queued = () => props.queued?.find((q) => q.id === id) ?? initial;
-          const origin = () => ['wake.asked', 'wake.childDone', 'wake.childQuiet', 'wake.helperNote'].includes(queued().wake?.why ?? '') ? queued().wake : undefined;
+          const origin = () => ['wake.asked', 'wake.childDone', 'wake.childQuiet'].includes(queued().wake?.why ?? '') ? queued().wake : undefined;
           const childReport = () => origin()?.why === 'wake.childDone';
           const reconnect = () => childReport() && props.noConnectedAccounts ? props.onOpenWaitAccounts : undefined;
           const restoreKey = `queue-action:${conversationId}:${id}`;

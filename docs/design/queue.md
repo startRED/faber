@@ -78,9 +78,6 @@
 
 ## Child reports
 
-What a helper writes to a lead that works on something else (a question, or a note with `tell`; `wake.helperNote`) waits in the queue and joins the running reply at its next
-step. If that reply ends or is stopped first, the note is kept like any other queued message.
-
 A conversation another agent started tells that agent once per reply (`quiet_child.ts`, `wake.childQuiet`): when a step of its
 own has said nothing for 30 minutes, when it repeats the same step or fails it three times, or when it has worked for an hour
 without changing a file or passing a check. The line gives the conversation ID, message number and tool offset for its
