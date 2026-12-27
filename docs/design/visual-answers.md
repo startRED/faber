@@ -3,27 +3,18 @@
 The shared reply card and running-column pane, in Chat and Projects. Native inline pieces keep their existing
 controls; these rules extend the large-page and drawing viewer, never add another viewer.
 
-## In the conversation
+## Preview in the conversation
 
-- A card shows the thing itself as it comes near the screen, with no click (R634). A drawing (SVG, Mermaid) takes its own
-  height over Faber's theme, as a `show_view` drawing does; a page is a small picture of its start, drawn 1,120 px wide and
-  shrunk to the card, inert and out of Tab. A press on it, or Open, brings the interactive pane at that saved version.
-- They share the frames of `show_view` (`ViewFrame`, at most six on screen, three near it, about 10 MB each). The first one drawn starts one process of
-  about 35 MB that every frame shares.
-- Nothing the person did not open reaches the web: a page in a card is always offline, and one that takes its look or code
-  from another site says so and waits for Open. A Mermaid card may load only its pinned library, and only with Live web.
-- A page or a drawing carries its own local styles, scripts, pictures and fonts inside (`ui/page-source.ts`, waiting 5 s at most, up to 60 files
-  and 5 MB, read by `page_parts`), from its folder up to the conversation's folder; protected names never. A module that
-  imports another local file still misses it.
-
-## A file a reply names
-
-- A click opens it in the running column (`read_linked_file`): a page or a drawing shows as it is, a document reads as a
-  page, a table as a table, and Source has the lines. Open hands it to the person's own program for that kind (documents,
-  pages, pictures, sound and video only, never a program or a script) and Show finds it in its folder.
-- It may be in another folder of this PC, named by its whole path (`C:/...`, `/C:/...`, `file:`), and so may a picture,
-  sound or video. Only the screen can ask: what an agent may call (`read_file_at`) stays inside the conversation's folder. A
-  network path, a protected name and a link that leads to one are refused, and a page from outside is always offline.
+- Preview opens the saved page or drawing inside its reply card, leaving the request, answer and composer usable.
+  It never opens the running column or moves focus there. Cards stay lazy until Preview is chosen; there is one
+  selected visual frame across the app, so another card replaces the previous preview rather than adding frames.
+- The preview shows the beginning of the page at the conversation's actual reading width in a 320 px region. It is
+  a thumbnail: its frame is inert, excluded from Tab and pointer input. Expand preview opens the existing interactive
+  pane at the card's exact saved version. The thumbnail is disposed before that view takes over; no form input can
+  have been entered in the thumbnail. Version navigation and interaction remain in the existing expanded pane.
+- Close preview removes its frame and releases the visual lease. Switching conversations also closes it. The same
+  native single-use origin, sandbox, resource policy, loading timeout, error path and source limits serve both sizes.
+  There is no second renderer, dependency, process, polling loop, animation or saved setting.
 
 ## Reply pages and isolation
 
@@ -31,7 +22,7 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
   answer's name and close in the head. It excludes the browser, agent, Changes, Commands, quick-question and file views.
   Its left edge uses the column's existing resize and saved width, including its keyboard controls and 720 px overlay rules.
   Version arrows in the head surround a quiet "2 of 3"; opening an answer normally starts at its latest version, while
-  an older reply's card opens that exact version, and one version alone shows no arrows. At either end the unavailable arrow is disabled. Switching versions
+  an older reply's card opens that exact version. At either end the unavailable arrow is disabled. Switching versions
   is instant, also with reduced or no motion. The frame fills the pane below one calm line: "This page runs offline."
   or "This page can use the web." It follows Settings' existing web choice: Live permits HTTPS resources and fetches;
   Off and Cached stay offline (Cached is the AI's search cache, not a live connection). The choice is read on opening

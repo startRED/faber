@@ -926,7 +926,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const sideVisual = createMemo(() => {
     const open = openedVisual();
-    if (!open || current()?.id !== open.conversationId) return undefined;
+    if (!open || open.inline || current()?.id !== open.conversationId) return undefined;
     const view = open.view === undefined ? undefined : foldViews(current()!.messages).get(open.view);
     // A view the AI took away closes its pane.
     const answer = open.view === undefined ? visualAnswers().find((a) => a.id === open.answerId)
@@ -986,11 +986,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   createEffect(on(openedAgent, (open) => open && (showSite(undefined), showVisual(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
   createEffect(on(openedSite, (open) => open && (showAgent(undefined), showVisual(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
   createEffect(on(openedAside, (open) => open && (showAgent(undefined), showSite(undefined), showVisual(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
-  createEffect(on(openedVisual, (open) => open && (showAgent(undefined), showSite(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
+  createEffect(on(openedVisual, (open) => open && !open.inline && (showAgent(undefined), showSite(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
   createEffect(on(openedFile, (open) => open && (showAgent(undefined), showSite(undefined), showVisual(undefined), showAside(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined), showMap(undefined)), { defer: true }));
   createEffect(on(openedDetails, (id) => id && (showAgent(undefined), showSite(undefined), showVisual(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showMap(undefined)), { defer: true }));
   createEffect(on(openedMap, (id) => id && (showAgent(undefined), showSite(undefined), showVisual(undefined), showAside(undefined), showFile(undefined), setChangesOpen(undefined), setBackgroundOpen(false), showDetails(undefined)), { defer: true }));
-  createEffect(on(() => openedAgent() ?? openedSite() ?? openedAside() ?? openedVisual() ?? sideFile() ?? (openedDetails() ? { conversationId: openedDetails() } : undefined) ?? (openedMap() ? { conversationId: openedMap() } : undefined) ?? (changesOpen() ? { conversationId: changesOpen() } : undefined), (open) => {
+  createEffect(on(() => openedAgent() ?? openedSite() ?? openedAside() ?? (openedVisual()?.inline ? undefined : openedVisual()) ?? sideFile() ?? (openedDetails() ? { conversationId: openedDetails() } : undefined) ?? (openedMap() ? { conversationId: openedMap() } : undefined) ?? (changesOpen() ? { conversationId: changesOpen() } : undefined), (open) => {
     if (!open) return;
     // One of another conversation is never shown (`sideAgent`); it goes when the conversation on screen changes.
     if (current()?.id !== open.conversationId) return;

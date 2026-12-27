@@ -6,11 +6,6 @@
 .show-view:hover .show-view-head .iconbtn, .show-view-head .iconbtn:focus-visible { opacity: 1; }
 .show-view-stage { position: relative; }
 .show-view-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
-/* A page's small picture: drawn as wide as a window, then shrunk to the reply. */
-.show-view-small { container-type: inline-size; aspect-ratio: 16 / 9; overflow: hidden; background: white; }
-.show-view-small .show-view-frame { width: 1120px; height: 630px; transform: scale(tan(atan2(100cqw, 1120px))); transform-origin: 0 0; background: white; }
-.show-view-open { position: absolute; inset: 0; border-radius: inherit; }
-.show-view-open:focus-visible { outline-offset: -3px; }
 /* The fade says there is more under the fold; the button under it opens it. */
 .show-view-stage[data-folded] { mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent); }
 .show-view-more { display: flex; margin: 0 auto; }

@@ -6,12 +6,10 @@ import { basename, dirname, extname, isAbsolute, join, relative } from 'node:pat
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { localFolder } from '../host/folder.ts';
-import { failedView, type FileRef, literal, parse, view, viewAt } from '../projects/fileview.ts';
-import { plainSize, read, readable } from '../projects/changes/files.ts';
-import { opensOutside } from '../shared/opens.ts';
+import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { checked, elsewhereChecked, folderJob, folderOf } from './library/folder.ts';
+import { checked, folderJob, folderOf } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
@@ -76,38 +74,6 @@ async function chatFile(s: Services, id: string, path: string): Promise<{ root: 
 /** The folder any conversation works in, checked now; null when it has none or it is refused. */
 const workFolder = (s: Services, id: string): Promise<string | null> =>
   s.conversations.folder(id).then(async (folder) => (await checked(s, folder)) ?? null).catch(() => null);
-
-/** Where a file a reply names is: in the conversation's folder, or in another one of this PC that Faber may read. */
-async function linked(s: Services, id: string, raw: string): Promise<{ root: string; at: FileRef; outside: boolean } | null> {
-  const folder = await workFolder(s, id);
-  const inside = folder === null ? null : parse(folder, raw, readable);
-  if (folder !== null && inside) return { root: folder, at: inside, outside: false };
-  const other = await elsewhereChecked(s, raw);
-  return other && { ...other, outside: true };
-}
-
-/** What a page may bring with it, by its name. */
-const PARTS: Readonly<Record<string, string>> = {
-  ...IMAGES, '.avif': 'image/avif', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
-};
-const MAX_PARTS = 60;
-/** Together, as bytes: written as text they grow by a third, and a whole page may have 8 MiB. */
-const PARTS_BYTES = 5 * 1024 * 1024;
-
-/** The place of `name` as a page in `dir` writes it; null when it leaves `root` or is no file. */
-function beside(dir: string, name: string): string | null {
-  const bare = name.replace(/[?#].*$/, '');
-  let plain: string;
-  try { plain = decodeURIComponent(bare); } catch { plain = bare; }
-  // `/assets/app.js` is written for a site whose first folder is the page's own.
-  const parts = plain.startsWith('/') || dir === '' ? [] : dir.split('/');
-  if (plain.startsWith('/') && dir !== '') parts.push(...dir.split('/'));
-  for (const part of plain.replaceAll('\\', '/').split('/')) {
-    if (part === '..') { if (parts.pop() === undefined) return null; } else if (part !== '' && part !== '.') parts.push(part);
-  }
-  return parts.join('/') || null;
-}
 
 /** The folder a chat will work in: any the person picks, but the system's and the ones that hold sign-ins and keys. */
 async function chosenFolder(s: Services, path: string): Promise<string> {
@@ -197,39 +163,6 @@ export const shell: LeafFactory<'shell'> = (s) => ({
     async read_file_at({ id, path }) {
       const folder = await workFolder(s, id);
       return folder === null ? failedView('error.file.missing') : view(folder, path).catch(() => failedView('error.file.read'));
-    },
-    async read_linked_file({ id, path }) {
-      const found = await linked(s, id, path);
-      if (!found) return failedView('error.file.outside');
-      const shown = await viewAt(found.root, found.at).catch(() => failedView('error.file.read'));
-      return found.outside && shown.path !== '' ? { ...shown, path: join(found.root, found.at.path).replaceAll('\\', '/') } : shown;
-    },
-    async page_parts({ id, page, names }) {
-      const folder = await workFolder(s, id);
-      const found = page != null ? await linked(s, id, page) : folder === null ? null : { root: folder, at: { path: '' } };
-      const parts: Record<string, string> = {};
-      if (!found) return parts;
-      const dir = found.at.path.split('/').slice(0, -1).join('/');
-      let room = PARTS_BYTES;
-      for (const name of new Set(names.slice(0, MAX_PARTS))) {
-        const named = beside(dir, name);
-        const path = named === null ? undefined : literal(found.root, named, readable)?.path;
-        const type = path === undefined ? undefined : PARTS[extname(path).toLowerCase()];
-        if (path === undefined || type === undefined || room <= 0) continue;
-        const bytes = await read(found.root, path, room, readable).catch(() => undefined);
-        if (!bytes || bytes.length > room) continue;
-        room -= bytes.length;
-        parts[name] = `data:${type};base64,${bytes.toString('base64')}`;
-      }
-      return parts;
-    },
-    async open_linked_file({ id, path, reveal }) {
-      const found = await linked(s, id, path);
-      const file = found && join(found.root, found.at.path);
-      // A plain file with no link on its way: a harmless name may lead to a program.
-      if (!file || !(reveal || opensOutside(file)) || (await plainSize(found.root, found.at.path, readable)) === null || !(await isFile(file))) return false;
-      await s.shell(reveal ? 'reveal' : 'openFile', { path: file });
-      return true;
     },
     async read_image({ id, path }) {
       const kind = IMAGES[extname(path).toLowerCase()];

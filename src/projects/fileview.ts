@@ -5,7 +5,7 @@ import type { FileView } from '../shared/projects.ts';
 import { missing } from '../lib/files.ts';
 import { asciiLower, lines, trim, withoutEnds, withoutLast } from '../lib/text.ts';
 import { WINDOWS } from '../store/permissions/path.ts';
-import { read, readable, safe } from './changes/files.ts';
+import { read, safe } from './changes/files.ts';
 import { FILE_BYTES } from './changes/list.ts';
 import { PATCH_LINES } from './changes/patch.ts';
 import { nativePath } from './project/git.ts';
@@ -76,54 +76,33 @@ function below(root: string, path: string): string | null {
 }
 
 /** Editing tools report literal filesystem names, not links or line references. */
-export function literal(root: string, path: string, allowed: (path: string) => boolean = safe): FileRef | null {
+export function literal(root: string, path: string): FileRef | null {
   const text = WINDOWS ? path.replaceAll('\\', '/') : path;
   const inside = /^(?:\/|[a-z]:\/)/i.test(text) ? below(root, text) : text.replace(/^(?:\.\/)+/, '');
   if (inside === null) return null;
   // Windows reads `.GIT/config` and `.env.` as `.git/config` and `.env`, and `GIT~1` as the short name of `.git`: the checks see
   // the name as the disk will, and a short name is never followed.
   const folded = asciiLower(inside);
-  if (folded.split('/').some((part) => /[. ]$/.test(part) || /~\d/.test(part)) || !allowed(inside) || !allowed(folded)) return null;
+  if (folded.split('/').some((part) => /[. ]$/.test(part) || /~\d/.test(part)) || !safe(inside) || !safe(folded)) return null;
   return { path: inside };
 }
 
 /** The file `raw` names inside `root`, or null when it points anywhere else or at a protected file. */
-export function parse(root: string, raw: string, allowed: (path: string) => boolean = safe): FileRef | null {
-  const { path, ...lines } = named(raw);
-  const file = literal(root, path, allowed);
-  return file && { ...file, ...lines };
-}
-
-/** What a reply wrote, without its marks: `file:`, quotes, and the slash some AIs put before a drive (`/C:/notes.md`). */
-function named(raw: string): FileRef {
-  const bare = withoutEnds(trim(raw), "`\"'").replace(/^file:\/\//, '');
+export function parse(root: string, raw: string): FileRef | null {
+  const bare = withoutEnds(trim(raw), "`\"'").replace(/^file:\/\/(?:\/(?=[a-zA-Z]:))?/, '');
   const { path, line, end } = splitLine(unescaped(bare));
-  const plain = path.replaceAll('\\', '/');
-  return { path: WINDOWS ? plain.replace(/^\/(?=[a-z]:\/)/i, '') : plain, ...(line && { line, ...(end !== undefined && { end }) }) };
-}
-
-/** A file named by its whole path, as the folder that holds it and its name there: what a person may see outside the
- * conversation's folder. Only on a disk of this PC (a network name would sign the person in to whoever answers it), with the
- * same names refused as inside; the caller still asks whether that folder may be read. */
-export function elsewhere(raw: string): { root: string; at: FileRef } | null {
-  const { path, ...lines } = named(raw);
-  const top = (WINDOWS ? /^[a-z]:\/(?!\/)/i : /^\/(?!\/)/).exec(path)?.[0];
-  if (top === undefined || literal(top, path.slice(top.length), readable) === null) return null;
-  const cut = path.lastIndexOf('/');
-  return { root: path.slice(0, Math.max(cut, top.length)), at: { path: path.slice(cut + 1), ...lines } };
+  const file = literal(root, path.replaceAll('\\', '/'));
+  return file && { ...file, ...(line && { line, ...(end !== undefined && { end }) }) };
 }
 
 /** The file `raw` names, at most `LINES` lines of it around its line. */
 export async function view(root: string, raw: string): Promise<FileView> {
   const at = parse(root, raw);
-  return at === null ? failedView('error.file.outside') : viewAt(root, at);
-}
-
-export async function viewAt(root: string, at: FileRef): Promise<FileView> {
+  if (at === null) return failedView('error.file.outside');
   const empty: FileView = { path: at.path, first: 1, text: '', total: 0, tooLarge: false, binary: false };
   let bytes: Buffer;
   try {
-    bytes = await read(root, at.path, FILE_BYTES, readable);
+    bytes = await read(root, at.path, FILE_BYTES);
   } catch (e) {
     return { ...empty, error: missing(e) ? 'error.file.missing' : 'error.file.read' };
   }

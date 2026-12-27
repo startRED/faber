@@ -46,7 +46,7 @@ function loadedVisual(host: HTMLElement) {
     if (e.data?.probe !== probe) return;
     seen.reports++;
     if (e.origin !== 'null') seen.otherOrigin = e.origin;
-    else if (e.source !== (host.querySelector<HTMLIFrameElement>('.visual-pane iframe') ?? host.querySelector('iframe'))?.contentWindow) seen.otherSource++;
+    else if (e.source !== host.querySelector('iframe')?.contentWindow) seen.otherSource++;
     else if (typeof e.data.url === 'string') url = e.data.url;
   };
   const load = (e: Event) => { if (e.target instanceof HTMLIFrameElement) seen.loads++; };
@@ -179,6 +179,7 @@ check('visual files: cards retain exact versions and show the self-contained lim
   const stopReply = render(() => createComponent(VisualReply, { text: 'Files ready.', offset: 0, messageId: 'v1', conversationId: 'files', answers: [a] }), reply);
   try {
     equal(host.querySelectorAll('.visual-card').length, 1);
+    ok(host.textContent!.includes(t('visual.fileOnly')));
     host.querySelector<HTMLButtonElement>('.visual-open')!.click();
     equal(openedVisual()!.messageId, 'v1'); equal(openedVisual()!.file, 'site/index.html');
     host.querySelector('details')!.open = true;
@@ -202,10 +203,9 @@ check('visual files: discovery has no source and opening code or a version reads
   let dispose = render(() => createComponent(VisualFiles, { answers: [a], messageId: 'v1', conversationId: 'lazy-files' }), host);
   try {
     equal(requests.length, 0);
-    await until(() => host.querySelector('iframe'));
-    deepEqual(requests, [['lazy-files', 'v1', 0]], 'the card draws its own version');
     host.querySelector('details')!.open = true;
     await until(() => host.querySelector('pre'));
+    deepEqual(requests, [['lazy-files', 'v1', 0]]);
     ok(host.querySelector('pre')!.textContent!.includes('Version 1'));
     host.querySelector('details')!.open = false;
     await until(() => !host.querySelector('pre'));
@@ -216,7 +216,7 @@ check('visual files: discovery has no source and opening code or a version reads
     ok(prepared.get(frame.src)!.document.includes('Version 2'));
     host.querySelector<HTMLButtonElement>('.visual-prev')!.click();
     await until(() => prepared.get(loaded.url() ?? '')?.document.includes('Version 1'));
-    deepEqual(requests, [['lazy-files', 'v1', 0], ['lazy-files', 'v1', 0], ['lazy-files', 'v2', 0], ['lazy-files', 'v1', 0]]);
+    deepEqual(requests, [['lazy-files', 'v1', 0], ['lazy-files', 'v2', 0], ['lazy-files', 'v1', 0]]);
     ok(a.versions.every((v) => !v.source), 'discovery never becomes a second source store');
   } finally { dispose(); host.remove(); api.visualAnswers = saved; loaded.stop(); }
 });
@@ -302,7 +302,7 @@ check('Mermaid: a controlled renderer draws in the real isolated pane and a rend
       const dispose = render(() => createComponent(VisualPane, { answer: a, open: { conversationId: 'diagram', answerId: a.id }, onBack: () => {}, onClose: () => {} }), host);
       try {
         await until(() => result);
-        equal(result!.drawing, !fails); equal(result!.code, fails); equal(result!.notice, false, 'the words about the web are for a library that did not come'); equal(result!.isolated, true);
+        equal(result!.drawing, !fails); equal(result!.code, fails); equal(result!.notice, fails); equal(result!.isolated, true);
         equal(host.querySelector('iframe')!.getAttribute('sandbox'), 'allow-scripts');
         equal(prepared.get(host.querySelector('iframe')!.src)!.live, false);
       } finally { dispose(); }
@@ -790,7 +790,11 @@ check('visual answers: closed fences become cards, the existing code view stays 
     await settle();
     equal(detail.querySelector('pre'), null, 'closing code releases it');
     host.querySelector<HTMLButtonElement>('.visual-open')!.click();
-    deepEqual(openedVisual(), { conversationId: 'visual', answerId: 'v1:0', messageId: 'v1', block: 0 });
+    deepEqual(openedVisual(), { conversationId: 'visual', answerId: 'v1:0', messageId: 'v1', block: 0, inline: true });
+    ok(host.querySelector('.visual-preview'), 'the preview stays inside the reply card');
+    host.querySelector<HTMLButtonElement>('.visual-open')!.click();
+    equal(openedVisual(), undefined, 'closing the preview releases its selection');
+    equal(host.querySelector('iframe'), null, 'closing the preview releases its frame');
   } finally { showVisual(undefined); dispose(); host.remove(); }
 });
 
@@ -879,17 +883,23 @@ check('visual answers: Chat and Projects at 720 px reuse the resizable running p
       const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), host);
       try {
         await until(() => host.querySelectorAll('.visual-card').length === 2, `${area}/${form}: two visual cards render`);
-        await until(() => host.querySelectorAll('.visual-card iframe').length === 2, 'both cards show their page by themselves');
-        equal(host.querySelector('#running'), null, 'a card does not open the running column');
+        equal(host.querySelector('iframe'), null);
+        host.querySelectorAll<HTMLButtonElement>('.visual-open')[1]!.click();
+        await until(() => !!host.querySelector('.visual-preview iframe'), 'the card opens an inline preview');
+        equal(host.querySelector('#running'), null, 'previewing does not open the running column');
         equal(host.querySelector<HTMLElement>('.thread')!.inert, false, 'the conversation remains usable');
-        const small = host.querySelector<HTMLIFrameElement>('.visual-card iframe')!;
-        equal(small.getAttribute('sandbox'), 'allow-scripts');
-        equal(small.inert, form !== 'mermaid', 'the small picture of a page takes no input');
-        const stage = small.closest('.show-view-stage')!.getBoundingClientRect();
-        ok(Math.abs(small.getBoundingClientRect().width - stage.width) < 2, 'the whole width of the page fits the card');
-        const way = host.querySelectorAll<HTMLButtonElement>(form === 'mermaid' ? '.visual-open' : '.show-view-open')[1]!;
-        way.focus();
-        way.click();
+        const preview = host.querySelector<HTMLIFrameElement>('.visual-preview iframe')!;
+        equal(preview.getAttribute('sandbox'), 'allow-scripts');
+        equal(preview.inert, true, 'the thumbnail cannot take input before expansion');
+        equal(preview.tabIndex, -1);
+        ok(host.querySelector('.visual-preview')!.closest('.visual-card'), 'the preview belongs to the reply');
+        host.querySelectorAll<HTMLButtonElement>('.visual-open')[0]!.click();
+        equal(preview.isConnected, false, 'another card releases the previous preview');
+        await until(() => host.querySelectorAll('iframe').length === 1, 'only the newly selected preview gets a frame');
+        host.querySelectorAll<HTMLButtonElement>('.visual-open')[1]!.click();
+        await until(() => host.querySelectorAll('iframe').length === 1, 'returning to the latest card keeps one frame');
+        host.querySelector<HTMLButtonElement>('.visual-expand')!.focus();
+        host.querySelector<HTMLButtonElement>('.visual-expand')!.click();
         await settle();
         const pane = host.querySelector<HTMLElement>('.visual-pane')!;
         ok(pane, 'the reply opens the existing column');
@@ -899,12 +909,13 @@ check('visual answers: Chat and Projects at 720 px reuse the resizable running p
         equal(host.querySelector('.dock'), null, 'no connected AI keeps the composer hidden');
         ok(host.querySelector<HTMLElement>('.thread')!.inert, 'the conversation stays behind the modal');
         equal(host.querySelector('.visual-version')!.textContent, t('visual.version', { at: 2, count: 2 }));
-        await until(() => host.querySelectorAll('.visual-pane iframe').length === 1, 'the opened version gets its frame');
-        const newest = host.querySelector<HTMLIFrameElement>('.visual-pane iframe')!;
+        await until(() => host.querySelectorAll('iframe').length === 1, 'the opened version gets its frame');
+        const newest = host.querySelector('iframe')!;
+        equal(preview.isConnected, false, 'expanding releases the thumbnail before the interactive view');
         equal(newest.inert, false, 'the expanded page accepts input');
         const browsingContext = newest.contentWindow;
         host.querySelector<HTMLButtonElement>('.visual-prev')!.click();
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), newest, 'a version switch reuses the frame');
+        equal(host.querySelector('iframe'), newest, 'a version switch reuses the frame');
         equal(newest.contentWindow, browsingContext, 'versions keep one browsing context');
         equal(newest.isConnected, true);
         await until(() => prepared.get(loaded.url() ?? '')?.document.includes('data-version="1"'), () => `${area}/${form}: version 1 document (${loaded.why()})`);
@@ -925,23 +936,23 @@ check('visual answers: Chat and Projects at 720 px reuse the resizable running p
         showVisual({ conversationId: c.id, answerId: 'v1:0' });
         await settle();
         equal(host.querySelector('.commands-view'), null, 'opening a visual releases the Commands view');
-        await until(() => host.querySelectorAll('.visual-pane iframe').length === 1, 'the visual reopens in one frame after Commands');
+        await until(() => host.querySelectorAll('iframe').length === 1, 'the visual reopens in one frame after Commands');
         showFile('chart.ts:2');
         await until(() => host.querySelector('.file-line.mark'), `${area}/${form}: file mark after Commands`);
         equal(openedVisual(), undefined, 'opening a named file clears the visual selection');
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null, 'opening a named file releases the visual frame');
+        equal(host.querySelector('iframe'), null, 'opening a named file releases the visual frame');
         equal(host.querySelector('.file-line.mark')!.textContent, 'second');
         equal(host.querySelector('#running')!.getAttribute('aria-modal'), 'true');
         showVisual({ conversationId: c.id, answerId: 'v1:0' });
         await settle();
         equal(openedFile(), undefined, 'opening a visual clears the named file selection');
         equal(host.querySelector('.file-view'), null, 'opening a visual releases the file view');
-        await until(() => host.querySelectorAll('.visual-pane iframe').length === 1, 'the visual reopens in one frame after a file');
+        await until(() => host.querySelectorAll('iframe').length === 1, 'the visual reopens in one frame after a file');
         showVisual({ conversationId: c.id, answerId: 'pending-answer' });
         showFile('chart.ts:2');
         await until(() => host.querySelector('.file-line.mark'), `${area}/${form}: file mark after a file`);
         equal(openedVisual(), undefined, 'a named file clears even a pending visual projection');
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null);
+        equal(host.querySelector('iframe'), null);
         showVisual({ conversationId: c.id, answerId: 'v1:0' });
         await settle();
         host.querySelector<HTMLButtonElement>('.visual-pane .back')!.click();
@@ -950,15 +961,16 @@ check('visual answers: Chat and Projects at 720 px reuse the resizable running p
         host.querySelector<HTMLButtonElement>('.rc-commands')!.click();
         await settle();
         equal(openedVisual(), undefined, 'Commands clears a visual selection even while its projection is pending');
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null);
+        equal(host.querySelector('iframe'), null);
         ok(host.querySelector('.commands-view'));
         showVisual({ conversationId: c.id, answerId: 'v1:0' });
         await settle();
         showSite({ conversationId: c.id, title: 'Example', url: 'https://example.com' });
         await settle();
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null, 'the browser page excludes the visual frame');
+        equal(host.querySelector('iframe'), null, 'the browser page excludes the visual frame');
         equal(openedVisual(), undefined);
         host.querySelector<HTMLButtonElement>('.visual-open')!.click();
+        host.querySelector<HTMLButtonElement>('.visual-expand')!.click();
         await settle();
         equal(openedSite(), undefined, 'a visual closes the browser page');
         equal(host.querySelector('.visual-version')!.textContent, t('visual.version', { at: 1, count: 2 }), 'an older card opens its own version');
@@ -967,14 +979,15 @@ check('visual answers: Chat and Projects at 720 px reuse the resizable running p
         equal(host.querySelector('.visual-version')!.textContent, t('visual.version', { at: 2, count: 2 }), 'unspecified version opens newest');
         host.querySelector<HTMLButtonElement>('.visual-pane .back')!.click();
         await settle();
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null);
+        equal(host.querySelector('iframe'), null);
         ok(host.querySelector('.rc-body'), 'back shows the running list');
         host.querySelector<HTMLButtonElement>('.visual-open')!.click();
+        host.querySelector<HTMLButtonElement>('.visual-expand')!.click();
         await settle();
-        await until(() => host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), 'the reopened visual gets its frame');
-        const closing = host.querySelector<HTMLIFrameElement>('.visual-pane iframe')!;
+        await until(() => host.querySelector('iframe'), 'the reopened visual gets its frame');
+        const closing = host.querySelector('iframe')!;
         host.querySelector<HTMLButtonElement>('.visual-pane .side-head .iconbtn:last-child')!.click();
-        equal(host.querySelector<HTMLIFrameElement>('.visual-pane iframe'), null, 'closing immediately removes the frame');
+        equal(host.querySelector('iframe'), null, 'closing immediately removes the frame');
         equal(closing.srcdoc, '', 'closing releases the last serialized document');
         equal(closing.getAttribute('srcdoc'), null, 'closing removes srcdoc so it cannot override the empty navigation');
         equal(closing.src, 'about:blank', 'closing navigates away from the opaque page');
@@ -1190,25 +1203,4 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
     frame.contentWindow!.postMessage(probe, '*');
     await until(() => navigationBlocked, () => `frame navigation was not reported blocked; stage ${stage}, src ${frame.src}`);
   } finally { dispose(); host.remove(); window.removeEventListener('message', listen); document.removeEventListener('securitypolicyviolation', violation); }
-});
-
-check('visual answers: a drawing and a page show by themselves, and a page that needs the web says so instead of drawing broken', async () => {
-  const host = document.createElement('div'); host.style.cssText = 'position:fixed;top:0;left:0;width:600px;height:1400px;zoom:.5'; document.body.append(host);
-  const asked: [boolean | undefined, unknown][] = [];
-  const saved = api.visualPage;
-  api.visualPage = (id, revision, text, offline, csp) => { asked.push([offline, csp?.resource]); return saved(id, revision, text, offline, csp); };
-  const version = (block: number, kind: 'svg' | 'html' | 'mermaid', source: string): VisualAnswer => ({ id: `s:${block}`, name: '', kind, versions: [{ messageId: 's', block, start: 0, end: 0, file: `f${block}`, kind, source }] });
-  const answers = [version(0, 'svg', '<svg viewBox="0 0 100 50"><rect width="100" height="50" fill="red"/></svg>'), version(1, 'html', '<h1>Page</h1>'),
-    version(2, 'html', '<script src="https://cdn.example.com/x.js"></script><h1>Web</h1>'), version(3, 'mermaid', 'flowchart LR\nA --> B')];
-  const dispose = render(() => createComponent(VisualFiles, { answers, messageId: 's', conversationId: 'shows' }), host);
-  try {
-    const cards = () => [...host.querySelectorAll<HTMLElement>('.visual-card')];
-    await until(() => host.querySelectorAll('iframe').length === 3 && cards()[2]!.querySelector('.visual-web'), 'three draw and the fourth says why it waits');
-    equal(cards()[2]!.querySelector('iframe'), null);
-    await until(() => { const { width, height } = cards()[0]!.querySelector('iframe')!.getBoundingClientRect(); return Math.abs(height / width - 0.5) < 0.03; }, 'a drawing takes its own height');
-    equal(cards()[0]!.querySelector('iframe')!.inert, false);
-    deepEqual(asked.map(([offline, csp]) => (offline ? 'offline' : String(csp))).sort(), ['https://cdn.jsdelivr.net', 'offline', 'offline'], 'only the drawing library may come from the web');
-    cards()[2]!.querySelector<HTMLButtonElement>('.visual-open')!.click();
-    equal(openedVisual()?.file, 'f2');
-  } finally { api.visualPage = saved; showVisual(undefined); dispose(); host.remove(); }
 });

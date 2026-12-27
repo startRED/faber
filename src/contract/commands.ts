@@ -898,24 +898,6 @@ export const COMMANDS = {
     args: { id: text, path: text },
     result: fileView,
   },
-  read_linked_file: {
-    module: 'shell', kind: 'read', reach: 'screen',
-    about: "A file a reply names, as `read_file_at`, also when it is on another folder of this PC: only the screen asks, for the person's click.",
-    args: { id: text, path: text },
-    result: fileView,
-  },
-  page_parts: {
-    module: 'shell', kind: 'read', reach: 'screen',
-    about: 'The local styles, scripts, pictures and fonts a page or a drawing names, as data URLs by the name it wrote, so the isolated frame shows it whole. `page` is the file they are read beside; without it, the conversation folder.',
-    args: { id: text, page: optional(text), names: many(text) },
-    result: map(str),
-  },
-  open_linked_file: {
-    module: 'shell', kind: 'write', reach: 'screen',
-    about: 'Opens a document, page, picture, sound or video a reply names with its own program, or shows it in the file manager with `reveal`. Never a program or a script. False when it is not one of those or not there.',
-    args: { id: text, path: text, reveal: flag },
-    result: bool,
-  },
   read_image: {
     module: 'shell', kind: 'read', reach: 'own', conversation: '/id',
     about: 'An image from a chat workspace as a data URL, so the page never reads the disk itself.',

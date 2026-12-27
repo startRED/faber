@@ -25,7 +25,6 @@ import { createLot } from './pane/lot.ts';
 import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
-import { opensOutside } from '../shared/opens.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
@@ -416,11 +415,6 @@ const shellHandlers: HandlersOf<ShellCalls> = {
   reveal: ({ path: file }) => {
     if (testmode.hidden) throw new Error('error.host.noWindow');
     return revealed(file, (path) => shell.showItemInFolder(path));
-  },
-  openFile: async ({ path: file }) => {
-    if (testmode.hidden) throw new Error('error.host.noWindow');
-    if (!opensOutside(file)) throw new Error('error.file.read');
-    if (await shell.openPath(file)) throw new Error('error.file.read');
   },
   openLink: ({ url }) => openLink(url),
   setTexts: ({ texts }) => tray?.setTexts(texts),

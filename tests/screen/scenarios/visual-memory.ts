@@ -56,7 +56,7 @@ async function idleCpu(ctx: Ctx, app: Opened, seconds: number): Promise<number> 
 }
 
 const ready = (event: string) => `document.addEventListener('load',function ready(e){if(e.target instanceof HTMLIFrameElement && e.target.matches('.visual-frame')){document.removeEventListener('load',ready,true);document.body.dataset.${event}='yes';}},true)`;
-const OPEN_NEWEST = "[...document.querySelectorAll('.visual-card .visual-open')].at(-1).click()";
+const OPEN_NEWEST = "[...document.querySelectorAll('.visual-card .visual-open')].at(-1).click();document.querySelector('.visual-expand').click()";
 
 function seed(ctx: Ctx, id: string, title: string, messages: object[]): void {
   const folder = path.join(ctx.sandbox.data, 'conversations');
@@ -89,24 +89,30 @@ export const scenarios: Scenario[] = [
       const { page } = app;
       await page.click(css('.list .item').hasText('Visual pane memory'));
       await page.waitCount(css('.visual-card'), 2);
-      await page.waitCount(css('.visual-card iframe'), 2);
-      equal(await page.count(css('.visual-pane')), 0, 'a card draws in the reply, never in the column');
+      equal(await page.count(css('iframe')), 0, 'a closed visual pane keeps no frame');
       await page.cdp.call('HeapProfiler.collectGarbage');
       await pause(0.5);
       const before = await ctx.processTree(app);
-      const baseline = await measure(ctx, app, 'visual answers drawn in the reply');
-      ctx.notes.push(`visual answers drawn in the reply: idle processor of one core ${(await idleCpu(ctx, app, 2)).toFixed(1)}%`);
-      await ctx.shot(app, 'visual-answer-in-the-reply');
+      const baseline = await measure(ctx, app, 'visual answer before opening');
       // Wait for the opaque frame's real load in its parent, without reading across the sandbox boundary.
       await page.eval(ready('visualMemoryReady'));
       await page.click(css('.visual-card').hasText('Memory chart').css('.visual-open'));
       await page.waitCount(css('.visual-frame'), 1);
       await page.waitFor('the visual page to finish loading', "document.body.dataset.visualMemoryReady==='yes'");
       await page.eval("window.__visualFrames=[new WeakRef(document.querySelector('.visual-frame'))];void 0");
+      await measure(ctx, app, 'visual answer inline preview');
+      ctx.notes.push(`visual answer inline preview: idle processor of one core ${(await idleCpu(ctx, app, 2)).toFixed(1)}%`);
+      equal(await page.count(css('#running')), 0, 'previewing keeps the conversation open');
+      await ctx.shot(app, 'visual-answer-inline-preview');
+      await page.eval(`delete document.body.dataset.visualMemoryReady;${ready('visualMemoryReady')}`);
+      await page.click(css('.visual-expand'));
+      await page.waitCount(css('.visual-frame'), 1);
+      await page.waitFor('the expanded visual page to finish loading', "document.body.dataset.visualMemoryReady==='yes'");
+      await page.eval("window.__visualFrames.push(new WeakRef(document.querySelector('.visual-frame')));void 0");
       await measure(ctx, app, 'visual answer while open');
       await page.click(await page.named('button', 'run.close'));
       await page.waitCount(css('.visual-pane'), 0);
-      equal(await page.count(css('.visual-frame')), 0, 'closing the visual pane removes its frame');
+      equal(await page.count(css('iframe')), 0, 'closing the visual pane removes its frame');
       await framesCollected(ctx, app, baseline, 15, before, 'visual answer after closing');
       ensure(process.env.FABER_LIVE_CDN !== '1', 'the Mermaid Live part (real CDN) is not ported');
       ctx.notes.push('Mermaid Live not measured');
@@ -124,7 +130,7 @@ export const scenarios: Scenario[] = [
       const { page } = app;
       await page.click(css('.list .item').hasText('Visual memory'));
       await page.waitCount(css('.visual-card'), 2);
-      await page.waitCount(css('.visual-card iframe'), 2);
+      equal(await page.count(css('iframe')), 0, 'closed visual answers keep no frame alive');
       await page.cdp.call('HeapProfiler.collectGarbage');
       await pause(0.5);
       const before = await ctx.processTree(app);
@@ -132,6 +138,7 @@ export const scenarios: Scenario[] = [
       const idle = await idleCpu(ctx, app, 2);
       await page.eval(LISTEN);
       await page.eval("window.__visualLoads=0;document.addEventListener('load',e=>{if(e.target===document.querySelector('.visual-frame'))window.__visualLoads++;},true)");
+      // Choose the interactive view in one turn so a transient thumbnail cannot change the load counters.
       await page.eval(OPEN_NEWEST);
       await page.waitVisible(css('.visual-pane'));
       await page.waitCount(css('.visual-frame'), 1);
@@ -151,7 +158,7 @@ export const scenarios: Scenario[] = [
           await page.click(css(control));
           await loaded(version, 'the chosen visual version to load in the same frame');
           equal(await page.eval('history.length'), history, 'version switches replace their browser history entry');
-          equal(await page.count(css('.visual-frame')), 1, 'switching versions keeps only one frame mounted');
+          equal(await page.count(css('iframe')), 1, 'switching versions keeps only one frame mounted');
           equal(await page.eval("document.querySelector('.visual-frame')===window.__visualFrames[0].deref()"), true, 'every version reuses the original frame');
           peak = Math.max(peak, await measure(ctx, app, `visual version switch ${loads - 1} to ${version}`));
         }
@@ -161,7 +168,7 @@ export const scenarios: Scenario[] = [
       const close = await page.named('button', 'run.close');
       await page.click(close);
       await page.waitCount(css('.visual-pane'), 0);
-      equal(await page.count(css('.visual-frame')), 0, 'closing the visual answer removes its frame');
+      equal(await page.count(css('iframe')), 0, 'closing the visual answer removes its frame');
       const numbers = `visual answers: before ${baseline.toFixed(1)} MB, open ${opened.toFixed(1)} MB, sampled peak ${peak.toFixed(1)} MB; processor of one core idle ${idle.toFixed(1)}%, open ${openCpu.toFixed(1)}%; twenty version switches ${switchCpu.toFixed(0)} ms CPU over ${switchMs} ms`;
       ctx.notes.push(numbers);
       // One-time browser cache warm-up: CI +5..+7 MB, the owner's PC +14.9 MB; allow 25 MB over the cold baseline.
@@ -172,7 +179,7 @@ export const scenarios: Scenario[] = [
       const resized = await measure(ctx, app, 'visual versions closed after resize to 720 px');
       ctx.notes.push(`visual resize-only delta before reopening: ${(resized - closed).toFixed(1)} MB`);
       peak = Math.max(peak, resized);
-      equal(await page.count(css('.visual-frame')), 0, 'the narrow baseline has no open visual frame');
+      equal(await page.count(css('iframe')), 0, 'the narrow baseline has no open visual frame');
       let previous = resized;
       const forget = 'delete document.body.dataset.visualReadyVersion;delete document.body.dataset.visualFocused;delete document.body.dataset.visualCounter;delete document.body.dataset.visualTyped';
       for (const cycle of [1, 2]) {
@@ -199,7 +206,7 @@ export const scenarios: Scenario[] = [
             await loaded(version, 'the warmed visual version to load in the same frame');
           }
         }
-        equal(await page.count(css('.visual-frame')), 1, 'the warmed switches keep only one frame mounted');
+        equal(await page.count(css('iframe')), 1, 'the warmed switches keep only one frame mounted');
         await page.pressOn(css('.visual-next'), 'Tab');
         // The page's counter precedes its input in DOM order, even though the input covers it.
         await page.waitFor('Tab to enter the new version at its first control', "document.body.dataset.visualFocused==='1:BUTTON'");
@@ -219,7 +226,7 @@ export const scenarios: Scenario[] = [
         await page.waitFor('the real native context menu to be canceled inside the visual frame', "document.body.dataset.visualMenuBlocked==='yes'");
         await page.press('Escape');
         await page.waitCount(css('.visual-pane'), 0);
-        equal(await page.count(css('.visual-frame')), 0, 'Escape from the page input removes the frame at 720 px');
+        equal(await page.count(css('iframe')), 0, 'Escape from the page input removes the frame at 720 px');
         // The first narrow reopening pays a one-time cost inside the 25 MB cap over the cold reading; a leak grows every
         // cycle, so the second is judged only on its own growth.
         const margin = cycle === 1 ? baseline + 25 - previous : CYCLE_GROWTH_MB;

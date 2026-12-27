@@ -9,15 +9,14 @@ export function mermaidDocument(source: string, notice = ''): string {
 <script src="${MERMAID_URL}" integrity="${MERMAID_INTEGRITY}" crossorigin="anonymous"></script>
 <script>
 if (window.mermaid && document.getElementById('source').textContent.length <= 16384) {
-  document.getElementById('fallback').hidden=true;
-  // The reply gives it the theme; the pane is a white page.
-  mermaid.initialize({startOnLoad:false,theme:getComputedStyle(document.documentElement).colorScheme==='dark'?'dark':'default',securityLevel:'strict',maxTextSize:16384,maxEdges:200,
+  mermaid.initialize({startOnLoad:false,securityLevel:'strict',maxTextSize:16384,maxEdges:200,
     suppressErrorRendering:true,htmlLabels:false,flowchart:{htmlLabels:false},
     secure:['secure','securityLevel','startOnLoad','maxTextSize','maxEdges','suppressErrorRendering','htmlLabels','flowchart']});
   mermaid.render('diagram',document.getElementById('source').textContent).then(({svg})=>{
     document.getElementById('drawing').innerHTML=svg;
     document.getElementById('source').hidden=true;
-  }).catch((error)=>{ setTimeout(()=>{ throw error; }); });
+    document.getElementById('fallback').hidden=true;
+  }).catch(()=>{});
 }
 </script>`;
 }
