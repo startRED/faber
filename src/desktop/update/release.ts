@@ -1,5 +1,5 @@
 // What `latest.json` says (scripts/latest-json.mjs writes it), and the download it points at.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { retryBusy } from '../../lib/files.ts';
 import { openPlainFile } from '../../native/index.ts';
@@ -57,7 +57,8 @@ async function small(response: Response, max: number): Promise<string> {
 }
 
 export async function readFeed(get: Fetch, url: string, target: string, signal: AbortSignal): Promise<Release | null> {
-  const response = await get(url, { headers: headers('application/json'), signal, redirect: 'follow' });
+  // GitHub answers an address it was asked before from a copy up to minutes old (2026-12-27), so each look asks for a new one.
+  const response = await get(`${url}?${randomUUID()}`, { headers: headers('application/json'), signal, redirect: 'follow' });
   if (response.status === 204) return null;
   if (!response.ok) throw new Error(`the update manifest answered ${response.status}`);
   return releaseOf(JSON.parse(await small(response, MANIFEST_MAX)), target);

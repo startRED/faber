@@ -72,7 +72,8 @@ async function prove(folder, version, two, trial) {
   const asked = [];
   const server = createServer({ pfx: readFileSync(pfx), passphrase: 'proof' }, (req, res) => {
     asked.push(req.url);
-    const url = `https://github.com${req.url}`;
+    // Each look for the manifest adds a query of its own.
+    const url = `https://github.com${req.url.split('?')[0]}`;
     if (url === (previews ? PREVIEW_FEED : STABLE_FEED)) res.end(JSON.stringify(feed));
     else if (url === release.url) {
       res.writeHead(200, { 'Content-Length': statSync(file).size });

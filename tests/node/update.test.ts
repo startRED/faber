@@ -131,6 +131,14 @@ test('the feed says nothing new with 204, and an error is a failed look', async 
   await assert.rejects(readFeed(answers('x'.repeat(2 * 1024 * 1024)), 'https://x.test', TARGET, signal()), /too large/);
 });
 
+test('no two looks ask for the same address, so a copy GitHub kept of the last manifest is never the answer', async () => {
+  const asked: string[] = [];
+  const get: Fetch = (url, init) => { asked.push(url); return answers(JSON.stringify(manifest()))(url, init); };
+  for (const feed of [PREVIEW_FEED, PREVIEW_FEED, STABLE_FEED]) await readFeed(get, feed, TARGET, signal());
+  assert.equal(new Set(asked).size, 3);
+  assert.deepEqual(asked.map((url) => url.split('?')[0]), [PREVIEW_FEED, PREVIEW_FEED, STABLE_FEED]);
+});
+
 test('a download is checked as it arrives, and again before it runs', async (t) => {
   const at = folder(t);
   const bytes = Buffer.concat([Buffer.from('MZ'), randomBytes(300_000)]);
