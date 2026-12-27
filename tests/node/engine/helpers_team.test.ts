@@ -23,6 +23,8 @@ const forBoth = (name: string, count: number, story: (d: CrewDesk, id: string, .
     });
 };
 type H = Helper;
+/** What its helpers wrote that waits for the lead's next step. */
+const forLead = (d: CrewDesk, id: string): string[] => (d.s.conversations.get(id)?.queued ?? []).filter((q) => q.wake?.why === 'wake.helperNote').map((q) => q.text);
 const last = <T>(all: readonly T[]): T => all.at(-1) as T;
 /** The lead heard of its helpers' own calls already, as after one question. */
 const freed = (d: CrewDesk, id: string, first: H): void => {
@@ -249,11 +251,32 @@ test('a form the lead got wrong is refused in plain words', async (t) => {
   assert.equal(last(d.replies())[1], false);
 });
 
-test('a note to the lead is told to be a question', async (t) => {
-  const d = await crewDesk(t);
-  const { team: [h0] } = await d.crew(1);
-  h0?.team('tell', { do: 'tell', to: 'lead', text: 'Hello' });
-  assert.deepEqual(h0?.replies[0], ['tell', false, 'Use ask to send a message to the lead.']);
+forBoth('a finding reaches a lead that works on something else, and waits for the report of one that only waits', 1, async (d, id, h0) => {
+  h0?.team('early', { do: 'tell', to: 'lead', text: 'Hello' });
+  assert.equal(h0?.replies[0]?.[1], false);
+  assert.match(h0?.replies[0]?.[2] ?? '', /reads nothing before your report/);
+  assert.deepEqual(d.notes(), []);
+  freed(d, id, h0 as H);
+  // The desk's sessions carry no effort of their own: this one runs at the conversation's, as a real one does.
+  Object.assign(d.s.sessions.live(id) ?? {}, { effort: d.s.conversations.get(id)?.choice?.effort });
+  d.says(id, { type: 'tool', id: 'own', name: 'Read', input: { file_path: 'a.txt' } });
+  h0?.team('found', { do: 'tell', to: 'lead', text: 'The save loses the last line.' });
+  assert.deepEqual(last(h0?.replies ?? [])?.slice(0, 2), ['found', true]);
+  const waiting = d.s.conversations.get(id)?.queued?.[0];
+  assert.equal(waiting?.wake?.why, 'wake.helperNote', 'the queue keeps it, whatever becomes of this turn');
+  assert.match(waiting?.text ?? '', /Message from helper Piece 0[^]*> The save loses the last line\.[^]*needs no answer/);
+  d.echo(id, 'own', 'one');
+  await until(() => d.notes().some((note) => note.includes('The save loses the last line.')));
+  d.says(id, { type: 'injected', tag: waiting?.id ?? '' });
+  assert.deepEqual(d.s.conversations.get(id)?.queued ?? [], [], 'said once');
+  const said = last(d.tool(id, 'h0')?.team?.messages ?? []);
+  assert.deepEqual([said.kind, said.to, said.text], ['tell', 'lead', 'The save loses the last line.']);
+  assert.equal(d.tool(id, 'h0')?.ok, undefined, 'it goes on working');
+  d.done(id);
+  await settled();
+  h0?.team('late', { do: 'tell', to: 'lead', text: 'One more.' });
+  assert.deepEqual(last(h0?.replies ?? [])?.slice(0, 2), ['late', false], 'no turn is there to read it');
+  assert.match(last(h0?.replies ?? [])?.[2] ?? '', /reads nothing before your report now/);
 });
 
 test("the lead's notes count among the helper's six", async (t) => {
@@ -288,8 +311,8 @@ forBoth('a question with no call of the lead open goes into its turn', 1, async 
   assert.deepEqual(d.notes(), []);
   await d.pass(5 * MINUTE);
   h0?.team('ask2', { do: 'ask', text: 'A new question?' });
-  assert.equal(d.notes().length, 1);
-  assert.match(d.notes()[0] ?? '', /> A new question\?/);
+  assert.equal(forLead(d, id).length, 1);
+  assert.match(forLead(d, id)[0] ?? '', /> A new question\?/);
 });
 
 test('a helper that still waits for its tools is given back too, and keeps its own end', async (t) => {
@@ -328,7 +351,7 @@ test('a call given back carries the question asked now, not an older one', async
   d.asks(id, 'queued', { title: 'Queued piece', brief: 'Check it.' });
   // It joins while a question is open: its call comes back at once with nothing newer to say.
   h1?.team('new', { do: 'ask', text: 'Current question?' });
-  const words = [...d.replies().filter(([call]) => call === 'queued').map(([, , text]) => text), ...d.notes()].at(-1) ?? '';
+  const words = [...d.replies().filter(([call]) => call === 'queued').map(([, , text]) => text), ...forLead(d, id)].at(-1) ?? '';
   assert.match(words, /> Current question\?/);
   assert.doesNotMatch(words, /> Old question\?/);
 });

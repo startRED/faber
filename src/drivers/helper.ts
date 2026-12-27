@@ -64,7 +64,7 @@ export const TEAM_LIMIT = 6;
 export const TEAM_LENGTH = 1000;
 /** Only for helpers, which cannot delegate or ask for approval. */
 export const teamTool = () => ({
-  description: 'who lists the team; ask asks the lead and waits; tell sends a short note to a named teammate. Decide yourself whenever possible. At most 6 messages, 1000 characters each.',
+  description: 'who lists the team; ask asks the lead and waits; tell sends a short note to a named teammate, or to lead when a finding should change what it does before your report. Decide yourself whenever possible. At most 6 messages, 1000 characters each.',
   inputSchema: {
     additionalProperties: false,
     properties: { do: { enum: ['who', 'ask', 'tell'], type: 'string' }, text: { maxLength: 1000, type: 'string' }, to: { type: 'string' } },
