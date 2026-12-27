@@ -100,8 +100,15 @@ export const pointOf = (ref: number, typing: boolean): string => `(() => { try {
 /** Whether control `ref` has the focus and takes words. */
 export const focusedOn = (ref: number): string => `(() => { ${CONTROL.replace('REF', String(ref))}; return !!n && document.activeElement===n.el && !n.el.matches(':disabled,[readonly]'); })()`;
 
-/** The screen really mounted: its loaded page alone is not enough. */
-export const MOUNTED = "!!document.querySelector('#root')?.children.length && !document.getElementById('first')";
+/** The screen really mounted, waited for up to 8 s: its loaded page and its first commands come before its first drawing. */
+export const MOUNTED = `new Promise((done) => {
+ const until = Date.now() + 8000;
+ const look = () => {
+  const up = !!document.querySelector('#root')?.children.length && !document.getElementById('first');
+  if (up || Date.now() > until) done(up); else setTimeout(look, 50);
+ };
+ look();
+})`;
 export const PAINTED = 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))';
 
 /** The page's words and its controls, each under a number that stays its own. */

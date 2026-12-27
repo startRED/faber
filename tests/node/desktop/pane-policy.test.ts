@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { agentCommandName, appInput, cleanBetween, disjoint, eventAllowed, eventFinishes, isolatedData, pointOf, SNAPSHOT } from '../../../src/desktop/pane/app-rules.ts';
+import { runInNewContext } from 'node:vm';
+import { agentCommandName, appInput, cleanBetween, disjoint, eventAllowed, eventFinishes, isolatedData, MOUNTED, pointOf, SNAPSHOT } from '../../../src/desktop/pane/app-rules.ts';
 import { mayCall, mayCapture, mayNavigate, mayRequest, plainAgent, type PressedKey, refusedLine, siteKey, whole } from '../../../src/desktop/pane/policy.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -121,4 +122,16 @@ test('a view\'s data that could not be cleared is cleared again before the next 
   await data.clean();
   await data.clean();
   assert.equal(tries, 3);
+});
+
+test("the agent's view of the app waits for the first drawing, and says when it never came", async () => {
+  const drawn = (after: number) => {
+    let [looks, now] = [0, 0];
+    const up = () => looks > after;
+    const document = { querySelector: () => (looks += 1, { children: { length: up() ? 1 : 0 } }), getElementById: () => (up() ? null : {}) };
+    return runInNewContext(MOUNTED, { document, Date: { now: () => now }, setTimeout: (go: () => void, ms: number) => ((now += ms), setImmediate(go)) }) as Promise<boolean>;
+  };
+  assert.equal(await drawn(0), true);
+  assert.equal(await drawn(5), true);
+  assert.equal(await drawn(Infinity), false);
 });
