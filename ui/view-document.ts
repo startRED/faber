@@ -55,14 +55,18 @@ const HELPER = `(() => {
     wrong.add(text);
     telling ||= setTimeout(() => { telling = 0; send({ type: 'faber-view-trouble', trouble: [...wrong] }); }, 200);
   };
+  const missing = (el) => trouble(el.localName + ' did not load: ' + String(el.getAttribute('src') || el.getAttribute('href') || '').slice(0, 120));
   addEventListener('error', (event) => {
     const from = event.target;
-    if (from instanceof Element) trouble(from.localName + ' did not load: ' + String(from.getAttribute('src') || from.getAttribute('href') || '').slice(0, 120));
+    if (from instanceof Element) missing(from);
     else trouble('script error: ' + String(event.message).slice(0, 200));
   }, true);
   addEventListener('unhandledrejection', (event) => trouble('script error: ' + String(event.reason).slice(0, 200)));
   addEventListener('load', () => setTimeout(() => {
     const page = document.body;
+    // What failed while the page was still being read did so before anything here listened.
+    for (const image of document.images) if (image.getAttribute('src') && image.complete && !image.naturalWidth) missing(image);
+    for (const link of document.querySelectorAll('link[rel~="stylesheet"][href]')) if (!link.sheet) missing(link);
     const painted = (el) => {
       const style = getComputedStyle(el), box = el.getBoundingClientRect();
       return box.width * box.height > 0 && (style.backgroundImage !== 'none' || !/, 0\\)$|transparent/.test(style.backgroundColor) || parseFloat(style.borderTopWidth) > 0);
@@ -153,6 +157,17 @@ export function onTheme(change: (css: string) => void): () => void {
     themed.delete(change);
     if (!themed.size) { watching?.disconnect(); watching = undefined; }
   };
+}
+
+/** Opens `url` in a frame just made (a `ref`), once it is on the page and has its size: a page opened together with its frame
+ * can start before the screen lays it out, and a chart that measures itself then comes out empty. The frame has no `src`
+ * until then, so its first, empty load is told apart. */
+export function openFrame(frame: HTMLIFrameElement, url: string): void {
+  queueMicrotask(() => {
+    if (!frame.isConnected) return;
+    void frame.offsetWidth;
+    frame.src = url;
+  });
 }
 
 /** Frames kept alive at once: the visible ones first, then the ones near the viewport while there are few (each costs about

@@ -131,7 +131,7 @@ export const scenarios: Scenario[] = [
       const baseline = await measure(ctx, app, 'visual versions before opening');
       const idle = await idleCpu(ctx, app, 2);
       await page.eval(LISTEN);
-      await page.eval("window.__visualLoads=0;document.addEventListener('load',e=>{if(e.target===document.querySelector('.visual-frame'))window.__visualLoads++;},true)");
+      await page.eval("window.__visualLoads=0;document.addEventListener('load',e=>{if(e.target.src&&e.target===document.querySelector('.visual-frame'))window.__visualLoads++;},true)");
       await page.eval(OPEN_NEWEST);
       await page.waitVisible(css('.visual-pane'));
       await page.waitCount(css('.visual-frame'), 1);

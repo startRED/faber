@@ -391,6 +391,21 @@ check('show view: a chart a script writes into its drawing keeps every shape bes
   } finally { view.close(); }
 });
 
+check('show view: a script that measures itself as it opens finds its size, however busy the screen is', async () => {
+  const probe = crypto.randomUUID();
+  const view = mount([]);
+  // The screen works for a while right after it places the frame, before it lays anything out.
+  const busy = new MutationObserver((records) => {
+    if (records.some((record) => [...record.addedNodes].some((node) => node instanceof Element && (node.matches('iframe') || node.querySelector('iframe'))))) for (const end = performance.now() + 200; performance.now() < end;);
+  });
+  busy.observe(view.root, { childList: true, subtree: true });
+  try {
+    const found = heard(view, probe);
+    view.setMessages([reply('a', [draw('1', 'sized', `<div id="d">x</div><script>parent.postMessage({ probe: '${probe}', found: { width: document.getElementById('d').clientWidth } }, '*');</script>`)])]);
+    ok(Number((await found).width) > 200, 'the page measured its real width');
+  } finally { busy.disconnect(); view.close(); }
+});
+
 check('show view: a button a script writes with onclick works, and one changed later does the new thing', async () => {
   const probe = crypto.randomUUID();
   const view = mount([reply('a', [draw('1', 'late', `<button id="s" onclick="did.push('old')">S</button><div id="l"></div><script>
@@ -456,6 +471,18 @@ check('show view: what a broken drawing says of itself stays while the conversat
     await until(() => view.root.querySelectorAll('iframe').length === 2, 'the next reply draws its own');
     equal(view.root.querySelector('iframe'), frame);
     ok(view.root.querySelector('.show-view-trouble'), 'the line is still there');
+  } finally { view.close(); }
+});
+
+check('show view: a picture that fails before the drawing finished opening is told too', async () => {
+  // Enough after it that the browser reports the picture while it still reads the page.
+  const view = mount([reply('a', [draw('1', 'early', `<p>Early</p><img src="early.png" alt="">${'<i>x</i>'.repeat(60_000)}`),
+    draw('2', 'logo', `<img alt="" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>')}"><img alt="" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>')}">`)])]);
+  try {
+    await until(() => view.root.querySelector('.show-view-frame'), 'it draws');
+    await new Promise((done) => setTimeout(done, 5000));
+    ok(view.root.querySelector<HTMLElement>('[data-view="early"] .show-view-trouble')?.title.includes('early.png'), 'the missing picture is named');
+    equal(view.root.querySelector('[data-view="logo"] .show-view-trouble'), null, 'a good picture that declares no size is not a missing one');
   } finally { view.close(); }
 });
 

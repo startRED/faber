@@ -4,7 +4,7 @@ import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { showVisual, visualDocument } from './VisualAnswer.tsx';
 import { wholePage } from './page-source.ts';
-import { cards, liveSlot, themeCss, themeFonts, viewSource } from './view-document.ts';
+import { cards, liveSlot, openFrame, themeCss, themeFonts, viewSource } from './view-document.ts';
 import { useWords, viewChannel } from './view-channel.ts';
 import { viewInput, viewPlace, type ViewState } from './view-places.ts';
 import type { Message } from './api.ts';
@@ -162,8 +162,8 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
           <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: props.title })} onClick={again}>{t('view.draw')}</button>
         </Show>
         <Show when={shown()} keyed>{(next) =>
-          <iframe ref={(el) => watch(el, next.draw)} class="show-view-frame" title={props.title} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
-            inert={!!props.onOpen} tabIndex={props.onOpen ? -1 : undefined} onLoad={() => clearTimeout(silent)} src={next.url} />
+          <iframe ref={(el) => { watch(el, next.draw); openFrame(el, next.url); }} class="show-view-frame" title={props.title} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
+            inert={!!props.onOpen} tabIndex={props.onOpen ? -1 : undefined} onLoad={(e) => { if (e.currentTarget.src) clearTimeout(silent); }} />
         }</Show>
         <Show when={props.onOpen}><button type="button" class="show-view-open" aria-label={t('view.expand', { name: props.title })} onClick={() => props.onOpen!()} /></Show>
       </div>
