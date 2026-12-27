@@ -2,7 +2,7 @@
 
 How to write the line a person reads on the "what's new" screen after an update (R142) and in the release body.
 
-Entries are written once a week, before the Wednesday stable, by one session, never per change (R557).
+Entries are written once a week, and before a stable, by one session, never per change (R557).
 `node scripts/release-notes.mjs --pending` lists the `feat`, `fix` and `perf` commits on `main` since the newest stable
 tag; the session folds changes to one thing into one line (rule 7), writes each line in every language as
 `notes.next.<kind>` entries or in a `docs/next/<branch>.json` fragment ([numbers](workflow.md#numbers)), and ships them

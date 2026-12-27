@@ -1,6 +1,6 @@
 // Keeps an installed Faber on the latest release without the owner doing anything.
 //
-// Faber checks on opening and every six hours, in the background (R551). A downloaded update waits until the window is
+// Faber checks on opening and every six hours, or every five minutes with previews on, in the background (R551, R636). A downloaded update waits until the window is
 // closed to the tray or minimized and no work, setup install or unsent draft is active. The person can also choose "Update
 // ready, restart" (`restartNow`).
 //
@@ -25,7 +25,7 @@ import {
 } from './update/notes.ts';
 import { type Fetch, type Release, RELEASE_KEY, download, feedOf, holdUnchanged, readFeed } from './update/release.ts';
 import {
-  CHECK_EVERY, type Gate, LATER_DOWNLOAD, LOOK_EVERY, RETRY_AFTER, START_CHECK, type Status, type Who, admit, beginSetup, createMeter,
+  CHECK_EVERY, type Gate, LATER_DOWNLOAD, LOOK_EVERY, PREVIEW_CHECK_EVERY, RETRY_AFTER, START_CHECK, type Status, type Who, admit, beginSetup, createMeter,
   eligibleForUpdates, installerLine,
 } from './update/rules.ts';
 import { isUpgrade } from './update/version.ts';
@@ -82,14 +82,14 @@ interface Kept { release: Release; folder: string; sha256: string }
 
 export interface Updater {
   status: () => Shown;
-  /** "Check for updates now": one look outside the six-hour clock. Throws the screen's `error.update.*` keys. */
+  /** "Check for updates now": one look outside the clock. Throws the screen's `error.update.*` keys. */
   checkNow: () => Promise<Shown>;
   restartNow: () => Promise<void>;
   /** A CLI install of the setup screen begins: refused once an update install is decided. The answer ends it. */
   setupRunning: () => () => void;
   /** Drops a kept preview once previews are turned off. */
   discardDisallowed: () => void;
-  /** The six-hour loop, until the signal. */
+  /** The background loop, until the signal. */
   keepUpdated: (signal: AbortSignal) => Promise<void>;
 }
 
@@ -177,18 +177,22 @@ export function createUpdater(host: UpdateHost): Updater {
     }
   };
 
+  /** The kept update is on its way in: from the person's press on, no other takes its place. */
+  const leaving = () => gate.installing || stage.phase === 'installing';
+
   const fetchRelease = async (release: Release): Promise<void> => {
     const folder = await mkdtemp(path.join(tmpdir(), `${FOLDER}${release.version.replace(/[^A-Za-z0-9.-]/g, '_')}-`));
     try {
       const meter = createMeter();
-      show({ phase: 'downloading' });
+      // A kept update stays on offer while a newer one arrives.
+      if (!kept) show({ phase: 'downloading' });
       const sha256 = await download(host.fetch, release, key, path.join(folder, INSTALLER), AbortSignal.timeout(LATER_DOWNLOAD), (chunk, total) => {
         const next = meter(chunk, total, performance.now());
         if (next && stage.phase === 'downloading') show(next);
       });
       // The person may have turned previews off, or restarted into the kept update, meanwhile.
       const previews = await savedPreviews();
-      if (gate.installing || !isUpgrade(host.version, release.version, previews)) {
+      if (leaving() || !isUpgrade(host.version, release.version, previews)) {
         drop({ release, folder, sha256 });
         return;
       }
@@ -202,8 +206,9 @@ export function createUpdater(host: UpdateHost): Updater {
   };
 
   /** One look for a release: whether it worked, or null when a good kept update is installed first. One whose install
-   * failed may never work, and the release after it may be the one that does. */
-  const look = async (): Promise<boolean | null> => {
+   * failed may never work, and the release after it may be the one that does. With previews on the newest takes its place:
+   * another one lands within the hour, and the person waits for that change. Only a look `asked` for shows on the screen. */
+  const look = async (asked: boolean): Promise<boolean | null> => {
     const previous = kept;
     const controller = new AbortController();
     const late = Promise.withResolvers<never>();
@@ -227,13 +232,13 @@ export function createUpdater(host: UpdateHost): Updater {
     const previews = await savedPreviews();
     discardDisallowed(previews);
     const before = kept?.release.version;
-    if (before !== undefined && tried.split(' ')[0] !== before && failed?.version !== before) return null;
-    if (before === undefined) show({ phase: 'checking' });
+    if (before !== undefined && !previews && tried.split(' ')[0] !== before && failed?.version !== before) return null;
+    if (before === undefined && asked) show({ phase: 'checking' });
     let step = 'check-failed';
     try {
       const found = await readFeed(host.fetch, feed(previews), 'windows-x86_64', AbortSignal.timeout(START_CHECK));
       // The person restarted into the kept update meanwhile: it is not taken from under its own install.
-      if (gate.installing) return false;
+      if (leaving()) return false;
       if (!found || !isUpgrade(host.version, found.version, previews)) {
         // Nothing newer is offered any more: there is nothing to keep or try again.
         forgetFailed(host.dataDir);
@@ -358,10 +363,10 @@ export function createUpdater(host: UpdateHost): Updater {
     if (kept && !host.windowVisible() && !triedRecently(tried, kept.release.version, nowSecs())) await install('later');
   };
 
-  const guarded = async (): Promise<boolean | null | 'busy'> => {
+  const guarded = async (asked = false): Promise<boolean | null | 'busy'> => {
     if (looking) return 'busy';
     looking = true;
-    try { return await look(); } finally { looking = false; }
+    try { return await look(asked); } finally { looking = false; }
   };
 
   return {
@@ -379,15 +384,19 @@ export function createUpdater(host: UpdateHost): Updater {
       if (!eligible) throw new Error('error.update.checkFailed');
       if (!(await line('tray'))) throw new Error('error.update.none');
       if (stage.phase !== 'installing') {
-        const worked = await guarded();
-        if (worked === false || worked === 'busy') throw new Error('error.update.checkFailed');
+        const worked = await guarded(true);
+        // One is on offer already while a newer one arrives: nothing failed.
+        if (worked === false || (worked === 'busy' && !kept)) throw new Error('error.update.checkFailed');
       }
       return status();
     },
     restartNow: async () => {
       if (!eligible || !kept) throw new Error('error.update.none');
-      if (!(await line('window'))) throw new Error('error.update.failed');
       show({ phase: 'installing' });
+      if (!(await line('window'))) {
+        show({ phase: 'none' });
+        throw new Error('error.update.failed');
+      }
       if (!(await install('owner'))) {
         show({ phase: 'none' });
         throw new Error('error.update.busy');
@@ -412,7 +421,7 @@ export function createUpdater(host: UpdateHost): Updater {
         }
         if (performance.now() >= next) {
           const worked = await guarded();
-          if (typeof worked === 'boolean') next = performance.now() + (worked ? CHECK_EVERY : RETRY_AFTER);
+          if (typeof worked === 'boolean') next = performance.now() + (!worked ? RETRY_AFTER : previews ? PREVIEW_CHECK_EVERY : CHECK_EVERY);
         }
         await installWhenIdle();
         await pause(LOOK_EVERY, undefined, { signal }).catch(() => {});

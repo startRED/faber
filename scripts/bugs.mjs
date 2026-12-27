@@ -1,6 +1,6 @@
 // Bugs found while doing something else (docs/dev/found-bugs.md). A session that sees one and does not fix it in
 // the same turn saves it here, so it does not depend on anybody remembering. Each is a GitHub issue with the label below;
-// `auto-release.yml` and `promote-stable.yml` run `gate`, so no preview or stable goes out while one is open.
+// `preview.yml` and `promote-stable.yml` run `gate`, so no preview or stable goes out while one is open.
 //
 //   node scripts/bugs.mjs add "<what a person sees>" --body-file <path>   saves one and prints its address
 //   node scripts/bugs.mjs list                                            the open ones, oldest first

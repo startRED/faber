@@ -430,6 +430,11 @@ jobs:
             if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then exit 0; fi
             exit 1
           fi
+      # The preview of this commit was built beside these checks; it goes out once both are done (preview.yml).
+      - run: gh workflow run preview.yml --repo "$GITHUB_REPOSITORY" --ref dev -f sha="$GITHUB_SHA"
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   revert:
     needs: gate

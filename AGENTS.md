@@ -36,13 +36,13 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 - Finished work lands without asking (R624): once its proofs pass, and its review when the risk asks for one, ship it to
   `dev` in the same turn and report what landed; never end a turn on "may I publish?". Unproven work is not finished: say what
   is missing and go on. A hold the owner sets stands until he lifts it; money, posts in his name and releases made by hand stay his.
-- A bug you find and do not fix in the same turn is saved at once with `node scripts/bugs.mjs add` (R633): the next preview or
+- A bug you find and do not fix in the same turn is saved at once with `node scripts/bugs.mjs add` (R633): every preview and
   stable waits until it is fixed. Never leave one only in your answer, a memory or a code comment ([how](docs/dev/found-bugs.md)).
 - One commit per coherent change, landed with `node scripts/ship.mjs` (R556): it squashes onto the newest `dev`,
   runs the quick proofs and pushes. CI checks after; `main` moves only to a green commit; a red one is reverted for its
   author to ship again ([landing](docs/dev/landing.md#fast-lane)). Never push to `dev` by hand or force; a red
   base comes first ([red base](docs/dev/workflow.md#red-base)). Green `feat`, `fix` and `perf` commits that touch what ships
-  enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
+  are each a preview minutes later; a stable goes out only when the owner says (R636); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 
 Stack (R629): TypeScript on Electron. `src/` is the engine and desktop app, run by Node 24 as it is ([map, rules and how
 to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` Node tests, screen checks and scenarios;

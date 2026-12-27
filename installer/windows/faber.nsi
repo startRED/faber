@@ -15,7 +15,7 @@
 Unicode true
 ManifestDPIAware true
 ManifestDPIAwareness PerMonitorV2
-!ifdef FAST ; the proof builds several: larger, in seconds
+!ifdef FAST | ZLIB ; the proof builds several, and every landing a preview: larger, in seconds
   SetCompressor zlib
 !else
   SetCompressor /SOLID lzma

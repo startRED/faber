@@ -1,8 +1,9 @@
 name: release
 
-# Two channels (R156). A tag vX.Y.Z is a stable release and vX.Y.Z-preview.N a preview, published as a GitHub pre-release so
+# Two channels (R156). A tag vX.Y.Z is a stable release and vX.Y.Z-preview.N a preview. preview.yml makes the previews;
+# one tagged by hand, to start a new line of numbers, comes through here. A preview is a GitHub pre-release, so
 # /releases/latest, which stable installs read, never points at one. Both channels ship the same installer; only the
-# manifest an install reads differs (see the `manifest` job and scripts/channel.mjs for the version scheme).
+# manifest an install reads differs (see channel-manifest.yml, and scripts/channel.mjs for the version scheme).
 #
 # Faber 2.0 and this Faber read the same two manifests, trust the same key and look for the same file name, so one release
 # serves both. release-build.yml makes, signs and proves the installer; release-trial.yml runs that part without releasing.
@@ -14,15 +15,15 @@ name: release
 # By hand, the first time (the owner):
 #   1. Keep the secret TAURI_SIGNING_PRIVATE_KEY exactly as it is. Every installed 2.0 trusts only that key; a new one would
 #      leave them all without updates. It has no password and none is asked for.
-#   2. Push the tag v2.1.0-preview.1 on a green commit of main. Without it the daily preview goes on as v2.0.1-preview.N and
-#      brings the new app to preview installs under a number that looks like a small fix. Later previews count on from it.
+#   2. Push the tag v2.1.0-preview.1 on a green commit of main. Without it the previews go on as v2.0.1-preview.N and
+#      bring the new app to preview installs under a number that looks like a small fix. Later previews go on from it.
 #   3. The run ends with a draft and an issue labelled `stuck-release`, which says how to confirm the installer. That is so for
-#      every release (docs/dev/update-proof.md), not only the first.
+#      every release made here (docs/dev/update-proof.md), not only the first.
 #   4. Before the first stable, change README's Install section: its Mac and Linux rows must point at v2.0.0.
 on:
   push:
     tags: ['v*']
-  # auto-release.yml starts this on the tag it pushed, since a tag pushed by a workflow fires no push event.
+  # promote-stable.yml starts this on the tag it pushed, since a tag pushed by a workflow fires no push event.
   workflow_dispatch:
 
 # Each job asks for what it needs on top of this.
@@ -139,8 +140,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.create.outputs.id }}
-      # Both live feeds stay on the previous release until the owner confirms this exact signed installer. A stopped gate keeps
-      # the draft and all its files. The variable's name is from the Tauri days and stays, since it is already set.
+      # Both live feeds stay on the previous release until the owner confirms this exact signed installer. A stopped gate keeps the
+      # draft and all its files. The variable's name is from the
+      # Tauri days and stays, since it is already set.
       - name: Publish the verified installer
         id: gate
         run: |
@@ -244,51 +246,12 @@ jobs:
         with:
           subject-checksums: SHA256SUMS.txt
 
-  # The preview manifest: a release with the fixed tag `preview-channel` whose latest.json is the newest build's. Runs that
-  # finish together queue in one group where GitHub keeps one pending run and replaces the rest. That loses nothing, since
-  # every run works the manifest out again from all the published releases and not from its own tag, so the run that stays
-  # sees the release of a replaced one. A running job is never cancelled.
+  # What preview installs read (channel-manifest.yml).
   manifest:
     needs: [create, publish]
-    runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: channel-manifest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      # It holds the newest build of either channel: a preview install takes a stable too, but never one built from older code
-      # than it already runs. Only a build whose manifest names Windows counts, so a release still being
-      # built is passed over; a Mac or Linux install that finds no entry for itself stays on the version it has.
-      - name: preview manifest
-        run: |
-          set -euo pipefail
-          complete=()
-          for tag in $(gh release list --limit 10 --exclude-drafts --json tagName --jq '.[].tagName'); do
-            node scripts/channel.mjs kind "$tag" > /dev/null 2>&1 || continue
-            dir="$RUNNER_TEMP/probe/$tag"
-            gh release download "$tag" --pattern latest.json --dir "$dir" 2>/dev/null || continue
-            if jq -e --arg v "${tag#v}" '.version == $v and (.platforms | has("windows-x86_64"))' "$dir/latest.json" > /dev/null; then
-              complete+=("$tag")
-            fi
-          done
-          [ "${#complete[@]}" -gt 0 ]
-          best=$(node scripts/channel.mjs newest "${complete[@]}")
-          echo "The preview manifest describes $best."
-          if ! gh release view preview-channel > /dev/null 2>&1; then
-            gh release create preview-channel --target "$GITHUB_SHA" --prerelease --latest=false --title "Preview channel" \
-              --notes "Not a download. Faber reads latest.json from here when Receive previews is on in Settings."
-          fi
-          preview_id=$(gh release view preview-channel --json databaseId --jq .databaseId)
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$preview_id" -F prerelease=true -f make_latest=false > /dev/null
-          gh release upload preview-channel "$RUNNER_TEMP/probe/$best/latest.json" --clobber
+    uses: ./.github/workflows/channel-manifest.yml
 
   # Owner decision R110: main follows each published release. Fast-forward only; a main that moved on its own stops here.
   main:

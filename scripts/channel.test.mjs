@@ -50,48 +50,60 @@ test('the order matches semver, which is what the updater compares', async () =>
   }
 });
 
-test('the next preview counts the previews after the newest stable', () => {
-  assert.equal(nextPreview(['v0.3.15']), 'v0.3.16-preview.1');
-  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.1', 'v0.3.16-preview.2']), 'v0.3.16-preview.3');
-  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.9', 'v0.3.16-preview.10']), 'v0.3.16-preview.11', 'a count, not a text sort');
+test('a preview is numbered by its commit, so two built at once differ and one built again does not', () => {
+  assert.equal(nextPreview(['v0.3.15'], 1), 'v0.3.16-preview.1');
+  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.9', 'v0.3.16-preview.10'], 14), 'v0.3.16-preview.14');
+  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.14', 'v0.3.16-preview.15'], 14), 'v0.3.16-preview.14');
 });
 
-test('daily previews require fresh shipping changes and never repeat covered code', () => {
+test('previews require fresh shipping changes and never repeat covered code', () => {
   const tags = ['v0.3.15', 'v0.3.16-preview.9', 'v-tooling'];
   const previous = 'v0.3.16-preview.9';
   assert.equal(duePreview(tags, [], previous, () => false), null);
   assert.equal(duePreview(tags, [previous], previous, () => assert.fail('already covered')), null);
   assert.equal(duePreview(tags, ['v0.3.16'], previous, () => assert.fail('a stable covers it')), null);
-  assert.equal(duePreview(tags, ['v-tooling'], previous, (last) => last === previous), 'v0.3.16-preview.10');
-  assert.equal(duePreview([], [], null, (last) => last === null), 'v0.0.1-preview.1');
+  assert.equal(duePreview(tags, ['v-tooling'], previous, (last) => last === previous, 12), 'v0.3.16-preview.12');
+  assert.equal(duePreview([], [], null, (last) => last === null, 1), 'v0.0.1-preview.1');
 });
 
 test('a fix to the installer and its command line can trigger a preview', () => {
   assert.ok(SHIPS.includes('installer'));
 });
 
-test('preview dispatch is daily or manual and reads only the green base', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /schedule:\s*\n\s*- cron: '37 9 \* \* \*'/);
-  assert.match(workflow, /workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /workflow_run:/);
-  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/main/);
-  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/dev/);
-  assert.match(workflow, /check-runs\?check_name=gate/);
-  assert.doesNotMatch(readFileSync(new URL('./land.mjs', import.meta.url), 'utf8'), /'auto-release\.yml'/);
+const flow = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8').replaceAll('\r', '');
+
+test('only a person starts a stable', () => {
+  const on = flow('promote-stable').split('\non:\n')[1].split(/\n\S/)[0];
+  assert.deepEqual(on.match(/^  \w+:/gm), ['  workflow_dispatch:']);
+  for (const other of ['ci', 'preview', 'release', 'channel-manifest']) assert.doesNotMatch(flow(other), /workflow run promote-stable/, other);
+});
+
+test('a preview goes public only once the gate is green and its installer proven, whichever comes last', () => {
+  const [, publish] = flow('preview').split('\n  publish:\n');
+  const at = (text) => { const found = publish.indexOf(text); assert.ok(found > 0, text); return found; };
+  const out = at('gh release create "$tag"');
+  for (const before of ['check_name=gate', '[ "$green" = true ] ||', '"build / prove" and .conclusion == "success"', '--is-ancestor "$SHA" origin/dev', 'bugs.mjs gate', 'git push origin "$SHA:refs/tags/$tag"']) {
+    assert.ok(at(before) < out, before);
+  }
+  assert.match(publish, /if: github\.ref == 'refs\/heads\/dev' && github\.event_name == 'workflow_dispatch'/);
+  assert.doesNotMatch(flow('preview').split('\n  publish:\n')[0], /bugs\.mjs/, 'the fix of a found bug is built while its issue is still open');
+  assert.match(flow('release-build'), /^  prove:$/m, 'the job whose end is read above');
+  for (const text of [flow('preview').split('\n  publish:\n')[0], flow('ci').split('\n  main:\n')[1].split('\n  revert:\n')[0]]) {
+    assert.match(text, /gh workflow run preview\.yml --repo "\$GITHUB_REPOSITORY" --ref dev -f sha="\$GITHUB_SHA"/);
+  }
 });
 
 test('after a promotion the numbering moves on, and old previews no longer count', () => {
-  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.1', 'v0.3.16-preview.3', 'v0.3.16']), 'v0.3.17-preview.1');
+  assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.1', 'v0.3.16-preview.3', 'v0.3.16'], 1), 'v0.3.17-preview.1');
 });
 
 test('a hand-made minor bump starts its own line of previews', () => {
-  assert.equal(nextPreview(['v0.3.16', 'v0.3.16-preview.2', 'v0.4.0']), 'v0.4.1-preview.1');
-  assert.equal(nextPreview(['v0.3.16', 'v0.4.0-preview.1']), 'v0.4.0-preview.2', 'previews cut for a number above the stable go on counting');
+  assert.equal(nextPreview(['v0.3.16', 'v0.3.16-preview.2', 'v0.4.0'], 1), 'v0.4.1-preview.1');
+  assert.equal(nextPreview(['v0.3.16', 'v0.4.0-preview.1'], 5), 'v0.4.0-preview.5', 'previews cut for a number above the stable go on there');
 });
 
 test('with no tag at all the first preview is v0.0.1-preview.1', () => {
-  assert.equal(nextPreview([]), 'v0.0.1-preview.1');
+  assert.equal(nextPreview([], 1), 'v0.0.1-preview.1');
 });
 
 test('a preview becomes the stable of the same numbers', () => {
@@ -196,7 +208,7 @@ function repo(steps) {
     execFileSync('git', ['commit', '-q', '-m', subject], { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
     if (tag) git('tag', tag);
   });
-  // The published releases the promotion reads: `[tag, hoursAgoPublished, kind?]`, kind 'draft', 'building' or 'partial' for a release that does not count.
+  // The published releases the promotion reads: `[tag, hoursAgoPublished, kind?]`, kind 'draft' or 'partial' for a release that does not count.
   const feed = join(dir, '.git', 'releases.json');
   const platforms = Object.fromEntries(PLATFORMS.map((name) => [name, { url: 'u', signature: 's' }]));
   const publish = (rows) =>
@@ -205,8 +217,7 @@ function repo(steps) {
       JSON.stringify(
         rows.map(([tag, hours, kind]) => ({
           tagName: tag,
-          isDraft: kind === 'draft' || kind === 'building',
-          building: kind === 'building',
+          isDraft: kind === 'draft',
           publishedAt: new Date(Date.now() - hours * 3600_000).toISOString(),
           manifest: { version: tag.slice(1), platforms: kind === 'partial' ? {} : platforms },
         }))
@@ -216,7 +227,7 @@ function repo(steps) {
   return { dir, git, run, publish, stop: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('the weekly promotion takes the newest preview a day old and tags the stable of its numbers', () => {
+test('the promotion takes the newest preview a day old and tags the stable of its numbers', () => {
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['feat: b', 'ui/b.ts', 'v0.3.16-preview.1', 60],
@@ -235,14 +246,15 @@ test('the weekly promotion takes the newest preview a day old and tags the stabl
     assert.equal(stable, 'v0.3.16');
     assert.equal(commit, r.git('rev-parse', 'v0.3.16-preview.2^{commit}').trim(), 'the one a day old, not the newest');
     r.git('tag', stable, commit);
-    assert.equal(r.run('next-preview').stdout.trim(), 'v0.3.17-preview.1');
-    assert.equal(r.run('promotion').status, 3, 'the same week again has nothing to do');
+    r.publish([['v0.3.16', 0]]);
+    assert.equal(r.run('due-preview', r.git('rev-parse', 'HEAD').trim()).stdout.trim(), 'v0.3.17-preview.1');
+    assert.equal(r.run('promotion').status, 3, 'again has nothing to do');
   } finally {
     r.stop();
   }
 });
 
-test('the weekly promotion skips when nothing a person sees landed, or nothing is a day old', () => {
+test('the promotion skips when nothing a person sees landed, or nothing is a day old', () => {
   const quiet = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['docs: words', 'docs/x.md', 'v0.3.16-preview.1', 60],
@@ -298,7 +310,7 @@ test('the promotion counts from the release, skipping drafts and builds that did
   }
 });
 
-test('code whose only build is stuck as a draft still gets a preview, under a new number', () => {
+test('code whose only build reached nobody still gets a preview', () => {
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['fix: b', 'src/b.ts', 'v0.3.16-preview.1', 60],
@@ -312,13 +324,11 @@ test('code whose only build is stuck as a draft still gets a preview, under a ne
   };
   try {
     r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59, 'draft']]);
-    assert.equal(due(fixed), 'v0.3.16-preview.2', 'the draft reached nobody, and its number is taken');
+    assert.equal(due(fixed), 'v0.3.16-preview.1', 'the draft reached nobody: its own commit takes its number again');
     assert.equal(due(tip), 'v0.3.16-preview.2', 'nor is it the last build that newer code is compared with');
     r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59]]);
     assert.equal(due(fixed), 3, 'a published one covers its code');
     assert.equal(due(tip), 3);
-    r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 0, 'building']]);
-    assert.equal(due(fixed), 3, 'a draft whose run has not ended may still go out');
     r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59, 'draft'], ['v0.3.16-preview.1', 58]]);
     assert.equal(due(fixed), 3, 'running every job again leaves a second draft beside the public release');
     r.publish([['v0.3.15', 299, 'draft'], ['v0.3.16-preview.1', 59, 'draft']]);

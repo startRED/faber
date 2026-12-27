@@ -14,7 +14,7 @@ None of them runs on a PC with a real Faber: both share the same folders and reg
 
 ## Confirming a release
 
-Each release waits as a draft, which nobody can install, until a person confirms its installer. The run ends red on purpose
+The preview of a landing needs none: it is public once the proof above and the checks of its commit pass (R636). A stable, or a preview tagged by hand, waits as a draft, which nobody can install, until a person confirms its installer. The run ends red on purpose
 and its `stuck` job opens an issue labelled `stuck-release`, or comments on the open one, with the version, the digest and
 these steps:
 

@@ -1,13 +1,15 @@
 // When an update may be looked for and installed, with nothing of the system in it.
 
 export const CHECK_EVERY = 6 * 3600_000;
+/** With previews on: every landed change is one, and whoever asked for it is waiting. One look reads a manifest of 2 KB. */
+export const PREVIEW_CHECK_EVERY = 5 * 60_000;
 /** After a check or a download that failed (offline, a PC that just woke up). */
 export const RETRY_AFTER = 10 * 60_000;
 /** How often an idle moment is looked for while an update waits. */
 export const LOOK_EVERY = 30_000;
 /** The deadline for each release check. */
 export const START_CHECK = 8_000;
-/** A download in the background has no one waiting, but a stalled one must not hold the six-hour loop for ever. */
+/** A download in the background has no one waiting, but a stalled one must not hold the loop for ever. */
 export const LATER_DOWNLOAD = 600_000;
 
 export type Phase = 'none' | 'checking' | 'downloading' | 'installing' | 'ready';

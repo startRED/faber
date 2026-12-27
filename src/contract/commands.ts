@@ -1228,7 +1228,7 @@ export const COMMANDS = {
   },
   update_check: {
     module: 'shell', kind: 'write', reach: 'screen',
-    about: `"Check for updates now" (Settings): one look outside the six-hour clock; a found update is downloaded and kept, and the answer is the update's phase.`,
+    about: `"Check for updates now" (Settings): one look outside the background clock; a found update is downloaded and kept, and the answer is the update's phase.`,
     args: {},
     result: json as Codec<UpdateStatus>,
   },

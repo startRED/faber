@@ -37,23 +37,21 @@ belongs to them.
   `Faber-chat-work` go together or not at all: with only one left, Faber refuses to start
   ([private Chat work](../design/chat-workspace.md)). An uninstaller that offers this must never use `RMDir /r`, which
   enters junctions and empties the folder they point to; project copies can hold junctions to folders that are not Faber's.
-- One preview is scheduled daily and a stable follows weekly (R591). When the newest green `dev` commit on
-  `main` includes new changes from a `feat`, `fix` or `perf` touching the shipped app since the last release tag,
-  `auto-release.yml` tags `vX.Y.(Z+1)-preview.N` and starts the
-  release as a GitHub pre-release. People who turned on "Receive previews" update to it through the built-in updater, from
-  the fixed `preview-channel` release's `latest.json`. Every Wednesday `promote-stable.yml` rebuilds the newest preview
-  published at least a day ago (with a complete manifest) as `vX.Y.Z`, the release `/releases/latest` points at, which
-  everyone else reads (it can also be run by hand with a preview tag for an urgent fix). An urgent preview can be
-  dispatched by hand from green code. A finished area still gets its
+- Every landing is a preview, and a stable goes out only when the owner says (R636). When a `feat`, `fix` or `perf` changed the
+  shipped app since the last public release, `preview.yml` builds, signs and proves the installer while `ci.yml` checks the
+  same commit, and publishes it as the GitHub pre-release `vX.Y.(Z+1)-preview.N` once both are done
+  ([how](../dev/landing.md#previews)). People who turned on "Receive test versions" update to it through the built-in updater, from
+  the fixed `preview-channel` release's `latest.json`, which their Faber reads every five minutes. `promote-stable.yml`, started by
+  hand, rebuilds the newest preview published at least a day ago (with a complete manifest), or the preview named, as
+  `vX.Y.Z`, the release `/releases/latest` points at, which everyone else reads. A finished area still gets its
   minor bump by hand. The tag is the version; the
   release build writes it into `package.json`. The installer accepts semver pre-releases. Every release carries `SHA256SUMS.txt` and build provenance
   (`gh attestation verify <file> --repo startRED/faber`). `scripts/channel.mjs` holds the rules and its tests run in CI.
-- No release goes out by itself yet, preview or stable: the run proves the signed installer over the public 2.0.0, and it stays
-  a draft, which nobody can install, until a person confirms it ([how](../dev/update-proof.md#confirming-a-release)). When a release run ends
+- No stable goes out by itself: the run proves the signed installer over the public 2.0.0, and it stays
+  a draft, which nobody can install, until a person confirms it ([how](../dev/update-proof.md#confirming-a-release)). When its run ends
   with the release still a draft, for this or because a build failed, `release.yml` opens an issue labelled
-  `stuck-release`, or comments on the open one, with the version, the digest to confirm and the next step, and closes it when one is public. A stuck draft
-  does not hold back its code: the next daily preview builds it again under a new number. A draft whose run has not
-  ended still counts as a build.
+  `stuck-release`, or comments on the open one, with the version, the digest to confirm and the next step, and closes it when one is public. Only a public release covers
+  its code: what is in a draft, or in a preview whose build failed, goes out with the next landing.
 - No paid signing for now. Windows shows a SmartScreen notice; the README's [Install](../../README.md#install) section
   says how to go past it. The Microsoft Store and
   a code-signing certificate come back to the table when everything is complete.

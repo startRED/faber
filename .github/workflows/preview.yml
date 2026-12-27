@@ -1,0 +1,159 @@
+name: preview
+
+# Every green landing that changes what people get is a preview (R636), out a few minutes after it landed and without a hand
+# on it. The push builds, signs and proves the installer while ci.yml checks the same commit. Each of the two, when it is
+# done, starts this file again by hand on that commit; whichever comes second finds the gate green and the installer proven,
+# and publishes. So nothing waits by polling, and an installer that fails never makes a landing look red. A push made with a
+# workflow's own token starts nothing (a revert of ci.yml): its installer is started once the checks ask for it.
+#
+# People who opted in to previews get it through the built-in updater. promote-stable.yml rebuilds one as the stable release,
+# when the owner says. scripts/channel.mjs has the version scheme: plain semver pre-releases, which sort below the release they
+# precede and which the Windows installer accepts. Windows MSI (WiX) would not; it is not built.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Landed commit whose checks and installer may both be ready. Empty builds the tip of dev.
+        required: false
+        type: string
+
+# Each job asks for what it needs on top of this.
+permissions:
+  contents: read
+
+jobs:
+  # Whether this landing needs a preview, and its number: the commit says both, so builds that overlap never take the same one.
+  plan:
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || inputs.sha == '')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=0
+          next=$(node scripts/channel.mjs due-preview "$GITHUB_SHA") || status=$?
+          if [ "$status" = 3 ]; then echo "Nothing that ships changed since the last preview."; exit 0; fi
+          [ "$status" = 0 ]
+          echo "version=${next#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/release-build.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+
+  # ci.yml starts the same once its gate is green.
+  ready:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run preview.yml --repo "$GITHUB_REPOSITORY" --ref dev -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  publish:
+    if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.sha != ''
+    runs-on: ubuntu-latest
+    # The two starts for one commit take turns, so the second finds the release of the first.
+    concurrency:
+      group: preview-${{ inputs.sha }}
+    permissions:
+      contents: write
+      actions: write
+      checks: read
+      issues: read
+      id-token: write
+      attestations: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$SHA" origin/dev
+          api="repos/$GITHUB_REPOSITORY"
+          # An older ancestor of a passed commit may itself have failed and been reverted: this very commit's gate counts.
+          green=$(gh api "$api/commits/$SHA/check-runs?check_name=gate" \
+            --jq '.check_runs | any(.app.slug == "github-actions" and .conclusion == "success")')
+          [ "$green" = true ] || { echo "The checks of $SHA have not passed (yet)."; exit 0; }
+          # The run that planned this commit's installer; the others on it only asked what this one asks.
+          run=""
+          for id in $(gh api "$api/actions/workflows/preview.yml/runs?head_sha=$SHA&branch=dev&per_page=30" --jq '.workflow_runs[].id'); do
+            jobs=$(gh api "$api/actions/runs/$id/jobs?per_page=100")
+            if jq -e '.jobs | any(.name == "plan" and .conclusion != "skipped")' <<< "$jobs" > /dev/null; then run=$id; break; fi
+          done
+          if [ -z "$run" ]; then
+            [ "$(git rev-parse origin/dev)" = "$SHA" ] || { echo "A newer landing carries $SHA."; exit 0; }
+            gh workflow run preview.yml --repo "$GITHUB_REPOSITORY" --ref dev
+            echo "The installer of $SHA starts now."; exit 0
+          fi
+          jq -e '.jobs | any(.name == "build / prove" and .conclusion == "success")' <<< "$jobs" > /dev/null ||
+            { echo "The installer of $SHA is not proven (yet), or it needed none."; exit 0; }
+          git checkout --quiet --detach "$SHA"
+          # Asked again: a newer preview, or this one, may be out by now.
+          status=0
+          tag=$(node scripts/channel.mjs due-preview "$SHA") || status=$?
+          if [ "$status" = 3 ]; then echo "What $SHA changed is out already."; exit 0; fi
+          [ "$status" = 0 ]
+          # A bug somebody found and saved is fixed before the next build (docs/dev/found-bugs.md). When this is the fix, main has
+          # just reached it and GitHub takes a moment to close the issue.
+          for wait in 15 30 0; do
+            if node scripts/bugs.mjs gate; then break; fi
+            [ "$wait" != 0 ] || { echo "::warning::No preview: a found bug is still open. The landing that fixes it carries this."; exit 0; }
+            sleep "$wait"
+          done
+          version=${tag#v}
+          name="Faber_${version}_x64-setup.exe"
+          # A stable that came out meanwhile moved the numbers on: the next landing carries this change.
+          gh run download "$run" --name "signed-$version" --dir "$RUNNER_TEMP/signed" ||
+            { echo "::warning::No preview: the proven installer is not $version."; exit 0; }
+          cd "$RUNNER_TEMP/signed"
+          [ "$(ls)" = "$(printf '%s\n%s' "$name" "$name.sig")" ]
+          sha256sum -- "$name" "$name.sig" > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mkdir "$RUNNER_TEMP/signatures"
+          cp "$name.sig" "$RUNNER_TEMP/signatures/"
+          jq -n --arg name "$name" --argjson size "$(stat -c %s "$name")" '[{name: $name, state: "uploaded", size: $size}]' > "$RUNNER_TEMP/assets.json"
+          cd "$GITHUB_WORKSPACE"
+          node scripts/release-notes.mjs "$(node scripts/channel.mjs notes-base "$tag" "$SHA")" > "$RUNNER_TEMP/notes.md"
+          node scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$tag" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
+          git push origin "$SHA:refs/tags/$tag"
+          # It uploads to a draft and makes that public last, so no Faber ever sees a release that lacks a file.
+          gh release create "$tag" --verify-tag --prerelease --latest=false --title "Faber $tag" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$RUNNER_TEMP/signed/$name" "$RUNNER_TEMP/signed/$name.sig" "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/SHA256SUMS.txt"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "$tag is public." >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
+      # Provenance of the files people download: `gh attestation verify <file> --repo startRED/faber`.
+      - if: steps.publish.outputs.tag != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS.txt
+
+  manifest:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.tag != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/channel-manifest.yml

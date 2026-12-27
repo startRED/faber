@@ -1,7 +1,7 @@
 name: release build
 
 # Builds one version of Faber for Windows, signs it and proves the signed installer. It publishes nothing and can only read
-# the repository: release.yml puts the result on a release, and release-trial.yml throws it away.
+# the repository: preview.yml and release.yml put the result on a release, and release-trial.yml throws it away.
 on:
   workflow_call:
     inputs:
@@ -45,7 +45,8 @@ jobs:
       - run: npm pkg set "version=$VERSION"
         shell: bash
       - run: npm run build
-      - run: node scripts/dist.mjs
+      # A preview is one of many a day: larger, but packed in seconds instead of minutes.
+      - run: node scripts/dist.mjs ${{ contains(inputs.version, '-preview.') && '--define ZLIB' || '' }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: unsigned-${{ inputs.version }}

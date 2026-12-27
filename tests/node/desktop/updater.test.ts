@@ -12,7 +12,7 @@ import timers from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import * as notes from '../../../src/desktop/update/notes.ts';
 import { releaseOf, STABLE_FEED, type Fetch } from '../../../src/desktop/update/release.ts';
-import { CHECK_EVERY, LOOK_EVERY, RETRY_AFTER, START_CHECK } from '../../../src/desktop/update/rules.ts';
+import { CHECK_EVERY, LOOK_EVERY, PREVIEW_CHECK_EVERY, RETRY_AFTER, START_CHECK } from '../../../src/desktop/update/rules.ts';
 import { createUpdater, sweep, type UpdateHost } from '../../../src/desktop/update.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -409,12 +409,8 @@ test('a manifest that never answers is given up on at its deadline, with nothing
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);
 });
 
-test('a download that fails leaves nothing behind and is tried again after ten minutes, not six hours', windows, async (t) => {
-  const w = world(t);
-  w.downloadFails = true;
-  await assert.rejects(createUpdater(w.host).checkNow(), /error\.update\.checkFailed/);
-  assert.deepEqual(downloads(), []);
-  w.asked.length = 0;
+/** The background loop on a clock of its own: `passTo` moves it and answers once the loop has looked and rests again. */
+const clocked = async (t: TestContext, w: World): Promise<{ passTo: (at: number) => Promise<void>; stop: () => Promise<void> }> => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   // The loop's own pause between two looks: each one is a step the test takes.
@@ -434,21 +430,89 @@ test('a download that fails leaves nothing behind and is tried again after ten m
   const stop = new AbortController();
   const loop = createUpdater(w.host).keepUpdated(stop.signal);
   let resume = await waiting();
-  const downloadsAsked = (): number => w.asked.filter((what) => what === 'download').length;
-  const passTo = async (at: number): Promise<void> => {
-    now = at;
-    resume();
-    resume = await waiting();
+  return {
+    passTo: async (at) => {
+      now = at;
+      resume();
+      resume = await waiting();
+    },
+    stop: async () => {
+      stop.abort();
+      resume();
+      await loop;
+    },
   };
+};
+
+test('a download that fails leaves nothing behind and is tried again after ten minutes, not six hours', windows, async (t) => {
+  const w = world(t);
+  w.downloadFails = true;
+  await assert.rejects(createUpdater(w.host).checkNow(), /error\.update\.checkFailed/);
+  assert.deepEqual(downloads(), []);
+  w.asked.length = 0;
+  const { passTo, stop } = await clocked(t, w);
+  const downloadsAsked = (): number => w.asked.filter((what) => what === 'download').length;
   assert.equal(downloadsAsked(), 1);
   await passTo(RETRY_AFTER - LOOK_EVERY);
   assert.equal(downloadsAsked(), 1);
   await passTo(RETRY_AFTER);
   assert.equal(downloadsAsked(), 2);
   assert.ok(RETRY_AFTER < CHECK_EVERY);
-  stop.abort();
-  resume();
-  await loop;
+  await stop();
+});
+
+test('with previews on the newest one is on offer within minutes, and the look shows nothing', windows, async (t) => {
+  const shown: string[] = [];
+  const w = world(t, { version: '2.1.0-preview.4', announce: ({ phase }) => void shown.push(phase) });
+  writeFileSync(join(w.data, 'settings.json'), JSON.stringify({ previews: true }));
+  w.visible = true;
+  w.offered = null;
+  const { passTo, stop } = await clocked(t, w);
+  await passTo(PREVIEW_CHECK_EVERY - LOOK_EVERY);
+  assert.deepEqual(w.asked, ['feed']);
+  assert.ok(!shown.includes('checking'), 'nobody asked');
+  w.offered = '2.1.0-preview.90';
+  await passTo(PREVIEW_CHECK_EVERY);
+  assert.deepEqual([w.asked.slice(1), shown.at(-1)], [['feed', 'download'], 'ready']);
+  shown.length = 0;
+  w.offered = '2.1.0-preview.91';
+  await passTo(2 * PREVIEW_CHECK_EVERY);
+  assert.deepEqual(w.asked.slice(3), ['feed', 'download'], 'the change that landed next takes its place');
+  assert.deepEqual(new Set(shown), new Set(['ready']), 'the one kept stays on offer meanwhile');
+  w.downloadFails = true;
+  w.offered = '2.1.0-preview.92';
+  await passTo(3 * PREVIEW_CHECK_EVERY);
+  assert.equal(shown.at(-1), 'ready', 'a newer one that does not arrive costs nothing');
+  await stop();
+});
+
+test('a newer preview that arrives while the person restarts leaves the kept one to its install', windows, async (t) => {
+  const w = world(t, { version: '2.1.0-preview.4' });
+  starting(t, w.did);
+  writeFileSync(join(w.data, 'settings.json'), JSON.stringify({ previews: true }));
+  w.offered = '2.1.0-preview.90';
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  w.offered = '2.1.0-preview.91';
+  const answer = w.host.fetch;
+  const arrive = Promise.withResolvers<void>();
+  w.host.fetch = async (url, options) => {
+    const response = await answer(url, options);
+    if (!url.startsWith('https://feed')) await arrive.promise;
+    return response;
+  };
+  const newer = updater.checkNow();
+  await reached(() => w.asked.length === 4);
+  assert.equal((await updater.checkNow()).phase, 'ready', 'one is on offer: a second look has not failed');
+  // The press is still finding the folders when the download ends.
+  const real = fs.realpath;
+  t.mock.method(fs, 'realpath', (async (folder: string) => (await newer, real(folder))) as never);
+  syncBuiltinESMExports();
+  const restart = updater.restartNow();
+  arrive.resolve();
+  await restart;
+  assert.match(w.did.find((what) => what.includes('setup') || what.includes('/UPDATE')) ?? '', /preview\.90/);
+  assert.ok(!w.did.some((what) => what.includes('preview.91')));
 });
 
 test('a data folder reached through ".." or a junction, or a folder that cannot be resolved, refuses the install', windows, async (t) => {

@@ -41,7 +41,8 @@ test('both public channels stay behind the proof of the signed installer and the
   assert.match(publish, /VERIFIED_INSTALLER: \$\{\{ vars\.FABER_TAURI_VERIFIED_WINDOWS_INSTALLER \}\}/);
   for (const job of [preview, checksums]) assert.match(job, /needs: \[create, publish\]/);
   assert.match(main, /needs: publish\n/);
-  assert.match(preview, /has\("windows-x86_64"\)/);
+  assert.match(preview, /uses: \.\/\.github\/workflows\/channel-manifest\.yml/);
+  assert.match(workflow('channel-manifest'), /has\("windows-x86_64"\)/);
 });
 
 test('the signing key reaches one step, on a machine that ran no package script, and never a trial', () => {

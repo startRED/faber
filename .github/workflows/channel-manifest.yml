@@ -1,0 +1,53 @@
+name: channel manifest
+
+# The preview manifest: a release with the fixed tag `preview-channel` whose latest.json is the newest build's. Runs that
+# finish together queue in one group where GitHub keeps one pending run and replaces the rest. That loses nothing, since
+# every run works the manifest out again from all the published releases and not from its own tag, so the run that stays
+# sees the release of a replaced one. A running job is never cancelled.
+# release.yml and preview.yml call this once their release is public.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: channel-manifest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # It holds the newest build of either channel: a preview install takes a stable too, but never one built from older code
+      # than it already runs. Only a build whose manifest names Windows counts, so a release still being
+      # built is passed over; a Mac or Linux install that finds no entry for itself stays on the version it has.
+      - name: preview manifest
+        run: |
+          set -euo pipefail
+          complete=()
+          for tag in $(gh release list --limit 10 --exclude-drafts --json tagName --jq '.[].tagName'); do
+            node scripts/channel.mjs kind "$tag" > /dev/null 2>&1 || continue
+            dir="$RUNNER_TEMP/probe/$tag"
+            gh release download "$tag" --pattern latest.json --dir "$dir" 2>/dev/null || continue
+            if jq -e --arg v "${tag#v}" '.version == $v and (.platforms | has("windows-x86_64"))' "$dir/latest.json" > /dev/null; then
+              complete+=("$tag")
+            fi
+          done
+          [ "${#complete[@]}" -gt 0 ]
+          best=$(node scripts/channel.mjs newest "${complete[@]}")
+          echo "The preview manifest describes $best."
+          if ! gh release view preview-channel > /dev/null 2>&1; then
+            gh release create preview-channel --target "$GITHUB_SHA" --prerelease --latest=false --title "Preview channel" \
+              --notes "Not a download. Faber reads latest.json from here when Receive previews is on in Settings."
+          fi
+          preview_id=$(gh release view preview-channel --json databaseId --jq .databaseId)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$preview_id" -F prerelease=true -f make_latest=false > /dev/null
+          gh release upload preview-channel "$RUNNER_TEMP/probe/$best/latest.json" --clobber

@@ -1,18 +1,19 @@
-// The release channels (R156), in one place so the three workflows that need them (auto-release, promote-stable, release)
+// The release channels (R156), in one place so the workflows that need them (preview, promote-stable, release)
 // agree and the rules can be tested without GitHub.
 //
-//   Stable   vX.Y.Z                 everyone; built weekly from a preview, or by hand for a finished area (minor bump)
-//   Preview  vX.Y.(Z+1)-preview.N   people who opted in; daily when green shipping changes are due, or by hand
+//   Stable   vX.Y.Z                 everyone; built from a preview, or for a finished area (minor bump), when the owner says
+//   Preview  vX.Y.(Z+1)-preview.N   people who opted in; every green landing that changes what ships. N is how many commits
+//                                   it has after the newest stable, so builds that run at once never take the same number
 //
 // The version scheme is plain semver, where a pre-release sorts below the release it precedes (0.3.16-preview.9 < 0.3.16),
 // which is what the updater compares. The Windows installer keeps the text, and scripts/dist.mjs turns it into the four numbers
 // Windows wants, a preview below its release.
 //
 //   node scripts/channel.mjs kind <tag>                  prints stable or preview; exits 1 for any other tag
-//   node scripts/channel.mjs next-preview                prints the tag the next preview takes (reads git tags)
-//   node scripts/channel.mjs due-preview <green-sha>      prints the next tag if this green base needs a preview, else exits 3
-//                                                        (a build still waiting as a draft does not count; read like promotion)
-//   node scripts/channel.mjs notes-base <tag>            prints the tag whose "what's new" entries the release notes start after
+//   node scripts/channel.mjs due-preview <sha>            prints the tag of this commit's preview if it needs one, else exits 3
+//                                                        (only a public release covers code; read like promotion)
+//   node scripts/channel.mjs notes-base <tag> [<commit>] prints the tag whose "what's new" entries the release notes start after
+//                                                        (<commit> while the tag is not there yet)
 //   node scripts/channel.mjs promotion [<preview-tag>]   prints the stable tag to push and the commit; exits 3 when none is due
 //                                                        (reads the releases with `gh`, or the file named by FABER_CHANNEL_RELEASES)
 //   node scripts/channel.mjs user-facing <from> <to>     exits 3 unless a feat, fix or perf touching what ships landed in from..to
@@ -58,16 +59,14 @@ export function releases(tags) {
 export const stables = (tags) => releases(tags).filter((tag) => parse(tag).preview === null);
 export const previews = (tags) => releases(tags).filter((tag) => parse(tag).preview !== null);
 
-/** The tag the next preview takes: after the newest stable, the next patch, counting the previews already on it. */
-export function nextPreview(tags) {
+/** The tag of the preview made of a commit that is `commits` after the newest stable: the next patch after that stable. */
+export function nextPreview(tags, commits) {
   const [stable] = stables(tags);
   const base = stable ? parse(stable) : { major: 0, minor: 0, patch: 0 };
-  // Previews already cut for a number above the stable go on counting there, so a hand-made minor bump (v0.4.0-preview.1) is kept.
+  // Previews already cut for a number above the stable go on there, so a hand-made minor bump (v0.4.0-preview.1) is kept.
   const pending = previews(tags).filter((tag) => !stable || compare(tag, stable) > 0);
-  const top = pending.length ? parse(pending[0]) : { ...base, patch: base.patch + 1, preview: 0 };
-  const taken = pending.map(parse).filter((p) => p.major === top.major && p.minor === top.minor && p.patch === top.patch);
-  const count = taken.reduce((most, p) => Math.max(most, p.preview), 0);
-  return `v${top.major}.${top.minor}.${top.patch}-preview.${count + 1}`;
+  const top = pending.length ? parse(pending[0]) : { ...base, patch: base.patch + 1 };
+  return `v${top.major}.${top.minor}.${top.patch}-preview.${commits}`;
 }
 
 /** The stable tag a preview becomes: the same numbers without the pre-release part. */
@@ -76,7 +75,7 @@ export function stableOf(previewTag) {
   return `v${p.major}.${p.minor}.${p.patch}`;
 }
 
-/** What a release is built for; release.yml's preview manifest step checks the same. Its header says why no Mac or Linux. */
+/** What a release is built for; channel-manifest.yml checks the same. release.yml says why no Mac or Linux. */
 export const PLATFORMS = ['windows-x86_64'];
 
 /** Whether a latest.json is the one of `tag` and names every platform above, which is what a finished build leaves behind. */
@@ -111,20 +110,10 @@ export function pickPreview(candidates, now, minAge = DAY, complete = () => true
 /** Whether any commit subject is a feat, fix or perf. */
 export const userFacing = (subjects) => subjects.some((subject) => USER_FACING.test(subject));
 
-export function duePreview(tags, covered, last, changed) {
+export function duePreview(tags, covered, last, changed, commits) {
   // A stable can cover the same code. An unrelated tag, or a stable on older code, cannot cover new changes.
   if (releases(covered).length || !changed(last)) return null;
-  return nextPreview(tags);
-}
-
-/**
- * The release tags nobody could install: the release is still a draft and its run has ended. A release being built is a draft
- * too, so the tags in `building` are left out, and so is a tag that also has a public release (running every job of a release
- * again adds a second one). `rows` is the output of `gh release list --json tagName,isDraft`.
- */
-export function stuckDrafts(rows, building) {
-  const reached = new Set([...building, ...rows.filter((row) => row.isDraft !== true).map((row) => row.tagName)]);
-  return [...new Set(rows.map((row) => row.tagName))].filter((tag) => parse(tag ?? '') && !reached.has(tag));
+  return nextPreview(tags, commits);
 }
 
 /** What the issue says about a release its run left as a draft. With `digest`, the installer waits for its confirmation. */
@@ -185,18 +174,6 @@ function releaseSource() {
   return { rows, manifest };
 }
 
-/** The stuck drafts right now, from the same place. Listing drafts needs a token that can write to the releases. */
-function stuckNow() {
-  const file = process.env.FABER_CHANNEL_RELEASES;
-  const rows = JSON.parse(file ? readFileSync(file, 'utf8') : gh('release', 'list', '--limit', '200', '--json', 'tagName,isDraft'));
-  const building = file
-    ? rows.filter((row) => row.building).map((row) => row.tagName)
-    : JSON.parse(gh('run', 'list', '--workflow', 'release.yml', '--limit', '50', '--json', 'headBranch,status'))
-        .filter((run) => run.status !== 'completed')
-        .map((run) => run.headBranch);
-  return stuckDrafts(rows, building);
-}
-
 function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
@@ -246,26 +223,26 @@ function main([command, ...args]) {
   switch (command) {
     case 'kind':
       return parse(need(args[0])).preview === null ? 'stable' : 'preview';
-    case 'next-preview':
-      return nextPreview(tags());
     case 'due-preview': {
       const sha = args[0];
-      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('expected a full green base commit SHA');
-      // A build that reached nobody covers no code. Its tag stays in `all`, so the next preview never takes its number.
-      const stuck = stuckNow();
-      const tagged = (...options) => git('tag', '--list', ...options, 'v*').split('\n').filter((tag) => tag && !stuck.includes(tag));
+      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('expected a full commit SHA');
+      // A tag whose build failed or still runs has reached nobody, so it covers no code.
+      const out = new Set(releaseSource().rows.filter((row) => row.isDraft !== true).map((row) => row.tagName));
+      const tagged = (...options) => git('tag', '--list', ...options, 'v*').split('\n').filter((tag) => out.has(tag));
       const all = tags();
-      const excluded = all.filter((tag) => !parse(tag) || stuck.includes(tag)).map((tag) => `--exclude=${tag}`);
+      const [stable] = stables(all);
+      const excluded = all.filter((tag) => !parse(tag) || !out.has(tag)).map((tag) => `--exclude=${tag}`);
       const last = releases(tagged('--merged', sha)).length
         ? git('describe', '--tags', '--abbrev=0', '--match=v*', ...excluded, sha)
         : null;
-      const next = duePreview(all, tagged('--contains', sha), last, (last) => previewChange(last, sha));
+      const next = duePreview(all, tagged('--contains', sha), last, (last) => previewChange(last, sha),
+        Number(git('rev-list', '--count', stable ? `${stable}..${sha}` : sha)));
       return next ?? process.exit(3);
     }
     case 'notes-base':
       return notesBase(need(args[0]), tags(), () => {
         try {
-          return git('describe', '--tags', '--abbrev=0', '--match', 'v*', `${args[0]}^`);
+          return git('describe', '--tags', '--abbrev=0', '--match', 'v*', `${args[1] ?? args[0]}^`);
         } catch {
           return '';
         }
@@ -292,7 +269,7 @@ function main([command, ...args]) {
       if (stable) {
         // Nothing to ship when the stable already holds this code.
         if (isAncestor(commit, commitOf(stable))) return process.exit(3);
-        // A weekly pick needs something a person can see; an urgent one named by hand does not.
+        // The newest one needs something a person can see; an urgent one named by hand does not.
         if (!args[0]) {
           if (!changedForPeople(commitOf(stable), commit)) return process.exit(3);
         }

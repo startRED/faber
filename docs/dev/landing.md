@@ -33,14 +33,27 @@ The ship proof also runs the isolated unused-English-text test when the English 
 Main advances only by fast-forward; a competing promotion that already includes the checked commit is success.
 The CI workflow defaults to GitHub repository content reads. Jobs that query Actions or checks, publish results,
 or move shared branches receive their additional permissions explicitly.
-The daily preview (R591) takes the newest green base commit from `main` at 09:37 UTC if a new
-`feat`, `fix` or `perf` changed the shipped app since the last build. For an urgent release, dispatch
-`auto-release.yml` on `main`, leaving the SHA empty for the newest green commit or giving a full SHA on both shared
-branches whose gate passed. If a tag was pushed but its release did not start, dispatch `release.yml` on that tag.
 The screen scenario jobs build only `dist-test`; the `checks` job still builds the production screen.
 
 Why (2026-11-05): through the queue a pull request took a median 6.7 h from opened to landed, p90 23.9 h, and 30% of
 queue runs were red; a direct landing waits only for its quick proofs while `main` keeps the same guarantee.
+
+## Previews
+
+A landing is in the app of whoever receives previews a few minutes later, with no hand on it (R636). The same push starts `ci.yml`
+and `preview.yml`. If a `feat`, `fix` or `perf` changed what ships since the last public release (`SHIPS` in
+`scripts/channel.mjs`), the second builds, signs and proves the installer meanwhile. Each of the two starts `preview.yml` once more
+with that commit when it is done; the one that finds the gate green and the installer proven publishes it and moves the
+preview channel. A red commit is never published. The number is how many commits it has after the newest stable, so
+overlapping builds differ, and a commit older than the newest public preview is left out.
+
+- A build that failed by chance: `gh run rerun <id> --failed`, on that commit's `preview.yml` run. It publishes by itself.
+- Both ended well and nothing is public: `gh workflow run preview.yml --ref dev -f sha=<commit>` says what is missing. Without
+  a `sha` it builds the tip of `dev`.
+- While a [found bug](found-bugs.md) is open nothing goes out; the landing that fixes it carries everything.
+
+A stable goes out only when the owner says: `gh workflow run promote-stable.yml --ref main -f preview_tag=<tag>`, then
+[his confirmation](update-proof.md#confirming-a-release).
 
 ## Merge on green
 
