@@ -288,7 +288,10 @@ export const api = {
   mediaGrantWeb: (id: string, url: string) => invoke<string>('media_grant_web', { id, url }),
   mediaRelease: (lease: string, url: string) => invoke<void>('media_release', { lease, url }),
   mediaLeave: (lease: string) => invoke<void>('media_leave', { lease }),
-  readFileAt: (id: string, path: string) => invoke<FileView>('read_file_at', { id, path }),
+  /** A file a reply names, for the person's click: also one in another folder of this PC. */
+  readFileAt: (id: string, path: string) => invoke<FileView>('read_linked_file', { id, path }),
+  pageParts: (id: string, page: string | null, names: string[]) => invoke<Record<string, string>>('page_parts', { id, page, names }),
+  openLinkedFile: (id: string, path: string, reveal: boolean) => invoke<boolean>('open_linked_file', { id, path, reveal }),
   /** Faber's browser pane (R161 step 7): over a box of the screen, off it, a page the person opens, a call's picture. */
   sitePlace: (boxId: number, x: number, y: number, width: number, height: number) => invoke<boolean>('site_place', { load: LOAD, boxId, x, y, width, height }),
   /** The page's corners: the box's radius over the colour of the card around it, as red, green and blue. */

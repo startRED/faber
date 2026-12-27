@@ -1,7 +1,7 @@
 // What a view may show of its conversation's folder and of the web: which names, which grant, and never through a link, an
 // older view or a folder that took the place of the one it was given in.
 import assert from 'node:assert/strict';
-import { linkSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -49,6 +49,29 @@ test('a name above the folder, absolute, with a drive or inside a sign-in folder
   await media.enter();
   await assert.rejects(media.grant('../picture.png'), { key: 'error.media.path' });
   await assert.rejects(media.grant('wrong.png'), { key: 'error.media.gone' });
+});
+
+test('a picture of another folder of this PC shows, and a protected folder or a link that took its place does not', { skip: process.platform !== 'win32' }, async () => {
+  const w = world();
+  const other = join(root, `other${folders}`);
+  mkdirSync(join(other, '.codex'), { recursive: true });
+  writeFileSync(join(other, 'shot.png'), PNG);
+  writeFileSync(join(other, '.codex', 'shot.png'), PNG);
+  const media = w.open();
+  await media.enter();
+  const written = join(other, 'shot.png').replaceAll('\\', '/');
+  const grant = await media.grant(`/${written}`);
+  assert.equal(await media.shows(grant), 'shown');
+  assert.equal(await media.shows(await media.grant()), 'shown', "the conversation's own still show");
+  await assert.rejects(media.grant(join(other, '.codex', 'shot.png')), { key: 'error.media.path' });
+  await assert.rejects(media.grant('//server/share/shot.png'), { key: 'error.media.path' });
+  // A plain-looking folder that leads into a protected one is judged where it leads.
+  symlinkSync(join(other, '.codex'), join(other, 'plain'), 'junction');
+  await assert.rejects(media.grant(join(other, 'plain', 'shot.png')), { key: 'error.media.path' });
+  renameSync(other, `${other}-moved`);
+  mkdirSync(other);
+  writeFileSync(join(other, 'shot.png'), PNG);
+  assert.notEqual(await media.shows(grant), 'shown', 'another folder took its place');
 });
 
 test('a second name for another file, swapped in after the first load, is not shown', async () => {

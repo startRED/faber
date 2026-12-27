@@ -446,6 +446,28 @@ check('show view: a drawing that broke says so and offers to ask for a fix, a go
   } finally { view.close(); box.stop(); }
 });
 
+check('show view: what a broken drawing says of itself stays while the conversation changes around it', async () => {
+  const first = reply('a', [draw('1', 'broken', '<p>Here</p><script>nope()</script>')]);
+  const view = mount([first]);
+  try {
+    await until(() => view.root.querySelector('.show-view-trouble'), 'the broken one says so');
+    const frame = view.root.querySelector('iframe');
+    view.setMessages([{ ...first }, reply('b', [draw('2', 'other', '<p>Other</p>')])]);
+    await until(() => view.root.querySelectorAll('iframe').length === 2, 'the next reply draws its own');
+    equal(view.root.querySelector('iframe'), frame);
+    ok(view.root.querySelector('.show-view-trouble'), 'the line is still there');
+  } finally { view.close(); }
+});
+
+check('show view: a drawing whose pictures are slow to come draws without them', async () => {
+  const saved = api.pageParts;
+  api.pageParts = () => new Promise(() => {});
+  const view = mount([reply('a', [draw('1', 'photo', '<p>Photo</p><img src="shot.png" alt="shot">')])]);
+  try {
+    await until(() => view.root.querySelector('.show-view-trouble'), 'it draws and says the picture is missing');
+  } finally { api.pageParts = saved; view.close(); }
+});
+
 check('show view: a view wider than the reply scrolls sideways instead of losing its end', async () => {
   const probe = crypto.randomUUID();
   const view = mount([reply('a', [draw('1', 'wide', `<div style="width:1600px;height:80px">Wide</div><script>
