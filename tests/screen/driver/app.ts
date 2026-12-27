@@ -10,7 +10,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Cdp } from './cdp.ts';
 import { css, Page } from './page.ts';
-import { type Proc, processes, same, tree, withRoles } from './processes.ts';
+import { type Proc, processes, same, tree } from './processes.ts';
 import { type Launch, Sandbox } from './sandbox.ts';
 
 export const root = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -104,7 +104,7 @@ export class Ctx {
 
   /** The private working set of the app and its whole tree, in MiB, as Task Manager counts it. */
   async memoryMb(app: Opened): Promise<number> {
-    return this.#sum(await this.processTree(app));
+    return this.#sum(await this.#record(this.#of(app)));
   }
 
   /** The stand-in CLI is left out: it is Node here and weighs tens of MB, where the Rust one of the budgets weighed a few. */
@@ -116,20 +116,20 @@ export class Ctx {
 
   /** The same, for a budget that is only proven when the screen's own renderer is in the sample. */
   async screenMemoryMb(app: Opened): Promise<number> {
-    const now = await this.processTree(app);
+    const now = await this.#record(this.#of(app));
     if (!now.some((p) => p.renderer)) throw new Error('the memory sample has no renderer process');
     return this.#sum(now);
   }
 
   /** Each process of the app with its private memory, the app's first: where the memory sits when a check fails. */
   async memoryParts(app: Opened): Promise<string> {
-    const now = await this.processTree(app);
+    const now = await this.#record(this.#of(app));
     return parts(now.sort((a, b) => Number(a.pid !== app.pid) - Number(b.pid !== app.pid)));
   }
 
   /** The app and everything it started that is alive now, the app first. */
   async processTree(app: Opened): Promise<Proc[]> {
-    return withRoles(await this.#record(this.#of(app)));
+    return this.#record(this.#of(app));
   }
 
   /** Every ended app and what it started is gone, and nothing was written outside the sandbox. */

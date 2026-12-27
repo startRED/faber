@@ -1,7 +1,6 @@
 // One conversation's private profile and the next one's, in the real Electron with the real views, against a site that tries to
 // join them: it sends something as its page closes, and sets a cookie in an answer that comes later. Off-screen, on servers of
-// its own. On a hosted machine a certificate of the person's too. Run by hand:
-// `node tests/node/desktop/profiles.proof.mjs [private | developer]`, one kind of profile alone or both.
+// its own. On a hosted machine a certificate of the person's too. Run by hand: `node tests/node/desktop/profiles.proof.mjs`.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -18,7 +17,7 @@ if (!process.versions.electron) {
   mkdirSync(place, { recursive: true });
   selfSigned(place, hosted);
   const { SystemRoot = 'C:\\Windows' } = process.env;
-  const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename, ...process.argv.slice(2)], {
+  const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place), ...(hosted ? { GITHUB_ACTIONS: 'true' } : {}) },
   });
   const late = setTimeout(() => child.kill(), 1_200_000);
@@ -85,9 +84,7 @@ async function proof() {
     await paneClose({ view: 'main' });
   };
   const folder = path.join(place, 'browser-developer-profile');
-  const only = process.argv[2];
-  const kinds = [['private', () => ({ kind: 'private', name: `faber-pane-${opening}` })], ['developer', () => ({ kind: 'developer', folder, extensions: [] })]].filter(([kind]) => !only || kind === only);
-  assert.ok(kinds.length, `no kind ${only}`);
+  const kinds = [['private', () => ({ kind: 'private', name: `faber-pane-${opening}` })], ['developer', () => ({ kind: 'developer', folder, extensions: [] })]];
   for (const [kind, profile] of kinds) {
     for (const [name, script] of Object.entries(WAYS)) {
       way = script;
@@ -123,8 +120,8 @@ async function proof() {
     assert.deepEqual([busy.length, busy.filter(Boolean).length], [60, 0], `${kind}: a cookie of the worker before`);
     console.log(`${kind}, a worker that never stops: ok (60 times)`);
   }
-  if (kinds.some(([kind]) => kind === 'developer')) console.log(`developer profiles made: ${readdirSync(folder).length}, main process ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB`);
-  if (hosted && kinds.some(([kind]) => kind === 'private')) {
+  console.log(`developer profiles made: ${readdirSync(folder).length}, main process ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB`);
+  if (hosted) {
     // The person shows a site who they are; the next conversation must be asked again.
     const seen = [];
     const strict = createServer({ key: readFileSync(path.join(place, 'key.pem')), cert: readFileSync(path.join(place, 'cert.pem')), requestCert: true, rejectUnauthorized: false }, (request, response) => {

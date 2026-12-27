@@ -2,12 +2,13 @@
 // how they look, what moves while the person does nothing, and that nothing moves with reduced motion or while hidden.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { processes } from '../../../src/native/index.ts';
 import type { Ctx, Opened } from '../driver/app.ts';
 import { resize } from '../driver/elements.ts';
 import { gitProject } from '../driver/git.ts';
 import { claudeChat, ensure, equal, focus, invoke, pause, type Scenario, setSize, systemMotion } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
-import { type Proc, processes, same, tree } from '../driver/processes.ts';
+import { type Proc, same, tree } from '../driver/processes.ts';
 
 /** The owner's own first screens: a name, two projects and some conversations to pick up. */
 async function start(ctx: Ctx, idleProbe = false): Promise<Opened> {
@@ -83,12 +84,10 @@ type CpuSample = { at: number; rows: Proc[] };
 
 /** The cost of standing still, in percent of one processor core, over `seconds` with nobody touching the window. */
 async function cpu(ctx: Ctx, app: Opened, seconds: number, samples?: CpuSample[]): Promise<number> {
-  // The first look also learns what each process is, which takes a moment: the budget starts after it.
-  await ctx.processTree(app);
   const before = await ctx.processTree(app);
   const start = performance.now();
   samples?.push({ at: Date.now(), rows: before });
-  // The first and the last reading make the budget; those between only say when the time was spent.
+  // Keep the original two Windows readings for the budget. The native snapshot skips PowerShell and command lines.
   if (samples) {
     for (let i = 1; i < seconds; i++) {
       const remaining = i - (performance.now() - start) / 1000;
@@ -96,7 +95,11 @@ async function cpu(ctx: Ctx, app: Opened, seconds: number, samples?: CpuSample[]
       await pause(remaining);
       const list = await Promise.race([processes(), pause(1)]);
       if (!list) continue;
-      const rows = tree(list, app.pid);
+      const rows = tree(list.map((p) => ({
+        // CIM's creation time has microsecond precision, the native clock has 100 ns ticks.
+        pid: p.pid, parent: p.parent, born: Number(p.created - p.created % 10n), name: p.name, cpuMs: p.cpu / 10_000,
+        privateMb: p.privateBytes / 1048576, renderer: false, role: p.name,
+      })), app.pid);
       samples.push({ at: Date.now(), rows });
     }
   }

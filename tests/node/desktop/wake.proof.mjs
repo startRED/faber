@@ -10,7 +10,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { environment } from '../../../scripts/compare/engine.mjs';
-import { naming, processes, withRoles } from '../../screen/driver/processes.ts';
+import { naming, processes } from '../../screen/driver/processes.ts';
 import { root } from './window.proof.mjs';
 
 const AHEAD = 75_000;
@@ -39,7 +39,7 @@ function install() {
 /** The process ids of the app itself, without the ones it starts. */
 async function apps() {
   const [ours, all] = await Promise.all([naming([program]), processes()]);
-  return (await withRoles(all.filter((p) => ours.some(({ pid }) => pid === p.pid)))).filter((p) => p.role === 'main').map((p) => p.pid);
+  return all.filter((p) => p.role === 'main' && ours.some(({ pid }) => pid === p.pid)).map((p) => p.pid);
 }
 async function onlyApp() {
   const running = await apps();

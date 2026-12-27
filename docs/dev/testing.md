@@ -57,7 +57,7 @@ A test that measures memory or motion, or that races the machine, sometimes fail
 
 The screen checks get no second try: theirs were real faults of the change. Nor does the nightly run, which takes the first
 answer and keeps an issue open while something fails, so an unsteady test is still found. A test in
-`tests/quarantine.txt` never fails a run but the nightly one; only that one runs a scenario listed there.
+`tests/quarantine.txt` never fails a run but the nightly one.
 
 ## In CI
 

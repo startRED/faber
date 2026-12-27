@@ -6,7 +6,7 @@ import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
 import { resize } from '../driver/elements.ts';
 import { claudeChat, ensure, equal, eventually, noCli, pause, startSettings, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
-import { processes, tree, withRoles } from '../driver/processes.ts';
+import { processes, tree } from '../driver/processes.ts';
 import { freePort, openSpawned, stop } from '../driver/spawn.ts';
 
 const CYCLES = 20;
@@ -67,7 +67,7 @@ async function gpuPid(port: number): Promise<number> {
 }
 
 type App = { page: Page; port: number; pid: number; inspect: number };
-const sample = async (app: App) => withRoles(tree(await processes(), app.pid));
+const sample = async (app: App) => tree(await processes(), app.pid);
 const totalMb = async (app: App) => (await sample(app)).reduce((sum, p) => sum + p.privateMb, 0);
 const cpuMs = async (app: App) => (await sample(app)).reduce((sum, p) => sum + p.cpuMs, 0);
 

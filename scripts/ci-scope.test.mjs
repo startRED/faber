@@ -56,15 +56,15 @@ test('the command reads the list from its input and prints one output line per d
   assert.equal(run(''), 'lints=true\nnode=true\nui=true\nscreen=true\n');
 });
 
-test('bad documents stop a landing, and no suite waits for them', () => {
+test('bad documents stop expensive jobs before they start', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const job = (name) => ci.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z][\w-]*:/)[0] ?? '';
-  assert.match(job('docs'), /node scripts\/docs\.mjs/);
-  for (const name of ['checks', 'node', 'ui', 'screen', 'docs']) assert.match(job(name), /^    needs: changes$/m, name);
+  assert.match(job('preflight'), /node scripts\/docs\.mjs/);
+  for (const name of ['checks', 'node', 'ui', 'screen', 'docs']) assert.match(job(name), /needs: \[changes, preflight\]/, `${name} waits for preflight`);
   const gate = job('gate');
-  assert.match(gate, /needs: \[changes, docs,/);
-  assert.match(gate, /DOCS: \$\{\{ needs\.docs\.result \}\}/);
-  assert.match(gate, /\[ "\$DOCS" = success \].*exit 1/);
+  assert.match(gate, /needs: \[changes, preflight,/);
+  assert.match(gate, /PREFLIGHT: \$\{\{ needs\.preflight\.result \}\}/);
+  assert.match(gate, /\[ "\$PREFLIGHT" = success \].*exit 1/);
 });
 
 test('CI jobs inherit only repository content reads', () => {
@@ -195,7 +195,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
   };
   await detect(github, context, core);
   assert.equal(unavailable, 'true', 'actual cancelled/runner_id=0 incident must not blame code');
-  for (const name of ['changes', 'docs', 'Lint, types, docs, build', 'Screen checks (1/3)', 'Screen scenarios (2/8)', 'Proofs (1/2)']) {
+  for (const name of ['changes', 'preflight', 'docs', 'Lint, types, docs, build', 'Screen checks (1/3)', 'Screen scenarios (2/8)', 'Proofs (1/2)']) {
     jobs[0].name = name;
     await detect(github, context, core);
     assert.equal(unavailable, 'true', name);

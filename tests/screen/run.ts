@@ -78,12 +78,6 @@ async function attempt(scenario: Scenario): Promise<{ error: string; notes: stri
 }
 
 for (const scenario of chosen) {
-  // Its verdict would count for nothing here; the nightly run takes it.
-  if (listed.has(scenario.name)) {
-    held++;
-    console.log(`QUARANTINED ${scenario.name}: only the nightly run takes it`);
-    continue;
-  }
   const started = Date.now();
   let { error, notes } = await attempt(scenario);
   // A motion sentinel whose sampling lost frames measured nothing, so it runs again. After three times it is set aside, as
@@ -104,6 +98,11 @@ for (const scenario of chosen) {
     const first = error;
     ({ error, notes } = await attempt(scenario));
     if (!error) console.log(notice(`${scenario.name}: ${first.split('\n')[0]}`));
+  }
+  if (error && listed.has(scenario.name)) {
+    held++;
+    console.log(`QUARANTINED ${scenario.name}: ${error.split('\n')[0]}`);
+    continue;
   }
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
