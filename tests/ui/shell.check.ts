@@ -999,7 +999,7 @@ check('shell: while the sidebar edge is dragged the stage follows the pointer, b
     window.dispatchEvent(pointer('pointermove', 340));
     await frames();
     // It failed in a full run and never alone (2026-12-27), so its message says what the page was then.
-    equal(firstTrack(frame), 340, `the grid track moves with the drag, not after it (edge ${grip.isConnected ? 'kept' : 'drawn again'}, ${frame.className}, ${frame.style.cssText}, ${innerWidth} px)`);
+    equal(firstTrack(frame), 340, `the grid track moves with the drag, not after it (drag ${document.documentElement.classList.contains('sizing') ? 'under way' : 'never began or over'}, edge ${grip.isConnected ? 'kept' : 'drawn again'}, ${frame.className}, ${frame.style.cssText}, ${innerWidth} px)`);
     window.dispatchEvent(pointer('pointerup', 340));
     equal(firstTrack(frame), 340);
   });

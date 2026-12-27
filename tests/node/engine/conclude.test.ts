@@ -34,7 +34,17 @@ const desk = async (on: readonly string[] = ['conclude', 'foldNotes']): Promise<
   Object.assign(d.s.store, { decisions: { read: async () => kept } });
   for (const name of on) d.around.automatic.add(name);
   mkdirSync(join(d.project, '.faber'), { recursive: true });
-  return { ...d, looks: () => looks, notes: (text) => writeFileSync(join(d.project, '.faber/decisions.md'), text) };
+  // Windows holds a file for a moment after it was written, on a busy PC (EBUSY in a full run, 2026-12-27).
+  const notes = (text: string, tries = 20): void => {
+    try {
+      writeFileSync(join(d.project, '.faber/decisions.md'), text);
+    } catch (e) {
+      if (tries === 0 || (e as NodeJS.ErrnoException).code !== 'EBUSY') throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      notes(text, tries - 1);
+    }
+  };
+  return { ...d, looks: () => looks, notes };
 };
 const waitFor = async (what: () => boolean): Promise<void> => {
   for (let i = 0; i < 1000 && !what(); i += 1) await new Promise((done) => setTimeout(done, 5));
