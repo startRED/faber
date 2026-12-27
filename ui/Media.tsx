@@ -36,8 +36,11 @@ export function localMedia(path: string, name = '', folder = ''): MediaRef | und
   const prefix = slashes(folder).replace(/\/$/, '');
   const rootSpelling = (value: string) => windows ? value.charAt(0).toLowerCase() + value.slice(1) : value;
   if (prefix && rootSpelling(path).startsWith(rootSpelling(prefix) + '/')) path = path.slice(prefix.length + 1);
-  path = path.replace(/^(?:\.\/)+/, '');
+  // Some AIs write a slash before the drive. Another folder of this PC shows too; the engine says which it may read.
+  const other = /^\/?([a-z]:)[\\/](?![\\/])(.+)$/is.exec(path);
+  path = (other ? other[2]!.replaceAll('\\', '/') : path).replace(/^(?:\.\/)+/, '');
   if (!path || path.length > 300 || /[:<>?"|*#]/.test(path) || path.startsWith('/') || path.split('/').includes('..')) return;
+  if (other) path = `${other[1]}/${path}`;
   const kind = mediaKind(path);
   if (kind) return { path, name: name.trim() || path.split('/').at(-1)!, kind };
 }

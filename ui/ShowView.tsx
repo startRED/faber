@@ -3,6 +3,7 @@ import { api, type ToolUse } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { showVisual, visualDocument } from './VisualAnswer.tsx';
+import { wholePage } from './page-source.ts';
 import { cards, liveSlot, themeCss, themeFonts, viewSource } from './view-document.ts';
 import { useWords, viewChannel } from './view-channel.ts';
 import { viewInput, viewPlace, type ViewState } from './view-places.ts';
@@ -32,6 +33,12 @@ export async function viewHtml(conversationId: string, call: ToolUse): Promise<s
   return String((input as { html?: unknown }).html ?? '');
 }
 
+/** A piece of a page over Faber's theme, offline, that says its own height. */
+export async function drawnPiece(conversationId: string, html: string): Promise<Drawn> {
+  const [whole, fonts] = await Promise.all([wholePage(conversationId, null, html), themeFonts()]);
+  return { document: visualDocument(viewSource(whole, themeCss(), fonts, true)) };
+}
+
 /** How long new words stand before a click takes them: a page may change its offer just as the person presses. */
 export const OFFER_SETTLES = 500;
 
@@ -46,8 +53,13 @@ export function Offered(props: { conversationId: string; text?: string }) {
   }</Show>;
 }
 
-/** `hold` keeps the place's height as it is, so nothing moves under the pointer while the reply asks the person something. */
-function ViewFrame(props: { conversationId: string; place: string; title: string; draw: ToolUse; hold: boolean }) {
+/** What a frame is served: the whole document, and which sites it may read from when it is not offline. */
+export type Drawn = { document: string; resource?: string };
+
+/** `draw` is what is drawn: another one asks `page` again. `hold` keeps the place's height as it is, so nothing moves under
+ * the pointer while the reply asks the person something. With `onOpen` it is a small picture of a whole page, drawn as wide
+ * as a window and shrunk: nothing in it takes input, and a press anywhere opens it. */
+export function ViewFrame<T extends object>(props: { conversationId: string; place: string; title: string; draw: T; page: (draw: T) => Promise<Drawn | undefined>; hold: boolean; onOpen?: () => void }) {
   let box!: HTMLDivElement;
   let frame: HTMLIFrameElement | undefined;
   let slot: ReturnType<typeof liveSlot> | undefined;
@@ -68,6 +80,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   // Which drawing is under way: one the frame was let go from meanwhile opens no page and holds no lease.
   let turn = 0;
   let retried = false;
+  let library = false;
   let silent: ReturnType<typeof setTimeout> | undefined;
   const fit = () => {
     if (props.hold || cards() || reported === undefined) return;
@@ -90,14 +103,15 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
     const mine = ++turn;
     // Taken before any wait, so an older drawing that arrives late never replaces a newer one.
     const asked = ++revision;
-    const [html, fonts] = await Promise.all([viewHtml(props.conversationId, draw), themeFonts()]);
-    if (mine !== turn) return undefined;
+    const drawn = await props.page(draw);
+    if (mine !== turn || !drawn) return undefined;
+    library = !!drawn.resource;
     lease ??= api.visualOpen();
     const id = await lease;
     if (mine !== turn) return undefined;
-    return api.visualPage(id, asked, visualDocument(viewSource(html, themeCss(), fonts, true)), true);
+    return drawn.resource ? api.visualPage(id, asked, drawn.document, false, { connect: [], resource: [drawn.resource] }) : api.visualPage(id, asked, drawn.document, true);
   });
-  createEffect(on(() => props.draw.id, () => { setFailed(false); setFlooded(false); setOffered(undefined); setTrouble(undefined); retried = false; }, { defer: true }));
+  createEffect(on(() => props.draw, () => { setFailed(false); setFlooded(false); setOffered(undefined); setTrouble(undefined); retried = false; }, { defer: true }));
   createEffect(on(() => props.hold || cards() > 0, fit, { defer: true }));
   const shown = () => (live() && !failed() && !flooded() && !page.error ? page.latest : undefined);
   const watch = (el: HTMLIFrameElement) => {
@@ -113,7 +127,8 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   onCleanup(viewChannel(() => frame, {
     height: (value) => { reported = Math.round(Math.max(MIN, Math.min(MAX, value))); fit(); },
     words: setOffered,
-    trouble: setTrouble,
+    // A library that did not load is the person's web setting, which the drawing's own words already say.
+    trouble: (all) => { const what = library ? all.filter((each) => !each.includes(' did not load: ')) : all; setTrouble(what.length ? what : undefined); },
     flood: () => { release(); setFlooded(true); },
   }));
   onMount(() => {
@@ -136,14 +151,15 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
       {t('view.failed', { name: props.title })}
       <Show when={flooded()}> <button type="button" class="link" onClick={again}>{t('view.draw')}</button></Show>
     </p>}>
-      <div class="show-view-stage" data-folded={tall() && !whole() ? '' : undefined} style={{ height: `${drawn()}px` }} aria-busy={live() && !shown()}>
+      <div class="show-view-stage" classList={{ 'show-view-small': !!props.onOpen }} data-folded={tall() && !whole() ? '' : undefined} style={{ height: props.onOpen ? undefined : `${drawn()}px` }} aria-busy={live() && !shown()}>
         <Show when={measured() && !live()}>
           <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: props.title })} onClick={again}>{t('view.draw')}</button>
         </Show>
         <Show when={shown()} keyed>{(next) =>
           <iframe ref={watch} class="show-view-frame" title={props.title} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
-            onLoad={() => clearTimeout(silent)} src={next.url} />
+            inert={!!props.onOpen} tabIndex={props.onOpen ? -1 : undefined} onLoad={() => clearTimeout(silent)} src={next.url} />
         }</Show>
+        <Show when={props.onOpen}><button type="button" class="show-view-open" aria-label={t('view.expand', { name: props.title })} onClick={() => props.onOpen!()} /></Show>
       </div>
       <Show when={tall()}>
         <button type="button" class="btn ghost show-view-more" aria-expanded={whole()} onClick={unfold}>{t(whole() ? 'view.less' : 'view.more')}</button>
@@ -158,13 +174,14 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
 }
 
 function Html(props: { conversationId: string; messageId: string; place: string; viewId: string; draw: ToolUse; title: string; hold: boolean }) {
+  const page = async (draw: ToolUse) => drawnPiece(props.conversationId, await viewHtml(props.conversationId, draw));
   const expand = () => showVisual({ conversationId: props.conversationId, answerId: `view:${props.viewId}`, messageId: props.messageId, block: 0, view: props.viewId });
   return <>
     <div class="show-view-head">
       <span class="show-view-title">{props.title}</span>
       <button type="button" class="iconbtn" aria-label={t('view.expand', { name: props.title })} title={t('visual.expand')} onClick={expand}><Icon name="panel" small /></button>
     </div>
-    <ViewFrame conversationId={props.conversationId} place={props.place} title={props.title} draw={props.draw} hold={props.hold} />
+    <ViewFrame conversationId={props.conversationId} place={props.place} title={props.title} draw={props.draw} page={page} hold={props.hold} />
   </>;
 }
 

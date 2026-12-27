@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LINES, literal, parse, view } from '../../../src/projects/fileview.ts';
+import { elsewhere, LINES, literal, parse, view } from '../../../src/projects/fileview.ts';
+import { readable } from '../../../src/projects/changes/files.ts';
 import { WINDOWS } from '../../../src/store/permissions/path.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -38,6 +39,20 @@ test('Windows paths name the same file, and only the drive letter may differ in 
   for (const [folder, other] of [[root, 'E:\\Projects\\APP\\page.html'], ['\\\\?\\UNC\\server\\share\\Project', '\\\\server\\share\\project\\page.html'], ['E:\\Projects\\app.', 'E:\\Projects\\app.\\page.html']] as const) {
     assert.equal(literal(folder, other), null, 'folders told apart by case or a last dot can be distinct');
     assert.deepEqual(literal(folder, 'page.html'), { path: 'page.html' });
+  }
+});
+
+test('a file in another folder of this PC is named by its whole path, never a network one, a protected one or a relative one', onWindows, () => {
+  assert.deepEqual(parse('E:\\Projects\\app', '/E:/Projects/app/a.html:3'), { path: 'a.html', line: 3 }, 'some AIs write a slash before the drive');
+  assert.equal(parse('E:\\Projects\\app', '.faber/verify/shot.png'), null, 'what an agent may read leaves the logs out');
+  assert.deepEqual(parse('E:\\Projects\\app', '.faber/verify/shot.png', readable), { path: '.faber/verify/shot.png' }, 'the screen shows the picture of a check');
+  for (const raw of ['C:\\Temp\\out\\page.html', '/C:/Temp/out/page.html', 'file:///C:/Temp/out/page.html', '`C:/Temp/out/page.html`']) {
+    assert.deepEqual(elsewhere(raw), { root: 'C:/Temp/out', at: { path: 'page.html' } }, raw);
+  }
+  assert.deepEqual(elsewhere('C:/page.html:7'), { root: 'C:/', at: { path: 'page.html', line: 7 } });
+  for (const raw of ['page.html', '../page.html', '//server/share/page.html', '\\\\server\\share\\page.html', '\\\\?\\C:\\page.html', 'file://server/share/page.html', 'C://server/page.html',
+    'C:/Temp/../page.html', 'C:/Users/me/.ssh/key.html', 'C:/Users/me/.claude/a.html', 'C:/Users/me/.codex/a.html', 'C:/Temp/.env', 'C:/Temp/.git/a.html', 'C:/PROGRA~1/a.html', 'C:/Temp/a.html:stream', '']) {
+    assert.equal(elsewhere(raw), null, raw);
   }
 });
 

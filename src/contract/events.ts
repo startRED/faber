@@ -99,6 +99,8 @@ export type ShellCalls = {
   showConversation: { args: { id: string }; answer: void };
   /** Shows a file or folder in the file manager, selected and never opened. */
   reveal: { args: { path: string }; answer: void };
+  /** Opens a document with the program the person uses for it. The engine already checked its kind (`src/shared/opens.ts`). */
+  openFile: { args: { path: string }; answer: void };
   /** Opens a web address in the person's own browser. The engine already checked that it is `http(s)`. */
   openLink: { args: { url: string }; answer: void };
   /** The words the shell shows by itself, as the screen sent them. */

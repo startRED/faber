@@ -41,7 +41,7 @@ test('the run, commit and pull request commands are the person’s and the scree
   for (const name of ['run_app_start', 'run_app_confirm', 'run_app_status', 'run_app_output', 'run_app_stop', 'commit_files', 'commit_local', 'commit_message', 'pr_view', 'pr_merge']) {
     assert.equal(listed.get(name)?.reach, 'person', name);
   }
-  for (const name of ['state', 'open', 'screen_ready', 'site_open', 'media_enter', 'media_grant', 'media_grant_web', 'media_release', 'media_leave']) {
+  for (const name of ['state', 'open', 'screen_ready', 'site_open', 'media_enter', 'media_grant', 'media_grant_web', 'media_release', 'media_leave', 'read_linked_file', 'page_parts', 'open_linked_file']) {
     assert.ok(specOf(name), `${name} is a command`);
     assert.ok(!listed.has(name), `${name} is the screen's own`);
   }
