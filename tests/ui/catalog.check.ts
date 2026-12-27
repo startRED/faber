@@ -509,24 +509,6 @@ check('catalog updates: one check lists the moved pins and Update all replaces e
   } finally { view.close(); }
 });
 
-check('catalog updates: an older copy that still works shows its own switch, and keeps its update after a change', async () => {
-  const rows = moved(); rows[1].older = true;
-  const view = await panel({ rows });
-  try {
-    const card = (id: string) => `[data-catalog-card="${id}"]`;
-    equal(view.root.querySelector(`${card('systematic-debugging')} ~ [role=switch]`), null, 'a copy that cannot be used is only replaced');
-    const quick = view.root.querySelector<HTMLInputElement>(`${card('ponytail')} ~ [role=switch]`)!;
-    equal(quick.checked, false);
-    ok(view.root.querySelector(card('ponytail'))?.textContent?.includes(t('error.tools.update')));
-    quick.click(); await tick();
-    deepEqual(view.calls.enabled, [true]);
-    await tap(view.root.querySelector<HTMLButtonElement>(card('ponytail'))!);
-    const detail = view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!;
-    ok(detail.checked && !detail.disabled);
-    ok(view.root.querySelector('.catalog-meta')?.textContent?.includes(t('error.tools.update')), 'the update is still offered');
-  } finally { view.close(); }
-});
-
 check('catalog updates: a failed item stays selected with its retry and the others stay updated', async () => {
   const view = await panel({ rows: moved() });
   api.updateCheck = async () => ({ phase: 'none' });

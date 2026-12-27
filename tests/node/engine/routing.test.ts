@@ -14,7 +14,6 @@ import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
 import { PROFILES, type Profile } from '../../../src/core/route.ts';
-import { ROUTE_BUDGET } from '../../../src/engine/auto/guess.ts';
 import { CODEX, DAY, NOW, routingDesk, settle, until } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
@@ -433,7 +432,7 @@ test('a router that is late is not waited for, and its verdict counts for the ne
   d.sent('c', 'Please rework how the queue of the engine recovers after a crash.');
   const routing = d.route('c', 'Please rework how the queue of the engine recovers after a crash.');
   await settle();
-  d.clock.tick(ROUTE_BUDGET);
+  d.clock.tick(1000);
   const pick = await routing;
   assert.equal(pick?.reason, 'reason.autoImmediate');
   assert.equal(d.last('c').acts?.[0]?.why, 'act.why.routerTimeout');

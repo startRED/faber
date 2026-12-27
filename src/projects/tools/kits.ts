@@ -19,7 +19,6 @@ import { type Choice, choose, CONTEXT_BUDGET, eligible, isClaude, type Ready, ty
 import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
 import { projectStacks } from './kits/selection.ts';
-import { itemAt } from './stock.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import type { FindNode } from './node.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
@@ -95,10 +94,7 @@ export interface Kits {
   kit(ask: KitAsk): Promise<Kit>;
   /** What is wrong with each installed tool, without waiting for a copy. */
   statuses(): Promise<Map<string, string>>;
-  /** Why the copy that is there cannot be used as it is. */
   statusOf(id: string): string | undefined;
-  /** Whether the copy is one Faber checked before: it works, and only a newer one is on offer. */
-  older(id: string): boolean;
   /** Another number once what is installed or switched on is another thing. Whoever made the change is answered after it. */
   version(): number;
   selection(): Promise<KitSelection>;
@@ -126,8 +122,6 @@ export interface KitsParts {
 export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} }: KitsParts): Kits {
   let generation = 0;
   let installed: ReadonlyMap<string, string> = new Map();
-  /** The catalog as this PC has it: an installed skill whose pin moved on is the one Faber checked at its old pin. */
-  let onDisk: readonly ToolItem[] = store.resources;
   let selection: KitSelection = { disabled: [], always: [] };
   let failed = new Set<string>();
   /** The tools whose cut replacement could not be undone. */
@@ -173,7 +167,6 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       }
       installed = items;
       selection = chosen;
-      onDisk = store.resources.map((item) => itemAt(item, items.get(item.id)));
     });
     reading = mine.catch(() => {});
     return mine;
@@ -188,7 +181,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   };
   const isOn = (id: string): boolean => installed.has(id) && !selection.disabled.includes(id);
   const wantedNow = async (): Promise<Wanted> => {
-    const items = onDisk.filter((item) => isOn(item.id));
+    const items = store.resources.filter((item) => isOn(item.id));
     if (memory === undefined && items.some((item) => item.runtime?.min_vram_mb !== undefined)) memory = (await vram().catch(() => null)) ?? undefined;
     const fits = ({ runtime }: ToolItem): boolean => runtime?.min_vram_mb === undefined || (memory !== undefined && memory >= runtime.min_vram_mb);
     return { items: items.filter(fits), plugins: store.plugins.filter((plugin) => isOn(plugin.id)) };
@@ -327,7 +320,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     // One at a time: conversations opened together want the same folder, and the second finds the one the first made.
     return views.run('view', () => snapshot(store, wanted, { node, current: async () => generation === from.generation })).catch(() => undefined);
   };
-  const shelf = (): Shelf => ({ resources: onDisk, installed, selection, failed, error, ready: ready?.generation === generation ? ready : undefined });
+  const shelf = (): Shelf => ({ resources: store.resources, installed, selection, failed, error, ready: ready?.generation === generation ? ready : undefined });
   const note = (damaged: readonly string[], unread: boolean): void =>
     telling(() => {
       for (const id of damaged) [id, ...partsOf(id)].forEach((one) => failed.add(one));
@@ -336,10 +329,9 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       attempted = undefined;
       retryAt ??= clock.steady() + RETRY_FIRST;
     });
-  const older = (id: string): boolean => !failed.has(id) && store.items.some((item) => item.id === id && itemAt(item, installed.get(id)) !== item);
   const statusOf = (id: string): string | undefined => {
     const item = store.items.find((one) => one.id === id);
-    if (item && installed.has(id) && installed.get(id) !== item.commit && !older(id)) return 'error.tools.update';
+    if (item && installed.has(id) && installed.get(id) !== item.commit) return 'error.tools.update';
     return failed.has(id) ? 'error.tools.reinstall' : undefined;
   };
 
@@ -403,7 +395,6 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       }));
     },
     statusOf,
-    older,
     version: () => generation,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
     on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),

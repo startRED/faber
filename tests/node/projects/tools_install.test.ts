@@ -315,7 +315,6 @@ test('an agent installs only what Faber holds nothing of', async () => {
   assert.deepEqual(await store.held(item), { ok: false, text: REINSTALL });
   wrong = undefined;
   assert.deepEqual(await store.held({ ...item, commit: 'newer' }), { ok: false, text: REINSTALL });
-  assert.deepEqual(await store.held({ ...item, commit: 'newer', earlier: [item] }), { ok: true, text: ALREADY });
   await store.setEnabled('careful', false, 'agent');
   assert.deepEqual(await store.held(item), { ok: false, text: SWITCHED_OFF });
   await store.remove('careful', 'person');

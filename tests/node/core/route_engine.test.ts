@@ -111,23 +111,23 @@ test('each task goes to the cheapest model that clears its bar', () => {
 });
 
 test('the router sees no model or company name, and the guide names each level of work', () => {
-  const text = r.ONE_READ_INSTRUCTIONS;
-  const seen = `${text}\n${r.question('Fix the failing test in my Rust project', 0)}`.toLowerCase().split(/[^\p{Alphabetic}\p{N}]/u);
+  const seen = `${r.INSTRUCTIONS}\n${r.question('Fix the failing test in my Rust project', 0)}`.toLowerCase().split(/[^\p{Alphabetic}\p{N}]/u);
   for (const name of ['claude', 'anthropic', 'fable', 'opus', 'sonnet', 'haiku', 'gpt', 'openai', 'codex', 'chatgpt', 'sol', 'luna']) assert.ok(!seen.includes(name), name);
-  assert.ok(Array.from(text).length < 4600);
+  const text = r.INSTRUCTIONS;
+  assert.ok(Array.from(text).length < 2600);
   const between = (from: string, to: string) => text.slice(text.indexOf(from) + from.length).split(to, 1).join('');
-  // Each of these was once dropped from the prompt in use, and that work then went to a model too weak for it.
   for (const [level, next, examples] of [
-    ['easy:', 'medium:', 'greeting|short fact|tagging|extracting|summarising text already given|finding a file|reading a log|rename|fixed value|simple arithmetic'],
-    ['medium:', 'hard:', 'everyday document|email|spreadsheet|translation|well-scoped code|one function or file|clear spec|small script|recommendation|review|explanation'],
-    ['hard:', 'scope:', 'engineering across several files|whose cause nobody gave|applies only when something is true|touches several parts|reviewing a large change|operating a computer|document built from many sources|proof|security|legal|medical|financial|losing data'],
+    ['easy:', 'medium:', 'greeting|short fact|sorting|tagging|extracting|summarising text already given|finding a file|reading a log|one-line rewrite|rename|simple arithmetic'],
+    ['medium:', 'hard:', 'everyday document|email|slide|spreadsheet|translation|well-scoped code|named bug|one function or file|clear spec|small script|routine investigation|review|explanation'],
+    ['hard:', 'scope:', 'engineering across several files|bug with no known cause|feature that touches several parts|reviewing a large change|reading many screenshots|operating a computer|financial model|document built from many sources|proof|subtle mistake is costly|concurrency|security|legal|medical|money'],
   ] as const) {
     for (const example of examples.split('|')) assert.ok(between(level, next).includes(example), `${level} ${example}`);
   }
-  for (const words of ['judge what the work is, never how short or casual the message is', 'When two levels fit, choose the harder one', 'writing (texts, emails, documents, slides, spreadsheets']) assert.ok(text.includes(words), words);
+  for (const words of ['judge what the work is, not how long the message is', 'When two levels fit, choose the harder one', 'writing (texts, emails, documents, slides, spreadsheets', 'A clear spec does not make a migration or a major refactor tight']) assert.ok(text.includes(words), words);
   const [tight = '', open = ''] = between('scope:', 'check:').split('open (');
-  for (const w of ['stated in one sentence', 'one clear deliverable', 'cause is unknown']) assert.ok(tight.includes(w), w);
-  for (const w of ['explore', 'decide', 'migration', 'refactor']) assert.ok(open.includes(w), w);
+  for (const w of ['stated in one sentence', 'clear steps to reproduce', 'one file or function', 'spec', 'one deliverable', 'already decided']) assert.ok(tight.includes(w), w);
+  for (const w of ['explore and decide', 'choices nobody has written down', 'milestones', 'migration', 'major refactor', 'deep research']) assert.ok(open.includes(w), w);
+  assert.ok(!open.includes('many files'));
 });
 
 test('the answer names the reason, a verdict is required, and a conversation never moves down', () => {

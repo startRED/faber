@@ -7,10 +7,7 @@ Browsing, installing and Undo are in [Catalog](catalog.md).
 A moved catalog pin keeps the installed copy, its on/off choice and its previous recovery copy, including while removing
 or undoing another item. Its card, detail and Installed row show a localized update-available line, even when off or
 the new pin has identical bytes. Review replacement is the existing manual update path; nothing downloads automatically.
-New sessions go on with the older copy, checked against the pin it was installed from (`earlier` in `tools.json`; whoever
-moves a skill's pin adds the one it leaves), so a new Faber never takes a tool away from the AI. Bytes that match neither pin
-are left out; a server or runtime waits for its update. While that older copy works its card shows the on/off switch, which
-moves it as it is, its Installed row says on or off, and the update line follows "on" or "off" on the card and the page.
+New sessions omit bytes that fail the current digest check; healthy tools and existing conversation kits remain available.
 
 Check for updates, beside the filters, reads the installed copies against the checked pins once and asks the app updater
 once. Its line says how many updates there are, or that everything is up to date; when a newer Faber is ready it adds that

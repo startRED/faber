@@ -21,7 +21,7 @@ Settings > General sets the starting model for new conversations. The composer c
 Each vendor's model tends to prefer its own company's models, so in Auto no model ever sees a model's name or a vendor's
 name. Auto aims for a model that does the task well, fast and without waste.
 
-- A small, fast model (Haiku at medium effort, or GPT-6 Luna where Claude is not connected or has no room) reads the
+- A small, fast model that is already running (GPT-6 Luna or Haiku at medium effort, whichever is connected) reads the
   request alone and says what kind of task it is, how hard, and whether its scope is tight or open. It never sees the candidates.
 - A fixed table then picks the model, tuned for quality first: each profile has general intelligence and
   agentic coding scores, seconds per task, and cost per task priced by the quota left on its subscription right now, so
@@ -29,7 +29,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
 - Measured on 10/10/2026 with the real router on 22 requests, run twice: 81 of 88 picks right, half the routes under
   2.8 s and nine in ten under 3.9 s. An earlier design that let the router choose among anonymous, shuffled profiles
   got 76 of 88, spent more and was slower: the router judges requests well, the table weighs price against quality.
-- Measured again on 27/12/2026 on 305 requests: [who reads first, and how often the pick is right](cache-router.md#the-router-measured-again-on-27122026).
+- On 10/11/2026 the updated router was checked twice on 42 hand-labelled requests. Haiku returned 84 valid lines at each effort: at medium, kind 90%, difficulty 74%, check 85% and scope 98% agreement; at low, 89%, 74%, 79% and 98%. Median time was 2.7 s for both. Luna returned one valid line at medium and none at low, so this run cannot establish its accuracy. These labels are one person’s judgement, not proven answers.
 - Profiles use [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models) Intelligence Index v5.1, read
   2026-12-21, one scale for the three makers ([Antigravity rows](cache-router.md#antigravity-benchmark-profiles)): intelligence,
   coding (mean of Terminal-Bench 4.1 and FrontierCode 2.0), seconds and US$ per task. Estimates: the seconds of Claude 5.6,
@@ -70,7 +70,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   needed more, the conversation stays with that model. One usable model/effort profile needs no classifier. Otherwise,
   the native router runs while the person types, with up to 30 s for CLI startup and inference. Sending reuses a finished,
   still-matching draft verdict; a first message with none (pasted, sent at once, a brief nobody typed) asks on send and
-  waits at most 10 s, which covers [nearly every read](cache-router.md#the-router-measured-again-on-27122026). With no verdict a first message runs the table's row for its area's usual work (hard code, medium
+  waits at most 1 s. With no verdict a first message runs the table's row for its area's usual work (hard code, medium
   chat), or a lighter one for a [plainly small request](auto-task-guide.md); a later one keeps its choice, but not that light one. Reusing an easy route preserves its eligibility for later drafts, even
   after an immediate send or a temporary single-profile limit; the displayed explanation is separate from that marker.
   Later sends only read finished verdicts. The first answer shows the chosen model and why. While the person types, the
@@ -78,8 +78,8 @@ name. Auto aims for a model that does the task well, fast and without waste.
   resets that conversation's count and discards its queued draft classification; other conversations keep theirs
   (`src/engine/auto.ts`).
   Later messages never warm a spare router on keystrokes: a draft classification opens it only when it fires. Each later
-  Auto message may ask the router up to twice. The router uses a separate Claude Haiku
-  process for that request, or a thread on the shared Codex app-server when only Luna may be asked.
+  Auto message may ask the router up to twice. The router uses a thread on the shared
+  Codex app-server when Luna is available and allowed, otherwise a separate Claude Haiku process for that request.
 - Open hard work gets the expert bar, and open medium work the hard one (the everyday model: Opus at medium or Sol at xhigh), except
   chat, which stays fast, and easy work, which stays easy: the smaller models are for work whose result one sentence can
   state. An unsure verdict or a blind task where quality matters adds a rung, up to frontier (58/55). Missing or unknown scope is tight. Projects use code's agent-work floor at every level, even for writing or research. The original difficulty names the visible reason. A verdict never reaches summit directly; spare quota or a learned rung can lift frontier to it (Opus high). Visual work (pages, animations, code-made videos) has code's bars, stops at hard, is never lifted; asking for the best raises one effort in the fitting model (R568, [guide](auto-task-guide.md)). Opus leads it while Claude has quota, else Sol with a note (R569). If quota bars every model clearing it, the strongest left answers, saying so (`reason.pace.limit`). Nothing steps above summit.

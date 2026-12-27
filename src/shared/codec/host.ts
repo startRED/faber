@@ -225,7 +225,6 @@ export const toolRow: Codec<ToolRow> = struct<ToolRow>({
   hasCopy: loose(req(bool)),
   removedEnabled: opt(bool),
   status: nullable(str),
-  older: opt(bool),
   enabled: loose(req(bool)),
   version: loose(req(str)),
   nodeAvailable: loose(req(bool)),

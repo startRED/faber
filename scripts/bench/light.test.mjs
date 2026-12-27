@@ -5,7 +5,6 @@ import test from 'node:test';
 import { aSide, claudeResult, codexResult, entry, judgePrompt, parseRequest, parseVerdict, solved, tables } from './light-report.mjs';
 import { options, requestsIn } from './light.mjs';
 import { row, score } from './route-eval.mjs';
-import { opened, outcome, TASKS, verdict as skillVerdict } from './skill-eval.mjs';
 import { checksOf, options as probeOptions, startsOf, verdict } from './selfdev.mjs';
 
 test('every request of the benchmark is read, in the order of its number, and a wrong one is refused', () => {
@@ -61,30 +60,6 @@ test('a router is scored field by field, and no verdict counts as wrong in all o
   const found = score([{ request: 'one', labels, said: null, secs: 3 }, { request: 'two', labels, said: 'not a verdict', secs: 1 }]);
   assert.deepEqual([found.asked, found.valid, found.misses.length, found.slowest], [2, 0, 2, 3]);
   assert.match(row('m', 'low', found), /^\| m \| low \| 0% \| 0% \|/);
-  const said = (difficulty) => JSON.stringify({ kind: 'code', difficulty, check: 'blind', scope: 'open', confidence: 1 });
-  const hard = ['code', 'hard', 'blind', 'open'];
-  const two = score([{ request: 'one', labels: hard, said: said('hard'), secs: 1 }, { request: 'two', labels: hard, said: said('easy'), secs: 1 }]);
-  assert.deepEqual([two.same, two.weak], [1, 1], 'what a wrong reading costs is the model it leads to');
-});
-
-test('a skill counts as opened by the tool or by its file, and only the catalog ones are judged', () => {
-  const names = new Map([['pdf', 'pdf'], ['docx', 'docx'], ['launch', 'marketing-launch'], ['marketing-launch', 'marketing-launch']]);
-  const tools = [
-    { name: 'Skill', input: { skill: 'faber:launch' } },
-    { name: 'Skill', input: { skill: 'superpowers:brainstorming' } },
-    { name: 'commandExecution', input: { command: 'Get-Content "C:\\kits\\skills\\pdf\\SKILL.md"; cat guide/skills/fix-a-bug/SKILL.md' } },
-    { name: 'Read', input: { file_path: 'notes.md' } },
-    { name: 'Read', input: { file_path: 'C:/kits/skills/xlsx/SKILL.md' }, ok: false },
-    { name: 'commandExecution', input: { command: "foreach ($n in 'docx','other') { Get-Content \"$n\\SKILL.md\" }" } },
-  ];
-  assert.deepEqual(opened(tools, names), ['marketing-launch', 'own:superpowers:brainstorming', 'pdf', 'own:fix-a-bug', 'docx']);
-  const task = { any: ['pdf'], fine: ['docx'] };
-  assert.deepEqual([['own:x', 'pdf'], ['docx'], ['xlsx', 'docx'], []].map((ids) => skillVerdict(task, ids)), ['right', 'missed', 'wrong', 'missed']);
-  assert.deepEqual([['pdf'], ['own:x'], ['docx']].map((ids) => skillVerdict({ fine: ['docx'] }, ids)), ['waste', 'right', 'right']);
-  const replies = [undefined, { error: 'error.x' }, { tools: [{ name: 'AskUserQuestion' }] }, { status: 'streaming', tools: [] }, { status: 'streaming', tools: [{ name: 'Read' }] }, { status: 'done' }];
-  assert.deepEqual(replies.map((reply) => outcome(task, [], reply)), ['failed', 'failed', 'asked', 'cut', 'missed', 'missed']);
-  assert.equal(outcome(task, ['pdf'], { needsYou: true }), 'right');
-  assert.equal(new Set(TASKS.map(({ id }) => id)).size, TASKS.length);
 });
 
 test('a probe believes the steps, not the words', () => {

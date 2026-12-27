@@ -134,7 +134,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       // Unknown counts as there: the screen then offers a repair, never a second copy.
       hasCopy: all.copies?.has(id) ?? true,
       ...(removedEnabled === undefined ? {} : { removedEnabled }),
-      ...(installed && kits.older(id) ? { status: 'error.tools.update', older: true } : { status: all.statuses.get(id) ?? null }),
+      status: all.statuses.get(id) ?? null,
       enabled: installed && !all.disabled.includes(id),
       version: item.server?.version ?? item.commit,
       nodeAvailable: all.nodeAvailable,

@@ -15,7 +15,7 @@ import { move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
 import { fingerprint } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
-import { folderAt, hasFiles, installed, itemAt, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger, writtenLedger } from './stock.ts';
+import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger, writtenLedger } from './stock.ts';
 import { switches } from './switches.ts';
 import { forgottenOn, retire, setAside } from './fate.ts';
 
@@ -23,7 +23,7 @@ import { forgottenOn, retire, setAside } from './fate.ts';
 export async function held(depot: Depot, item: ToolItem): Promise<Refused | undefined> {
   const commit = (await installed(depot)).get(item.id);
   if (commit !== undefined) {
-    if (depot.hooks?.statusOf(item.id) !== undefined || itemAt(item, commit).commit !== commit) return { ok: false, text: REINSTALL };
+    if (depot.hooks?.statusOf(item.id) !== undefined || commit !== item.commit) return { ok: false, text: REINSTALL };
     return (await enabled(depot, item.id)) ? { ok: true, text: ALREADY } : { ok: false, text: SWITCHED_OFF };
   }
   if (validId(item.id) && (await present(await removedCopy(depot, item.id)))) return { ok: false, text: REMOVED };

@@ -230,11 +230,7 @@ test('reading a long request costs by the token, cached on the model that holds 
 });
 
 test('the router is told what it judges', () => {
-  assert.ok(r.ONE_READ_INSTRUCTIONS.startsWith("You classify a user's request once") && r.ONE_READ_INSTRUCTIONS.includes('one function or file'));
-  // The ask judge switched off takes its question away and changes nothing else that is judged.
-  const lines = (text: string) => text.split('\n').filter((line) => !/^(clarify:|Reply with)/.test(line));
-  assert.deepEqual(lines(r.ONE_READ_NO_CLARIFY_INSTRUCTIONS), lines(r.ONE_READ_INSTRUCTIONS));
-  assert.ok(!r.ONE_READ_NO_CLARIFY_INSTRUCTIONS.includes('clarify'));
+  assert.ok(r.INSTRUCTIONS.startsWith("You classify a user's request for a router.") && r.INSTRUCTIONS.includes('one file or function'));
 });
 
 test("a router field written twice is no verdict, as serde refuses it; other repeats are not the router's", () => {

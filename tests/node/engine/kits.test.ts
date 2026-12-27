@@ -117,7 +117,7 @@ test('a Claude Code that takes no plugin folder gets the skills and the guide as
   const old = await ask({ request });
   assert.deepEqual([old.plugin, old.guide.kind], [undefined, 'index'], 'its help was not read yet');
   assert.match(old.guideNote ?? '', /^Faber's own guide: /);
-  assert.match(old.skillInstructions ?? '', /Loading one is reading <name>\/SKILL\.md[^]*- faber:systematic-debugging;/, 'the index says which file to read');
+  assert.match(old.skillInstructions ?? '', /Read systematic-debugging\/SKILL\.md/, 'the index says which file to read');
   assert.equal((await ask({ vendor: 'codex', request })).guide.kind, 'index', 'another CLI is not asked');
   takes = false;
   const helper = await ask({ helper: 'is', job: 'read' } as Parameters<typeof ask>[0]);

@@ -46,23 +46,6 @@ The labels are one reader's, so a disagreement is a question, not a proven mista
 routers called `blind` against the label were easy, of a kind the raise ignores, or already hard; the raise only moves
 medium code, math and research.
 
-## The router, measured again on 27/12/2026
-
-`scripts/bench/route-eval.mjs` on 47 requests, one at a time, and the picks of 268 labelled ones plus 26 written after the
-prompt was settled, six to ten at once (Claude and Codex connected, neutral quota, a project):
-
-| | Median / slowest, one at a time | Same model as the label | Much weaker (10 points or more) | Mean price of the pick |
-| :--- | :--- | :--- | :--- | :--- |
-| Luna, the prompt before | 2.8 s / 12.4 s | 37% | 31% | US$ 0.50 |
-| Haiku, the prompt before | 1.5 s / 4.1 s | 43% | 33% | US$ 0.53 |
-| Haiku, the prompt now | not repeated | 66% (65% of the 26 new) | 12% | US$ 0.70 (the labels: 0.73) |
-
-- The one read for everything (R602) had cut the words that say what hard work is: a contract, a medicine, money, a bug whose
-  cause nobody gave and "red when it is late" went to the lightest models. They are back, and the test reads the prompt in use.
-- Haiku is asked first: it answered all 305 requests and Luna left 3, one by answering the request itself.
-- A first message waited 1 s, less than any read takes, so a pasted one always ran on the usual row. It waits up to 10 s now.
-- Two messages sent together no longer cancel each other's read.
-
 ## Lean starts
 
 What a Claude Code project session is started without, because nobody uses it (`lean_env` and `UNKEPT_TOOLS`,

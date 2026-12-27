@@ -3,12 +3,11 @@
 What the AI writes, measured with the real CLIs.
 
 
-Tests replay recorded CLIs, so they prove what Faber sends and draws, never what a model writes back. Three opt-in
-evaluations ask the real CLIs instead, with the person's own sign-in, and never run in tests or CI: which catalog skill the
-AI opens (`scripts/bench/skill-eval.mjs`, [measured](../design/catalog-kits.md#how-the-ai-chooses)), Auto's router
+Tests replay recorded CLIs, so they prove what Faber sends and draws, never what a model writes back. Two opt-in
+evaluations ask the real CLIs instead, with the person's own sign-in, and never run in tests or CI: Auto's router
 (`node scripts/bench/route-eval.mjs [--runs 1] [--effort low|medium] [--vendor claude|codex]`, over the labelled requests
 of `src/core/route/labelled.ts`) and the words Faber gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an idea
-from T3 Code's `evals/`). The last runs synthetic cases the way the owner writes: one per weak spot the
+from T3 Code's `evals/`). The second runs synthetic cases the way the owner writes: one per weak spot the
 2026-10-29 diagnosis found (English helper titles on a Portuguese screen, technical words let in by a pasted log) or
 the owner's language rule (a Portuguese screen and a message of only a pasted
 English log gets Portuguese), one for the answer's shape and normal-use controls that both versions must pass (among

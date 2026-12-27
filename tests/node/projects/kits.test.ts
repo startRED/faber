@@ -169,7 +169,7 @@ test('large skills stay in the project index, and Chat takes the next one that f
     const project = await once(shelf, 'Use a-large and b-small', { permissions });
     assert.deepEqual(project.report.ids, ['a-large', 'b-small']);
     const index = skillIndex(project.choice)!;
-    assert.ok(index.includes('<name>/SKILL.md') && index.includes('faber:a-large;') && index.includes('faber:b-small;') && !index.includes('faber:off;'));
+    assert.ok(index.includes('a-large/SKILL.md') && index.includes('b-small/SKILL.md') && !index.includes('off/SKILL.md'));
     assert.ok(Buffer.byteLength(index) <= COMPACT_INDEX_BUDGET);
     assert.equal(text(project), undefined);
     const chat = await once(shelf, 'Use a-large and b-small', { permissions, area: 'chat' });
@@ -178,7 +178,7 @@ test('large skills stay in the project index, and Chat takes the next one that f
     const claude = await once(shelf, 'Use a-large and b-small', { permissions, vendor: 'claude' });
     const native = skillIndex(claude.choice)!;
     assert.ok(claude.choice.plugin && native.includes('faber:a-large') && !native.includes('SKILL.md'));
-    assert.ok(skillIndex({ ...claude.choice, plugin: false })!.includes('<name>/SKILL.md'), 'a Claude Code without plugins reads the files');
+    assert.ok(skillIndex({ ...claude.choice, plugin: false })!.includes('a-large/SKILL.md'), 'a Claude Code without plugins reads the files');
   }
 });
 
@@ -340,22 +340,6 @@ test('damaged tools ask for a reinstall, say so once, and are not read again at 
   assert.deepEqual((await once(shelf, '@debug')).report.ids, ['debug'], 'a reinstall under the same pin is looked at again');
   shelf.items[0]!.commit = 'newer';
   assert.equal(shelf.kits.statusOf('debug'), 'error.tools.update');
-});
-
-test('a skill whose pin moved stays in use as the copy Faber checked before, until it is updated or edited', async () => {
-  const shelf = await skills(['debug', 'debugging', 100], ['design', 'design', 100]);
-  const [debug, design] = shelf.items as [ToolItem, ToolItem];
-  // The next Faber brings a newer copy of both, and only one of them says which copy it was before.
-  Object.assign(debug, { earlier: [{ commit: debug.commit, digest: debug.digest }], commit: 'newer', digest: 'other' });
-  Object.assign(design, { commit: 'newer', digest: 'other' });
-  const next = shelf.again();
-  const kit = await once(next, 'Fix it', { vendor: 'claude' });
-  assert.deepEqual(kit.choice.listed, ['debug']);
-  assert.ok(existsSync(join(root(kit), 'skills/debug/SKILL.md')));
-  assert.deepEqual(['debug', 'design'].map(next.kits.older), [true, false]);
-  assert.deepEqual(['debug', 'design'].map(next.kits.statusOf), [undefined, 'error.tools.update'], 'a copy that works has nothing wrong with it');
-  writeFileSync(join(next.folder('debug'), 'SKILL.md'), 'edited');
-  assert.deepEqual((await once(next.again(), 'Fix it')).choice.listed, [], "other files are nobody's checked copy");
 });
 
 test('a catalog that cannot be copied waits before each new try, and is not an empty one', async () => {
