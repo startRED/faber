@@ -2,6 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { cleared, verdict, failures, message as baseMessage } from './base.mjs';
+import { proved } from './proved.mjs';
 import { sweepWorktrees } from './worktree-sweep.mjs';
 import { PARTIAL } from './test-changed.mjs';
 
@@ -35,6 +36,9 @@ export function proofsFor(files, locale = false, base = 'origin/dev') {
   if (locale) proofs.push(['node', 'scripts/shown-texts.mjs']);
   return proofs;
 }
+/** What `npm run proof` does not run: all that is left for files it passed on (proved.mjs). */
+export const unproven = (proofs) => (proofs.length === 1 ? proofs
+  : proofs.filter((p) => !QUICK.includes(p) && !(p[0] === 'npm' && p[1] === 'test') && p[1] !== 'scripts/shown-texts.mjs'));
 export function withTrailer(message, number) {
   const text = message.trimEnd();
   return number && !/^Pull-request:\s*#\d+\s*$/im.test(text) ? `${text}\n\nPull-request: #${number}\n` : `${text}\n`;
@@ -181,7 +185,9 @@ export async function main(args) {
       const diff = g('diff', '--no-ext-diff', '--unified=0', base, 'HEAD', '--', 'ui/', ':(exclude)ui/locales/');
       const asked = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')), base);
       // The tests passed on the base before; run again, they would only let the base move again. CI runs them all.
-      const proofs = attempt === 1 ? asked : stages(asked)[0];
+      const known = proved(process.cwd(), { tree: g('rev-parse', 'HEAD^{tree}'), base });
+      if (known) console.log('npm run proof passed on these very files and this base: not run again.');
+      const proofs = known ? unproven(asked) : attempt === 1 ? asked : stages(asked)[0];
       // Without installed packages lint and typecheck fail on files the change never touched; say why instead.
       if (proofs.length > 1 && !existsSync('node_modules')) throw Error('node_modules is missing here: run `npm ci` first.');
       if (!await prove(proofs, (args) => proof(args, dir, proofEnv))) return 1;

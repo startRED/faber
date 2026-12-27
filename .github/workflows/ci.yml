@@ -133,18 +133,10 @@ jobs:
             echo "lints=$(get lints)"; echo "node=$(get node)"; echo "ui=$(get ui)"; echo "screen=$(get screen)"; echo "waits=$waits"
           } >> "$GITHUB_OUTPUT"
 
-  # Stop a malformed combined tree before building apps or starting the native suites (run 41950963030).
-  preflight:
-    needs: changes
-    if: needs.changes.outputs.waits != 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: node scripts/docs.mjs
   # A train shares each required suite across its riders.
   checks:
     name: Lint, types, docs, build
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.lints == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
@@ -172,7 +164,7 @@ jobs:
 
   node:
     name: Node tests (${{ matrix.part }}/3)
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.node == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
@@ -190,14 +182,14 @@ jobs:
           cache: npm
       - run: npm ci
       # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node scripts/second-try.mjs --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
+      - run: node scripts/second-try.mjs --test --test-timeout=180000 --test-concurrency=4 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
 
   ui:
     name: Screen checks (${{ matrix.part }}/3)
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.ui == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
@@ -224,9 +216,9 @@ jobs:
           if-no-files-found: ignore
 
   screen:
-    # GitHub runs 20 jobs at once for this repository; a whole run starts 17 of them.
+    # GitHub runs 20 jobs at once for this repository; a whole run starts 19 of them, and preview.yml one beside them.
     name: Screen scenarios (${{ matrix.part }}/8)
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.screen == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
@@ -255,15 +247,15 @@ jobs:
           if-no-files-found: ignore
 
   proofs:
-    name: Proofs (${{ matrix.part }}/2)
-    needs: [changes, preflight]
+    name: Proofs (${{ matrix.part }}/3)
+    needs: changes
     if: needs.changes.outputs.screen == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     permissions:
       contents: read
     steps:
@@ -282,48 +274,51 @@ jobs:
       # window.proof.mjs opens the built screen.
       - run: npm run build
       - run: node scripts/second-try.mjs tests/node/desktop/crashes.proof.mjs
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/drafts.proof.mjs
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/ends.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/engine.proof.mjs
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/pane.proof.mjs
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/person.proof.mjs
+        if: ${{ !cancelled() && matrix.part == 3 }}
+        timeout-minutes: 10
+      - run: node scripts/second-try.mjs tests/node/desktop/profiles.proof.mjs private
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node scripts/second-try.mjs tests/node/desktop/profiles.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/profiles.proof.mjs developer
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/desktop/questions.proof.mjs
-        if: ${{ !cancelled() && matrix.part == 1 }}
-        timeout-minutes: 10
-      - run: node scripts/second-try.mjs tests/node/desktop/updates.proof.mjs
-        if: ${{ !cancelled() && matrix.part == 1 }}
-        timeout-minutes: 10
-      - run: node scripts/second-try.mjs tests/node/desktop/window.proof.mjs
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
+      - run: node scripts/second-try.mjs tests/node/desktop/updates.proof.mjs
+        if: ${{ !cancelled() && matrix.part == 3 }}
+        timeout-minutes: 10
+      - run: node scripts/second-try.mjs tests/node/desktop/window.proof.mjs
+        if: ${{ !cancelled() && matrix.part == 3 }}
+        timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
       - run: node scripts/second-try.mjs tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
-        if: ${{ !cancelled() && matrix.part == 1 }}
+        if: ${{ !cancelled() && matrix.part == 3 }}
         timeout-minutes: 10
 
   # The documents run for every change, including words only.
   docs:
-    needs: [changes, preflight]
+    needs: changes
     # Waiting riders dispatch a train; its docs job checks the combined tree before it can land.
     if: needs.changes.outputs.waits != 'true'
     runs-on: ubuntu-latest
@@ -338,7 +333,7 @@ jobs:
   # for main below: every job passed, or the plan left it out on purpose.
   # A waiting queue run tested nothing, so it has no gate at all: a green one would let `land.mjs --finish` land it.
   gate:
-    needs: [changes, preflight, docs, checks, node, ui, screen, proofs]
+    needs: [changes, docs, checks, node, ui, screen, proofs]
     if: always() && needs.changes.result != 'skipped' && needs.changes.outputs.waits != 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -360,7 +355,7 @@ jobs:
               });
               for (const job of jobs) {
                 if (job.runner_id || job.steps?.length || !job.check_run_url ||
-                    !/^(changes$|preflight$|docs$|Lint, types|Node tests|Screen checks|Screen scenarios|Proofs)/.test(job.name)) continue;
+                    !/^(changes$|docs$|Lint, types|Node tests|Screen checks|Screen scenarios|Proofs)/.test(job.name)) continue;
                 const annotations = await github.paginate(github.rest.checks.listAnnotations, {
                   ...repo, check_run_id: Number(job.check_run_url.split('/').pop()), per_page: 100,
                 });
@@ -376,7 +371,6 @@ jobs:
             if (unavailable) await core.summary.addRaw('RETRY: GitHub did not provide a runner (or its evidence). No rider is blamed; landing remains blocked.').write();
       - env:
           CHANGES: ${{ needs.changes.result }}
-          PREFLIGHT: ${{ needs.preflight.result }}
           RUNNER_UNAVAILABLE: ${{ steps.runner.outputs.unavailable }}
           DOCS: ${{ needs.docs.result }}
           CHECKS: ${{ needs.checks.result }}
@@ -393,7 +387,6 @@ jobs:
           ok() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$2" = false ]; }; }
           [ "$RUNNER_UNAVAILABLE" != true ] || { echo "::error::RETRY: runner unavailable; no rider is blamed"; exit 1; }
           [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
-          [ "$PREFLIGHT" = success ] || { echo "::error::preflight: $PREFLIGHT"; exit 1; }
           [ "$DOCS" = success ] || { echo "::error::docs: $DOCS"; exit 1; }
           ok "$CHECKS" "$PLAN_CHECKS" || { echo "::error::checks: $CHECKS"; exit 1; }
           ok "$NODE" "$PLAN_NODE" || { echo "::error::node: $NODE"; exit 1; }
