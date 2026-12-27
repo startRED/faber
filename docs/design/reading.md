@@ -52,6 +52,16 @@ update their attributes, including removing unsafe or obsolete attributes. A cha
 that block. No second message tree, timer or unbounded cache is retained. The focused streaming check in
 `tests/ui/thread.check.ts` covers those guarantees, not every source of viewport movement.
 
+## Code, formulas and notices
+
+- A code block has the look's own inks for comments, text, numbers and the language's words, and a diff its two colours
+  (`ui/code-colours.ts`, one small reader for every language). A language it does not know, and a block over 20,000
+  characters, stay plain. The words never change, so copying gives them as written.
+- `$x^2$`, `\(x\)`, `$$...$$`, `\[...\]` and a `math` block draw as formulas (`ui/math.ts`, MathML, no fonts of its own).
+  The reader loads with the first formula of a conversation. Money is not a formula, and one it cannot read stays as written.
+- `> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING` and `CAUTION` show their name in the person's language and a coloured line.
+- A table keeps the side each column asks for. A block that draws with line characters has touching rows and equal letters.
+
 ## Copying an answer
 
 Copy on an answer (its button and its menu) puts two versions on the clipboard. Word, mail and documents take the formatted

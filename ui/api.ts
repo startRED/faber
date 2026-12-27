@@ -290,6 +290,7 @@ export const api = {
   mediaLeave: (lease: string) => invoke<void>('media_leave', { lease }),
   /** A file a reply names, for the person's click: also one in another folder of this PC. */
   readFileAt: (id: string, path: string) => invoke<FileView>('read_linked_file', { id, path }),
+  viewDrawn: (id: string, call: string, trouble: string[] | null) => invoke<void>('view_drawn', { id, call, trouble }),
   pageParts: (id: string, page: string | null, names: string[]) => invoke<Record<string, string>>('page_parts', { id, page, names }),
   openLinkedFile: (id: string, path: string, reveal: boolean) => invoke<boolean>('open_linked_file', { id, path, reveal }),
   /** Faber's browser pane (R161 step 7): over a box of the screen, off it, a page the person opens, a call's picture. */

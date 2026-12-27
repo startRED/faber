@@ -15,8 +15,9 @@ export interface ViewState {
 export interface ViewCallInput { id?: string; title?: string; html?: string; source?: string; remove?: boolean }
 export const viewInput = (tool: ToolUse): ViewCallInput => (tool.input ?? {}) as ViewCallInput;
 
-/** The calls that count: the agent's own, accepted by Faber. */
-const counts = (tool: ToolUse) => tool.name === 'ShowView' && tool.ok === true && !tool.parent && !!viewInput(tool).id;
+/** The calls that count: the agent's own, not refused by Faber. One still being answered draws already: the answer says how it
+ * came out. */
+const counts = (tool: ToolUse) => tool.name === 'ShowView' && tool.ok !== false && !tool.parent && !!viewInput(tool).id;
 
 export function foldViews(messages: Message[]): Map<string, ViewState> {
   const views = new Map<string, ViewState>();

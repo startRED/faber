@@ -337,6 +337,12 @@ export const COMMANDS = {
     },
     result: str,
   },
+  view_drawn: {
+    module: 'turns', kind: 'read', reach: 'screen',
+    about: 'The screen tells the agent that waits on `show_view` that its drawing started (no `trouble`) and then how it came out: what went wrong, or an empty list.',
+    args: { id: text, call: text, trouble: optional(many(text)) },
+    result: nothing,
+  },
   continue_project_summary: {
     module: 'turns', kind: 'startsTurn', reach: 'person',
     about: 'Starts a fresh conversation in another project with only the summary the person supplied and a link to its origin.',

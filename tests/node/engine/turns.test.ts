@@ -805,6 +805,9 @@ test('a view is drawn, updated and removed by its id, and one that cannot be dra
     desk.says(id, { type: 'tool', id: at, name: tool, input, ...(parent ? { parent } : {}) } as never);
     desk.says(id, { type: 'progressCall', id: at, tool, input } as never);
     await settled();
+    // The person's screen drew it; a call that draws nothing waits for no one.
+    await desk.engine.handlers.view_drawn?.({ id, call: at, trouble: [] }, { outside: false, checkRevoked: () => {} });
+    await settled();
     const said = desk.commands.map(({ command }) => command).findLast((command) => command.kind === 'helperReply' && command.id === at) as { ok: boolean; text: string } | undefined;
     assert.ok(said, `${tool} was never answered`);
     desk.says(id, { type: 'toolResult', id: at, ok: said.ok, declined: false, text: said.text, parts: [] });

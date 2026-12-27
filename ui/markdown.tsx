@@ -1,10 +1,12 @@
 import DOMPurify from 'dompurify';
-import { Lexer, type Links, marked, type Token, type Tokens } from 'marked';
+import { Lexer, type Links, marked, Marked, type Token, type Tokens } from 'marked';
 import { createContext, createRenderEffect, onCleanup, useContext, type Accessor } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api } from './api.ts';
 import { besideFile, fileRenderer, inReadingOrder, namesOtherSite, showFile, withPlainSpans } from './fileref.ts';
+import { colourCode } from './code-colours.ts';
 import { iconMarkup } from './Glyphs.tsx';
+import { drawFormulas, formulas } from './math.ts';
 import { t } from './i18n.ts';
 import { attempt } from './refused.ts';
 import { appear } from './motion.ts';
@@ -14,7 +16,7 @@ import { isWebPicture, ReplyWebMedia, ReplyWebPictures, replyAddress, webReply, 
 
 // Model output is untrusted: rendered as Markdown, then stripped of anything that could run. Every piece of HTML that reaches
 // the page passes through DOMPurify here, and nowhere else.
-const OPTIONS = { async: false, gfm: true, renderer: fileRenderer } as const;
+const OPTIONS = { async: false, gfm: true, renderer: fileRenderer, extensions: new Marked({ extensions: formulas }).defaults.extensions } as const;
 
 // The last two words of a plain heading go in `em`, which the look draws in its quieter tone.
 const quiet = (h3: string, text: string) => {
@@ -291,6 +293,25 @@ export function chosenWords(range: Range, words: string): () => Promise<void> {
   return () => writeBoth(content, words);
 }
 
+const ALERTS = { note: 'md.note', tip: 'md.tip', important: 'md.important', warning: 'md.warning', caution: 'md.caution' } as const;
+/** `> [!NOTE]`, as GitHub writes a notice: its name over the quote, and a colour on its line. */
+function alert(quote: HTMLQuoteElement) {
+  const first = quote.firstElementChild?.firstChild;
+  const found = first instanceof Text && first.parentElement!.localName === 'p' ? /^\s*\[!(note|tip|important|warning|caution)\][ \t]*\n?/i.exec(first.data) : null;
+  if (!found) return;
+  const kind = found[1]!.toLowerCase() as keyof typeof ALERTS;
+  const text = first as Text;
+  const line = text.parentElement!;
+  text.data = text.data.slice(found[0].length);
+  if (text.nextSibling instanceof HTMLBRElement && !text.data) text.nextSibling.remove();
+  if (!line.textContent!.trim() && !line.children.length) line.remove();
+  const name = document.createElement('p');
+  name.className = 'md-alert-name';
+  name.textContent = t(ALERTS[kind]);
+  quote.className = `md-alert md-alert-${kind}`;
+  quote.prepend(name);
+}
+
 // A code block gets a bar above it: the language it was written in, when it says one, and a button that copies that block only.
 // A picture can be reached and opened with the keyboard.
 function dress(root: DocumentFragment) {
@@ -302,7 +323,8 @@ function dress(root: DocumentFragment) {
     img.setAttribute('role', 'button');
     img.setAttribute('aria-label', t('viewer.open', { name: img.alt || t('composer.image') }));
   }
-  for (const code of root.querySelectorAll('pre > code')) {
+  for (const quote of root.querySelectorAll('blockquote')) alert(quote);
+  for (const code of root.querySelectorAll<HTMLElement>('pre > code')) {
     const pre = code.parentElement!;
     // Older conversations hold living-view programs in their replies; Faber no longer draws them.
     if (code.classList.contains('language-faber-view')) { pre.remove(); continue; }
@@ -313,6 +335,9 @@ function dress(root: DocumentFragment) {
     const language = document.createElement('span');
     language.className = 'cb-lang';
     language.textContent = /language-([\w+#.-]+)/.exec(code.className)?.[1] ?? '';
+    // Lines and corners drawn with characters only meet when the rows touch and every one is as wide as a letter.
+    if (/[\u2500-\u259f]/.test(code.textContent!)) box.classList.add('cb-drawn');
+    else colourCode(code, language.textContent);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'iconbtn cb-copy';
@@ -324,6 +349,7 @@ function dress(root: DocumentFragment) {
     pre.replaceWith(box);
     box.append(bar, pre);
   }
+  drawFormulas(root, safe);
 }
 
 /** The top-level blocks of a text: one entry per paragraph, list, code block, quote or table. A block of raw HTML can open in

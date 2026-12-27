@@ -59,7 +59,8 @@ export type Drawn = { document: string; resource?: string };
 /** `draw` is what is drawn: another one asks `page` again. `hold` keeps the place's height as it is, so nothing moves under
  * the pointer while the reply asks the person something. With `onOpen` it is a small picture of a whole page, drawn as wide
  * as a window and shrunk: nothing in it takes input, and a press anywhere opens it. */
-export function ViewFrame<T extends object>(props: { conversationId: string; place: string; title: string; draw: T; page: (draw: T) => Promise<Drawn | undefined>; hold: boolean; onOpen?: () => void }) {
+export function ViewFrame<T extends object>(props: { conversationId: string; place: string; title: string; draw: T; page: (draw: T) => Promise<Drawn | undefined>; hold: boolean; onOpen?: () => void;
+  /** Told when a frame starts to draw (null) and how it came out. */ onDrawn?: (draw: T, trouble: string[] | null) => void }) {
   let box!: HTMLDivElement;
   let frame: HTMLIFrameElement | undefined;
   let slot: ReturnType<typeof liveSlot> | undefined;
@@ -81,6 +82,8 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
   let turn = 0;
   let retried = false;
   let library = false;
+  /** What the frame on the screen draws: the older drawing stays there until the next one is ready. */
+  let framed: T | undefined;
   let silent: ReturnType<typeof setTimeout> | undefined;
   const fit = () => {
     if (props.hold || cards() || reported === undefined) return;
@@ -103,19 +106,22 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
     const mine = ++turn;
     // Taken before any wait, so an older drawing that arrives late never replaces a newer one.
     const asked = ++revision;
+    props.onDrawn?.(draw, null);
     const drawn = await props.page(draw);
     if (mine !== turn || !drawn) return undefined;
     library = !!drawn.resource;
     lease ??= api.visualOpen();
     const id = await lease;
     if (mine !== turn) return undefined;
-    return drawn.resource ? api.visualPage(id, asked, drawn.document, false, { connect: [], resource: [drawn.resource] }) : api.visualPage(id, asked, drawn.document, true);
+    const made = await (drawn.resource ? api.visualPage(id, asked, drawn.document, false, { connect: [], resource: [drawn.resource] }) : api.visualPage(id, asked, drawn.document, true));
+    return { url: made.url, draw };
   });
   createEffect(on(() => props.draw, () => { setFailed(false); setFlooded(false); setOffered(undefined); setTrouble(undefined); retried = false; }, { defer: true }));
   createEffect(on(() => props.hold || cards() > 0, fit, { defer: true }));
   const shown = () => (live() && !failed() && !flooded() && !page.error ? page.latest : undefined);
-  const watch = (el: HTMLIFrameElement) => {
+  const watch = (el: HTMLIFrameElement, draw: T) => {
     frame = el;
+    framed = draw;
     clearTimeout(silent);
     silent = setTimeout(() => {
       if (retried) return setFailed(true);
@@ -128,7 +134,7 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
     height: (value) => { reported = Math.round(Math.max(MIN, Math.min(MAX, value))); fit(); },
     words: setOffered,
     // A library that did not load is the person's web setting, which the drawing's own words already say.
-    trouble: (all) => { const what = library ? all.filter((each) => !each.includes(' did not load: ')) : all; setTrouble(what.length ? what : undefined); },
+    trouble: (all, ready) => { if (framed !== props.draw) return; const what = library ? all.filter((each) => !each.includes(' did not load: ')) : all; if (what.length) setTrouble(what); if (ready) props.onDrawn?.(props.draw, what); },
     flood: () => { release(); setFlooded(true); },
   }));
   onMount(() => {
@@ -156,7 +162,7 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
           <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: props.title })} onClick={again}>{t('view.draw')}</button>
         </Show>
         <Show when={shown()} keyed>{(next) =>
-          <iframe ref={watch} class="show-view-frame" title={props.title} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
+          <iframe ref={(el) => watch(el, next.draw)} class="show-view-frame" title={props.title} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
             inert={!!props.onOpen} tabIndex={props.onOpen ? -1 : undefined} onLoad={() => clearTimeout(silent)} src={next.url} />
         }</Show>
         <Show when={props.onOpen}><button type="button" class="show-view-open" aria-label={t('view.expand', { name: props.title })} onClick={() => props.onOpen!()} /></Show>
@@ -174,16 +180,20 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
 }
 
 function Html(props: { conversationId: string; messageId: string; place: string; viewId: string; draw: ToolUse; title: string; hold: boolean }) {
+  // The input of a call still being answered may not be kept yet: it is asked once more.
   // The answer to a call makes it a new object: the same drawing, which stays as it is.
   const draw = createMemo(() => props.draw, undefined, { equals: (a, b) => a.id === b.id });
-  const page = async (draw: ToolUse) => drawnPiece(props.conversationId, await viewHtml(props.conversationId, draw));
+  const page = async (draw: ToolUse) => drawnPiece(props.conversationId, await viewHtml(props.conversationId, draw)
+    .catch(() => new Promise<string>((done, fail) => setTimeout(() => void viewHtml(props.conversationId, draw).then(done, fail), 500))));
+  // Only a call that still waits for its answer has someone to tell.
+  const said = (draw: ToolUse, trouble: string[] | null) => { if (props.draw.id === draw.id && props.draw.ok === undefined) void api.viewDrawn(props.conversationId, draw.id, trouble).catch(() => {}); };
   const expand = () => showVisual({ conversationId: props.conversationId, answerId: `view:${props.viewId}`, messageId: props.messageId, block: 0, view: props.viewId });
   return <>
     <div class="show-view-head">
       <span class="show-view-title">{props.title}</span>
       <button type="button" class="iconbtn" aria-label={t('view.expand', { name: props.title })} title={t('visual.expand')} onClick={expand}><Icon name="panel" small /></button>
     </div>
-    <ViewFrame conversationId={props.conversationId} place={props.place} title={props.title} draw={draw()} page={page} hold={props.hold} />
+    <ViewFrame conversationId={props.conversationId} place={props.place} title={props.title} draw={draw()} page={page} hold={props.hold} onDrawn={said} />
   </>;
 }
 

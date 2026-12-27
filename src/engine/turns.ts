@@ -2056,10 +2056,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     screen.show(c.id, last.id, true);
     s.news.say('work', { conversation: c.id });
   };
+  const views = viewTools(s);
   return {
     port,
-    handlers,
-    tools: viewTools(s),
+    handlers: { ...handlers, ...views.handlers },
+    tools: views.tools,
     async stop() {
       closing = true;
       for (const conversation of [...closings.keys()]) cancelClosings(conversation);

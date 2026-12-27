@@ -491,3 +491,45 @@ check('show view: a drawing as tall as its window settles, and what it says of i
     ok(said.startsWith('one. Also x') && said.length <= 240, said);
   } finally { view.close(); }
 });
+
+check('show view: a view draws while its call is still being answered, and the answer hears how it came out', async () => {
+  const saved = api.viewDrawn;
+  const told: [string, string[] | null][] = [];
+  api.viewDrawn = async (_id, call, trouble) => { told.push([call, trouble]); };
+  const pending = (id: string, view: string, html: string) => ({ ...draw(id, view, html), ok: undefined });
+  const view = mount([reply('a', [pending('1', 'good', '<p>Good</p>'), pending('2', 'bad', '<p>Bad</p><script>nope()</script>'), draw('3', 'old', '<p>Old</p>'), { ...draw('4', 'refused', '<p>No</p>'), ok: false }])]);
+  try {
+    await until(() => told.filter(([, trouble]) => trouble).length === 2, 'both waiting calls hear how they came out');
+    deepEqual(told.filter(([, trouble]) => !trouble).map(([call]) => call).sort(), told.filter(([, trouble]) => trouble).map(([call]) => call).sort(), 'each said first that it started');
+    deepEqual(told.filter(([, trouble]) => trouble && !trouble.length).length, 1);
+    ok(told.some(([, trouble]) => /script error: .*nope/.test(trouble?.[0] ?? '')), JSON.stringify(told));
+    equal(new Set(told.map(([call]) => call)).size, 2, 'one already answered tells nobody');
+    equal(view.root.querySelector('.show-view[data-view="refused"]'), null);
+    const kept = view.root.querySelector('.show-view[data-view="good"] iframe');
+    const later = told.length;
+    view.setMessages([reply('a', [draw('1', 'good', '<p>Good</p>'), pending('5', 'good2', '<p>Next</p>')])]);
+    await until(() => told.some(([call, trouble]) => call === '5' && trouble), 'the next call hears too');
+    ok(kept && kept === view.root.querySelector('.show-view[data-view="good"] iframe'), 'the answer to a call does not draw it again');
+    ok(told.slice(later).every(([call]) => call === '5'), JSON.stringify(told));
+  } finally { api.viewDrawn = saved; view.close(); }
+});
+
+check('show view: what the older drawing says while the next one is made never counts for the next one', async () => {
+  const saved = { drawn: api.viewDrawn, page: api.visualPage };
+  const told: [string, string[] | null][] = [];
+  api.viewDrawn = async (_id, call, trouble) => { told.push([call, trouble]); };
+  const pending = (id: string, html: string) => ({ ...draw(id, 'same', html), ok: undefined });
+  const view = mount([reply('a', [pending('1', '<p>First</p>')])]);
+  try {
+    await until(() => view.root.querySelector('iframe'), 'the first drawing has its frame');
+    // The next page is held back until the first one has said how it came out.
+    let give = () => {};
+    const held = new Promise<void>((done) => { give = done; });
+    api.visualPage = async (...given) => { await held; return saved.page(...given); };
+    view.setMessages([reply('a', [draw('1', 'same', '<p>First</p>'), pending('2', '<p>Second</p><script>nope()</script>')])]);
+    await new Promise((done) => setTimeout(done, 1200));
+    deepEqual(told.filter(([call, trouble]) => call === '2' && trouble), [], 'the first drawing does not speak for the second');
+    give();
+    await until(() => told.some(([call, trouble]) => call === '2' && trouble?.length), 'the second says its own trouble');
+  } finally { api.viewDrawn = saved.drawn; api.visualPage = saved.page; view.close(); }
+});

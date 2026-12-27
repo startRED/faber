@@ -42,6 +42,7 @@ import './auto-effort.check.ts';
 import './first-frame.check.ts';
 import './file-at-line.check.ts';
 import './page-source.check.ts';
+import './text-look.check.ts';
 import './follow.check.ts';
 import './pr-tab.check.ts';
 import './plumbing.check.ts';

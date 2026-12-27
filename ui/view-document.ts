@@ -69,6 +69,9 @@ const HELPER = `(() => {
     };
     if (!page.innerText.trim() && !page.querySelector('svg *, canvas, img, video, input, button, select, textarea')
       && ![...page.querySelectorAll('*')].slice(0, 300).some(painted)) trouble('nothing visible was drawn');
+    // How it came out, once: what is right says so too.
+    clearTimeout(telling); telling = 0;
+    send({ type: 'faber-view-trouble', trouble: [...wrong], ready: true });
   }, 500));
   let last = -1, room = 0, resting = 0, again = false;
   // At most 20 a second with the last one always sent: an animated change of height is not a flood.

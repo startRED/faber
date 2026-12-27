@@ -1,8 +1,16 @@
 # Drawing inside Faber
 
-Your fragment appears in the reply, in the conversation column, inside an isolated frame. The frame grows to fit the content (up to about 640 px of height; taller views are cut off and the person has to expand them). Width is 320 to 720 px: lay out fluidly, never with fixed pixel widths, and never add scroll areas of your own.
+Your fragment appears in the reply, in the conversation column, inside an isolated frame. The frame grows to fit the content: up to 900 px of height shows whole, a taller one folds with a button that opens the rest. Width is 320 to 720 px: lay out fluidly, never with fixed pixel widths. What is wider scrolls sideways; add no scroll areas of your own, and no heights in vh.
 
-No network: no external scripts, styles, fonts or images. Inline CSS, inline SVG and inline scripts only. No iframes.
+No network: no external scripts, styles, fonts or images. Inline CSS, inline SVG and inline scripts. A picture, style or script of the project works by its path from the project folder (<img src="docs/cover.png" alt="...">). No iframes, no canvas libraries.
+
+The answer to show_view says how it came out on the person's screen: a script error, a picture that did not load, nothing visible. Fix what it names and send the view again with the same id.
+
+## Something else to show?
+- A page or a site: write the file in the project and end with a link to it alone on its line, [Open the page](site/index.html). It shows with its own styles, scripts and pictures, and opens beside the conversation.
+- A picture, sound or video: a link or ![description](path) on its own line, also by its whole path in another folder of this PC.
+- A simple flow: a ```mermaid block in the reply draws itself. An ```svg or ```html block does too.
+- Code, a table, a formula ($x^2$ or $$...$$), a notice (> [!NOTE]): plain Markdown, never a view.
 
 ## Theme: use only these variables, never your own colors
 Light and dark both come from them, so a hard-coded color will break one of the two.
@@ -40,7 +48,7 @@ Side by side: display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1
 Same rows in the same order for every option. Mark the differences, not everything. State which one you recommend and why in one line. For visual choices, draw each option at the same size and label them A, B, C; a button under each may call sendPrompt('Use option B').
 
 ## Interactive explainers
-One or two controls that change one picture and one or two numbers, updated on input. Show the values next to the sliders, start at a meaningful default, and make the picture correct at first paint without any interaction. Use addEventListener. A slider needs a <label>. Keep animations short, on user action only, and respect prefers-reduced-motion. No timers that run forever.
+One or two controls that change one picture and one or two numbers, updated on input. Show the values next to the sliders, start at a meaningful default, and make the picture correct at first paint without any interaction. A slider needs a <label>. Keep animations short, on user action only, and respect prefers-reduced-motion. No timers that run forever.
 
 ## sendPrompt(text)
 A button may call sendPrompt('...'): Faber shows those words under your view with its own button, and only the person's click there puts them in their message box, for them to send or edit. Nothing is ever sent or typed by the view. Write it as they would say it, in their language, and keep it short. At most two such buttons per view (one per option in a choice). Do not send it on load or from a timer.

@@ -8,7 +8,7 @@ import { onTheme } from './view-document.ts';
 /** Messages a frame may send in any one second; a page past it is let go. */
 export const MESSAGES_A_SECOND = 60;
 
-export function viewChannel(frame: () => HTMLIFrameElement | undefined, on: { words: (text: string) => void; flood: () => void; height?: (height: number) => void; trouble?: (what: string[]) => void }): () => void {
+export function viewChannel(frame: () => HTMLIFrameElement | undefined, on: { words: (text: string) => void; flood: () => void; height?: (height: number) => void; /** `ready`: the page stood a moment and this is how it came out; before that, or later, only what went wrong. */ trouble?: (what: string[], ready: boolean) => void }): () => void {
   let from = 0;
   let heard = 0;
   let height: number | undefined;
@@ -19,7 +19,7 @@ export function viewChannel(frame: () => HTMLIFrameElement | undefined, on: { wo
     const now = performance.now();
     if (now - from >= 1000) { from = now; heard = 0; }
     if (++heard > MESSAGES_A_SECOND) return on.flood();
-    const data = event.data as { type?: unknown; height?: unknown; text?: unknown; trouble?: unknown } | null;
+    const data = event.data as { type?: unknown; height?: unknown; text?: unknown; trouble?: unknown; ready?: unknown } | null;
     if (data?.type === 'faber-view-height' && typeof data.height === 'number' && Number.isFinite(data.height)) {
       // One change of the layout per frame of the screen, with the newest height.
       height = data.height;
@@ -28,7 +28,7 @@ export function viewChannel(frame: () => HTMLIFrameElement | undefined, on: { wo
       const text = data.text.trim().slice(0, 2000);
       if (text) on.words(text);
     } else if (data?.type === 'faber-view-trouble' && Array.isArray(data.trouble)) {
-      on.trouble?.(data.trouble.slice(0, 5).map((each) => String(each).replace(/\s+/g, ' ').slice(0, 240)));
+      on.trouble?.(data.trouble.slice(0, 5).map((each) => String(each).replace(/\s+/g, ' ').slice(0, 240)), data.ready === true);
     } else if (data?.type === 'faber-visual-contextmenu') {
       closeMenu();
     }

@@ -817,8 +817,10 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .md code { font-family: var(--font-mono); font-size: 0.9em; background: var(--s2); border-radius: var(--r-xs); padding: 1px 5px; }
 .md pre { background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); margin: 0 0 14px; border-radius: var(--r-md); padding: 12px 14px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; }
-.md table { border-collapse: collapse; display: block; overflow-x: auto; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0 0 14px; }
 .md th, .md td { border: 1px solid var(--line-2); padding: 5px 10px; text-align: left; }
+.md :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
+.md :is(th, td)[align="center"] { text-align: center; }
 .md blockquote { margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--line-3); color: var(--ink-2); }
 .cursor { display: inline-block; width: 8px; height: 16px; background: var(--accent); vertical-align: -3px; margin-left: 2px; animation: blink var(--dur-blink) steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -1234,6 +1236,26 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 /* A code block (markdown.tsx): the language it was written in, and a button that copies that block only. */
 .md .codeblock { margin: 0 0 14px; border-radius: var(--r-md); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .md .codeblock pre { margin: 0; border-radius: 0; background: none; box-shadow: none; }
+.col .ai .md > div > .cb-drawn > pre, .md .cb-drawn > pre { line-height: 1.2; }
+.md .cb-drawn > pre > code { font-family: "Cascadia Mono", Consolas, monospace; }
+/* The parts of a code block, in the look's own inks (ui/code-colours.ts). */
+.tk-c, .tk-at { color: var(--ink-3); }
+.tk-s, .tk-add { color: var(--diff-add); }
+.tk-n { color: var(--amber); }
+.tk-k { color: var(--codex-ink); }
+.tk-f { color: var(--claude-ink); }
+.tk-del { color: var(--danger); }
+.md blockquote.md-alert { border-left-color: var(--codex-ink); color: var(--ink); }
+.md blockquote > .md-alert-name { margin-bottom: 4px; color: var(--codex-ink); font-weight: 500; }
+.md li:has(> input[type="checkbox"], > p > input[type="checkbox"]) { list-style: none; }
+.md blockquote.md-alert-tip { border-left-color: var(--diff-add); }
+.md blockquote.md-alert-tip > .md-alert-name { color: var(--diff-add); }
+.md blockquote:is(.md-alert-warning, .md-alert-important) { border-left-color: var(--amber); }
+.md blockquote:is(.md-alert-warning, .md-alert-important) > .md-alert-name { color: var(--amber); }
+.md blockquote.md-alert-caution { border-left-color: var(--danger); }
+.md blockquote.md-alert-caution > .md-alert-name { color: var(--danger); }
+.md .math { font-size: 1.12em; }
+.md .math-block { margin: 0 0 14px; overflow-x: auto; }
 .cb-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--h-sm); padding: 2px 4px 0 14px; }
 .cb-lang { color: var(--ink-3); font: 400 var(--fs-xs) var(--font-data); letter-spacing: 0.02em; }
 .cb-bar .cb-copy { width: var(--h-sm); height: var(--h-sm); }
