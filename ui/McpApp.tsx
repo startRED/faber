@@ -7,7 +7,7 @@ import { closeMenu } from './contextmenu.ts';
 import { fromEngine, lang, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
 import { Asking, Offered, OFFER_SETTLES } from './ShowView.tsx';
-import { cards, liveSlot, onTheme, openFrame, setCards } from './view-document.ts';
+import { cards, liveSlot, onTheme, setCards } from './view-document.ts';
 import { MESSAGES_A_SECOND } from './view-channel.ts';
 import { visualDocument } from './VisualAnswer.tsx';
 import './show-view.css';
@@ -337,8 +337,8 @@ function Drawn(props: { conversationId: string; tool: ToolUse }) {
               <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: name() })} onClick={again}>{t('view.draw')}</button>
             </Show>
             <Show when={shown()} keyed>{(next) =>
-              <iframe ref={(el) => { watch(el); openFrame(el, next.url); }} class="show-view-frame" title={name()} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
-                onLoad={(e) => { if (e.currentTarget.src) clearTimeout(silent); }} />
+              <iframe ref={watch} class="show-view-frame" title={name()} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer"
+                onLoad={() => clearTimeout(silent)} src={next.url} />
             }</Show>
           </div>
         </Show>

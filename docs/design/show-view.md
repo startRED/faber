@@ -35,7 +35,6 @@ under a reply for the plan, the team or the before and after pictures.
   response and document policies, offline whatever the Web search setting says. It reaches no file, command or network.
 - The theme's colors, type, sizes and corners are written into it and sent again when the theme changes. The text face is
   carried as data (Latin only); without it the system's face shows.
-- A page opens only once its frame is on the screen with its size (`openFrame`), so a chart that measures itself never starts at zero.
 - The frame takes the height its page reports, from 40 px. Up to 900 px it shows whole; a taller one is folded at 640 px with
   a faded edge and a "Show all of it" button that opens the rest in place (up to 6,000 px), and "Show less" folds it again.
 - A view wider than the reply scrolls sideways inside its own frame: nothing is cut off without a sign.

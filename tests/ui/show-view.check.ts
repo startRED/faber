@@ -391,21 +391,6 @@ check('show view: a chart a script writes into its drawing keeps every shape bes
   } finally { view.close(); }
 });
 
-check('show view: a script that measures itself as it opens finds its size, however busy the screen is', async () => {
-  const probe = crypto.randomUUID();
-  const view = mount([]);
-  // The screen works for a while right after it places the frame, before it lays anything out.
-  const busy = new MutationObserver((records) => {
-    if (records.some((record) => [...record.addedNodes].some((node) => node instanceof Element && (node.matches('iframe') || node.querySelector('iframe'))))) for (const end = performance.now() + 200; performance.now() < end;);
-  });
-  busy.observe(view.root, { childList: true, subtree: true });
-  try {
-    const found = heard(view, probe);
-    view.setMessages([reply('a', [draw('1', 'sized', `<div id="d">x</div><script>parent.postMessage({ probe: '${probe}', found: { width: document.getElementById('d').clientWidth } }, '*');</script>`)])]);
-    ok(Number((await found).width) > 200, 'the page measured its real width');
-  } finally { busy.disconnect(); view.close(); }
-});
-
 check('show view: a button a script writes with onclick works, and one changed later does the new thing', async () => {
   const probe = crypto.randomUUID();
   const view = mount([reply('a', [draw('1', 'late', `<button id="s" onclick="did.push('old')">S</button><div id="l"></div><script>
