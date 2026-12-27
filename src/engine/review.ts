@@ -160,12 +160,12 @@ interface Review {
   readonly sameVendor: boolean;
 }
 export interface ReviewParts {
-  /** Any helper of the conversation at work or getting ready. */
-  readonly busy: (conversation: string) => boolean;
+  /** The helpers of the conversation that may still change files, by name: a review beside them would judge half a change. */
+  readonly writing: (conversation: string) => readonly string[];
   /** Opens one; it answers through `ended`, or `failed` here with whether the account refused it. */
   readonly open: (asking: { readonly conversation: string; readonly call: string; readonly input: unknown; readonly review: Vendor }) => Promise<{ readonly quota: boolean } | null>;
 }
-export const reviews = (s: Services, { busy, open }: ReviewParts) => {
+export const reviews = (s: Services, { writing, open }: ReviewParts) => {
   /** By conversation, which has one at a time: a CLI may give two conversations the same call id. */
   const under = new Map<string, Review>();
   /** How deep the review of each conversation's present request goes, by its reply. */
@@ -274,11 +274,13 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
     if (s.switches.off('review') || c?.area !== 'project') return reply('Next: stop (unavailable)');
     const over = settled(c.messages.find((m) => m.id === message)?.review);
     if (over !== null) return reply(over);
-    if (busy(conversation) || under.has(conversation)) return reply('error.review.busy', false);
+    if (under.has(conversation)) return reply('A review of this conversation is already running; its verdict answers that call. Go on with other work and do not ask again before it comes.', false);
+    const writers = writing(conversation);
+    if (writers.length > 0) return reply(`The review did not start: ${writers.join(', ')} can still change files, and it would judge half a change. Wait for the report, or stop that helper if its piece is no longer needed, then ask again.`, false);
     const claim = asText(field(input, 'request'));
-    if (claim === null || isBlank(claim)) return reply('error.review.request', false);
+    if (claim === null || isBlank(claim)) return reply('The review did not start: `request` is missing. Say in it what the change must do.', false);
     const files = field(input, 'files');
-    if (!Array.isArray(files) || !files.every((file): file is string => typeof file === 'string')) return reply('error.review.files', false);
+    if (!Array.isArray(files) || !files.every((file): file is string => typeof file === 'string')) return reply('The review did not start: `files` must be a list of paths inside the project.', false);
     const depth = depthOf(conversation, input, files.length);
     if (depth === 'none') return reply('Next: stop (not needed for small low-risk work)');
     const words = takeChars(askedOf(c as Conversation), REQUEST_CHARS);

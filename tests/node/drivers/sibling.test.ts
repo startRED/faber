@@ -99,7 +99,8 @@ test('messages are read by number, a part of one at a time', () => {
   refused({ action: 'read', from: 3, limit: 2, offset: 0 }, 'offset can only be used for one message');
   refused({ action: 'read', from: 1, tool: 'x' }, 'use action steps to read a tool');
   refused({ action: 'read', from: 1, id: 7 }, 'id must name a conversation');
-  refused({ action: 'read', limit: 2 }, 'from must be a message number starting at 1');
+  assert.deepEqual(request({ action: 'read', id: 'c', limit: 2 }), { type: 'readMessages', id: 'c', from: null, limit: 2, offset: 0 }, 'the newest ones');
+  refused({ action: 'read', from: 0 }, 'from must be a message number starting at 1');
   refused({ from: 2 }, 'numbered reads require action read or steps and at most one id');
   refused({ action: 'read', from: 1, ids: ['a'] }, 'numbered reads require action read or steps and at most one id');
 });
@@ -108,6 +109,7 @@ test('steps are read a page at a time, or one tool whole', () => {
   const page = { type: 'readSteps', id: null, from: 1, limit: 10, offset: 0, tool: null, failedOnly: false };
   assert.deepEqual(request({ action: 'steps', from: 1 }), page);
   assert.deepEqual(request({ action: 'steps', from: 1, failedOnly: false }), page);
+  assert.deepEqual(request({ action: 'steps' }), { ...page, from: null });
   assert.deepEqual(request({ action: 'steps', from: 1, failedOnly: true, limit: 50, offset: 50 }), { ...page, failedOnly: true, limit: 50, offset: 50 });
   assert.deepEqual(request({ action: 'steps', from: 1, tool: ' t1 ' }), { ...page, tool: 't1' });
   refused({ action: 'steps', from: 1, failedOnly: 'true' }, 'failedOnly must be a boolean');

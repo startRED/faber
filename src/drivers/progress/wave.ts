@@ -22,15 +22,27 @@ export const overlap = (a: readonly string[], b: readonly string[]): boolean => 
 /** The steps with a conversation at work or waiting to be joined. */
 const running = (plan: Plan): PlanStep[] => plan.steps.filter((s) => taken(s) && s.state !== 'done');
 
-/** A step may start beside the running ones when it names files and none of them shares one; a step that names none runs alone. */
-const clear = (step: PlanStep, busy: readonly PlanStep[]): boolean =>
-  busy.length === 0 || (!!step.files?.length && busy.every((r) => !!r.files?.length && !overlap(step.files ?? [], r.files)));
+/** The running step that keeps this one waiting: one that shares a file with it, or any when either names none. A step that
+ *  only reads changes nothing, so it keeps nobody waiting. */
+const inTheWay = (step: PlanStep, busy: readonly PlanStep[]): PlanStep | undefined =>
+  step.read ? undefined : busy.find((r) => !r.read && !(step.files?.length && r.files?.length && !overlap(step.files, r.files)));
+const clear = (step: PlanStep, busy: readonly PlanStep[]): boolean => inTheWay(step, busy) === undefined;
+
+/** Why the running step `other` keeps `step` waiting, and what the agent can do. */
+const conflict = (step: PlanStep, other: PlanStep): string => {
+  const name = other.id ?? other.text;
+  if (!step.files?.length) return `that step names no files, so it may change what the running step ${name} changes: add its files to the plan, or start it once ${name} is done`;
+  if (!other.files?.length) return `the running step ${name} names no files, so it may change what this one changes: start this once ${name} is done, or send the plan with read: true on ${name} if it only reads`;
+  const shared = step.files.filter((file) => overlap([file], other.files ?? []));
+  return `the running step ${name} may change ${shared.join(', ')} too: start this once ${name} is done`;
+};
 
 /** Linked steps reserve their files too, including when a plan first names an existing conversation. */
 export const checkLinked = (plan: Plan): void => {
   const busy = running(plan);
   for (const step of busy.filter((s) => s.conversation !== undefined)) {
-    if (!clear(step, busy.filter((s) => s.id !== step.id))) refuse(`${RUNNING}: ${step.id ?? ''} overlaps a step with a conversation at work`);
+    const other = inTheWay(step, busy.filter((s) => s.id !== step.id));
+    if (other) refuse(`${RUNNING}: ${step.id ?? ''} was not linked: ${conflict(step, other)}`);
   }
 };
 
@@ -60,8 +72,9 @@ export const canStart = (plan: Plan, id: string): string | undefined => {
   if (taken(step)) return 'a conversation already works on that step';
   if (step.state === 'done') return 'that step is already done';
   if (!waitsDone(plan, step)) return 'that step waits for a step that is not done';
-  if (clear(step, running(plan))) return undefined;
-  return 'that step may change what a running step changes, or names no files and so runs alone: start it after that step is done';
+  const other = inTheWay(step, running(plan));
+  if (!other) return undefined;
+  return conflict(step, other);
 };
 
 /** The record of who works on `old` goes on to `step`. */

@@ -237,7 +237,8 @@ test('a report says why a helper stopped and what it was not allowed to do', () 
     ok: true,
     text: "Read it.\n\nThe helper was not allowed to use these without the person's approval, so it did not: Bash, Edit.",
   });
-  assert.deepEqual(helper.report(false, '', [], 'error.quotaOut'), { ok: false, text: 'The helper stopped: error.quotaOut.' });
+  assert.deepEqual(helper.report(false, '', [], 'error.quotaOut'), { ok: false, text: 'The helper stopped: that AI has no quota left right now (error.quotaOut).' });
+  assert.match(helper.report(false, '', [], 'api_error').text, /^The helper stopped: that AI's service answered with an error, .*start it once more .*\(api_error\)\.$/);
   assert.deepEqual(helper.report(false, 'Half.', [], ''), { ok: false, text: 'Half.\n\nThe helper stopped before it finished: it ended without a report.' });
   assert.deepEqual(helper.report(true, '', [], null), { ok: false, text: 'The helper stopped: it ended without a report.' });
   assert.equal(helper.toldNote([' Use blue. ', 'Now']), '\n\nWhile it worked, the person wrote to the helper: "Use blue."; "Now".');

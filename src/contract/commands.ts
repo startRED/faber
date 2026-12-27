@@ -99,11 +99,11 @@ export const COMMANDS = {
   },
   conversation_steps: {
     module: 'conversations', kind: 'read', reach: 'free',
-    about: "Tool steps of one message in the caller's project. The caller must be an identified project agent. Number messages from 1. Omit `id` for the caller, and use `offset`, `limit` (1 to 50, default 10) or `failedOnly` to page steps. Or pass one `tool` ID to read a masked diagnostic of the caller or its direct child.",
+    about: "Tool steps of one message in the caller's project. The caller must be an identified project agent. Number messages from 1; without `from`, the newest message. Omit `id` for the caller, and use `offset`, `limit` (1 to 50, default 10) or `failedOnly` to page steps. Or pass one `tool` ID to read a masked diagnostic of the caller or its direct child.",
     args: {
       by: optional(text),
       id: optional(text),
-      from: count,
+      from: optional(count),
       limit: optional(count),
       offset: optional(count),
       tool: optional(text),

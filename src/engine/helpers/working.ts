@@ -2,7 +2,7 @@
 // call's result, once. However it ends, the lead hears of it: in its turn, or as a message of its own when that turn is over.
 import { type DoneEvent, type EngineEvent, TOOL_OUTPUT_CHARS } from '../../contract/driver.ts';
 import { apiPriceForPrompt } from '../../core/usage.ts';
-import { fromPerson, NO_ANSWER, report, shortReport, toldNote } from '../../drivers/helper.ts';
+import { because, fromPerson, NO_ANSWER, report, shortReport, toldNote } from '../../drivers/helper.ts';
 import { resolveLanguage, systemLanguages } from '../../projects/guide.ts';
 import { charCount, takeChars } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -314,7 +314,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     const rest = (!ok && !run.reviewer ? RECOVERY : '') + (run.told.length ? toldNote(run.told) : '') + (run.early.length ? NOT_READ : '');
     const folder = s.sessions.live(conversation)?.folder;
     if (charCount(text) <= WHOLE || folder === undefined) return over(run, ok, text + rest, spent, incomplete);
-    const cause = !ok && why !== undefined ? `\nFailure reason: ${takeChars(why, 300)}` : '';
+    const cause = !ok && why !== undefined ? `\nFailure reason: ${takeChars(because(why), 300)}` : '';
     const denied = refused.size > 0 ? `\nThe helper was refused approval for: ${takeChars([...refused].join(', '), 200)}.` : '';
     const tail = cause + denied + rest;
     // As much as its call keeps, and why it ended.

@@ -117,7 +117,7 @@ test('the AI that would run it answers for its quota and billing, and nothing is
   const no = await calls(desk, id, { title: 'Part', brief: 'Read the notes', ai: 'codex' });
   assert.deepEqual([no.ok, no.text], [false, 'No conversation was started: this AI may be billed per use, so Faber does not start conversations on it by itself.']);
   const model = await calls(desk, id, { title: 'Part', brief: 'Read the notes', model: 'nothing-like-it' });
-  assert.match(model.text, /unknown model; choose a model of a connected AI/);
+  assert.match(model.text, /unknown model; the models of the connected AIs are: \S+/);
   assert.match((await calls(desk, id, { title: 'Part', brief: 'Read the notes', ai: 'claude', model: 'nothing-like-it' })).text, /unknown model; valid models are: /);
   assert.match((await calls(desk, id, { title: 'Part', brief: 'Read the notes', effort: 'huge' })).text, /effort must be low, medium or high/);
   assert.equal(childrenOf(desk, id).length, 0);
@@ -190,7 +190,7 @@ test('a plan step is taken when its conversation starts, and freed when that one
   const [child] = childrenOf(desk, id);
   const step = () => desk.s.conversations.get(id)?.plan?.steps[0];
   assert.deepEqual([step()?.state, step()?.worker?.conversation], ['active', child?.id]);
-  assert.match((await calls(desk, id, { title: 'Screen', brief: 'Do it', step: 'b' })).text, /may change what a running step changes/);
+  assert.match((await calls(desk, id, { title: 'Screen', brief: 'Do it', step: 'b' })).text, /the running step a may change a\.ts too: start this once a is done/);
 
   // The next one is refused by its AI only when its turn is made.
   desk.done(child?.id ?? '');
@@ -528,6 +528,9 @@ test('numbered reads page long text and leave a closed conversation out of memor
   }
   assert.equal(joined, text);
   assert.deepEqual((await page(3, 1, 0)).messages, []);
+  const newest = async (limit: number) => JSON.parse((await calls(desk, id, { action: 'read', id: 'kid', limit })).text).messages.map((m: { number: number }) => m.number);
+  assert.deepEqual([await newest(1), await newest(2), await newest(10)], [[2], [1, 2], [1, 2]], 'without a number, the newest ones');
+  assert.equal(JSON.parse((await calls(desk, id, { action: 'steps', id: 'kid', limit: 5 })).text).number, 2);
   const heads = JSON.parse((await calls(desk, id, { action: 'headers', id: 'kid', role: 'assistant' })).text);
   assert.deepEqual([heads.total, heads.matching, heads.headers[0].number], [2, 1, 2]);
   assert.match((await calls(desk, id, { id: 'kid' })).text, /^The conversation "Kid" /);

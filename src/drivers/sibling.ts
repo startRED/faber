@@ -44,7 +44,7 @@ const schema = (): Record<string, unknown> => ({
       type: 'boolean',
     },
     from: {
-      description: 'read: first message number. steps: the message to inspect. headers: first position within the selected role, or all messages. Starts at 1.',
+      description: 'read: first message number; without it, limit gives the newest ones. steps: the message to inspect, the newest without it. headers: first position within the selected role, or all messages. Starts at 1.',
       minimum: 1,
       type: 'integer',
     },

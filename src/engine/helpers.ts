@@ -39,7 +39,9 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   const seen = new Set<string>();
 
   const review = reviews(s, {
-    busy: (conversation) => running(conversation).length > 0,
+    // Its session decides what a helper may do, so one still getting ready counts as writing.
+    writing: (conversation) => [...runsIn(crew, conversation).filter((run) => run.permissions !== 'plan'), ...[...starting.values()].filter((one) => one.conversation === conversation && !one.reviewer)]
+      .map((one) => record.name(conversation, one.call)).sort(byCodePoint),
     open: async (asking) => {
       const why = await begin(asking);
       return why && { quota: why.quota };

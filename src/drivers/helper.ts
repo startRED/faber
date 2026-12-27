@@ -350,10 +350,18 @@ export interface Report {
   readonly ok: boolean;
   readonly text: string;
 }
+const SERVICE = "that AI's service answered with an error, which is not about the brief; start it once more or do the piece yourself";
+const TURNS = 'it used all the turns its CLI allows; hand out a smaller piece, or go on from what it did';
+/** A CLI's own ending word in words the agent can act on. The word itself stays beside them. */
+const ENDED: Readonly<Record<string, string>> = {
+  api_error: SERVICE, model_error: SERVICE, error_max_turns: TURNS, max_turns: TURNS,
+  error_during_execution: 'its CLI failed while it worked', failed: 'its CLI failed while it worked', 'error.quotaOut': 'that AI has no quota left right now',
+};
+export const because = (error: string): string => (Object.hasOwn(ENDED, error) ? `${ENDED[error]} (${error})` : error);
 /** What goes back to the agent when the helper ends, with what it was not allowed to do: the agent can, where the person approves. */
 export const report = (ok: boolean, text: string, refused: readonly string[], error: string | null): Report => {
   const said = trim(text);
-  const why = error || 'it ended without a report';
+  const why = error ? because(error) : 'it ended without a report';
   const ended = ok && said !== '' ? said : said === '' ? `The helper stopped: ${why}.` : `${said}\n\nThe helper stopped before it finished: ${why}.`;
   const denied = refused.length ? `\n\nThe helper was not allowed to use these without the person's approval, so it did not: ${refused.join(', ')}.` : '';
   return { ok: ok && said !== '', text: ended + denied };

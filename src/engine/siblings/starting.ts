@@ -76,7 +76,7 @@ export const starting = (s: Services) => {
     }
     // Auto never refuses a model or an effort: a model names its AI, and an effort alone says how hard the work is.
     if (choice.vendor === 'auto' && model !== null) {
-      choice = { ...choice, vendor: s.routing.vendors().find((v) => runs(v, model)) ?? refuse('unknown model; choose a model of a connected AI') };
+      choice = { ...choice, vendor: s.routing.vendors().find((v) => runs(v, model)) ?? refuse(`unknown model; the models of the connected AIs are: ${s.routing.vendors().flatMap(modelsOf).join(', ')}`) };
     } else if (choice.vendor === 'auto' && effort !== null) {
       const difficulty = ({ low: 'easy', medium: 'medium', high: 'hard' } as const)[effortOf(effort) as 'low' | 'medium' | 'high'];
       work ??= { kind: 'code', difficulty, scope: 'tight' };

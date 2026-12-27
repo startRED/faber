@@ -40,12 +40,14 @@ export type Request =
       readonly skills: readonly string[];
     }
   | { readonly type: 'read'; readonly id: string }
-  | { readonly type: 'readMessages'; readonly id: string | null; readonly from: number; readonly limit: number; readonly offset: number }
+  /** Without `from`, the newest `limit` messages. */
+  | { readonly type: 'readMessages'; readonly id: string | null; readonly from: number | null; readonly limit: number; readonly offset: number }
   | { readonly type: 'readHeaders'; readonly id: string | null; readonly from: number; readonly limit: number; readonly role: Role | null }
   | {
       readonly type: 'readSteps';
       readonly id: string | null;
-      readonly from: number;
+      /** Null: the newest message. */
+      readonly from: number | null;
       readonly limit: number;
       readonly offset: number;
       readonly tool: string | null;
@@ -150,7 +152,7 @@ const list = (r: Reader): Request => {
 const numbered = (r: Reader, action: string | null): Request => {
   const steps = action === 'steps';
   if ((!steps && action !== 'read') || r.present('ids')) refuse('numbered reads require action read or steps and at most one id');
-  const from = r.number('from', null, 1, ANY, 'from must be a message number starting at 1');
+  const from = r.provided('from') ? r.number('from', null, 1, ANY, 'from must be a message number starting at 1') : null;
   const limit = steps ? r.number('limit', 10, 1, 50, 'limit must be from 1 to 50') : r.number('limit', 1, 1, 10, 'limit must be from 1 to 10');
   const offset = r.offset();
   const id = r.stated('id', NO_ID);

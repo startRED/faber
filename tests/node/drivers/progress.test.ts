@@ -418,7 +418,8 @@ test('a wave holds the ready steps that share no file with each other or with a 
   assert.match(p.canStart(plan, 'd') ?? '', /waits/);
   Object.assign(a, { state: 'active', worker: { conversation: 'w' } });
   assert.deepEqual(wave(), ['b'], 'a runs, so c waits for it');
-  assert.match(p.canStart(plan, 'c') ?? '', /running step/);
+  assert.equal(p.canStart(plan, 'c'), 'the running step a may change SRC/db/model.rs too: start this once a is done');
+  assert.match(p.canStart(plan, 'e') ?? '', /^that step names no files, .*running step a/);
   assert.match(p.canStart(plan, 'a') ?? '', /already/);
   a.state = 'done';
   assert.deepEqual(wave(), ['b', 'c'], 'done, a frees its files; d overlaps c, which comes first');
@@ -428,7 +429,11 @@ test('a wave holds the ready steps that share no file with each other or with a 
   a.state = 'pending';
   delete a.worker;
   assert.deepEqual(wave(), []);
-  assert.ok(p.canStart(plan, 'a'), 'nothing starts beside a step with no files');
+  assert.match(p.canStart(plan, 'a') ?? '', /^the running step e names no files, .*read: true on e/, 'nothing starts beside a step with no files');
+  // On 2026-12-27 a review linked to a reading step kept three independent steps from starting.
+  e.read = true;
+  assert.deepEqual([wave(), p.canStart(plan, 'a')], [['a'], undefined], 'one that only reads keeps nobody waiting');
+  delete e.read;
   assert.deepEqual(p.waveWhere(plan, () => false), []);
 });
 

@@ -27,6 +27,8 @@ const NO_PROJECT = 'this conversation has no project';
 const CHANGED = 'the saved conversation changed; read it again';
 
 type Of<T extends Request['type']> = Extract<Request, { readonly type: T }>;
+/** With the number the newest ones begin at in place of none. */
+type Numbered<T extends 'readMessages' | 'readSteps'> = Of<T> & { readonly from: number };
 interface Page {
   readonly id: string;
   readonly startedBy: string | undefined;
@@ -56,7 +58,7 @@ interface Seen {
 const failed = (call: ToolUse): boolean => call.ok === false && !call.declined && !call.interrupted;
 
 /** Messages by number, each cut to its share of one answer. */
-const messagesText = (page: Page, { from, limit, offset }: Of<'readMessages'>): string => {
+const messagesText = (page: Page, { from, limit, offset }: Numbered<'readMessages'>): string => {
   const most = Math.floor(words.MAX_READ / limit);
   const messages = page.messages.map((m, index) => {
     const failures = m.tools?.filter(failed).length ?? 0;
@@ -101,7 +103,7 @@ const excerptOf = (call: ToolUse, { text, whole }: { readonly text: string; read
   return { diagnostic, ...(diagnostic.length < masked.length || cut || kept ? { diagnosticTruncated: true } : {}) };
 };
 /** The tools one message used. Their diagnostics are for its own conversation and the one that started it. */
-const stepsText = (page: Page, reader: string, { from, limit, offset, tool, failedOnly }: Of<'readSteps'>): string => {
+const stepsText = (page: Page, reader: string, { from, limit, offset, tool, failedOnly }: Numbered<'readSteps'>): string => {
   const m = page.messages[0] ?? refuse('there is no message at that number');
   const tools = m.tools ?? [];
   const owns = reader === page.id || page.startedBy === reader;
@@ -182,6 +184,9 @@ export const reading = (s: Services) => {
       const read = await files.page(id, start, limit);
       return read && { version: read.version, of: (head) => ({ id, startedBy: head.startedBy, count: read.total, messages: read.messages }) };
     });
+
+  /** The number of the first of the newest `count` messages. */
+  const newest = async (reader: string, id: string | null, count: number): Promise<number> => Math.max(1, (await page(reader, id ?? reader, 0, 1)).count - count + 1);
 
   const headers = (reader: string, id: string, start: number, limit: number, role: Role | null): Promise<ConversationHeaders> =>
     from(reader, id, (c) => headersOf(c as Conversation, start, limit, role ?? undefined), async () => {
@@ -283,8 +288,14 @@ export const reading = (s: Services) => {
     many,
     list,
     commandResults,
-    messages: async (reader: string, asked: Of<'readMessages'>): Promise<string> => messagesText(await page(reader, asked.id ?? reader, asked.from - 1, asked.limit), asked),
+    messages: async (reader: string, asked: Of<'readMessages'>): Promise<string> => {
+      const from = asked.from ?? (await newest(reader, asked.id, asked.limit));
+      return messagesText(await page(reader, asked.id ?? reader, from - 1, asked.limit), { ...asked, from });
+    },
     headers: async (reader: string, { id, from: first, limit, role }: Of<'readHeaders'>): Promise<string> => valueText(await headers(reader, id ?? reader, first - 1, limit, role)),
-    steps: async (reader: string, asked: Of<'readSteps'>): Promise<string> => stepsText(await page(reader, asked.id ?? reader, asked.from - 1, 1), reader, asked),
+    steps: async (reader: string, asked: Of<'readSteps'>): Promise<string> => {
+      const from = asked.from ?? (await newest(reader, asked.id, 1));
+      return stepsText(await page(reader, asked.id ?? reader, from - 1, 1), reader, { ...asked, from });
+    },
   };
 };

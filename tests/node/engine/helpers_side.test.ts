@@ -108,7 +108,7 @@ test('two reviewers only read, and their word goes back once both answered', asy
   }
   assert.deepEqual(d.tools.asked.map((a) => [a.helper, a.job]), [['reviewer', 'review'], ['reviewer', 'review']]);
   asksReview(d, id, 'again');
-  assert.deepEqual(d.replies()[0], ['again', false, 'error.review.busy']);
+  assert.match(d.replies()[0]?.join(' ') ?? '', /^again false A review of this conversation is already running/);
   first?.report(verdict([5, 1, 1, 5, 5], ROWS));
   await settled();
   assert.equal(d.replies().length, 1);
@@ -167,6 +167,14 @@ test('one reviewer without an answer is named, and none ends the review', async 
   assert.match(d.replies()[2]?.[2] ?? '', /Next: stop/, 'the same reply is not reviewed again');
 });
 
+test('a review starts beside a helper that only reads', async (t) => {
+  const d = await crewDesk(t);
+  d.around.vendors = ['claude', 'codex'];
+  const { id } = await d.crew(0);
+  await d.hire(id, 'h0', { ...(d.piece(0) as object), job: 'read' });
+  assert.equal((await reviewed(d, id)).length, 2);
+});
+
 test('a stopped turn has no review, and what it cannot review it says', async (t) => {
   const d = await crewDesk(t);
   d.around.vendors = ['claude', 'codex'];
@@ -179,13 +187,15 @@ test('a stopped turn has no review, and what it cannot review it says', async (t
   assert.deepEqual(d.cameBack(id), [], 'no reply is paid for what a cut reviewer had written');
   const helper = await d.hire(id, 'h0', d.piece(0));
   asksReview(d, id, 'early');
-  assert.deepEqual(d.replies().at(-1), ['early', false, 'error.review.busy'], 'the work it would review is still changing');
+  assert.match(d.replies().at(-1)?.join(' ') ?? '', /^early false The review did not start: .+ can still change files/, 'the work it would review is still changing');
   helper.report();
   asksReview(d, id, 'r1', { files: [] });
   asksReview(d, id, 'r2', { request: 'Done', files: 'a.ts' });
   const chat = (await d.working('chat')).id;
   asksReview(d, chat, 'r3');
-  assert.deepEqual(d.replies().filter(([call]) => call.startsWith('r') && call !== 'rev').map(([, , text]) => text), ['error.review.request', 'error.review.files', 'Next: stop (unavailable)']);
+  assert.deepEqual(d.replies().filter(([call]) => call.startsWith('r') && call !== 'rev').map(([, , text]) => text.split('. ')[0]), [
+    'The review did not start: `request` is missing', 'The review did not start: `files` must be a list of paths inside the project.', 'Next: stop (unavailable)',
+  ]);
 });
 
 // ---- Questions on the side ----
