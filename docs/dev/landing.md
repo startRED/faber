@@ -9,7 +9,8 @@ runs the quick proofs that tree needs and pushes it: the docs check alone for wo
 build and the committed native binary (`native-build.mjs --check`), then the script tests when `scripts/` or `.github/`
 changed (those of the benchmark's own tasks only when it changed: 109 of their 126 s on 2026-12-27; CI runs them all) and the tests of what changed since the base. No Rust is compiled; a change to the addon's Rust adds
 `cargo fmt --check`. The first group runs side by side, so one try tells everything it found; the tests, some of which
-measure time, follow one group at a time. When the base moved
+measure time, follow one group at a time. Files that `npm run proof` has just
+passed on, on the same base, are not proven a second time (`scripts/proved.mjs`): only what it does not run is left. When the base moved
 meanwhile, it squashes, numbers and runs the first group again on the new tip (at most three tries), since a change in another file
 can still break this one. The tests are not run again: CI runs them all, and meanwhile the base would move once more. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
 landed commit and the pull request closed. `--dry-run` stops before the push.
@@ -59,7 +60,7 @@ A stable goes out only when the owner says: `gh workflow run promote-stable.yml 
 
 The queue below stays only for pull requests queued before the fast lane; it goes once they have landed.
 
-`gate` (R173) is a job in `ci.yml` that is green only when `changes`, `preflight`, `docs`, `checks`, `node`, `ui`,
+`gate` (R173) is a job in `ci.yml` that is green only when `changes`, `docs`, `checks`, `node`, `ui`,
 `screen` and `proofs` passed or were left out on purpose by the plan. `proofs` runs the `*.proof.mjs` files (real
 Electron, real git) whenever the screen scenarios run. `main` and the queue (R162) run after it, so the queue only pushes a commit whose gate
 passed. GitHub no longer requires it on `dev` (R186): a required check made GitHub refuse the land job's own
@@ -100,8 +101,7 @@ When its checks pass, the queue status asks for `--finish` and keeps the checked
 it again; `--finish` still refuses an incompatible base or a changed pull request.
 If GitHub never acquired a runner, the gate stays red but the report retries the train once instead of splitting or
 blaming riders. Another capacity failure holds the train with an infrastructure summary; it never reports a code failure.
-CI runs on Windows and Ubuntu only: the native addon is committed for Windows, so no job checks macOS. A `preflight`
-job stands before the others; since R629 it checks nothing of its own, and the `docs` job checks the documents.
+CI runs on Windows and Ubuntu only: the native addon is committed for Windows, so no job checks macOS.
 
 The PC checks before it queues (R190 V2). `land.mjs` runs, on the very commit it is about to queue, the suites CI would
 run for the change (`npm run test:node`, `test:ui` and `test:screen`, each whole), in one worktree it keeps for that

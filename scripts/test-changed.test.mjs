@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atOnce, closure, DURABILITY, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select, speaksOf, start } from './test-changed.mjs';
+import { atOnce, closure, DURABILITY, failedAgain, importsOf, leftOut, LOCALE_RULES, ordered, PARTIAL, planScreen, pool, READERS, screenChecks, select, speaksOf, start } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -193,4 +193,15 @@ test('a program that ended is not waited for when something it started holds its
   // It ended in time: the cap that passed while its output stayed open says nothing of it.
   assert.deepEqual([code, hung, child.ended], [0, false, 0]);
   assert.match(output, /^ok 1[^]*still holds its output/);
+});
+
+test('a test that failed runs once more alone: only one that fails again, or more than a chance, fails the proof', async () => {
+  const said = [];
+  const ran = [];
+  const run = async (file) => (ran.push(file), file !== 'broken');
+  assert.deepEqual(await failedAgain(['busy', 'broken'], run, (line) => said.push(line)), ['broken']);
+  assert.deepEqual(ran, ['busy', 'broken']);
+  assert.match(said.join(), /second try, alone: busy\./);
+  assert.deepEqual(await failedAgain(['a', 'b', 'c'], run), ['a', 'b', 'c']);
+  assert.equal(ran.length, 2);
 });

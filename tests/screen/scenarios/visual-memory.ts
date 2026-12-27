@@ -14,7 +14,11 @@ const CYCLE_GROWTH_MB = 8;
 /** The largest of three readings of the app and its renderers, held to the budget. */
 async function measure(ctx: Ctx, app: Opened, what: string): Promise<number> {
   const samples: number[] = [];
-  for (let i = 0; i < 3; i++) samples.push(await ctx.screenMemoryMb(app));
+  // A second apart: three readings of the same instant are one, and memory just given back takes a moment to leave.
+  for (let i = 0; i < 3; i++) {
+    if (i) await pause(1);
+    samples.push(await ctx.screenMemoryMb(app));
+  }
   const most = Math.max(...samples);
   const shown = samples.map((mb) => mb.toFixed(1)).join(', ');
   ctx.notes.push(`${what}: ${shown} MB [${await ctx.memoryParts(app)}]`);

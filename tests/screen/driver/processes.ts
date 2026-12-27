@@ -1,25 +1,38 @@
-// The system's process list, for the audit and the memory and processor readings (testkit/src/proctree.rs). Node has no
-// call for it, so it asks Windows through CIM; a reading takes under a second, and nothing is read between readings.
+// The system's process list, for the audit and the memory and processor readings (testkit/src/proctree.rs). Faber's own addon
+// reads it in milliseconds; asking Windows through PowerShell took a second or more, three to five times in every scenario.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { processes as listed } from '../../../src/native/index.ts';
 
 export type Proc = { pid: number; parent: number; born: number; name: string; cpuMs: number; privateMb: number; renderer: boolean; role: string };
 
 const run = promisify(execFile);
-const SCRIPT = `$ErrorActionPreference = 'Stop'
-$mem = @{}
-Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess, WorkingSetPrivate | ForEach-Object { $mem[[int]$_.IDProcess] = $_.WorkingSetPrivate }
-$rows = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate, KernelModeTime, UserModeTime, CommandLine | ForEach-Object {
-  ,@([int]$_.ProcessId, [int]$_.ParentProcessId, $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }), $_.Name, ($_.KernelModeTime + $_.UserModeTime), $mem[[int]$_.ProcessId], $(if ($_.CommandLine -like '*fake-cli.ts*') { 'stand-in' } elseif ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'main' }))
-}
-ConvertTo-Json -InputObject @($rows) -Compress -Depth 3`;
+/** What each process was started as, by its number and its birth: only the command line says it, and it never changes. */
+const roles = new Map<string, string>();
+const keyOf = (p: Proc) => `${p.pid} ${p.born}`;
 
+/** Every process now. Its `role` is only right after `withRoles`. */
 export async function processes(): Promise<Proc[]> {
-  if (process.platform !== 'win32') throw new Error('processes are only read on Windows');
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SCRIPT], { maxBuffer: 16 * 1024 * 1024, windowsHide: true });
-  const rows = JSON.parse(stdout) as Array<[number, number, number, string, number, number | null, string]>;
-  // The system counts processor time in 100 ns ticks.
-  return rows.map(([pid, parent, born, name, ticks, bytes, role]) => ({ pid, parent, born, name, cpuMs: ticks / 10_000, privateMb: (bytes ?? 0) / 1048576, renderer: role === 'renderer' || name.startsWith('msedgewebview2'), role }));
+  // The system counts in 100 ns ticks.
+  return (await listed()).map((p) => ({
+    pid: p.pid, parent: p.parent, born: Number(p.created) / 10_000, name: p.name, cpuMs: p.cpu / 10_000, privateMb: p.privateBytes / 1048576,
+    renderer: p.name.startsWith('msedgewebview2'), role: 'main',
+  }));
+}
+
+/** The same processes with their roles: `main`, `stand-in` (the fake CLI), or Chromium's own word, such as `renderer`. */
+export async function withRoles(list: Proc[]): Promise<Proc[]> {
+  const unknown = list.filter((p) => !roles.has(keyOf(p)));
+  if (unknown.length) {
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter '${unknown.map((p) => `ProcessId=${p.pid}`).join(' OR ')}' -Property ProcessId, CommandLine | ForEach-Object { ,@([int]$_.ProcessId, $(if ($_.CommandLine -like '*fake-cli.ts*') { 'stand-in' } elseif ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'main' })) })`],
+      { windowsHide: true });
+    for (const [pid, role] of JSON.parse(stdout) as Array<[number, string]>) roles.set(keyOf(unknown.find((p) => p.pid === pid)!), role);
+  }
+  return list.map((p) => {
+    const role = roles.get(keyOf(p)) ?? p.role;
+    return { ...p, role, renderer: p.renderer || role === 'renderer' };
+  });
 }
 
 /** `root` and what it started. A child born before its parent is another program that got a reused id. */

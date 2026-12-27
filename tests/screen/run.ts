@@ -23,15 +23,20 @@ const all: Scenario[] = [];
 for (const file of readdirSync(folder).filter((name) => name.endsWith('.ts')).sort()) {
   all.push(...((await import(pathToFileURL(path.join(folder, file)).href)) as { scenarios: Scenario[] }).scenarios);
 }
-/** Seconds the slow ones took on a hosted machine (2026-12-26), by the start of their names; any other takes about 8. A name that
+const lenient = tolerated(process.env);
+const listed = lenient ? quarantine(readFileSync(path.join(root, 'tests/quarantine.txt'), 'utf8')) : new Set<string>();
+/** Seconds the slow ones took on a hosted machine (2026-12-27), by the start of their names; any other takes about 5. A name that
  * changed only makes the parts less even. */
 const SLOW: [string, number][] = [
-  ['reply media plays', 151], ['visual answers: one open frame', 92], ['terminal tab: a real shell', 75], ['homes: idle life', 61],
-  ['projects waits: a closed deadline', 60], ['sentinel: the main screens keep', 54], ['sentinel: the native select', 47],
-  ['sentinel: panels move', 47], ['a long answer streaming', 43], ['performance baseline', 40], ['a new project session shows', 39],
-  ['conversation changes: thirty', 37], ['with no CLI running', 29], ['local media plays', 29],
+  ['reply media plays', 151], ['visual answers: one open frame', 110], ['terminal tab: a real shell', 72], ['homes: idle life', 56],
+  ['projects waits: a closed deadline', 55], ['sentinel: the main screens keep', 51], ['sentinel: panels move', 51],
+  ['sentinel: the native select', 46], ['a long answer streaming', 43], ['a new project session shows', 35], ['performance baseline', 32],
+  ['reading: a real', 27], ['with no CLI running', 27], ['what opens over the top bar', 25], ['conversation changes: thirty', 24],
+  ['draft attachments: committed', 22], ['thread: opening a step', 21], ['a chat thread with a tool card', 19], ['browser pane: native', 18],
+  ['browser pane: every action', 17], ['C5.4', 16], ['local media plays', 15], ['show view: the drawings', 15], ['streaming: a long reply', 15],
 ];
-const seconds = (scenario: Scenario) => SLOW.find(([start]) => scenario.name.startsWith(start))?.[1] ?? 8;
+// One in quarantine is not run here, so it takes no time from its part.
+const seconds = (scenario: Scenario) => (listed.has(scenario.name) ? 0 : (SLOW.find(([start]) => scenario.name.startsWith(start))?.[1] ?? 5));
 /** The scenarios of one of `parts` CI jobs, in their own order: the slowest first, each to the job with the least to do. */
 function ofPart(list: Scenario[], part: number, parts: number): Scenario[] {
   const load = Array.from({ length: parts }, () => 0);
@@ -58,8 +63,6 @@ let aside = 0;
 let held = 0;
 /** Scenarios run a second time so far, only in CI and never in the nightly run (docs/dev/testing.md#second-try). */
 let tries = 0;
-const lenient = tolerated(process.env);
-const listed = lenient ? quarantine(readFileSync(path.join(root, 'tests/quarantine.txt'), 'utf8')) : new Set<string>();
 /** The frame a first look at a new layer may take on a slow or real graphics card; Faber 2.0 took 460 ms at the same point. */
 const LONGEST_PAUSE_MS = 200;
 async function attempt(scenario: Scenario): Promise<{ error: string; notes: string[] }> {
@@ -78,6 +81,12 @@ async function attempt(scenario: Scenario): Promise<{ error: string; notes: stri
 }
 
 for (const scenario of chosen) {
+  // Its verdict would count for nothing here; the nightly run takes it.
+  if (listed.has(scenario.name)) {
+    held++;
+    console.log(`QUARANTINED ${scenario.name}: only the nightly run takes it`);
+    continue;
+  }
   const started = Date.now();
   let { error, notes } = await attempt(scenario);
   // A motion sentinel whose sampling lost frames measured nothing, so it runs again. After three times it is set aside, as
@@ -98,11 +107,6 @@ for (const scenario of chosen) {
     const first = error;
     ({ error, notes } = await attempt(scenario));
     if (!error) console.log(notice(`${scenario.name}: ${first.split('\n')[0]}`));
-  }
-  if (error && listed.has(scenario.name)) {
-    held++;
-    console.log(`QUARANTINED ${scenario.name}: ${error.split('\n')[0]}`);
-    continue;
   }
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);

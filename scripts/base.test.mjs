@@ -49,8 +49,8 @@ test('only a complete, later queue check of the current tip clears an older red 
   const tip = '2'.repeat(40);
   const candidate = { ...run('success', 2), event: 'workflow_dispatch', headBranch: 'queue/pr-2' };
   const names = [
-    'changes', 'preflight', 'docs', 'gate', 'Lint, types, docs, build',
-    ...Array.from({ length: 2 }, (_, i) => `Proofs (${i + 1}/2)`),
+    'changes', 'docs', 'gate', 'Lint, types, docs, build',
+    ...Array.from({ length: 3 }, (_, i) => `Proofs (${i + 1}/3)`),
     ...Array.from({ length: 3 }, (_, i) => `Node tests (${i + 1}/3)`),
     ...Array.from({ length: 3 }, (_, i) => `Screen checks (${i + 1}/3)`),
     ...Array.from({ length: 8 }, (_, i) => `Screen scenarios (${i + 1}/8)`),

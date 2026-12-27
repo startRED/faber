@@ -997,7 +997,7 @@ check('shell: while the sidebar edge is dragged the stage follows the pointer, b
     const grip = root.querySelector<HTMLElement>('.grip.side')!;
     grip.dispatchEvent(pointer('pointerdown', SIDE.fallback));
     window.dispatchEvent(pointer('pointermove', 340));
-    await settle(60);
+    await frames();
     equal(firstTrack(frame), 340, 'the grid track moves with the drag, not after it');
     window.dispatchEvent(pointer('pointerup', 340));
     equal(firstTrack(frame), 340);

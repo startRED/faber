@@ -17,7 +17,8 @@ by path (data beside the code, fixtures) picks every Node test, since no import 
 
 It answers in about a minute, whatever changed: the screen checks run beside the Node tests, which run as many at once as
 the free memory holds, and it ends naming the five slowest. Unlike `test:node` and CI,
-it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut.
+it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut
+(`scripts/durability.mjs`). So do the Node tests of a landing in CI; the nightly run flushes in all of them.
 
 - Node and script tests: the ones that hold the names and quoted words of the changed lines run first, then the nearest to the
   change in imports, the slowest of those first, for about 40 s.
@@ -55,9 +56,12 @@ A test that measures memory or motion, or that races the machine, sometimes fail
 - at most two per job: more than that is no chance, and stays red at once;
 - with the same limits. One that fails again is red, and one that passes leaves a warning with its name on the run's page.
 
+`npm test`, and with it the local proof and `ship.mjs`, runs up to two failed test files again too, each alone after everything
+else ended, and says so: three landings in a row were lost to a timing test on a busy PC (2026-12-27).
+
 The screen checks get no second try: theirs were real faults of the change. Nor does the nightly run, which takes the first
 answer and keeps an issue open while something fails, so an unsteady test is still found. A test in
-`tests/quarantine.txt` never fails a run but the nightly one.
+`tests/quarantine.txt` never fails a run but the nightly one; only that one runs a scenario listed there.
 
 ## In CI
 

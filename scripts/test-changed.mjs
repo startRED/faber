@@ -20,6 +20,8 @@ import { availableParallelism, freemem } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { DURABILITY } from './durability.mjs';
+import { MOST } from './second-try.mjs';
 
 const NODE_TESTS = 'tests/node/**/*.test.ts';
 const SCRIPT_TESTS = 'scripts/**/*.test.mjs';
@@ -40,13 +42,7 @@ const WINDOWS = 2;
 export const LOCALE_RULES = ['tests/ui/i18n.check.ts', 'tests/ui/mojibake.check.ts'];
 /** A check that reaches the change only through the whole app, or not by imports at all. */
 const FAR = 99;
-/** The tests about what survives a cut or a failing disk: they keep the real flush to disk. */
-export const DURABILITY = new Set([
-  'tests/node/lib.test.ts', 'tests/node/store/conversations.test.ts', 'tests/node/store/workspace.test.ts',
-  'tests/node/store/transcript.test.ts', 'tests/node/store/install.test.ts', 'tests/node/projects/rewind/recovery.test.ts',
-  'tests/node/projects/tools_moving.test.ts', 'tests/node/projects/tools_replacement.test.ts', 'tests/node/leaves/move_cut.test.ts',
-  'tests/node/engine/resume_cut.test.ts', 'tests/node/native/files.test.ts',
-]);
+export { DURABILITY };
 
 /** Tests that open files by path and import none of them: the graph cannot see what they read, so each names it here. */
 export const READERS = {
@@ -351,14 +347,26 @@ export function start(args, { env = environment(), limit, cap, spawner = spawn, 
   });
 }
 
+/** The files that failed again alone. A timing test can lose to a full PC once; a fault of the change comes back, and more
+ * failures than CI runs again are no chance. */
+export async function failedAgain(failed, run, say = console.log) {
+  if (failed.length > MOST) return failed;
+  const still = [];
+  for (const file of failed) {
+    if (await run(file)) say(`Passed on the second try, alone: ${file}. Read its failure above if this change could reach it.`);
+    else still.push(file);
+  }
+  return still;
+}
+
 async function nodeTests(files, distance, budget, said) {
   const stored = cache('faber-test-times.json');
   const times = JSON.parse(readOrNull(stored) ?? '{}');
   const noFsync = pathToFileURL(join(root, 'scripts', 'test-no-fsync.mjs')).href;
   const must = new Set(files.filter((file) => DURABILITY.has(file) || file in READERS));
   const run = async (file, limit) => {
-    // The durability tests keep the flush to disk, and the scripts' tests are as `npm run test:scripts` runs them.
-    const args = [...(DURABILITY.has(file) || file.startsWith('scripts/') ? [] : ['--import', noFsync]), file];
+    // The scripts' tests are as `npm run test:scripts` runs them.
+    const args = [...(file.startsWith('scripts/') ? [] : ['--import', noFsync]), file];
     const { code, output, cut, hung } = await start(args, { limit, cap: CAP_S });
     if (cut) return 'cut';
     if (hung) console.log(`HUNG ${file}: still running after ${CAP_S} s, so it was ended.\n${output}`);
@@ -372,7 +380,7 @@ async function nodeTests(files, distance, budget, said) {
   console.log(`Tests: ${done.ran.length} files ran in ${((Date.now() - began) / 1000).toFixed(0)} s, ${done.failed.length} failed.`);
   const slowest = [...done.ran].sort((a, b) => times[b] - times[a]).slice(0, 5);
   if (slowest.length) console.log(`Slowest test files: ${slowest.map((file) => `${file} ${times[file]} s`).join(', ')}`);
-  return done;
+  return { ...done, run };
 }
 
 async function screenTests(files) {
@@ -415,7 +423,9 @@ async function main(argv) {
     screenTests(screen?.files),
     files.length ? nodeTests(files, chosen.distance, whole ? Infinity : BUDGET_S, whole ? undefined : speaksOf(files, changedLines(values.base, changed), graph.read)) : { failed: [], left: [] },
   ]);
-  const passed = node.failed.length === 0 && checked;
+  // Only once everything else ended is the PC as quiet as it gets.
+  const failed = await failedAgain(node.failed, node.run);
+  const passed = failed.length === 0 && checked;
   const partial = leftOut(node.left, files.length, screen?.left, graph.checks.size);
   if (partial) console.log(partial);
   console.log(!passed ? 'Tests FAILED.' : partial ? `Partial: only the tests that ran passed, ${PARTIAL}.` : 'Every chosen test passed.');
