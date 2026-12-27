@@ -1,5 +1,6 @@
 // What one start of Claude Code is asked to be. The parts that belong to other modules (the persona, the catalog, the
 // permission rules) come in as plain values and small interfaces.
+import { guarded } from '../contract.ts';
 import type { Area, Guide, Permissions, ServerLaunch, Subagents, ToolDelivery as WholeDelivery, Tuning } from '../contract.ts';
 import type { Helper, Tools } from './faber_server.ts';
 
@@ -78,6 +79,8 @@ export const mcpTools = (launch: ClaudeLaunch): Tools => ({
   faber: launch.faber,
   views: draws(launch),
 });
+/** A helper or a reviewer that asks before it acts: nobody sees its cards, so each request is refused. */
+export const unheardHelper = ({ helper, permissions }: ClaudeLaunch): boolean => (helper === 'is' || helper === 'reviewer') && guarded(permissions);
 /** Whether a launch registers Faber's hook: a project's own sessions, which have a shell. */
 export const hooked = ({ area, instructions, helper }: ClaudeLaunch): boolean =>
   area === 'project' && instructions === undefined && helper !== 'aside';

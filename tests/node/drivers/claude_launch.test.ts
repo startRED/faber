@@ -373,7 +373,7 @@ test('a fork goes on from one point, and only a conversation of the person can',
 test('each role hears its own words after the persona', () => {
   const offers = launch('project', { helper: 'offers', progress: true, leads: true, verify: true, userName: 'Ana', tuning: { assumptions: true } });
   assert.equal(words(argsOf(offers)), 'PERSONA called Ana. VIEWS DETAILS verify HELPERS BIGGER_OFFER ASSUMPTIONS LEADS');
-  assert.equal(words(argsOf(launch('project', { helper: 'is' }))), 'PERSONA DETAILS helper');
+  assert.equal(words(argsOf(launch('project', { helper: 'is' }))), 'PERSONA DETAILS helper NO_SHELL');
   assert.equal(words(argsOf(launch('chat', { leads: true, progress: true, tuning: { assumptions: true } }))), 'PERSONA VIEWS');
   const group = argsOf(launch('chat', { groupInstructions: 'Be brief.' }));
   assert.ok(words(group).endsWith("The person's instructions for this chat group:\nBe brief."));
@@ -408,6 +408,26 @@ test("apps are announced only in the person's own project session in Full access
   assert.ok(told('project'));
   for (const more of [{ tuning: {} }, { permissions: 'ask' }, { instructions: 'route' }, { helper: 'is' }]) assert.ok(!told('project', more));
   assert.ok(!told('chat'));
+});
+
+test('a helper whose requests nobody sees is offered no tool that is always refused', () => {
+  const shells = ['Bash', 'PowerShell'];
+  const writers = ['Edit', 'Write', 'NotebookEdit', 'ExitPlanMode'];
+  for (const windows of [true, false]) {
+    const start = (helper: 'is' | 'reviewer' | 'offers', permissions: 'plan' | 'ask' | 'dontAsk'): string[] => argsOf(launch('project', { helper, permissions }), { ...world, windows });
+    for (const helper of ['is', 'reviewer'] as const) {
+      const deny = denyRules(start(helper, 'plan'));
+      for (const tool of [...shells, ...writers]) assert.ok(deny.includes(tool), `${helper} ${tool}`);
+      assert.ok(!deny.includes('Read') && !deny.includes('WebSearch'));
+      assert.ok(after(start(helper, 'plan'), '--append-system-prompt')?.includes('NO_SHELL'));
+    }
+    const editing = denyRules(start('is', 'ask'));
+    assert.deepEqual([shells.every((tool) => editing.includes(tool)), writers.some((tool) => editing.includes(tool))], [true, false]);
+    // The person answers a lead's cards, and a helper with Full access asks nobody.
+    for (const args of [start('offers', 'plan'), start('is', 'dontAsk')]) {
+      assert.ok(!denyRules(args).includes('PowerShell') && !after(args, '--append-system-prompt')?.includes('NO_SHELL'));
+    }
+  }
 });
 
 test('a project that asks before publishing keeps the shell asking and the CLI agents out', () => {

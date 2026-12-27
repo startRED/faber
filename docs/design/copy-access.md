@@ -19,7 +19,9 @@ each request below, and a mismatch refuses it.
 - The `.git` file that ties the copy to its repository stays closed. Faber's records and the person's "never touch" paths do too.
 - What the mode asks about stays as in any project: Ask shows a card for each edit, Accept edits and Auto do not.
 - A Claude Code helper works in its lead's copy under the same rules. Nobody answers its cards, so it edits only in the modes
-  that do not ask, and its commands are refused as in any project.
+  that do not ask, and it is offered no shell at all (`unheardHelper`), nor any writing tool when it only reads: a tool whose
+  every call is refused only costs it turns. A reviewer reads the whole change, removed lines included, in a file Faber writes
+  beside the logs of verify whenever its excerpt leaves something out.
 
 ## Running commands
 

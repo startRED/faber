@@ -31,6 +31,8 @@ export const PROJECT_DETAILS = [
 const CLOSING_SECTION = '\n\n# The closing block';
 /** What a helper or a reviewer hears instead: its report goes to the agent that asked. */
 export const HELPER_REPORT = '\nAs a helper, return an ordinary report without a faber-wrap-up block.';
+/** Beside it where every command would wait for an answer nobody gives (`unheardHelper`), so the session has no shell. */
+export const NO_SHELL = ' You have no command line here, and no tool that writes when your job is to read or review: read with Read, Grep and Glob, and report what only a command could check as not checked.';
 
 // A rule that names a tool the session does not have invites a closing box that claims it ran.
 const withoutVerify = (details: string): string =>
@@ -105,4 +107,4 @@ export const local = ({ name: given, tuning }: PersonaInput, project: boolean, h
   ].join('');
 };
 
-export const WORDS: ClaudeWords = { personaWith, local, projectDetails, HELPERS, BIGGER_OFFER, ASSUMPTIONS, LEADS };
+export const WORDS: ClaudeWords = { personaWith, local, projectDetails, NO_SHELL, HELPERS, BIGGER_OFFER, ASSUMPTIONS, LEADS };

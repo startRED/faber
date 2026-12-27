@@ -6,8 +6,10 @@ import type { CallAnswerer, LiveSession, Services } from '../contract/ports.ts';
 import { candidates } from '../core/route.ts';
 import { asked as askedOf } from '../core/proof.ts';
 import { blocks, brief, type Finding, fromRisk, MAX_ROUNDS, next, type Next, parse, parseRisk, reasonKey, REVIEW_DEPTHS, type ReviewDepth, type Role, type Row, score, type Verdict } from '../core/review.ts';
+import { saveBeside } from '../drivers/helper/short_report.ts';
 import { asText, field } from '../lib/json.ts';
 import { byteLength, charCount, cutBytes, isBlank, takeChars } from '../lib/text.ts';
+import { clean } from '../projects/verify/clean.ts';
 import { listPage, patch as patchOf } from '../projects/changes.ts';
 import type { Conversation, ReviewHistory, Vendor } from '../shared/model.ts';
 import type { ChangePatch, FileChange } from '../shared/projects.ts';
@@ -18,10 +20,16 @@ import { codexIds } from './helpers/choice.ts';
 const DIFF_BYTES = 40_000;
 const FILE_BYTES = 12_000;
 const PATH_BYTES = 2_000;
+/** The most of a change written whole to a file for them, and the most files asked of git for it. */
+const WHOLE_BYTES = 2_000_000;
+const WHOLE_FILES = 200;
 const REQUEST_CHARS = 4_000;
 /** How much the agent reads of each part of a problem only one reviewer saw. */
 const NOTE_CHARS = 300;
 const CUT = '\n[cut: read the rest in the folder]';
+const IN_FULL = 'Parts are missing above. This file has the changes uncut, removed lines included, and names what it leaves out; read it before you score: ';
+const NOT_FULL = 'Parts are missing above and could not be written to a file: name what you could not check.\n';
+const INCOMPLETE = '[the change scan was incomplete: other files may have changed too]\n';
 const MORE = '\nMore paths omitted. Check the change list in the folder.';
 const VENDORS: readonly Vendor[] = ['claude', 'codex', 'gemini'];
 
@@ -56,12 +64,52 @@ export const excerpt = async (files: readonly FileChange[], incomplete: boolean,
   }
   return withPaths(text, 'Also changed, read in the folder:', left, DIFF_BYTES);
 };
+type ReadPatch = (path: string) => Promise<ChangePatch>;
+/**
+ * The changes uncut as one text, removed lines included, for a reviewer that cannot run git. What it leaves out it names. Null
+ * when it says no more than `shown`.
+ */
+export const inFull = async (files: readonly FileChange[], incomplete: boolean, shown: string, read: ReadPatch): Promise<string | null> => {
+  const room = WHOLE_BYTES - PATH_BYTES;
+  const left: string[] = [];
+  let text = incomplete ? INCOMPLETE : '';
+  let more = false;
+  for (const [i, file] of files.entries()) {
+    const patch = i >= WHOLE_FILES || file.binary || file.tooLarge || byteLength(text) >= room ? null : await read(file.path);
+    const part = !patch || patch.error || patch.binary || patch.tooLarge ? null : `--- ${file.path}\n${patch.text}\n`;
+    if (part === null || byteLength(text) + byteLength(part) > room) left.push(file.path);
+    else {
+      text += part;
+      more ||= !shown.includes(part);
+    }
+  }
+  return more ? withPaths(text, 'Also changed, not in this file:', left, WHOLE_BYTES) : null;
+};
 /** The real changes of the conversation's copy against its base; null when there are none to show. */
-const diffOf = async (s: Services, conversation: string, requested: readonly string[]): Promise<string | null> => {
+const diffOf = async (s: Services, conversation: string, requested: readonly string[], folder: string, stands: () => boolean): Promise<string | null> => {
   const [copy, git] = [await copyOf(s, conversation), gitOf(s)];
   if (!copy || !git) return null;
   const page = await listPage(git, copy, undefined);
-  return page.files.length === 0 && !page.incomplete ? null : excerpt(page.files, page.incomplete, requested, (path) => patchOf(git, copy, path));
+  if (page.files.length === 0 && !page.incomplete) return null;
+  const known = new Map<string, Promise<ChangePatch>>();
+  const read: ReadPatch = (path) => {
+    const patch = known.get(path) ?? patchOf(git, copy, path);
+    known.set(path, patch);
+    return patch;
+  };
+  const text = await excerpt(page.files, page.incomplete, requested, read);
+  const missing = `${text}${NOT_FULL}`;
+  try {
+    const whole = await inFull(page.files, page.incomplete, text, read);
+    if (whole === null) return text;
+    // Uncut, it may hold a line that the excerpt left out because of its length alone.
+    const kept = await clean(whole, s.workers);
+    // Stop writes nothing more in the person's folder.
+    const at = stands() ? await saveBeside(folder, 'changes', kept) : null;
+    return at === null ? missing : `${text}${IN_FULL}${at}\n`;
+  } catch {
+    return missing;
+  }
 };
 
 // ---- Who reviews ----
@@ -203,7 +251,7 @@ export const reviews = (s: Services, { busy, open }: ReviewParts) => {
 
   const run = async (review: Review, jobs: readonly (readonly [string, Vendor, Role])[], words: { readonly asked: string; readonly claim: string }, files: readonly string[]): Promise<void> => {
     const { conversation, live, call } = review;
-    const diff = await diffOf(s, conversation, files).catch(() => null);
+    const diff = await diffOf(s, conversation, files, live.folder, () => under.get(conversation) === review).catch(() => null);
     // A reply that was stopped or replaced meanwhile has no reviewers.
     if (under.get(conversation) !== review) return;
     if (s.turns.current(conversation)?.sid !== live.sid) return void under.delete(conversation);

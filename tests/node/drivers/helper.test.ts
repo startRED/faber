@@ -6,6 +6,7 @@ import { type FactorOf, KINDS, LEVELS, NEUTRAL, type Profile, PROFILES, SCOPES }
 import * as helper from '../../../src/drivers/helper.ts';
 import { Refused } from '../../../src/drivers/progress/common.ts';
 import type { Vendor } from '../../../src/shared/model.ts';
+import { saveBeside } from '../../../src/drivers/helper/short_report.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const BOTH: readonly Vendor[] = ['claude', 'codex'];
@@ -276,6 +277,15 @@ test('a long report is shortened at a sentence and kept whole on disk', async ()
   writeFileSync(blocked, 'file');
   const missing = await helper.shortReport(blocked, full, false);
   assert.ok(missing.length < 2000 && missing.includes('could not be saved') && missing.includes('stopped or failed'));
+});
+
+test('a change kept for reviewers pushes out older changes and no report', async () => {
+  const root = temporaryFolder('helper-changes');
+  const full = 'é'.repeat(2500);
+  const report = await helper.shortReport(root, full, true);
+  for (let i = 0; i < 25; i += 1) assert.match((await saveBeside(root, 'changes', `change ${i}`)) ?? '', /^\.faber\/verify\/changes-/);
+  assert.equal(savedIn(root, report), full);
+  assert.equal(readdirSync(join(root, '.faber/verify')).filter((name) => name.startsWith('changes-')).length, 3);
 });
 
 test('only the newest twenty reports stay, and no other file goes', async () => {

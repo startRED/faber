@@ -63,6 +63,7 @@ export const world: ClaudeWorld = {
     personaWith: ({ name }, draws) => `PERSONA${name === undefined ? '' : ` called ${name}.`}${draws ? ' VIEWS' : ''}`,
     local: (_input, project) => `LOCAL ${project ? 'project' : 'chat'}`,
     projectDetails: (_tuning, verify, helper) => ` DETAILS${verify ? ' verify' : ''}${helper ? ' helper' : ''}`,
+    NO_SHELL: ' NO_SHELL',
     HELPERS: ' HELPERS',
     BIGGER_OFFER: ' BIGGER_OFFER',
     ASSUMPTIONS: ' ASSUMPTIONS',

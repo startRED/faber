@@ -21,6 +21,7 @@ import {
   type ServerLaunch,
   type Subagents,
   subagentsOf,
+  unheardHelper,
 } from './launch.ts';
 import { type ClaudeWorld, nativePath, rulePath } from './world.ts';
 
@@ -161,6 +162,8 @@ const guardedSettings = (launch: ClaudeLaunch, world: ClaudeWorld, own: readonly
     // Every approved command runs in the Windows sandbox, where Git Bash cannot start (git-for-windows/git#6576) and
     // PowerShell can. With both on offer the agent picks the one that fails.
     ...(world.windows ? ['Bash'] : []),
+    // A tool whose every call is refused costs a helper its turns: it is not offered at all.
+    ...(unheardHelper(launch) ? ['Bash', 'PowerShell', ...(mode === 'plan' ? ['Edit', 'Write', 'NotebookEdit', 'ExitPlanMode'] : [])] : []),
   ];
   // Ask rules take precedence over remembered CLI grants and native auto-approval. The CLI reads the project's settings again
   // while it runs, so a skill the AI wrote could allow itself tools: the person sees each such edit, whatever the mode allows.
@@ -219,6 +222,7 @@ const projectWords = (launch: ClaudeLaunch, { words }: ClaudeWorld): string => {
   const { helper, tuning, tools } = launch;
   return [
     words.projectDetails(tuning, launch.verify, helper === 'is' || helper === 'reviewer'),
+    unheardHelper(launch) ? words.NO_SHELL : '',
     tools.startCard === undefined ? '' : `\n\n${tools.startCard}`,
     helper === 'offers' ? words.HELPERS : '',
     launch.progress ? words.BIGGER_OFFER : '',

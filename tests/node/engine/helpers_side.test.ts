@@ -10,7 +10,7 @@ import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
 import { asker } from '../../../src/engine/sessions/ask.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
-import { excerpt, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
+import { excerpt, inFull, instruction, notesText, reviewersFor } from '../../../src/engine/review.ts';
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
 import type { ChangePatch, FileChange } from '../../../src/shared/projects.ts';
@@ -44,6 +44,21 @@ test('the excerpt counts bytes and leaves room to say what is missing', async ()
   const body = Buffer.byteLength(text.split('\n')[1] ?? '');
   assert.ok(body <= 12_000 && body >= 12_000 - 3);
   for (const words of ['[cut: read the rest in the folder]', 'Also changed, read in the folder:', 'More paths omitted', 'The change scan was incomplete']) assert.ok(text.includes(words), words);
+});
+
+test('a reviewer that cannot run git gets every change in full when the excerpt leaves some out', async () => {
+  const files = ['a', 'b', 'c', 'd', 'e'].map(changed);
+  const read = async (path: string): Promise<ChangePatch> => patch(`-${path.repeat(12_000)}`);
+  const shown = await excerpt(files, false, [], read);
+  assert.ok(shown.includes('[cut: read the rest in the folder]'));
+  const whole = await inFull(files, false, shown, read);
+  for (const { path } of files) assert.ok(whole?.includes(`--- ${path}\n-${path.repeat(12_000)}\n`), path);
+  const small = async (): Promise<ChangePatch> => patch('-one\n+two');
+  assert.equal(await inFull(files, false, await excerpt(files, false, [], small), small), null, 'an excerpt that holds it all needs no file');
+  const huge = await inFull(files, true, '', async () => patch('x'.repeat(900_000)));
+  assert.ok(huge?.startsWith('[the change scan was incomplete') && huge.endsWith('Also changed, not in this file: c, d, e\n') && Buffer.byteLength(huge) <= 2_000_000);
+  const many = Array.from({ length: 202 }, (_, i) => changed(`f${i}`));
+  assert.ok((await inFull(many, false, '', small))?.endsWith('Also changed, not in this file: f200, f201\n'));
 });
 
 test('who did not write reviews first, and a fresh sceptic of the writer second', () => {
