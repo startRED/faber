@@ -428,7 +428,7 @@ async function main(argv) {
   const passed = failed.length === 0 && checked;
   const partial = leftOut(node.left, files.length, screen?.left, graph.checks.size);
   if (partial) console.log(partial);
-  console.log(!passed ? 'Tests FAILED.' : partial ? `Partial: only the tests that ran passed, ${PARTIAL}.` : 'Every chosen test passed.');
+  console.log(!passed ? `Tests FAILED: ${[...failed, ...(checked ? [] : ['the screen checks'])].join(', ')}.` : partial ? `Partial: only the tests that ran passed, ${PARTIAL}.` : 'Every chosen test passed.');
   return passed ? 0 : 1;
 }
 

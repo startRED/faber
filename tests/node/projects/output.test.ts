@@ -104,6 +104,25 @@ test('an unknown format falls back to its last lines and says so', () => {
   assert.ok(text(all, 1).includes('step 1\n') && text(all, 1).includes('fatal: missing config.toml'));
 });
 
+test('an error far above a long ending is shown with it', () => {
+  const list = Array.from({ length: 60 }, (_, n) => `  tests/ui/step_failed_${n}.check.ts`);
+  const report = read(['Tests: 78 files, 0 failed.', 'error during build:', 'Error: two folders are needed', '    at resolve (x.js:1:2)', ...list, 'Proof: failed'].join('\n'), 1, '');
+  const said = report.failures[0]?.message.split('\n') ?? [];
+  assert.deepEqual(said.slice(0, 4), ['error during build:', 'Error: two folders are needed', '    at resolve (x.js:1:2)', '...']);
+  assert.ok(said.length === 20 && said.at(-1) === 'Proof: failed');
+  assert.ok(report.summary.includes('name an error'));
+});
+
+test("the Node test runner's failures come with their place, once, and never turn a good exit into a bad one", () => {
+  const run = (ms: string) => ['✖ adds (3ms)', 'ℹ tests 1', 'ℹ fail 1', '', '✖ failing tests:', '', 'test at tests\\a.test.ts:30:1', `✖ adds (${ms}ms)`,
+    '  AssertionError [ERR_ASSERTION]: 1 is not 2', '  + actual', '  ', '      at Test.run (node:internal:1:2)', '    code: 1', ''];
+  const output = [...run('3.5'), ...run('4'), ...Array.from({ length: 40 }, (_, n) => `left out ${n}`)].join('\n');
+  const report = read(output, 1, '');
+  assert.deepEqual(report.failures, [{ place: 'tests\\a.test.ts:30:1', message: 'adds\nAssertionError [ERR_ASSERTION]: 1 is not 2\n+ actual' }]);
+  assert.ok(!report.fallback && report.summary === 'failed (exit 1)');
+  assert.ok(!read(output, 0, '').disagrees);
+});
+
 test('long reports and long lines are cut', () => {
   const output = Array.from({ length: 25 }, (_, n) => `src/a.ts(${n + 1},1): error TS1: bad ${n + 1}`).join('\n');
   const long = text(output, 2);

@@ -8,7 +8,7 @@ remote, whichever the copy holds more of (`forkPoints`): commits of others a cop
 Changes tab counts the same way.
 
 A test run costs the AI every line it prints, passing ones included, each time it runs. Faber reads Cargo's libtest,
-Vitest, Jest, pytest and `go test` (`src/projects/project/proof/output/runs.ts`): Verify returns each failure
+Vitest, Jest, pytest, `go test` and Node's own runner (`src/projects/project/proof/output/runs.ts`, `node.ts` beside it): Verify returns each failure
 with its place and message and the runner's own tally, never the run's last lines, and the whole output stays in its log.
 What a test prints between the runner's own lines (`--nocapture`, `-s`, console blocks, parallel `go test -v`) stays in
 the log.

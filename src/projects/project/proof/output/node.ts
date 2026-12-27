@@ -1,6 +1,7 @@
-// A bounded sample of names from the Node test runner. The names describe the tests, not what their assertions prove.
-import { charCount, lines as split, takeChars, trimStart } from '../../../../lib/text.ts';
-import { counted, splitOnce, stripPrefix } from '../output.ts';
+// What the Node test runner prints: the tests that failed, and a bounded sample of the names that passed. The names describe
+// the tests, not what their assertions prove.
+import { charCount, lines as split, takeChars, trim, trimStart } from '../../../../lib/text.ts';
+import { counted, type Found, place, splitOnce, stripPrefix } from '../output.ts';
 
 const FLOAT = /^[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf|infinity|nan)$/i;
 const isFooter = (line: string): boolean => line.startsWith('ℹ tests ') || line.startsWith('# tests ');
@@ -47,4 +48,28 @@ export function passingTests(text: string): string | undefined {
   if (BigInt(names.length) !== passed || names.length === 0) return summary;
   const sample = names.slice(0, 5).map((name) => JSON.stringify(charCount(name) > 90 ? `${takeChars(name, 90)}…` : name));
   return `${summary}; reported names (sample): ${sample.join(', ')}`;
+}
+
+/**
+ * The failed tests the spec reporter lists after `✖ failing tests:`: `test at <place>`, `✖ <name> (<ms>)`, then the error
+ * indented. Its tally is left alone: a script may run a failed file again and end well.
+ */
+export function nodeTest(text: string, found: Found): boolean {
+  const all = split(text);
+  let known = false;
+  let listing = false;
+  for (const [index, line] of all.entries()) {
+    if (line === '✖ failing tests:') listing = known = true;
+    const spot = listing ? stripPrefix(line, 'test at ') : undefined;
+    const name = spot === undefined ? undefined : stripPrefix(trimStart(all[index + 1] ?? ''), '✖ ');
+    if (spot === undefined || name === undefined) continue;
+    const said = [name.replace(/ \([\d.]+ms\)$/, '')];
+    for (const next of all.slice(index + 2)) {
+      if (/^\s+at /.test(next) || (trim(next) !== '' && !next.startsWith('  '))) break;
+      if (trim(next) !== '') said.push(next.slice(2));
+    }
+    const at = place(spot);
+    found.failures.push({ ...(at !== undefined && { place: at }), message: said.join('\n') });
+  }
+  return known;
 }

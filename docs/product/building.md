@@ -192,7 +192,7 @@ A mission keeps a project as coherent as the agents that build Faber keep Faber 
 - **Short check output (R155; reading built for Cargo, tsc and oxlint, pytest, jest or vitest, eslint and go test
   next).** The roles read only what failed: each failure with its file and line, the tool's
   suggested fix when it has one, measurements and a one-line summary. The whole output stays in the mission's log, and
-  a format Faber does not know falls back to its last lines. Faber's own runner cut a passing run from about 34k tokens
+  a format Faber does not know falls back to its first lines that name an error and its last lines. Faber's own runner cut a passing run from about 34k tokens
   to about 50 this way (R154).
 - **Lessons need the owner's yes.** A mission's retrospective proposes rule or card changes with their evidence, and
   each becomes a rule only after the owner's yes.

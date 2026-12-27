@@ -1,8 +1,9 @@
 // Short check output (R155): what a project's check printed, read into its failures with `file:line`, the tool's suggested
 // fix, the measurements and one summary line. The roles get only that; the whole output stays in the mission's private log.
-// A format no parser knows falls back to its last lines.
+// A format no parser knows falls back to its first lines that name an error and its last lines.
 
 import { lines, trim, trimStart, words } from '../../../lib/text.ts';
+import { nodeTest } from './output/node.ts';
 import { goTest, jest, pytest, vitest } from './output/runs.ts';
 
 export { family, SHORT_LINES, type Family, summary } from './output/runs.ts';
@@ -25,7 +26,7 @@ export interface Report {
   summary: string;
   /** The command ended well though the test runner's own tally has failures (`vitest run || true`). */
   disagrees: boolean;
-  /** The only failure is the output's last lines, shown whole. */
+  /** The only failure is the output's own words: its lines that name an error and its last lines, shown whole. */
   fallback: boolean;
 }
 
@@ -33,8 +34,12 @@ export interface Report {
 export const SHOWN = 20;
 export const FAILURE_LINES = 8;
 const LINE_CHARS = 300;
-/** How many last lines an output in an unknown format leaves. */
+/** How many lines an output in an unknown format leaves. */
 export const LAST_LINES = 20;
+/** How many places before the last lines are shown for naming an error, each with the line under it. */
+const ERRORS = 4;
+const NAMES_ERROR = /(?:^|[\s[(:])(?:error|fatal|panic|exception|failed|failure)\b|\w(?:Error|Exception)\b/i;
+const NAMES_NONE = /\b(?:0|no|without) (?:errors?|failures?|failed)\b/i;
 
 /** A test runner's own tally, summed over its programs or packages. */
 export interface Tests {
@@ -103,20 +108,27 @@ export function read(output: string, exit: number | undefined, root: string, dep
   const disagrees = exit === 0 && (found.tests?.failed ?? 0n) > 0n;
   const status = disagrees ? 'ended with exit 0, but its own tally has failed tests' : exit === 0 ? 'passed' : exit === undefined ? 'did not finish' : `failed (exit ${exit})`;
   const fallback = exit !== 0 && failures.length === 0;
+  let named = false;
   if (fallback) {
-    const last = lines(text)
-      .filter((l) => trim(l) !== '')
-      .slice(-LAST_LINES)
-      .join('\n');
-    if (last !== '') failures.push({ message: last });
+    const said = lines(text).filter((l) => trim(l) !== '');
+    const early = errorLines(said.slice(0, -LAST_LINES));
+    named = early.length > 0;
+    const last = said.slice(named ? early.length + 1 - LAST_LINES : -LAST_LINES);
+    if (last.length > 0) failures.push({ message: [...early, ...(named ? ['...'] : []), ...last].join('\n') });
   }
   if (exit === 0) {
     const tally = deps.passingTests?.(text);
     if (tally !== undefined) found.tallies.push(tally);
   }
   let line = found.tallies.length === 0 ? status : `${status}: ${found.tallies.join('; ')}`;
-  if (!known && exit !== 0) line += ' (output not recognised; its last lines are shown)';
+  if (!known && exit !== 0) line += ` (output not recognised; ${named ? 'its first lines that name an error and its last lines' : 'its last lines'} are shown)`;
   return { disagrees, fallback: fallback && failures.length > 0, failures, measurements: found.measurements, summary: line };
+}
+
+/** The first lines that name an error, each with the line under it: a long ending (a list, a tally) hides them otherwise. */
+function errorLines(said: readonly string[]): string[] {
+  const at = said.flatMap((line, n) => (NAMES_ERROR.test(line) && !NAMES_NONE.test(line) ? [n] : [])).slice(0, ERRORS);
+  return [...new Set(at.flatMap((n) => [n, n + 1]))].flatMap((n) => said[n] ?? []);
 }
 
 /** Where a private key begins and ends: PEM, PGP and PuTTY, whose last line is its checksum. */
@@ -702,4 +714,4 @@ function oxlint(text: string, found: Found): boolean {
 /**
  * Every known format but `cargo t`, whose output is already short and is read alone. A new format is one more function here.
  */
-const PARSERS: readonly Parser[] = [cargoJson, rustc, cargoTest, rustfmt, tsc, oxlint, vitest, jest, pytest, goTest];
+const PARSERS: readonly Parser[] = [cargoJson, rustc, cargoTest, rustfmt, tsc, oxlint, vitest, jest, pytest, goTest, nodeTest];
