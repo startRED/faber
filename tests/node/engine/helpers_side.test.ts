@@ -99,6 +99,16 @@ const reviewed = async (d: CrewDesk, id: string, call = 'rev') => {
   return d.opened.slice(before);
 };
 
+test('a reviewer close to its time limit is asked for its verdict, never for a report', async (t) => {
+  const d = await crewDesk(t);
+  d.around.vendors = ['claude', 'codex'];
+  const { id } = await d.crew(0);
+  const [first] = await reviewed(d, id);
+  first?.says({ type: 'turnStarted' });
+  await d.pass(25 * 60_000);
+  assert.deepEqual(first?.notes.map(([, text]) => /ends this review[^]*in exactly the form you were asked for/.test(text)), [true]);
+});
+
 test('two reviewers only read, and their word goes back once both answered', async (t) => {
   const d = await crewDesk(t);
   d.around.vendors = ['claude', 'codex'];
@@ -331,6 +341,8 @@ test('a conversation nobody looks at stays in memory while a question on its sid
   d.live.delete(lead);
   await aWhile();
   assert.equal(helper.closed, false);
+  // Told by now that its time is almost up.
+  helper.says({ type: 'injected', tag: helper.notes[0]?.[0] ?? '' });
   helper.report();
   await settled();
   assert.deepEqual([d.tool(lead, 'h0')?.ok, d.tool(lead, 'h0')?.output], [true, 'Changed the file; check passed.']);

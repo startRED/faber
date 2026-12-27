@@ -7,7 +7,7 @@ import type { Built, CallAnswerer, Helpers, ModuleFactory, Services } from '../c
 import type { HandlersOf } from '../contract/handlers.ts';
 import { exhausted } from '../core/budget.ts';
 import { strictness, webStrictness } from '../core/model.ts';
-import { localCall, NO_ANSWER, report } from '../drivers/helper.ts';
+import { localCall, NO_ANSWER, report, REVIEW_ALMOST_UP, TIME_ALMOST_UP } from '../drivers/helper.ts';
 import { field, isRecord } from '../lib/json.ts';
 import { byCodePoint, takeChars, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
@@ -15,7 +15,7 @@ import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
 import { records } from './helpers/record.ts';
-import { commandsOf, type Crew, keyOf, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands } from './helpers/run.ts';
+import { commandsOf, type Crew, keyOf, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands, WRAP_UP, WRAP_UP_NOTE } from './helpers/run.ts';
 import { team } from './helpers/team.ts';
 import { working } from './helpers/working.ts';
 import { unlessMissing } from './not_ported.ts';
@@ -121,7 +121,8 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     early.delete(key);
     run.waiting.push(...written.map(([id]) => id));
     run.early.push(...written);
-    later(crew, run, MAX_RUN, () => work.end(run, false, 'it ran out of time'));
+    later(crew, run, MAX_RUN - WRAP_UP, () => void (run.stopping === undefined && work.note(run, WRAP_UP_NOTE, run.reviewer ? REVIEW_ALMOST_UP : TIME_ALMOST_UP)));
+    later(crew, run, MAX_RUN, () => work.end(run, false, `it reached the 30 minutes a helper may work${commandsOf(s).running(run.hsid) ? ', while a command it started was still running' : ''}`));
     work.flushEarly(run);
     if (talk.asked(conversation)) {
       talk.releaseCalls(conversation, call);

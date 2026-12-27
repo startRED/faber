@@ -346,6 +346,11 @@ export const withChanges = (file: string): string =>
 /** A message the person wrote to a helper at work: it still reports to the agent. */
 export const fromPerson = (text: string): string =>
   `The person following your work writes to you:\n\n${trim(text)}\n\nTake it into account, and still finish with your short report for the agent.`;
+/** Said once to a helper close to its time limit. */
+export const TIME_ALMOST_UP =
+  'Faber ends this helper in five minutes. Start nothing new and do not wait for a long command. Leave the files in a state that works and finish now with your whole report, even if you just gave it: what is done, what is left, and any command still running with where its result will be.';
+/** The same for a reviewer, whose verdict is read by Faber: prose in its place would lose it. */
+export const REVIEW_ALMOST_UP = 'Faber ends this review in five minutes. Start nothing new. Give your verdict now, on what you have checked so far, in exactly the form you were asked for and with nothing else.';
 /** Under the report when the person wrote to the helper: words the agent itself never saw. */
 export const toldNote = (told: readonly string[]): string => `\n\nWhile it worked, the person wrote to the helper: ${told.map((one) => `"${trim(one)}"`).join('; ')}.`;
 

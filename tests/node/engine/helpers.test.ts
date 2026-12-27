@@ -91,7 +91,7 @@ forBoth('a helper has half an hour', 1, async (d, id, h0) => {
   assert.deepEqual(d.atWork(id), ['Piece 0']);
   await d.pass(1);
   assert.equal(h0?.closed, true);
-  assert.match(d.tool(id, 'h0')?.output ?? '', /it ran out of time/);
+  assert.match(d.tool(id, 'h0')?.output ?? '', /it reached the 30 minutes a helper may work/);
 });
 
 forBoth('a helper outlives the reply that asked, and its report comes back as a turn', 1, async (d, id, h0) => {
@@ -317,6 +317,35 @@ forBoth('the commands of a helper are on the list of the conversation until its 
   assert.deepEqual(list(), [row('running')], 'still there while its process is');
   h0?.says({ type: 'writerExit', confirmed: true });
   assert.deepEqual(list(), []);
+});
+
+const timeNotes = (h0: Helper | undefined): number => [...(h0?.sent ?? []), ...(h0?.notes.map(([, text]) => text) ?? [])].filter((text) => text.includes('ends this helper in five minutes')).length;
+forBoth('a helper close to its time limit is told once to hand back what it has', 1, async (d, _id, h0) => {
+  h0?.says({ type: 'turnStarted' });
+  await d.pass(25 * MINUTE - 1);
+  assert.equal(timeNotes(h0), 0);
+  await d.pass(1);
+  assert.equal(timeNotes(h0), 1);
+  h0?.says({ type: 'injected', tag: h0.notes[0]?.[0] ?? '' });
+  h0?.report('Half of it is done.');
+  assert.deepEqual([d.replies()[0]?.[1], d.replies()[0]?.[2]], [true, 'Half of it is done.']);
+});
+forBoth('a helper whose command outlives its time leaves its lead what it said and why it ended', 1, async (d, id, h0) => {
+  h0?.says(start('long check'));
+  h0?.says({ type: 'text', text: 'The fix is in; the long check still runs.' });
+  h0?.done(0.02);
+  await d.pass(25 * MINUTE);
+  if (h0?.vendor === 'codex') {
+    assert.equal(timeNotes(h0), 1, 'a Codex thread at rest needs a turn to read it');
+    h0.says({ type: 'turnStarted' });
+    h0.says({ type: 'text', text: 'The fix is in; the long check still runs.' });
+    h0.done(0.02);
+  }
+  await d.pass(5 * MINUTE);
+  assert.deepEqual([d.atWork(id), d.replies().length], [[], 1]);
+  const said = d.replies()[0]?.[2] ?? '';
+  assert.match(said, /The fix is in; the long check still runs\.[^]*30 minutes a helper may work, while a command it started was still running/);
+  assert.doesNotMatch(said, /queued notes/);
 });
 
 forBoth('a stop while it waits for its command ends it, and nothing wakes it later', 1, async (d, id, h0) => {

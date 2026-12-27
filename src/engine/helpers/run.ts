@@ -9,6 +9,9 @@ import type { Records } from './record.ts';
 
 /** The longest a helper may work: the agent and its turn wait for it all that time. */
 export const MAX_RUN = 30 * 60_000;
+/** How long before that it is told to hand back what it has: a helper cut off mid-work leaves its lead nothing to go on. */
+export const WRAP_UP = 5 * 60_000;
+export const WRAP_UP_NOTE = 'team:time';
 /** How long a stopped helper has to report before it is ended. */
 export const STOP_GRACE = 10_000;
 /** How long the lead's CLI has to take a report. */

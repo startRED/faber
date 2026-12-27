@@ -9,7 +9,7 @@ import { Fail } from '../../shared/failure.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { withLanguageNote } from '../reply_language.ts';
 import { COMMAND_GRACE, COMMAND_OWN } from '../waits/next.ts';
-import { commandsOf, type Crew, type Ending, type Held, keyOf, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN } from './run.ts';
+import { commandsOf, type Crew, type Ending, type Held, keyOf, later, type Run, stands, STOP_GRACE, TAKEN_WITHIN, WRAP_UP_NOTE } from './run.ts';
 import type { Team } from './team.ts';
 
 const OWN_TURN = 'A background command you started has ended. Read its result and go on with the task.';
@@ -311,7 +311,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     run.paid();
     const why = stopping === undefined ? error : error === undefined ? stopping : `${stopping}; helper result: ${error}`;
     const { ok, text } = report(given && stopping === undefined, run.report, [...refused], why ?? null);
-    const rest = (!ok && !run.reviewer ? RECOVERY : '') + (run.told.length ? toldNote(run.told) : '') + (run.early.length ? NOT_READ : '');
+    const rest = (!ok && !run.reviewer ? RECOVERY : '') + (run.told.length ? toldNote(run.told) : '') + (run.early.some(([id]) => id !== WRAP_UP_NOTE) ? NOT_READ : '');
     const folder = s.sessions.live(conversation)?.folder;
     if (charCount(text) <= WHOLE || folder === undefined) return over(run, ok, text + rest, spent, incomplete);
     const cause = !ok && why !== undefined ? `\nFailure reason: ${takeChars(because(why), 300)}` : '';
