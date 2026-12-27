@@ -3,10 +3,6 @@
 What the AI reads after a test run: in Verify, and in a run it starts in its own shell. How checks run is in
 [projects](projects.md#how-checks-run).
 
-Verify picks its checks from what the conversation changed, counted from the branch its copy came from, here or on the
-remote, whichever the copy holds more of (`forkPoints`): commits of others a copy brought in are never its own. The
-Changes tab counts the same way.
-
 A test run costs the AI every line it prints, passing ones included, each time it runs. Faber reads Cargo's libtest,
 Vitest, Jest, pytest and `go test` (`src/projects/project/proof/output/runs.ts`): Verify returns each failure
 with its place and message and the runner's own tally, never the run's last lines, and the whole output stays in its log.

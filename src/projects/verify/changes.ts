@@ -7,7 +7,7 @@ import { trim } from '../../lib/text.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { join } from '../../store/permissions/path.ts';
 import { ownLog } from '../changes/files.ts';
-import { forkPoints, GitError, invocation, validOid, type Executor } from '../project/git.ts';
+import { GitError, invocation, validOid, type Executor } from '../project/git.ts';
 import type { RunJobs } from './clean.ts';
 
 export { ownLog };
@@ -153,7 +153,7 @@ export function moved(before: Marks | undefined, after: Marks | undefined): stri
 }
 
 /**
- * One look at `folder`. Its changes are counted from its merge base with `base` (the person's branch a copy came from, here or on the remote), or else
+ * One look at `folder`. Its changes are counted from its merge base with `base` (the person's branch a copy came from), or else
  * with `origin/HEAD`, its upstream, `main` or `master`. They are not known (so every check runs) when the folder is not in a
  * git repository with a commit, or when no base tells what its commits changed; its marks still are.
  */
@@ -171,13 +171,14 @@ export async function look(git: Executor | null, folder: string, base?: string, 
   const top = await line('rev-parse', '--show-toplevel');
   const head = top === '' ? '' : await line('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
   if (!validOid(head)) return { marks: await (jobs ? jobs.run('folderFiles', folder) : folderFiles(folder)) };
+  const others = ['refs/remotes/origin/HEAD', '@{upstream}', 'refs/heads/main', 'refs/heads/master'];
   let from: string | undefined;
-  for (const point of forkPoints(base)) {
-    const found = await line('merge-base', 'HEAD', ...point);
+  for (const candidate of base === undefined ? others : [base, ...others]) {
+    const found = await line('merge-base', 'HEAD', candidate);
     if (!validOid(found)) continue;
     // Without the branch a copy came from, a base that is HEAD itself (work committed on `main`, no remote) says nothing of
     // what the commits changed: nothing is known, so every check runs and nothing is cut off.
-    if (found !== head || point[0] === base) from = found;
+    if (found !== head || candidate === base) from = found;
     break;
   }
   const diff = await ask(folder, 'diff', '--name-only', '-z', '--no-renames', from ?? head, '--');
