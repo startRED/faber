@@ -1,0 +1,2 @@
+- Local build commands use a three-slot cache pool shared by Git worktrees, with per-invocation temporary folders and lease-aware cleanup at command boundaries; unknown system temporary folders are preserved. [by AI]
+- Keep direct windows-core updates on 0.62 patch releases while WebView2 0.39 requires its COM types; lift the Dependabot version exclusion only with a coordinated WebView2/Tauri type migration. [by AI]
