@@ -1011,6 +1011,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     // before or after this one, and WebKit ran it first, so the tab took the focus back.
     queueMicrotask(() => { if (!column?.contains(document.activeElement)) column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus(); });
   }, { defer: true }));
+  // Tells only when another conversation is on screen: `current` notifies on every tick of a reply.
+  const shownId = createMemo(() => current()?.id);
+  createEffect(on(shownId, () => { if (openedFile()) showFile(undefined); }, { defer: true }));
   createEffect(on(() => current()?.id, (id) => {
     if (openedAgent() && openedAgent()!.conversationId !== id) showAgent(undefined);
     if (openedSite() && openedSite()!.conversationId !== id) showSite(undefined);
@@ -1019,7 +1022,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (changesOpen() !== id) setChangesOpen(undefined);
     if (backgroundOpen() === 'terminal' && current()?.area !== 'project') setBackgroundOpen(false);
     if (backgroundOpen() === 'pr' && !followed()) setBackgroundOpen(false);
-    if (openedFile()) showFile(undefined);
     // Only a view that is open goes: these signals notify on every write, and a write would cancel the column's exit.
     if (openedDetails() && openedDetails() !== id) showDetails(undefined);
     if (openedMap() && openedMap() !== id) showMap(undefined);
@@ -2013,7 +2015,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     return keepGoingWarning(usage, items().find((r) => r.conversationId === c.id));
   });
   const [askKeepGoing, setAskKeepGoing] = createSignal(false);
-  createEffect(on(() => current()?.id, () => setAskKeepGoing(false)));
+  createEffect(on(shownId, () => setAskKeepGoing(false)));
   const setKeepGoing = (value: boolean) => {
     setAskKeepGoing(false);
     const id = current()?.id;

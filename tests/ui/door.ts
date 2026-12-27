@@ -1,7 +1,7 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
-import { api, type AppState, type Conversation, type VendorUsage } from '../../ui/api.ts';
+import { api, type AppEvent, type AppState, type Conversation, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { closeMenu } from '../../ui/contextmenu.ts';
 import { useLanguage } from '../../ui/i18n.ts';
@@ -21,8 +21,9 @@ export const lowQuota: VendorUsage = {
   billingUnknown: false, askForPlan: false, paidPossible: false, ownSpendUsd: 0, unmetered: 0, counting: false, windows: [],
 };
 
-/** Opens `convo` in the app, with one other conversation beside it in the same list. `asked` records each Keep going call. */
-export async function inApp(convo: Conversation, run: (root: HTMLElement, asked: [string, boolean][]) => Promise<void>, usage: VendorUsage[] = []) {
+/** Opens `convo` in the app, with one other conversation beside it in the same list. `asked` records each Keep going call;
+ * `hear` gives the app an event of the engine. */
+export async function inApp(convo: Conversation, run: (root: HTMLElement, asked: [string, boolean][], hear: (event: AppEvent) => void) => Promise<void>, usage: VendorUsage[] = []) {
   const original = { state: api.state, open: api.open, setClock: api.setClock, keepGoing: api.keepGoing, projectRooms: api.projectRooms };
   const kept = ['faber.place', 'faber.layout'].map((key) => [key, localStorage.getItem(key)] as const);
   const asked: [string, boolean][] = [];
@@ -57,11 +58,12 @@ export async function inApp(convo: Conversation, run: (root: HTMLElement, asked:
   document.body.append(root);
   const background = document.getElementById('root');
   const backgroundInert = background?.inert ?? false;
-  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), root);
+  let listener: ((event: AppEvent) => void) | undefined;
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: (take) => { listener = take; } } }), root);
   try {
     if (background) background.inert = true;
     await settle(80);
-    await run(root, asked);
+    await run(root, asked, (event) => listener?.(event));
   } finally {
     closeMenu();
     dispose();

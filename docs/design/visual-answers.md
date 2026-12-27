@@ -21,6 +21,7 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
 - A click opens it in the running column (`read_linked_file`): a page or a drawing shows as it is, a document reads as a
   page, a table as a table, and Source has the lines. Open hands it to the person's own program for that kind (documents,
   pages, pictures, sound and video only, never a program or a script) and Show finds it in its folder.
+  It stays open while the reply goes on; only another conversation, another view or the person closes it.
 - It may be in another folder of this PC, named by its whole path (`C:/...`, `/C:/...`, `file:`), and so may a picture,
   sound or video. Only the screen can ask: what an agent may call (`read_file_at`) stays inside the conversation's folder. A
   network path, a protected name and a link that leads to one are refused, and a page from outside is always offline.

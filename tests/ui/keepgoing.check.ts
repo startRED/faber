@@ -213,11 +213,13 @@ check('keep going: a click on the open conversation\'s row menu turns it on, wit
 });
 
 check('keep going: turned on from the row menu with little quota left, it asks first', async () => {
-  await inApp(talked('door-poor', 'project'), async (root, asked) => {
+  await inApp(talked('door-poor', 'project'), async (root, asked, hear) => {
     item(await rowMenu(root, 'door-poor'), t('palette.keepGoing.on'))!.click();
     await settle();
     deepEqual(asked, [], 'nothing turned on yet');
-    ok(root.querySelector('.kg-note'), 'the question is on screen');
+    hear({ type: 'message', conversationId: 'door-poor', message: { id: 'a', role: 'assistant', text: 'Hi. More.', at: 1, status: 'streaming', vendor: 'claude' } });
+    await settle();
+    ok(root.querySelector('.kg-yes'), 'the question is on screen, and stays while the reply goes on');
     root.querySelector<HTMLButtonElement>('.kg-yes')!.click();
     await settle();
     deepEqual(asked, [['door-poor', true]]);

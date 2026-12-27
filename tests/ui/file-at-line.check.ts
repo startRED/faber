@@ -6,6 +6,7 @@ import { t, useLanguage } from '../../ui/i18n.ts';
 import { besideFile, linksFile, namesFile, openedFile, showFile } from '../../ui/fileref.ts';
 import { html, openLinks } from '../../ui/markdown.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
+import { inApp, settle, talked } from './door.ts';
 
 check('file at a line: a code span or link that names a file becomes a link, a member, version or web link does not', () => {
   for (const named of ['src/app.ts:42', 'src/app.ts', 'Thread.tsx', 'engine.rs:12', String.raw`E:\work\app\main.rs`, 'docs/my notes.md', 'a.ts#L4-L9', 'prices.csv', 'prices.tsv']) {
@@ -103,6 +104,29 @@ async function pane(path: string, text: string, more: Partial<FileView>, look: (
   }
 }
 const side = (host: HTMLElement, name: string) => [...host.querySelectorAll<HTMLButtonElement>('.seg-ctl button')].find((b) => b.textContent === name);
+
+check('file at a line: an open file stays while the reply goes on, and another conversation closes it', async () => {
+  const before = api.readFileAt;
+  api.readFileAt = async (): Promise<FileView> => ({ path: 'src/app.ts', first: 1, text: 'const open = 1;', total: 1, tooLarge: false, binary: false });
+  try {
+    await inApp(talked('file-stays', 'chat'), async (root, _asked, hear) => {
+      showFile('src/app.ts');
+      await settle(80);
+      ok(root.querySelector('.file-line'), 'the file is open');
+      for (const text of ['Hi. One', 'Hi. One more', 'Hi. One more word']) {
+        hear({ type: 'message', conversationId: 'file-stays', message: { id: 'a', role: 'assistant', text, at: 1, status: 'streaming', vendor: 'claude' } });
+        await settle();
+      }
+      ok(root.textContent!.includes('One more word'), 'the reply went on');
+      equal(openedFile()?.ref, 'src/app.ts', 'and the file is still open');
+      ok(root.querySelector('.file-line'), 'on screen');
+      api.open = async () => talked('other-one', 'chat');
+      root.querySelector<HTMLButtonElement>('[data-conversation-id="other-one"] .item')!.click();
+      await settle(80);
+      equal(openedFile(), undefined, 'another conversation closes it');
+    });
+  } finally { api.readFileAt = before; showFile(undefined); }
+});
 
 check('file as a document: a .md opens as a page to read, and Source shows its lines', async () => {
   const text = '---\ntitle: Trip\n---\n# The plan\n\nSome **bold** words, `src/app.ts`, [next](steps.md), [up](../README.md#start), [out](../../x.md), [disk](C:/x.md), [top](#the-plan), '
