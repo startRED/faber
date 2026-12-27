@@ -216,7 +216,7 @@ const SHORT_WAIT = 20_000;
 async function inOwnProcess(world, o, work) {
   const faber = await openFaber(world, [o.vendor]);
   try {
-    return [faber.engine.child.pid, await work(faber, { ...o.limits, baseline: faber.spent() })];
+    return [faber.engine.child, await work(faber, { ...o.limits, baseline: faber.spent() })];
   } finally {
     await faber.stop();
   }
@@ -264,7 +264,8 @@ async function wait(world, o) {
     return faber.whole(id);
   });
   return [
-    ['three processes, one after the other', new Set([first.engine.child.pid, second, third]).size === 3, [first.engine.child.pid, second, third].join(', ')],
+    // Windows gives a finished process's number to a later one, so the processes are compared, not their numbers.
+    ['three processes, one after the other', new Set([first.engine.child, second, third]).size === 3, [first.engine.child, second, third].map((p) => p.pid).join(', ')],
     ['the wait was kept with its own end', back.restored, ''],
     ['it came back once, not before its time', returns(back.c).length === 1 && returns(back.c)[0].at >= ends, `${returns(back.c).length} return(s)`],
     ['the agent answered it once and waits no more', answers(back.c).length === 1 && !back.c.waitingOn, lastReply(back.c)?.text.slice(0, 200)],
