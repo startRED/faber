@@ -27,25 +27,24 @@ test('the text of a profile refuses instructions and sensitive data', () => {
 });
 
 const many = (job: string, prefix: string, count: number): ToolItem[] => Array.from({ length: count }, (_, n) => item(`${prefix}-${String(n).padStart(2, '0')}`, job));
-const index = (items: ToolItem[], { description = 'x'.repeat(120), native = false, stacks = [] as string[], always = [] as string[] }) =>
+const index = (items: ToolItem[], { description = 'x'.repeat(120), native = false, elsewhere = [] as ToolItem[], budget = COMPACT_INDEX_BUDGET, always = [] as string[] }) =>
   renderCompactIndex({
-    budget: COMPACT_INDEX_BUDGET,
+    budget,
     items,
-    profiles: new Map(items.map((one) => [one.id, profileForItem(one, one.id.includes('vague') ? '' : description)])),
+    elsewhere,
+    profiles: new Map([...items, ...elsewhere].map((one) => [one.id, profileForItem(one, one.id.includes('vague') ? '' : description)])),
     skills: 'skills',
     native,
-    stacks: new Set(stacks),
     always: new Set(always),
   })!;
 
 test('a full index keeps the pins, something of every job and the same bytes', () => {
-  const items = [...many('architecture', 'a', 60), ...many('documents', 'b', 60), item('stripe-best-practices', 'payments'), item('flutter-add-widget-test', 'testing')];
+  const items = [...many('architecture', 'a', 60), ...many('documents', 'b', 60), item('stripe-best-practices', 'payments')];
   for (const native of [false, true]) {
     const text = index(items, { native, always: ['stripe-best-practices'] });
     assert.ok(Buffer.byteLength(text) <= COMPACT_INDEX_BUDGET);
     assert.ok(text.includes('faber:stripe-best-practices;'));
     assert.equal(text, index([...items].reverse(), { native, always: ['stripe-best-practices'] }));
-    assert.ok(!text.includes('flutter-add-widget-test'));
     assert.ok(text.includes('## architecture\n') && text.includes('## documents\n'));
     assert.ok(text.includes('faber:a-10;') && text.includes('faber:b-10;') && !text.includes('faber:a-59;'));
     assert.equal(text.includes('; Read '), !native);
@@ -56,12 +55,19 @@ test('a full index keeps the pins, something of every job and the same bytes', (
   }
 });
 
-test('game design and lines without a use only take the room left over', () => {
-  const items = [...many('game-design', 'a-game', 60), ...many('plan', 'b-plan', 60), ...many('plan', 'a-vague', 5)];
-  const plain = index(items, { description: 'x'.repeat(100), native: true, stacks: ['postgres'] });
-  assert.ok(!plain.includes('faber:a-game') && plain.includes('faber:b-plan-20;'), plain);
-  assert.ok(plain.split('faber:a-vague').length <= 2, 'a short line may fit where no useful one does');
-  assert.ok(index(items, { description: 'x'.repeat(100), native: true, stacks: ['godot'] }).includes('faber:a-game-05;'));
+test("what is for the project's own kind goes first, and lines without a use only take the room left over", () => {
+  const items = [...many('games', 'godot-x', 25), ...many('plan', 'b-plan', 60), ...many('plan', 'a-vague', 5)];
+  const text = index(items, { description: 'x'.repeat(100), native: true });
+  assert.ok(text.includes('faber:godot-x-24;') && text.includes('faber:b-plan-00;') && !text.includes('faber:b-plan-59;'), text);
+  assert.ok(text.split('faber:a-vague').length <= 2, 'a short line may fit where no useful one does');
+});
+
+test('skills for other kinds of project are one line of names, a shorter one when it does not fit', () => {
+  const elsewhere = [item('flutter-add-widget-test', 'mobile'), item('jetpack-compose-performance', 'mobile'), item('blender-core', '3d'), item('roblox-ui', 'games'), ...many('games', 'unity-x', 40)];
+  const text = index([item('ponytail', 'lean')], { elsewhere, native: true });
+  assert.ok(text.includes('compose: jetpack-compose-performance; flutter: flutter-add-widget-test; games and 3D: blender-core; roblox: roblox-ui; unity: unity-x-00,'), text);
+  const tight = index([item('ponytail', 'lean')], { elsewhere, native: true, budget: Buffer.byteLength(text) + 100 });
+  assert.ok(!tight.includes('roblox-ui') && tight.includes('(compose, flutter, games and 3D, roblox, unity)'), tight);
 });
 
 test('a skill is named by a mark, by its whole hyphenated id, and never inside a path or a word', () => {
@@ -89,6 +95,8 @@ test("a project's stacks come from its manifests and fixed marker files", async 
     writeFileSync(join(folder, file), 'never read');
   }
   mkdirSync(join(folder, 'firebase.json'));
-  assert.deepEqual([...(await projectStacks(folder, ['stripe']))].sort(), ['godot', 'prisma', 'stripe']);
+  mkdirSync(join(folder, '.obsidian'));
+  for (const file of ['Castle.RBXL', 'chair.blend', 'arena.vmap']) writeFileSync(join(folder, file), 'never read');
+  assert.deepEqual([...(await projectStacks(folder, ['stripe']))].sort(), ['blender', 'godot', 'obsidian', 'prisma', 'roblox', 'source2', 'stripe']);
   assert.deepEqual([...(await projectStacks(undefined, []))], []);
 });

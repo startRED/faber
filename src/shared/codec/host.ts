@@ -1,6 +1,6 @@
 // How the shapes of ../host.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, pathSet, req, some, str, struct, u64, word } from './codec.ts';
-import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
+import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
 import { area, backgroundList, choice, modelProfile, project, quotaReading, role, runningList, settings, status, summary, toolBreak, vendor, vendorUsage } from './model.ts';
 import { chatGroup } from './store.ts';
 import { pluginPartKind, replacementPlan, storageMoveOutcome, toolRuntime, toolTier, uncleanExit } from './projects.ts';
@@ -240,6 +240,7 @@ export const toolRow: Codec<ToolRow> = struct<ToolRow>({
   installedBy: opt(installOrigin),
 });
 
+export const toolKit: Codec<ToolKit> = struct<ToolKit>({ id: req(str), items: req(list(str)) });
 export const openHit: Codec<OpenHit> = struct<OpenHit>({
   id: req(str),
   source: req(str),

@@ -8,6 +8,7 @@ import { asText, field } from '../../lib/json.ts';
 import { home } from '../../projects/project_settings.ts';
 import { inventory, type patientReader, plainFile } from '../../projects/tool_inventory.ts';
 import { changeLine, homeOf, requiresNode } from '../../projects/toolbox.ts';
+import { goalKits } from '../../projects/tools/catalog.ts';
 import { COMPUTER, InstallRefused, serves } from '../../projects/tools/kits.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
@@ -19,7 +20,7 @@ import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
 import { saysPlugins } from './plugins.ts';
 
-type CatalogCommands = Pick<HandlersOf<'tools'>, 'tools_list' | 'tools_install' | 'tools_prepare_replacement' | 'tools_replace' | 'tools_remove' | 'tools_set_enabled' | 'tools_restore' | 'tools_clear_removed'>;
+type CatalogCommands = Pick<HandlersOf<'tools'>, 'tools_list' | 'tools_kits' | 'tools_install' | 'tools_prepare_replacement' | 'tools_replace' | 'tools_remove' | 'tools_set_enabled' | 'tools_restore' | 'tools_clear_removed'>;
 
 /** Refusals of a checked package that the screen has words for; any other detail stays in the log. */
 const SAID = new Set(['error.storage.unreachable', ...['integrity', 'scripts', 'native', 'host', 'size', 'tree', 'digest', 'uvMissing', 'python', 'space', 'vram'].map((what) => `error.tools.${what}`)]);
@@ -158,6 +159,9 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
         const all = { statuses, copies, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
         return Promise.all(store.items.map((item) => row(item, all)));
       }),
+    async tools_kits() {
+      return goalKits().map(({ id, items }) => ({ id, items: [...items] }));
+    },
     /** New sessions get it; the ones that run keep what they have. */
     tools_install: ({ id }, { checkRevoked }) =>
       whileInstalling(s, async () => {

@@ -194,7 +194,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
         // An older Claude Code takes no plugin folder: its index then says where each skill's file is.
         const choice = asked.asText ? { ...got.choice, plugin: false } : got.choice;
         const launches = choice.servers.flatMap((server) => (server.name === computerName ? (computer?.launch(conversation, server, asked.vendor) ?? []) : [server]));
-        const plugin = choice.plugin && (project || !isClaude(vendor)) ? choice.ready?.snapshot?.root : undefined;
+        const plugin = choice.plugin && (project || !isClaude(vendor)) ? got.plugin : undefined;
         const words = resources(choice);
         const error = (await computer?.why(asked)) ?? got.report.error ?? saved.map(kits.statusOf).find((why) => why !== undefined);
         return {

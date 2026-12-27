@@ -1,69 +1,9 @@
 // What Faber still decides in code before a session starts: stack gates from marker files, the role a helper works in and the
 // skills a person names. Which catalog skill fits a request is the model's choice, read from the index (R601).
-import { lstat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { asciiLower, isAlphanumeric, isSpace } from '../../../lib/text.ts';
 import type { ToolItem } from '../../../shared/projects.ts';
-
-const STACKS: Readonly<Record<string, string>> = {
-  'swift-concurrency': 'swift',
-  'swiftui-expert-skill': 'swift',
-  'flutter-add-widget-test': 'flutter',
-  'flutter-apply-architecture-best-practices': 'flutter',
-  'expo-router': 'expo',
-  'react-native-best-practices': 'react-native',
-  'jetpack-compose-performance': 'compose',
-  'prisma-client-api': 'prisma',
-  'firebase-firestore': 'firestore',
-  'supabase-postgres-best-practices': 'postgres',
-  'stripe-best-practices': 'stripe',
-  'workers-best-practices': 'cloudflare',
-  auth0: 'auth0',
-  'ue-cpp-foundations': 'unreal',
-  'unreal-blueprints': 'unreal',
-  'bevy-ecs': 'bevy',
-  'love2d-game-development': 'love2d',
-  'phaser-core': 'phaser',
-  'phaser-arcade-physics': 'phaser',
-  'pixijs-rendering': 'pixijs',
-  'threejs-materials-lighting': 'threejs',
-};
-const FAMILIES = ['android', 'godot', 'unity', 'roblox', 'minecraft'];
-/** Stack tags are authored here beside the pinned catalog, never read from downloaded skill text. */
-export const itemStack = (id: string): string | undefined =>
-  Object.hasOwn(STACKS, id) ? STACKS[id] : FAMILIES.find((family) => id.startsWith(`${family}-`));
-
-export const GENERIC_CAPABILITY = 'Catalog instructions for this capability';
-const CAPABILITIES: Readonly<Record<string, string>> = {
-  'systematic-debugging': 'Diagnose a software failure before changing code',
-  'test-driven-development': 'Implement a software change through regression tests',
-  ponytail: 'Keep implementation small and reuse existing code',
-  'design-taste-frontend': 'Design frontend layout and visual direction',
-  'improve-codebase-architecture': 'Improve software module boundaries',
-  'grill-me': 'Clarify a proposal through focused questions',
-  'mcp-builder': 'Build an MCP tool server',
-  'skill-creator': 'Create or improve an agent instruction skill',
-  'emil-design-eng': 'Polish interface interactions and visual details',
-  'animation-performance': 'Diagnose and improve interface animation performance',
-  stageshow: 'Create illustrated product demos and rehearse their motion',
-  'supabase-postgres-best-practices': 'Optimize Postgres database queries and schema',
-  'stripe-best-practices': 'Implement Stripe billing and payment integrations',
-  'workers-best-practices': 'Implement Cloudflare Workers services',
-  'prisma-client-api': 'Use Prisma database client APIs',
-  'firebase-firestore': 'Implement Firebase Firestore storage',
-  'react-native-best-practices': 'Improve React Native applications',
-  auth0: 'Implement Auth0 authentication',
-  'expo-router': 'Implement Expo Router navigation',
-  'swift-concurrency': 'Diagnose and implement Swift concurrency',
-  'flutter-add-widget-test': 'Add Flutter widget tests',
-  'jetpack-compose-performance': 'Improve Jetpack Compose rendering performance',
-  'chrome-devtools': 'Measure and diagnose browser rendering and performance',
-  'playwright-mcp': 'Automate browser testing in an isolated headless Chrome',
-  context7: 'Look up current library documentation without an account',
-  'roblox-dev-skill': 'Develop Roblox games with Luau and the built-in Studio tools',
-  'sequential-thinking': 'Work through complex problems step by step in memory',
-};
-export const itemCapability = (id: string): string => (Object.hasOwn(CAPABILITIES, id) ? CAPABILITIES[id]! : GENERIC_CAPABILITY);
 
 /** Fixed marker files whose presence names a stack. No recursion, file content or configuration is read here; the stacks of
  * dependencies come from the manifests, with the rest of the project's facts. */
@@ -82,8 +22,22 @@ const MARKERS: readonly (readonly [string, string])[] = [
   ['project.godot', 'godot'],
   ['ProjectSettings/ProjectVersion.txt', 'unity'],
   ['default.project.json', 'roblox'],
+  ['wally.toml', 'roblox'],
+  ['rokit.toml', 'roblox'],
   ['src/main/resources/fabric.mod.json', 'minecraft'],
   ['src/main/resources/META-INF/neoforge.mods.toml', 'minecraft'],
+  ['src/main/resources/plugin.yml', 'minecraft'],
+  ['src/main/resources/paper-plugin.yml', 'minecraft'],
+  ['pack.mcmeta', 'minecraft'],
+];
+/** Files told by their ending, in the project's own folder only. */
+const ENDINGS: readonly (readonly [string, string])[] = [
+  ['.rbxl', 'roblox'],
+  ['.rbxlx', 'roblox'],
+  ['.project.json', 'roblox'],
+  ['.uproject', 'unreal'],
+  ['.blend', 'blender'],
+  ['.vmap', 'source2'],
 ];
 /** The stacks of a project: its manifests' dependencies and its marker files, never words in a request. */
 export async function projectStacks(folder: string | undefined, manifests: readonly string[]): Promise<Set<string>> {
@@ -91,6 +45,9 @@ export async function projectStacks(folder: string | undefined, manifests: reado
   if (folder === undefined) return stacks;
   const found = await Promise.all(MARKERS.map(([file]) => lstat(join(folder, file)).then((own) => own.isFile(), () => false)));
   MARKERS.forEach(([, stack], i) => found[i] && stacks.add(stack));
+  const names = await readdir(folder).catch((): string[] => []);
+  if (names.includes('.obsidian')) stacks.add('obsidian');
+  for (const [ending, stack] of ENDINGS) if (names.some((name) => name.toLowerCase().endsWith(ending))) stacks.add(stack);
   return stacks;
 }
 

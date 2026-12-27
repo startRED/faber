@@ -23,6 +23,7 @@ async function panel(read: (id: string) => Promise<McpServerList[]>) {
   const before = { ...api };
   const projects = [{ id: 'first', name: 'First project', path: 'C:/first' }, { id: 'second', name: 'Second project', path: 'C:/second' }];
   api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, nodeAvailable: true, server: true }];
+  api.toolsKits = async () => [];
   api.toolsInventory = async () => [];
   api.ownMcpServers = async () => [];
   api.toolsSetEnabled = async () => {};

@@ -11,13 +11,14 @@ import { kitSelection, toolItem } from '../../shared/codec/projects.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { KitReport } from '../../shared/model.ts';
 import type { KitSelection, PluginDefinition, ToolItem } from '../../shared/projects.ts';
+import { keyedMutex } from '../../lib/mutex.ts';
 import { byCodePoint, byteLength } from '../../lib/text.ts';
 import { frontValue } from '../project_skills/front.ts';
 import { checkForLaunch, retained } from './kits/check.ts';
-import { type Choice, choose, CONTEXT_BUDGET, eligible, type Ready, type Shelf, usable, type Wants } from './kits/choose.ts';
+import { type Choice, choose, CONTEXT_BUDGET, eligible, isClaude, type Ready, type Shelf, usable, type Wants } from './kits/choose.ts';
 import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
-import { itemCapability, projectStacks } from './kits/selection.ts';
+import { projectStacks } from './kits/selection.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import type { FindNode } from './node.ts';
 import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
@@ -80,6 +81,8 @@ export interface Kit {
   readonly servers: string | undefined;
   /** The shared copy it reads. */
   readonly identity: string | undefined;
+  /** The folder Claude Code loads as a plugin: only the skills this project gets. */
+  readonly plugin: string | undefined;
   release(): void;
 }
 export interface Kits {
@@ -233,7 +236,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       const whole = `\nCatalog skill ${item.id} (supporting files: ${folder}):\n${body}\n`;
       // One larger than a session's whole budget is never given whole: its index line leads to the file.
       texts.set(item.id, item.runtime ? await store.runtimes.line(item) : byteLength(body) <= CONTEXT_BUDGET ? whole : 'x'.repeat(CONTEXT_BUDGET + 1));
-      profiles.set(item.id, profileForItem(item, frontValue(body, 'description') ?? itemCapability(item.id)));
+      profiles.set(item.id, profileForItem(item, frontValue(body, 'description') ?? ''));
     }
     return { texts, profiles };
   };
@@ -307,6 +310,16 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     return running;
   };
 
+  /** Claude Code shows every skill of a folder it loads, with a room of its own for their descriptions: many skills no project
+   * asked for push out the words of the ones that fit. So it gets a folder with these alone, hard links to the shared copy's
+   * files. Without one the index says where each file is. */
+  const views = keyedMutex();
+  const viewFor = async ({ ready: from, loaded, plugins }: Choice): Promise<Snapshot | undefined> => {
+    if (!from?.snapshot) return undefined;
+    const wanted = { items: from.items.filter((item) => loaded.includes(item.id)), plugins: from.snapshot.plugins.filter((one) => plugins.includes(one.id)) };
+    // One at a time: conversations opened together want the same folder, and the second finds the one the first made.
+    return views.run('view', () => snapshot(store, wanted, { node, current: async () => generation === from.generation })).catch(() => undefined);
+  };
   const shelf = (): Shelf => ({ resources: store.resources, installed, selection, failed, error, ready: ready?.generation === generation ? ready : undefined });
   const note = (damaged: readonly string[], unread: boolean): void =>
     telling(() => {
@@ -336,7 +349,12 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       const wants: Wants = { ...ask, stacks };
       const choice = choose(shelf(), wants);
       // Kept from here on: nothing below may sweep what is being checked.
-      const release = choice.ready?.snapshot ? keep(choice.ready.snapshot.root) : () => {};
+      const releaseShared = choice.ready?.snapshot ? keep(choice.ready.snapshot.root) : () => {};
+      let view: Snapshot | undefined;
+      const release = (): void => {
+        view?.release();
+        releaseShared();
+      };
       try {
         let { choice: now, damaged, unread } = await checkForLaunch(store, choice);
         note(damaged, unread);
@@ -347,6 +365,10 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
             now = kept.choice;
           }
         }
+        if (now.plugin && isClaude(ask.vendor)) {
+          view = await viewFor(now);
+          if (!view?.plugin) now = { ...now, plugin: false };
+        }
         if (!wait) void prepare();
         const has = (id: string): boolean => now.skillIds.includes(id) || now.servers.some(({ name }) => name === launchName({ id }));
         const why = damaged.length > 0 ? 'error.tools.reinstall' : unread ? 'error.tools.snapshot' : (choice.report.error ?? error ?? previous.map(statusOf).find((one) => one !== undefined));
@@ -355,7 +377,8 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
           choice: now,
           report: { ...report, ids: report.ids.filter(has), ...(why === undefined ? {} : { error: why }) },
           servers: now.catalogReady ? serverKey((now.ready?.items ?? []).filter((item) => now.servers.some(({ name }) => name === launchName(item)))) : undefined,
-          identity: now.ready?.snapshot && uuidIn(now.ready.snapshot.root),
+          identity: now.ready?.snapshot && uuidIn((view ?? now.ready.snapshot).root),
+          plugin: now.plugin ? (view ?? now.ready?.snapshot)?.root : undefined,
           release,
         };
       } catch (e) {

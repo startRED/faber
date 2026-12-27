@@ -24,7 +24,7 @@ import {
 import {
   appState, checkResult, conversationRead, conversationRow, dictationPiece, dictationStarted, dictationStatus, look,
   openHit, preparedReplacement, problemReport, savedSettings, storageChoice, storageChoiceSaved, storageMove, themeFile,
-  toolRow,
+  toolKit, toolRow,
 } from '../shared/codec/host.ts';
 import type { AnswerPage } from '../shared/engine.ts';
 import type { AgentAsk, PageError } from '../shared/host.ts';
@@ -1256,6 +1256,12 @@ export const COMMANDS = {
     module: 'tools', kind: 'read', reach: 'free',
     args: {},
     result: list(toolRow),
+  },
+  tools_kits: {
+    module: 'tools', kind: 'read', reach: 'free',
+    about: 'The kits of the catalog: items installed and removed together.',
+    args: {},
+    result: list(toolKit),
   },
   tools_search: {
     module: 'tools', kind: 'read', reach: 'screen',

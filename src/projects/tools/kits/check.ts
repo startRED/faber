@@ -1,7 +1,7 @@
 // The last look before a CLI starts: every file it will be shown is read again and must be the pinned one. A file that could
 // not be read is no proof of damage, and never marks a tool for reinstalling.
 import type { ToolItem } from '../../../shared/projects.ts';
-import { type Choice, instructions, isClaude, usable } from './choose.ts';
+import { type Choice, instructions, usable } from './choose.ts';
 import { folderDigest, plainWay } from './files.ts';
 import { folderOf, pluginIntact, sourceDigest } from './snapshot.ts';
 import { isComputer, launchName, serves, type ToolStore } from './store.ts';
@@ -14,7 +14,7 @@ export interface Checked {
   readonly unread: boolean;
 }
 
-const NOTHING = { plugin: false, skills: undefined, skillIds: [], servers: [], listed: [], inline: [], runtimes: [], plugins: [] } as const;
+const NOTHING = { plugin: false, skills: undefined, skillIds: [], servers: [], listed: [], elsewhere: [], loaded: [], inline: [], runtimes: [], plugins: [] } as const;
 
 /** `right`: the pinned files. `damaged`: the store's own are others. `unread`: neither could be said. */
 type State = 'right' | 'damaged' | 'unread';
@@ -32,7 +32,7 @@ async function stateOfItem(store: ToolStore, root: string, item: ToolItem): Prom
 }
 
 export async function checkForLaunch(store: ToolStore, choice: Choice): Promise<Checked> {
-  const { ready, wants } = choice;
+  const { ready } = choice;
   if (!ready?.snapshot) return { choice: { ...choice, ...NOTHING }, damaged: [], unread: false };
   const { root, plugins } = ready.snapshot;
   const damaged: string[] = [];
@@ -57,7 +57,7 @@ export async function checkForLaunch(store: ToolStore, choice: Choice): Promise<
   const used = (item: ToolItem): boolean =>
     serves(item)
       ? choice.servers.some(({ name }) => name === launchName(item))
-      : (isClaude(wants.vendor) && choice.plugin) || [choice.listed, choice.runtimes, choice.skillIds].some((ids) => ids.includes(item.id));
+      : [choice.listed, choice.elsewhere, choice.runtimes, choice.skillIds].some((ids) => ids.includes(item.id));
   for (const item of ready.items) {
     if (badPlugins.some((id) => item.id.startsWith(`${id}--`))) {
       excluded.add(item.id);
@@ -69,7 +69,6 @@ export async function checkForLaunch(store: ToolStore, choice: Choice): Promise<
     if (state === 'damaged') damaged.push(item.id);
     else unread = true;
     excluded.add(item.id);
-    if (!serves(item)) plugin = false;
   }
   const left = (ids: readonly string[]): string[] => ids.filter((id) => !excluded.has(id));
   const names = new Set([...excluded].map((id) => launchName({ id })));
@@ -78,12 +77,14 @@ export async function checkForLaunch(store: ToolStore, choice: Choice): Promise<
     plugin,
     skillIds: left(choice.skillIds),
     listed: left(choice.listed),
+    elsewhere: left(choice.elsewhere),
+    loaded: left(choice.loaded),
     inline: left(choice.inline),
     runtimes: left(choice.runtimes),
     plugins: choice.plugins.filter((id) => !badPlugins.includes(id)),
     servers: choice.servers.filter(({ name }) => !names.has(name)),
   };
-  const nothing = checked.skillIds.length + checked.listed.length + checked.plugins.length === 0;
+  const nothing = checked.skillIds.length + checked.listed.length + checked.elsewhere.length + checked.plugins.length === 0;
   return { choice: { ...checked, ...(nothing ? { skills: undefined, plugin: false } : {}), inline: instructions(checked).inline }, damaged, unread };
 }
 

@@ -22,7 +22,7 @@ import type {
 } from '../src/shared/engine.ts';
 import type {
   AgentAsk, AppState, Appearance, CheckResult, DictationStatus, Look, OpenHit, PageError, SavedSettings, ShellTexts,
-  StorageChoice, StorageMove, ThemeFile, ToolRow,
+  StorageChoice, StorageMove, ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 import type {
   PieceValue,
@@ -61,7 +61,7 @@ export type {
 export type {
   AgentAsk, AppState, Appearance, LookCheck as Check, CheckResult, DictationStatus, Effects, Look, Motion, OpenHit,
   PageError, Plural, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageMove, StorageMoveProgress,
-  ThemeFile, ToolRow,
+  ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 export type {
   PieceValue,
@@ -359,6 +359,8 @@ export const api = {
   /** The catalog's skills (R247) and whether each is installed; installing downloads it from its own repository. */
   toolsInventory: (projectId?: string) => invoke<ToolInventoryList[]>('tools_inventory', { projectId }),
   toolsList: () => invoke<ToolRow[]>('tools_list'),
+  /** The catalog's kits: what is installed and removed as one. */
+  toolsKits: () => invoke<ToolKit[]>('tools_kits'),
   toolsInstall: (id: string) => invoke<void>('tools_install', { id }),
   /** Public directories, only on the person's submitted search and with live web search on. */
   toolsSearch: (query: string) => invoke<OpenHit[]>('tools_search', { query }),

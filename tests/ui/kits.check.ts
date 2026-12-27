@@ -68,6 +68,7 @@ check('kits: expanded catalog cards, details and work log use the same localized
   try {
     api.on = async () => () => {};
     api.toolsClearRemoved = async () => {};
+    api.toolsKits = async () => [];
     api.toolsList = async () => [{ id: 'pm-summarize-meeting', job: 'documents', license: 'MIT', repo: '', home: '', installed: true, server: false }];
     for (const locale of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(locale);
@@ -95,6 +96,7 @@ check('kits: damaged Catalog items explain reinstalling in every language and pr
   try {
     api.on = async () => () => {};
     api.toolsClearRemoved = async () => {};
+    api.toolsKits = async () => [];
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(language);
       let row: ToolRow = { id: 'systematic-debugging', job: 'debugging', license: 'MIT', repo: '', home: '', installed: true, enabled: true, server: false, status: 'error.tools.reinstall' };
@@ -153,6 +155,7 @@ check('kits: Catalog rows stay visible during preparation and publication refres
   let reads = 0;
   let current: ToolRow[] = [{ id: 'systematic-debugging', job: 'debugging', license: 'MIT', repo: '', home: '', installed: true, server: false }];
   api.toolsClearRemoved = async () => {};
+  api.toolsKits = async () => [];
   api.toolsList = async () => { reads++; return current; };
   api.on = (receive) => { listener = receive; return new Promise((resolve) => { registered = resolve; }); };
   const dispose = render(catalog, root);
@@ -190,6 +193,7 @@ check('kits: closing before Catalog listener registration releases the late subs
   let removed = 0;
   let reads = 0;
   api.toolsClearRemoved = async () => {};
+  api.toolsKits = async () => [];
   api.toolsList = async () => { reads++; return []; };
   api.on = () => new Promise((resolve) => { registered = resolve; });
   const dispose = render(catalog, root);

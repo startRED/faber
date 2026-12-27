@@ -41,7 +41,7 @@ test('all shipped skills leave the context room for a pinned skill and the serve
   const check = (kit: Kit): string | undefined => {
     const index = skillIndex(kit.choice)!;
     assert.ok(Buffer.byteLength(index) <= COMPACT_INDEX_BUDGET, `${Buffer.byteLength(index)} bytes`);
-    assert.ok(index.includes('faber:systematic-debugging; use: Diagnose a software failure'), index);
+    assert.ok(index.includes('faber:systematic-debugging; use: a bug, crash, failing test'), index);
     assert.ok(kit.choice.servers.some((server) => server.name === 'faber-chrome-devtools'));
     return instructions(kit.choice).text;
   };

@@ -42,7 +42,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-Say in its search what you want to do, or pick "Everything", "Installed", a subject or "Ready-made requests". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when it fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
+"Install kit" on a kit adds all its extras. Or search for what you want to do, or pick "All extras", "Installed" or "Ready-made requests". On a card, use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent opens what fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
@@ -147,7 +147,8 @@ Edits on its own | Edita sozinho | Edita por su cuenta | Modifie seul | Ändert 
 Full access | Acesso total | Acceso total | Accès total | Vollzugriff
 Off | Desligada | Desactivada | Désactivée | Aus
 Live | Ao vivo | En vivo | En direct | Live
-Everything | Tudo | Todo | Tout | Alles
+Install kit | Instalar kit | Instalar kit | Installer le kit | Kit installieren
+All extras | Todos os extras | Todos los extras | Tous les extras | Alle Extras
 Ready-made requests | Pedidos prontos | Pedidos listos | Demandes prêtes | Fertige Aufträge
 Add server | Adicionar servidor | Añadir servidor | Ajouter un serveur | Server hinzufügen
 Installed | Instalados | Instalados | Installés | Installiert

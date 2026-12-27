@@ -92,20 +92,22 @@ const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
 
 /**
  * A catalog total a public page states (`118 skills, 4 tool servers`) that tools.json no longer has. A total is two
- * digits or more, so "at most 6 skills" is a limit and not one; the servers are read off the same line.
+ * digits or more, so "at most 6 skills" is a limit and not one; the servers are read off the same line. What is retired
+ * is kept only for who still has it, so it does not count.
  */
 export function staleCounts(page, text, catalog) {
+  const [offered, serving] = [catalog.skills, catalog.servers].map((list) => list.filter(({ tier }) => tier !== 'retired').length);
   const found = [];
   for (const line of text.split('\n')) {
     // The product map keeps one dated measurement, which states the catalog of its day.
     if (page === 'docs/product-map.md' && line.includes('warm-cache')) continue;
     const skills = /\b(\d{2,}) (?:pinned )?skills\b/.exec(line);
     if (!skills) continue;
-    if (Number(skills[1]) !== catalog.skills.length)
-      found.push(`${page}: says ${skills[1]} skills; ${CATALOG} has ${catalog.skills.length}`);
+    if (Number(skills[1]) !== offered)
+      found.push(`${page}: says ${skills[1]} skills; ${CATALOG} has ${offered}`);
     const servers = new RegExp(`\\b(\\d+|${SMALL.join('|')}) (?:tool )?servers?\\b`).exec(line);
-    if (servers && ![String(catalog.servers.length), SMALL[catalog.servers.length]].includes(servers[1]))
-      found.push(`${page}: says ${servers[1]} tool servers; ${CATALOG} has ${catalog.servers.length}`);
+    if (servers && ![String(serving), SMALL[serving]].includes(servers[1]))
+      found.push(`${page}: says ${servers[1]} tool servers; ${CATALOG} has ${serving}`);
   }
   return found;
 }

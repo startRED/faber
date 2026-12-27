@@ -552,5 +552,5 @@ test('only what this Faber ships counts as shipped', () => {
   assert.ok(catalog().every((item) => store.shipped(item)));
   assert.equal(store.shipped({ ...catalog()[0]!, commit: 'other' }), false);
   assert.equal(store.shipped({ ...catalog()[0]!, id: 'unknown' }), false);
-  assert.equal(store.goals[0]!.id, 'site');
+  assert.equal(store.goals[0]!.id, 'essential');
 });

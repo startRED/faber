@@ -40,13 +40,19 @@ test('no words list the recommended tools and count the rest', () => {
   assert.ok(search('the design performance data').split('\n').length <= 12);
 });
 
+test('what left the catalog is not offered, only listed among what is installed', () => {
+  const lines = search('grill', {}, ['grill-me']).split('\n');
+  assert.ok(!lines.some((line) => line.startsWith('grill-me —')) && lines.includes('grill-me (skill, on)'), lines.join('\n'));
+});
+
 test('a goal puts its kit first, and nothing comes twice', () => {
-  const kit = kits.find((one) => one.id === 'site')!;
+  const kit = kits.find((one) => one.id === 'web')!;
   const [first] = kit.items;
   const lines = search('design a landing page', {}, [first!]).split('\n');
   assert.equal(lines[1], kit.purpose);
   assert.ok(lines[2]!.startsWith(`${first} (installed): `));
   assert.equal(lines.filter((line) => line.startsWith(`${first} `)).length, 2, 'in its kit and among the installed');
+  assert.equal(search('roblox game').split('\n')[1], kits.find((one) => one.id === 'roblox')!.purpose, 'the most particular goal wins');
 });
 
 test('what the person installed and public records are named as data, and a silent directory is said', () => {

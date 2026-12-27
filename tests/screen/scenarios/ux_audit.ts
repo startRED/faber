@@ -53,6 +53,7 @@ export const scenarios: Scenario[] = [
       const app = await ctx.launch(noCli());
       const { page } = app;
       await page.click(css('[data-catalog-tab]'));
+      await page.click(css('[data-catalog-view="all"]'));
       for (const [width, height] of [[1920, 1080], [1280, 800], [720, 480]] as const) {
         await setSize(page, width, height);
         await page.waitFor('the catalog cards', "!!document.querySelector('[data-catalog-card]')");
@@ -75,6 +76,7 @@ export const scenarios: Scenario[] = [
       const app = await ctx.launch(noCli());
       const { page } = app;
       await page.click(css('[data-catalog-tab]'));
+      await page.click(css('[data-catalog-view="all"]'));
       const card = css('.catalog-tile').last().css('[data-catalog-card]');
       await page.waitVisible(card);
       const id = await page.attr(card, 'data-catalog-card');

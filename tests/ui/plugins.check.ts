@@ -34,6 +34,7 @@ async function panel(row = fixture(), options: { plugin?: boolean; vendors?: Ven
   api.on = async () => () => {};
   api.toolsClearRemoved = async () => {};
   api.toolsList = async () => structuredClone(rows);
+  api.toolsKits = async () => [];
   api.toolsInventory = async () => [{ vendor: 'claude', issues: [], rows: row.installed ? [{
     name: row.id, kind: 'plugin', source: 'catalog', location: row.home, catalogId: row.id, enabled: row.enabled,
   }] : [] }];

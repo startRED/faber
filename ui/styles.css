@@ -2432,6 +2432,56 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-search kbd { flex: none; white-space: nowrap; color: var(--ink-3); font: 400 var(--fs-xs) var(--font-ui); }
 .catalog-ask .catalog-kind { flex: 0 1 190px; min-width: 0; height: 44px; border-radius: var(--r-sm); text-overflow: ellipsis; }
 /* The places on the left, what each holds on the right. The places stay in sight while the results scroll. */
+/* The places of the Catalog, one row under the question; the subjects stand beside the items only while browsing them. */
+.catalog-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 24px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.catalog-tabs .catalog-place { flex: 0 0 auto; }
+.catalog-body.wide { grid-template-columns: minmax(0, 1fr); }
+.catalog-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin: 0 0 24px; padding: 12px 14px 12px 18px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.catalog-left p { flex: 1 1 380px; margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
+/* A kit: what it is for, its items as small tiles that light up once installed, and one button for all of them. */
+.kit-found { margin-bottom: 24px; }
+.kit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 14px; }
+.catalog .kit-more { margin: 32px 0 14px; font-size: var(--fs-lead); }
+.kit { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--s1); transition: background var(--dur-fast), border-color var(--dur-fast); }
+.kit:hover { background: var(--s2); border-color: var(--line-3); }
+.kit-open { flex: 1; display: grid; align-content: start; gap: 8px; padding: 20px 20px 0; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start; }
+.kit-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kit-mark { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--kit-ink) 15%, transparent); color: var(--kit-ink); --kit-ink: light-dark(oklch(0.47 0.11 var(--kit-hue)), oklch(0.8 0.095 var(--kit-hue))); }
+.kit-mark > svg { width: 18px; height: 18px; }
+.kit-name { min-width: 0; font-size: var(--fs-lead); font-weight: 580; line-height: 1.3; overflow-wrap: anywhere; }
+.kit-open:hover .kit-name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+.kit-about { color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
+.kit-more { white-space: nowrap; }
+.kit-list { color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.6; }
+.kit-list > span:not(:last-child)::after { content: ' · '; }
+.kit-list > [data-lit] { color: var(--ink-2); }
+.kit-meter { display: flex; gap: 4px; padding: 16px 20px 0; }
+.kit-meter > span { flex: 1; height: 3px; border-radius: var(--r-pill); background: var(--line-2); }
+.kit-meter > [data-lit] { background: var(--accent-text); }
+.kit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--h-md); margin-top: 16px; padding: 0 12px 14px 20px; }
+.kit-count { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.kit-count > svg { flex: none; color: var(--accent-text); }
+.kit-working { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--fs-sm); }
+.kit-lead { border-color: var(--line-3); }
+.kit-lead .kit-open { gap: 12px; padding: 26px 28px 0; }
+.kit-lead .kit-name { font-family: var(--font-display); font-size: var(--fs-h2); font-weight: var(--display-weight); font-stretch: var(--display-stretch); letter-spacing: var(--display-tracking); line-height: 1.15; }
+.kit-lead .kit-mark { width: 44px; height: 44px; border-radius: var(--r-md); --kit-ink: var(--accent-text); }
+.kit-lead .kit-mark > svg { width: 24px; height: 24px; }
+.kit-lead .kit-meter { padding: 20px 28px 0; }
+.kit-lead .kit-about { max-width: 68ch; font-size: var(--fs-ui); }
+/* Once it is here it only says so: the room goes to the kits still to choose. */
+.kit-lead[data-whole] .kit-open { gap: 8px; padding: 18px 28px 0; }
+.kit-lead[data-whole] .kit-name { font-size: var(--fs-h3); }
+.kit-lead[data-whole] .kit-mark { width: 34px; height: 34px; }
+.kit-lead[data-whole] .kit-mark > svg { width: 18px; height: 18px; }
+.kit-lead[data-whole] .kit-list { display: none; }
+.kit-lead .kit-foot { margin-top: 6px; padding: 14px 16px 16px 28px; }
+.kit-detail .catalog-hero { margin-top: 20px; }
+.kit-detail .kit-mark { width: 52px; height: 52px; border-radius: var(--r-md); }
+.kit-detail .kit-mark > svg { width: 26px; height: 26px; }
+.kit-detail .catalog-meta { margin: 6px 0 0; color: var(--ink-3); font-size: var(--fs-sm); }
+.kit-detail .catalog-intro { margin: 14px 0 26px; }
+.kit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .catalog-body { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 0 32px; align-items: start; }
 .catalog-filters { position: sticky; top: 16px; display: grid; gap: 2px; min-width: 0; }
 .catalog-place { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); line-height: 1.3; text-align: start; }
@@ -2440,7 +2490,6 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-place[data-n]::after { content: attr(data-n); flex: none; color: var(--ink-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .catalog-place:hover { background: var(--s2); color: var(--ink); }
 .catalog-place[aria-pressed='true'] { background: var(--s3); color: var(--ink); font-weight: 500; }
-.catalog-places-label { margin: 14px 0 4px; padding: 0 10px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 500; }
 .catalog-results { min-width: 0; }
 .catalog-bar, .catalog-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: var(--h-md); margin-bottom: 10px; }
 .catalog :is(.catalog-bar, .catalog-group-head) h2 { margin: 0; font-size: var(--fs-lead); outline-offset: 4px; }
@@ -2542,15 +2591,15 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-source-list li { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .catalog-source-list li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .catalog-location { color: var(--ink-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-[data-motion='reduced'] :is(.catalog-tile, .catalog-card, .catalog-pick), [data-motion='none'] :is(.catalog-tile, .catalog-card, .catalog-pick) { transition: none; }
-@media (prefers-reduced-motion: reduce) { .catalog-tile, .catalog-card, .catalog-pick { transition: none; } }
+[data-motion='reduced'] :is(.kit, .catalog-tile, .catalog-card, .catalog-pick), [data-motion='none'] :is(.kit, .catalog-tile, .catalog-card, .catalog-pick) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .kit, .catalog-tile, .catalog-card, .catalog-pick { transition: none; } }
 /* A narrow stage: the places become a row of words above the results. */
 @container catalog (max-width: 860px) {
   .catalog-content { padding-top: 24px; }
   .catalog-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .catalog-filters { position: static; display: flex; flex-wrap: wrap; gap: 6px; }
   .catalog-place { flex: 0 1 auto; background: var(--s1); }
-  .catalog-place > svg, .catalog-places-label { display: none; }
+  .catalog-place > svg { display: none; }
 }
 .catalog-empty .peek svg { animation: pulse var(--dur-pulse) steps(3) infinite; }
 html.away-win .catalog-empty .peek svg { animation-play-state: paused !important; }

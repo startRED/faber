@@ -31,10 +31,11 @@ export function tree(list: Proc[], root: number): Proc[] {
 
 export const same = (a: Proc, b: Proc) => a.pid === b.pid && a.born === b.born;
 
-/** The processes whose command line names one of these paths, whoever started them. */
+/** The processes whose command line names one of these paths, whoever started them. Control characters go: PowerShell writes
+ * some raw, and one odd program on the PC made the whole list unreadable. */
 export async function naming(paths: string[]): Promise<Array<{ pid: number; name: string }>> {
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    'ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine | ForEach-Object { ,@([int]$_.ProcessId, $_.Name, $_.CommandLine) })'],
+    'ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine | ForEach-Object { ,@([int]$_.ProcessId, $_.Name, ($_.CommandLine -replace "[\\x00-\\x1f]", " ")) })'],
     { maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   const plain = (text: string) => text.toLowerCase().replaceAll('/', '\\');
   const wanted = paths.map(plain);

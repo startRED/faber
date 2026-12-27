@@ -808,7 +808,8 @@ export interface ToolServer {
   env: Record<string, string>;
 }
 
-export type ToolTier = 'recommended' | 'more';
+/** `retired`: it left the catalog. It is only shown where a copy is still installed, and no session gets it unasked. */
+export type ToolTier = 'recommended' | 'more' | 'retired';
 
 export interface ToolRemoved {
   agent: boolean;

@@ -12,10 +12,19 @@ const LONGEST_NAME = 64;
 /** Shorter words match everything and rank nothing, unless they are a whole id or job word ("ui", "3d"). */
 const SHORTEST_WORD = 3;
 const GOALS: Readonly<Record<string, readonly string[]>> = {
-  site: ['site', 'website', 'web', 'page', 'landing'],
-  game: ['game', 'roblox', 'unity', 'godot'],
-  video: ['video', 'film', 'animation', 'reel'],
-  voice: ['voice', 'speech', 'tts', 'audio', 'narration'],
+  roblox: ['roblox', 'luau'],
+  godot: ['godot'],
+  unity: ['unity'],
+  unreal: ['unreal'],
+  minecraft: ['minecraft'],
+  '3d': ['3d', 'blender', 'map', 'maps', 'modeling'],
+  mobile: ['mobile', 'android', 'iphone', 'ios', 'expo', 'flutter'],
+  documents: ['document', 'documents', 'word', 'slides', 'spreadsheet', 'excel', 'pdf'],
+  launch: ['launch', 'marketing', 'seo'],
+  video: ['video', 'film', 'reel'],
+  audio: ['voice', 'speech', 'tts', 'audio', 'narration', 'music'],
+  'web-games': ['game', 'games', 'phaser', 'threejs'],
+  web: ['site', 'website', 'web', 'page', 'landing', 'react'],
 };
 
 /** A goal and the catalog items that help with it, in recommended order (`kits` of `tools.json`). */
@@ -45,7 +54,8 @@ const firstLine = (text: string): string => text.split('\n', 1)[0]!;
 export function catalog(query: string, { entries, kits, native, open, words }: Shelves): string {
   const say = (key: string): string => words(key) ?? '';
   const wanted = query.toLowerCase().split(/[^\p{Alphabetic}\p{N}]+/u).filter((word) => word !== '');
-  const goal = wanted.map((word) => Object.keys(GOALS).find((id) => GOALS[id]!.includes(word))).find((id) => id !== undefined);
+  // The most particular goal wins: "roblox game" is about Roblox, not about games of the browser.
+  const goal = Object.keys(GOALS).find((id) => wanted.some((word) => GOALS[id]!.includes(word)));
   const kit = kits.find((one) => one.id === goal);
   const out = [say('catalog.search.checked'), ...(kit ? [firstLine(kit.purpose)] : [])];
   const inKit = (kit?.items.slice(0, SHELF_LIMIT) ?? []).flatMap((id) => entries.find((entry) => entry.item.id === id) ?? []);
@@ -62,7 +72,7 @@ export function catalog(query: string, { entries, kits, native, open, words }: S
     return { entry, name, what, hits };
   }).filter(({ hits }) => wanted.length === 0 || hits > 0)
     .sort((a, b) => b.hits - a.hits || Number(a.entry.item.tier !== 'recommended') - Number(b.entry.item.tier !== 'recommended'));
-  const checked = found.filter(({ entry }) => (entry.item.tier === 'recommended' || wanted.length > 0) && !inKit.includes(entry));
+  const checked = found.filter(({ entry }) => entry.item.tier !== 'retired' && (entry.item.tier === 'recommended' || wanted.length > 0) && !inKit.includes(entry));
   const more = (count: number): string => say('catalog.search.more').replace('{count}', String(count));
   let room = inKit.length === 0 ? Infinity : CONTEXT_BUDGET - out.reduce((size, line) => size + byteLength(line) + 1, byteLength(more(checked.length)));
   let shown = 0;

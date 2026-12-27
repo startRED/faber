@@ -1,0 +1,52 @@
+# Catalog kits and how the AI chooses
+
+The [Catalog](catalog.md) opens on its kits (R635), and the model picks what each step needs from what is installed (R601).
+
+## Kits
+
+A kit is a set of checked items for one kind of work, curated in `kits` of `tools.json` with at most eight items each and
+drawn by `ui/CatalogKits.tsx`. The essential kit leads the page: what helps any project, used by itself once installed; then its card shrinks.
+The others are for what the person makes (websites, Roblox, 3D, browser games, phone apps, documents, launching, video,
+audio, Godot, Unity, Unreal, Minecraft). A card says what the kit is for, names its first items (those here read brighter) and counts the rest, and
+has one button: Install kit, or Install the N missing. A bar of one stretch per item shows only while the kit is partly
+here. Each kit has a hue of its own beside its name and drawing, never as the only sign. Opening a kit shows its items as
+the ordinary cards; Back from an item returns to the kit it was opened from. A search shows up to two fitting kits before
+the items.
+
+Installing and removing a kit go through the same queue as items picked by hand: one after another, Stop, failures kept
+with Try again. Remove asks once by the kit's name, takes out what no other complete kit needs and says how many stay; Cancel leaves
+nothing picked. The last item removed is still kept for Undo, so installing the kit again brings that one back from there.
+No kit is saved anywhere: a kit is here when its items are.
+
+An item whose tier is `retired` left the Catalog because models do that work well without it or a better one took its
+place. Nobody is offered it, no search or agent finds it, and a session gets it only when pinned or named. A person who has some sees one
+line above the kits with Remove all N; Installed still lists them.
+
+## How the AI chooses
+
+Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use
+the project's manifest dependencies and fixed marker files (`project.godot`, `pubspec.yaml`, `schema.prisma`,
+`wrangler.toml`...) and file endings in the project's own folder (`.rbxl`, `.uproject`, `.blend`, `.vmap`), never words in the request.
+The model chooses catalog skills (R601). Every skill on offer has one line written by hand in
+`src/projects/tools/kits/uses.ts`: the moment it helps, when it does not, and the kinds of project it is for. A test keeps
+the lines and the offered skills equal. Projects receive a frozen, domain-grouped index of those lines capped at 6,000
+bytes (about 1,500 tokens): pins first, then the project's own kind, then what serves any project; it is the same for every
+request of a project, so prompt caches stay warm, and compaction re-arms it where it went in input. Its header tells the
+model to compare each step with the lines, load the one that matches first and none when none does, and that a question
+about these tools is answered from the index without loading any. Skills for other kinds of project are one last line with
+only their names and where to read them (only the kinds when that does not fit), for a new folder that says nothing yet.
+Claude Code loads a folder made for the project with only the skills that fit it and the pinned ones, hardlinked from the
+verified copy, so its own listing never holds a hundred descriptions; a skill named from outside it says where to read it. Codex and
+Antigravity read skill files on demand; Chat keeps bounded verified inline instructions without external file reads.
+Faber loads a skill or runtime itself only when pinned, named by the person or delegated (R610). Installed runtimes nobody
+loaded are listed after the index as one line each with their command (at most 2,000 of its 6,000 bytes, always all of them so
+naming one never changes the cached bytes; in Chat after the loaded instructions), for the model to run only when a step
+needs that kind of audio; they are checked before launch like loaded items and never shown as tools
+Faber got ready. It adds no per-turn hint and offers to install only a named, uninstalled item. A name is `@name` or `faber:name`,
+with the item's id, the short name its skill is listed under, or its plugin; a skill's own id with a hyphen or a digit
+also counts bare (`systematic-debugging`). `/name` and backticks are not names (a slash is the CLI's own command or a
+route, backticks hold code), and a server always needs the mark, so no process starts from a word in pasted text. A pin
+or a name loads whatever the project's stack; the index holds as many lines as fit in its 6,000 bytes, pins first, and
+a skill left out of it still loads when named in Chat or pinned.
+
+Checks: `tests/ui/catalog.check.ts` (catalog kits), `tests/node/projects/kits_selection.test.ts`, `kits.test.ts`, `tool_catalog.test.ts`.

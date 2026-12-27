@@ -289,6 +289,12 @@ export interface InstallOrigin {
   fullAccess: boolean;
 }
 
+/** Items that work well together, installed and removed as one; their order is the one they are shown in. */
+export interface ToolKit {
+  id: string;
+  items: string[];
+}
+
 /** One unchecked public hit for the open shelf: no install path, link or instruction comes with it. */
 export interface OpenHit {
   id: string;

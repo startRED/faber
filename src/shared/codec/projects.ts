@@ -514,7 +514,7 @@ export const kitSelection: Codec<KitSelection> = struct<KitSelection>({
   always: def(set(str), () => []),
 }, { strict: true });
 
-export const toolTier: Codec<ToolTier> = oneOf<ToolTier>('recommended', 'more');
+export const toolTier: Codec<ToolTier> = oneOf<ToolTier>('recommended', 'more', 'retired');
 
 export const npmPackage: Codec<NpmPackage> = struct<NpmPackage>({
   path: req(str),

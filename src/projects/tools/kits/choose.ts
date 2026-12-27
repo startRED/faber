@@ -5,9 +5,10 @@ import type { Area, KitReport, Vendor } from '../../../shared/model.ts';
 import type { KitSelection, ToolItem } from '../../../shared/projects.ts';
 import { frontValue } from '../../project_skills/front.ts';
 import { COMPACT_INDEX_BUDGET, renderCompactIndex, type UsageProfile } from './profile.ts';
-import { itemStack, jobAllowsSkill, named, readsOnly } from './selection.ts';
+import { jobAllowsSkill, named, readsOnly } from './selection.ts';
 import type { Snapshot } from './snapshot.ts';
 import { hasNativeParts, isComputer, launchName, serves } from './store.ts';
+import { onStacks } from './uses.ts';
 
 /** One byte per token is deliberately careful, with the skills' whole instructions and what frames them. */
 export const CONTEXT_BUDGET = 16 * 1024;
@@ -69,6 +70,11 @@ export interface Choice {
   readonly servers: readonly ServerLaunch[];
   /** Skills the index lists, those whose instructions go whole, and installed runtimes nobody loaded. */
   readonly listed: readonly string[];
+  /** On, and for other kinds of project: the index only names them. */
+  readonly elsewhere: readonly string[];
+  /** The skills Claude Code loads by itself: what fits the project and what is pinned, whatever the request names, so the same
+   * project keeps the same folder. */
+  readonly loaded: readonly string[];
   readonly inline: readonly string[];
   readonly runtimes: readonly string[];
   /** Plugins whose commands and agents a project session gets. */
@@ -116,7 +122,7 @@ function fitting(items: readonly ToolItem[], ready: Ready, whole: (item: ToolIte
   });
 }
 
-const EMPTY = { plugin: false, skills: undefined, skillIds: [], servers: [], listed: [], inline: [], runtimes: [], plugins: [] } as const;
+const EMPTY = { plugin: false, skills: undefined, skillIds: [], servers: [], listed: [], elsewhere: [], loaded: [], inline: [], runtimes: [], plugins: [] } as const;
 const ids = (items: readonly ToolItem[]): string[] => items.map((item) => item.id);
 
 /**
@@ -133,17 +139,17 @@ export function choose(shelf: Shelf, wants: Wants): Choice {
   // Only a skill the person names is offered for installing: Faber guesses none from the words.
   const suggested = skills
     ? undefined
-    : resources.find((item) => scoped(item) && named(request, item) && eligible(item, wants) && !installed.has(item.id) && !selection.disabled.includes(item.id))?.id;
+    : resources.find((item) => scoped(item) && named(request, item) && item.tier !== 'retired' && eligible(item, wants) && !installed.has(item.id) && !selection.disabled.includes(item.id))?.id;
   const report: KitReport = { ids: [], jobs: [], method: 'code', ...(suggested === undefined ? {} : { suggested }), ...(shelf.error === undefined ? {} : { error: shelf.error }) };
   // A plugin shows every description it holds, so a copy that is not today's catalog is never used in part.
   if (!ready || ready.items.some((item) => !trusted(resources, item) || !installed.has(item.id) || selection.disabled.includes(item.id))) return { ...empty, catalogReady: false, report };
 
-  const current = ready.items.filter((item) => usable(shelf, item, wants) && scoped(item) && (!serves(item) || ready.servers.some(({ name }) => name === launchName(item))));
-  // A pin or a name is the person's own word: it loads whatever the project's stack says. Chat has no stack at all.
-  const onStack = current.filter((item) => {
-    const stack = itemStack(item.id);
-    return always.has(item.id) || named(request, item) || stack === undefined || stacks.has(stack);
-  });
+  // One that left the catalog reaches a session only by the person's own word.
+  const kept = (item: ToolItem): boolean => item.tier !== 'retired' || always.has(item.id) || named(request, item);
+  const current = ready.items.filter((item) => usable(shelf, item, wants) && kept(item) && scoped(item) && (!serves(item) || ready.servers.some(({ name }) => name === launchName(item))));
+  // A pin or a name is the person's own word, and what a helper was given its lead's: it loads whatever the project's stack says. Chat has no stack at all.
+  const fits = (item: ToolItem): boolean => always.has(item.id) || skills?.includes(item.id) === true || (item.tier !== 'retired' && onStacks(item, stacks));
+  const onStack = current.filter((item) => named(request, item) || fits(item));
   const scores = new Map(onStack.map((item) => [item.id, score(item, wants, always.has(item.id))]));
   const asked = onStack.filter((item) => scores.get(item.id)! > 0).sort((a, b) =>
     Number(always.has(b.id)) - Number(always.has(a.id)) || scores.get(b.id)! - scores.get(a.id)! || byCodePoint(a.id, b.id));
@@ -154,9 +160,10 @@ export function choose(shelf: Shelf, wants: Wants): Choice {
   const discovered = onStack.filter((item) => !serves(item));
   // A plugin would show a helper every skill of the shared copy.
   const filtered = skills !== undefined || readsOnly(job);
-  const described = isClaude(vendor) && !filtered ? current.filter((item) => !serves(item) && (item.runtime === undefined || items.includes(item))) : items.filter((item) => !serves(item));
+  const described = isClaude(vendor) && !filtered ? onStack.filter((item) => !serves(item) && (item.runtime === undefined || items.includes(item))) : items.filter((item) => !serves(item));
   const plugins = ready.snapshot?.plugins ?? [];
-  const shown = described.length > 0 || (project && (discovered.length > 0 || hasNativeParts(plugins)));
+  const elsewhere = project ? current.filter((item) => !serves(item) && item.runtime === undefined && !onStack.includes(item)) : [];
+  const shown = described.length > 0 || (project && (discovered.length > 0 || elsewhere.length > 0 || hasNativeParts(plugins)));
   return {
     catalogReady: true,
     wants,
@@ -167,6 +174,8 @@ export function choose(shelf: Shelf, wants: Wants): Choice {
     skillIds: ids(described),
     servers: ready.servers.filter(({ name }) => items.some((item) => name === launchName(item))),
     listed: ids(project ? discovered.filter((item) => item.runtime === undefined || items.includes(item)) : described),
+    elsewhere: ids(elsewhere),
+    loaded: ids(described.filter(fits)),
     inline: ids(items.filter((item) => !serves(item) && whole(item))),
     runtimes: ids(current.filter((item) => item.runtime !== undefined && !serves(item))),
     plugins: project && !filtered ? plugins.map((plugin) => plugin.id) : [],
@@ -210,7 +219,7 @@ export function instructions({ ready, wants, inline, runtimes, servers }: Choice
 
 /** The index a project session chooses from. The runtimes are listed apart with their command, all of them, so naming one
  * never changes the index's cached bytes. */
-export function skillIndex({ ready, wants, listed, runtimes, skills, plugin, always }: Choice): string | undefined {
+export function skillIndex({ ready, wants, listed, elsewhere, loaded, runtimes, skills, plugin, always }: Choice): string | undefined {
   if (!ready || wants.area !== 'project') return undefined;
   const audio = runtimeIndex(ready.texts, runtimes, COMPACT_INDEX_BUDGET);
   // Without a folder of skills there is none to list, not even the runtimes.
@@ -221,8 +230,9 @@ export function skillIndex({ ready, wants, listed, runtimes, skills, plugin, alw
     profiles: ready.profiles,
     skills,
     native: isClaude(wants.vendor) && plugin,
-    stacks: wants.stacks,
     always,
+    elsewhere: ready.items.filter((item) => elsewhere.includes(item.id)),
+    apart: new Set(listed.filter((id) => !loaded.includes(id))),
   });
   return index === undefined && audio === undefined ? undefined : (index ?? '') + (audio ?? '');
 }

@@ -42,13 +42,42 @@ test('a skill of a stack is listed only with evidence of it or a pin', async () 
   const ask = (stacks: string[]) => once(shelf, 'Fix the stripe checkout bug', { stacks });
   const without = await ask([]);
   assert.deepEqual(without.report.ids, [], 'no word picks a skill');
-  assert.ok(!skillIndex(without.choice)!.includes('stripe-best-practices'));
-  assert.ok(skillIndex((await ask(['stripe'])).choice)!.includes('stripe-best-practices'));
+  const line = 'faber:stripe-best-practices; use:';
+  const elsewhere = skillIndex(without.choice)!;
+  assert.ok(!elsewhere.includes(line) && elsewhere.includes('stripe: stripe-best-practices.'), 'only its name, for the day the project turns to it');
+  assert.ok(skillIndex((await ask(['stripe'])).choice)!.includes(line));
   await shelf.kits.setAlways('stripe-best-practices', true);
   const pinned = await ask([]);
-  assert.ok(skillIndex(pinned.choice)!.includes('stripe-best-practices'));
+  assert.ok(skillIndex(pinned.choice)!.includes(line));
   assert.ok(text(pinned)!.includes('Catalog skill stripe-best-practices'));
   assert.ok(resources(pinned.choice)!.includes('Catalog skill stripe-best-practices'), 'Codex reads the index and the instructions');
+});
+
+test('Claude Code loads only what fits the project, from one folder for conversations opened together', async () => {
+  const shelf = await skills(['stripe-best-practices', 'payments', 100], ['roblox-ui', 'games', 100], ['debug', 'debugging', 100]);
+  const ask = (stacks: string[]) => shelf.ask('Fix it with @roblox-ui', { vendor: 'claude', stacks });
+  const together = await Promise.all([1, 2, 3, 4].map(() => ask(['stripe'])));
+  assert.equal(new Set(together.map(({ plugin }) => plugin)).size, 1);
+  const folder = together[0]!.plugin!;
+  assert.deepEqual(readdirSync(join(folder, 'skills')).sort(), ['debug', 'stripe-best-practices'], 'a name never changes the folder');
+  assert.ok(skillIndex(together[0]!.choice)!.includes('roblox-ui/SKILL.md'), 'it says where to read the one it does not hold');
+  const other = await ask(['roblox']);
+  assert.deepEqual(readdirSync(join(other.plugin!, 'skills')).sort(), ['debug', 'roblox-ui']);
+  await shelf.kits.changed();
+  await shelf.kits.prepare();
+  assert.ok(existsSync(folder), 'kept while a session reads it');
+  for (const kit of [...together, other]) kit.release();
+  await shelf.kits.changed(true);
+  await shelf.kits.prepare();
+  assert.ok(!existsSync(folder), 'and gone after');
+});
+
+test('what left the catalog reaches a session only when named or pinned, and never as an offer', async () => {
+  const shelf = await shop([[item('old', 'plan', { tier: 'retired' }), { 'SKILL.md': 'old' }], [item('debug'), { 'SKILL.md': 'debug' }]]);
+  assert.ok(!skillIndex((await once(shelf, 'Plan it')).choice)!.includes('old'));
+  assert.ok(skillIndex((await once(shelf, 'Plan it with @old')).choice)!.includes('faber:old;'));
+  await shelf.remove('old');
+  assert.equal((await once(shelf, 'Plan it with @old')).report.suggested, undefined);
 });
 
 test('a helper gets only what it was given or what its work allows', async () => {
@@ -62,6 +91,9 @@ test('a helper gets only what it was given or what its work allows', async () =>
   assert.equal(free.choice.plugin, false, 'a plugin would show the helper every skill');
   const given = await get({ skills: ['stageshow', 'off', 'unknown', 'systematic-debugging'] });
   assert.deepEqual(given.report.ids, ['systematic-debugging']);
+  const game = await skills(['game-feel', 'game-design', 100]);
+  const lent = await once(game, 'Tune the jump', { vendor: 'claude', job: 'code', skills: ['game-feel'] });
+  assert.ok(skillIndex(lent.choice)!.includes('faber:game-feel; use:'), 'what it was given counts whatever the project is');
   assert.deepEqual((await get({ skills: ['stageshow', 'systematic-debugging'], permissions: 'isolated' })).report.ids, []);
   assert.equal(skillIndex((await get({ skills: [] })).choice), undefined);
   await shelf.kits.setAlways('stageshow', true);

@@ -154,7 +154,7 @@ test('the README says how to install and never that there is nothing to install'
 
 
 test('a catalog total written in a public or living page matches tools.json, dated measurements aside', () => {
-  const catalog = JSON.stringify({ skills: Array(118).fill({}), servers: Array(4).fill({}) });
+  const catalog = JSON.stringify({ skills: [...Array(118).fill({}), { tier: 'retired' }], servers: Array(4).fill({}) });
   const found = tree({
     'src/projects/tools/tools.json': catalog,
     'README.md': '[Install](https://example.com/releases/latest) with 114 skills.\n',

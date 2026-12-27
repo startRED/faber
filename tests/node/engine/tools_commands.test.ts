@@ -60,6 +60,7 @@ test('the list says what ships, what is here, and who put it here', async () => 
   assert.deepEqual([careful.id, careful.installed, careful.enabled, careful.installedBy, careful.home], ['careful', true, true, { conv: 'c1', fullAccess: true }, 'https://github.com/test/fixture/tree/pin/skills']);
   assert.deepEqual([pages.installed, pages.enabled, pages.hasCopy, pages.server, pages.requiresNode, pages.version, pages.nodeAvailable], [false, false, false, true, true, '1', true]);
   assert.deepEqual([control.server, control.requiresNode, control.runtimeFits, control.runtimeDownloadSize], [true, false, true, 5]);
+  assert.equal(((await a.call('tools_kits', {})) as { id: string }[])[0]?.id, 'essential');
 });
 
 test('a tool that needs a graphics card fits only what is free on it now', async () => {

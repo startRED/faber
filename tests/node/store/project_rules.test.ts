@@ -73,9 +73,10 @@ test('the stacks come from the dependencies of the manifests, and a manifest wit
   }
   assert.deepEqual(await stacks({ 'Cargo.toml': "[dependencies]\nengine = { package = 'bevy', version = '1' }\n" }), ['bevy']);
   assert.deepEqual(await stacks({ 'Cargo.toml': "[dependencies]\nbevy = 'x'\nbevy = 'y'\n" }), []);
+  assert.deepEqual(await stacks({ 'package.json': '{"dependencies":{"next":"16"}}' }), ['react']);
   const python = "[project]\ndescription = 'P'\ndependencies = ['stripe>=1', 'postgres [x]', 'expo$', 'auth0-x', 1]\n[project.optional-dependencies]\nb = ['godot']\na = ['unity ; x']\n";
   assert.deepEqual(await stacks({ 'pyproject.toml': python }), ['stripe', 'postgres', 'unity', 'godot']);
-  assert.deepEqual([knownStack('bevy'), knownStack('react')], ['bevy', undefined]);
+  assert.deepEqual([knownStack('bevy'), knownStack('jquery')], ['bevy', undefined]);
 });
 
 test('TOML is read whole: every value, and nothing at all when any part is wrong', () => {

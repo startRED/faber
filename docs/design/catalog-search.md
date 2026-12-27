@@ -2,7 +2,7 @@
 
 The Catalog opens on one search field, "What do you want to do?" with examples, the first control on the screen
 ([catalog](catalog.md) holds the places, cards and actions). Typing filters Faber's own catalog at once, on the device, by
-name, job, description and repository, whatever subject was open; the words keep to Installed, Updates or Ready-made
+name, job, description and repository, whatever subject was open, with the kits of that work first; the words keep to Installed, Updates or Ready-made
 requests when one of those is open. Accents never matter (`ui/find-words.ts`): what holds the whole phrase comes alone; when
 nothing does, the rows with the most and rarest of its words, leaving out the ones that say nothing ("my", "a", "want"),
 so "test my site" finds what tests sites. The heading counts the results and Enter goes to the first one.

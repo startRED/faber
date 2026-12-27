@@ -125,6 +125,7 @@ async function catalogControls(ctx: Ctx): Promise<void> {
     }
     await systemMotion(page, mode === 'reduced');
     await page.click(css('[data-catalog-tab]'));
+    await page.click(css('[data-catalog-view="all"]'));
     await page.waitFor('Catalog cards', "!!document.querySelector('[data-catalog-card]')");
     await page.waitFor('Catalog to finish arriving', STILL_DONE);
     ensure(await page.eval("matchMedia('(hover: hover)').matches"), 'infrastructure: this pointer cannot qualify Catalog hover motion');

@@ -19,19 +19,22 @@ delivery and recovery.
 The screen answers "what can I add, and what is it for?" without knowing the word skill, plugin or MCP. Search comes first
 ([search](catalog-search.md)), focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`. Beside it one quiet
 choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools (servers and downloaded programs), each with a few words on what it
-is; the subjects count what it shows. On the left are the places: Everything, Installed (with its count), Updates (only while one waits), the subjects with
-their counts, and Ready-made requests (the Roblox pipelines). The results are on the right under a heading that names them.
+is; the subjects count what it shows. One row of places stands under the search: Kits, All extras, Installed (with its
+count), Updates (only while one waits) and Ready-made requests (the Roblox pipelines).
 
-Everything opens on a short overview, never on the whole list: "Good to start" (six recommended items the person does not
-have) and four items of each subject with "See all N", which opens that subject with focus on its heading. No item shows
-twice. The subjects are code, interface design, planning, data, web services/payments, mobile apps,
-notes/research/writing, marketing, building games, game design, audio and this computer; legacy job identifiers stay intact and merge into them.
+The Catalog opens on its [kits](catalog-kits.md) (R635). All extras opens on a short overview, never on the whole list: four items of
+each subject with "See all N", which opens that subject with focus on its heading; the subjects with their counts stand on
+the left only there. No item shows twice.
+The subjects are code, interface design, planning, data, web services/payments, mobile apps,
+notes/research/writing, marketing, building games, game design, 3D and maps, audio and this computer; legacy job identifiers stay intact and merge into them.
 Recommended items lead each list before paging. A long subject pages at 48 cards. Empty searches and first-run installs have calm
 plain words. Installed search matches personal/project skills, plugin records and reported servers as well as catalog
 cards; its empty state waits for the full selected snapshot. Download failures keep a retry beside the error; browsing
 uses the local catalog even offline. The sidebar keeps its buttons and conversations in place while Catalog is open. The command box includes Go to Catalog and calls the same navigation as the sidebar. Its running
 action returns to the previous work area and shows the column, including when it was already open behind Catalog.
 When removal empties the last Installed page, the list returns to its last remaining page instead of leaving a blank list.
+
+Kits and what left the Catalog: [kits](catalog-kits.md).
 
 A card is one row: a drawing for its job (`ui/Glyphs.tsx`), the item's name, one sentence on what it does, and the one thing to do with it (Install, or the on/off switch). Repository, licence, version and access are on its page, not on the card; a state shows on the card only when it needs something (Node missing, a repair), and Installed adds who installed it. The select box takes the drawing's place on hover, keyboard focus, every card once anything is selected, and always without hover. A selection survives places, search and pages; Select all shown, beside the heading of a list, adds or removes its cards. While anything is selected a bar floats at the bottom of the list with the count and only the actions that fit the selection (Install, Turn on, Turn off, Remove, each with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the selection.
 
@@ -100,24 +103,7 @@ Existing conversation kits retain their checked files; these choices apply to ne
 
 Every shipped item has one hand-written `catalog.name.*` name in each of the five locales. Cards, details, installed
 catalog rows, removal messages, conversation work logs and the context panel's list of a conversation's tools use that same source; CLI aliases remain a separate detail.
-Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use
-the project's manifest dependencies and fixed marker files (`project.godot`, `pubspec.yaml`, `schema.prisma`,
-`wrangler.toml`...), never words in the request.
-The model chooses catalog skills (R601). Projects receive a frozen, domain-grouped index capped at 6,000 bytes (about
-1,500 tokens), ordered by pins, active stack and job diversity, game design outside games and lines with no stated use last; a last line counts the rest; it is the same for every request of a project, so prompt
-caches stay warm, and compaction re-arms it where it went in input. Its header tells the model to choose by each line's
-use and not parts and that a question about these tools is answered from the index without loading any. Codex and
-Antigravity read skill files on demand; Chat keeps bounded verified inline instructions without external file reads.
-Faber loads a skill or runtime itself only when pinned, named by the person or delegated (R610). Installed runtimes nobody
-are listed after the index as one line each with their command (at most 2,000 of its 6,000 bytes, always all of them so
-naming one never changes the cached bytes; in Chat after the loaded instructions), for the model to run only when a step
-needs that kind of audio; they are checked before launch like loaded items and never shown as tools
-Faber got ready. It adds no per-turn hint and offers to install only a named, uninstalled item. A name is `@name` or `faber:name`,
-with the item's id, the short name its skill is listed under, or its plugin; a skill's own id with a hyphen or a digit
-also counts bare (`systematic-debugging`). `/name` and backticks are not names (a slash is the CLI's own command or a
-route, backticks hold code), and a server always needs the mark, so no process starts from a word in pasted text. A pin
-or a name loads whatever the project's stack; the index holds as many lines as fit in its 6,000 bytes, pins first, and
-a skill left out of it still loads when named in Chat or pinned.
+How the AI chooses among them: [choosing](catalog-kits.md#how-the-ai-chooses).
 
 A helper or child conversation gets the eligible set its parent may pass on (the leader may narrow it to at most eight
 names), intersected with any parent delegated limit, the live verified, enabled scope, current permissions and its role,
@@ -157,7 +143,7 @@ folder entries/depth and manifest bytes before building its snapshot. CPU work i
 open/project/action. Filesystem commands run on blocking workers rather than the window's command thread. Inventory
 returns an unavailable state within two seconds; one scanner owns its permit until it actually finishes, even after
 timeout, so retries cannot accumulate stalled readers. Disk cost includes disabled items, manual and pending agent Undo copies and leased snapshots.
-Metadata is capped at 36 KiB; stored job limits are 35 for building games, 11 for marketing, 23 for game design
+Metadata is capped at 128 KiB; stored job limits are 48 for building games, 14 for marketing, 23 for game design
 and 14 for any remaining job, checked in engine tests. Only metadata and localized words ship.
 
 Checks: `tests/ui/catalog.check.ts`, `tests/ui/plugins.check.ts`, `tests/node/projects/tools_delivery.test.ts`, `plugin_check.test.ts`,
@@ -182,8 +168,8 @@ existing checks. Completed receipts add no per-session hashing or writes. No bac
 
 ## Agent requests
 
-Agent search shows up to eight hits per shelf: Faber Kit, mine, then open world by installs. Site, game,
-video and voice put their kit first. Mine: the ledger, the CLI's skills and plugins, known servers.
+Agent search shows up to eight hits per shelf: Faber Kit, mine, then open world by installs. Words of a kit's
+work (`GOALS` in `src/projects/toolbox/search.ts`) put that kit first, the most particular one. Mine: the ledger, the CLI's skills and plugins, known servers.
 Live search sends at most eight plain words (no paths, emails, URLs, domains, file names, IDs or numbers). The inventory and
 both directories run in parallel, each with a 4 s deadline and a 512 KiB body cap; a failed one leaves the other shelves.
 Up to 16 queries are cached: full answers 10 min, partial ones 1 min. Look-alikes of checked tools are dropped.

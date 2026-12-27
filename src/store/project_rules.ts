@@ -28,7 +28,7 @@ const CHECK_SCRIPTS = ['test', 'lint', 'check', 'typecheck', 'build', 'fmt', 'fo
 /** The stacks a manifest or a marker file can give a project; a request's words never add one. */
 export const STACKS: readonly string[] = [
   'swift', 'flutter', 'expo', 'react-native', 'compose', 'prisma', 'firestore', 'postgres', 'stripe', 'cloudflare', 'auth0', 'android',
-  'godot', 'unity', 'roblox', 'minecraft', 'unreal', 'bevy', 'love2d', 'phaser', 'pixijs', 'threejs',
+  'godot', 'unity', 'roblox', 'minecraft', 'unreal', 'bevy', 'love2d', 'phaser', 'pixijs', 'threejs', 'react', 'blender', 'source2', 'obsidian',
 ];
 export const knownStack = (name: string): string | undefined => STACKS.find((stack) => stack === name);
 const PACKAGES: Readonly<Record<string, readonly string[]>> = {
@@ -43,6 +43,7 @@ const PACKAGES: Readonly<Record<string, readonly string[]>> = {
   phaser: ['phaser'],
   pixijs: ['pixi.js', '@pixi/react'],
   threejs: ['three', '@react-three/fiber'],
+  react: ['react', 'next'],
 };
 const packageStack = (name: string): string | undefined => Object.keys(PACKAGES).find((stack) => PACKAGES[stack]!.includes(name));
 
