@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { verdict, failures, message as baseMessage, tipPassed } from './base.mjs';
+import { cleared, verdict, failures, message as baseMessage } from './base.mjs';
 import { sweepWorktrees } from './worktree-sweep.mjs';
 import { PARTIAL } from './test-changed.mjs';
 
@@ -20,12 +20,14 @@ export function localeNeeded(files, diff, english) {
  * without a rebuild would pass every other proof and do nothing, hence the last one. */
 export const QUICK = [['npm', 'run', 'lint'], ['npm', 'run', 'typecheck'], ['npm', 'run', 'docs'],
   ['npm', 'run', 'build'], ['node', 'scripts/native-build.mjs', '--check']];
+/** `npm run test:scripts` without the tests of the benchmark's own tasks, which take seven times the rest and read nothing else. */
+export const SCRIPT_TESTS = ['node', '--test', '--test-concurrency=2', 'scripts/*.test.mjs', 'scripts/compare/*.test.mjs'];
 export function proofsFor(files, locale = false, base = 'origin/dev') {
   if (files.every(words)) return [['npm', 'run', 'docs']];
   const proofs = [...QUICK];
   // The script tests also read the workflows and Dependabot's settings: a pinned action once turned the base red.
   const scripts = files.some((f) => f.startsWith('scripts/') || f.startsWith('.github/'));
-  if (scripts) proofs.push(['npm', 'run', 'test:scripts']);
+  if (scripts) proofs.push(files.some((f) => /^(scripts\/)?bench\//.test(f)) ? ['npm', 'run', 'test:scripts'] : SCRIPT_TESTS);
   proofs.push(['npm', 'test', '--', '--base', base, ...(scripts ? ['--no-scripts'] : [])]);
   // Only a change to the Rust reference, or to the addon, compiles.
   // Only a change to the addon's Rust needs it: the check above already demands a rebuilt binary.
@@ -89,13 +91,7 @@ function redBase() {
     const query = (event) => JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--branch', 'dev', '--event', event, '--limit', '20', '--json', fields]));
     const runs = [...query('push'), ...query('workflow_dispatch')].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const red = verdict(runs);
-    if (!red) return '';
-    try {
-      const tip = () => git('ls-remote', 'origin', 'refs/heads/dev').split(/\s+/)[0];
-      const sha = tip();
-      const candidates = JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--commit', sha, '--status', 'completed', '--limit', '20', '--json', `${fields},event,headBranch`]));
-      if (tipPassed(red, sha, candidates, (id) => JSON.parse(run('gh', ['run', 'view', String(id), '--json', 'jobs'])).jobs) && tip() === sha) return '';
-    } catch { /* Keep the warning without evidence that the tip passed. */ }
+    if (!red || cleared(red, run)) return '';
     let checks = [];
     try { checks = failures(run('gh', ['run', 'view', String(red.run.databaseId), '--log-failed'])); } catch { /* Logs can expire. */ }
     if (!checks.length) {
@@ -139,7 +135,7 @@ export async function proof(args, cwd, env, execute = start) {
 /** The proofs that share nothing and take under half a minute run side by side, so one try tells everything they found.
  * The tests come after them, one group alone at a time: some measure time. */
 export function stages(proofs) {
-  const kind = ([, first, second]) => (first === 'test' || second === 'test:scripts' ? 'alone' : 'quick');
+  const kind = ([, first, second]) => (first === 'test' || first === '--test' || second === 'test:scripts' ? 'alone' : 'quick');
   const of = (wanted) => proofs.filter((p) => kind(p) === wanted);
   return [of('quick'), ...of('alone').map((p) => [p])].filter((stage) => stage.length);
 }
@@ -181,9 +177,11 @@ export async function main(args) {
         cwd: dir, env: workspace.env,
       });
       const finalFiles = list(g('diff', '--name-only', '-z', base, 'HEAD'));
-      // Every candidate tree is proven again: a base change in another file can still break this one.
+      // Every candidate tree is checked again: a base change in another file can still break this one.
       const diff = g('diff', '--no-ext-diff', '--unified=0', base, 'HEAD', '--', 'ui/', ':(exclude)ui/locales/');
-      const proofs = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')), base);
+      const asked = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')), base);
+      // The tests passed on the base before; run again, they would only let the base move again. CI runs them all.
+      const proofs = attempt === 1 ? asked : stages(asked)[0];
       // Without installed packages lint and typecheck fail on files the change never touched; say why instead.
       if (proofs.length > 1 && !existsSync('node_modules')) throw Error('node_modules is missing here: run `npm ci` first.');
       if (!await prove(proofs, (args) => proof(args, dir, proofEnv))) return 1;

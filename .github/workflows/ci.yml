@@ -190,7 +190,7 @@ jobs:
           cache: npm
       - run: npm ci
       # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
+      - run: node scripts/second-try.mjs --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -281,43 +281,43 @@ jobs:
       - run: node node_modules/electron/install.js
       # window.proof.mjs opens the built screen.
       - run: npm run build
-      - run: node tests/node/desktop/crashes.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/crashes.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/drafts.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/drafts.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/ends.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/ends.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/engine.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/engine.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/pane.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/pane.proof.mjs
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/person.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/person.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/profiles.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/profiles.proof.mjs
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/questions.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/questions.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/updates.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/updates.proof.mjs
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/desktop/window.proof.mjs
+      - run: node scripts/second-try.mjs tests/node/desktop/window.proof.mjs
         if: ${{ !cancelled() && matrix.part == 2 }}
         timeout-minutes: 10
-      - run: node tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
+      - run: node scripts/second-try.mjs tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
+      - run: node scripts/second-try.mjs tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
-      - run: node tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
+      - run: node scripts/second-try.mjs tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
         if: ${{ !cancelled() && matrix.part == 1 }}
         timeout-minutes: 10
 

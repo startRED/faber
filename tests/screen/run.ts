@@ -4,11 +4,13 @@
 //   node tests/screen/run.ts [part of a name] [--app <electron main>] [--exe <program>] [--shard <i/n>] [--list]
 //
 // `--app` defaults to src/desktop/main.ts; `--exe` drives a program instead (the Rust test build).
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { MOST, notice } from '../../scripts/second-try.mjs';
+import { quarantine, tolerated } from '../../scripts/ui-suite.mjs';
 import { Ctx, root, type Target } from './driver/app.ts';
 import type { Scenario } from './driver/helpers.ts';
 import { naming } from './driver/processes.ts';
@@ -53,6 +55,11 @@ const target: Target = values.exe ? { kind: 'program', file: path.resolve(values
 const shots = path.join(root, '.faber/verify/screen/shots');
 let failed = 0;
 let aside = 0;
+let held = 0;
+/** Scenarios run a second time so far, only in CI and never in the nightly run (docs/dev/testing.md#second-try). */
+let tries = 0;
+const lenient = tolerated(process.env);
+const listed = lenient ? quarantine(readFileSync(path.join(root, 'tests/quarantine.txt'), 'utf8')) : new Set<string>();
 /** The frame a first look at a new layer may take on a slow or real graphics card; Faber 2.0 took 460 ms at the same point. */
 const LONGEST_PAUSE_MS = 200;
 async function attempt(scenario: Scenario): Promise<{ error: string; notes: string[] }> {
@@ -86,6 +93,17 @@ for (const scenario of chosen) {
     console.log(`ASIDE screen  ${scenario.name}: nothing was measured, three times\n        ${error.split('\n')[0]}`);
     continue;
   }
+  if (error && lenient && tries < MOST) {
+    tries++;
+    const first = error;
+    ({ error, notes } = await attempt(scenario));
+    if (!error) console.log(notice(`${scenario.name}: ${first.split('\n')[0]}`));
+  }
+  if (error && listed.has(scenario.name)) {
+    held++;
+    console.log(`QUARANTINED ${scenario.name}: ${error.split('\n')[0]}`);
+    continue;
+  }
   if (error) failed++;
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(`${error ? 'FAIL' : 'ok  '}  screen  ${scenario.name} (${seconds} s)${notes.length ? ` [${notes.join(', ')}]` : ''}${error ? `\n        ${error}` : ''}`);
@@ -100,5 +118,5 @@ if (left.length) {
   failed++;
   console.log(`FAIL  screen  after the run nothing of it is left on the PC\n        still running: ${left.map((p) => `${p.name}#${p.pid}`).join(', ')}`);
 }
-console.log(chosen.length ? `${chosen.length - failed - aside} passed, ${failed} failed${aside ? `, ${aside} set aside` : ''}` : 'No scenario has this in its name. Nothing ran.');
+console.log(chosen.length ? `${chosen.length - failed - aside - held} passed, ${failed} failed${held ? `, ${held} quarantined` : ''}${aside ? `, ${aside} set aside` : ''}` : 'No scenario has this in its name. Nothing ran.');
 process.exitCode = chosen.length && !failed ? 0 : 1;

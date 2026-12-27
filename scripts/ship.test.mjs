@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import { localeNeeded, proof, proofEnvironment, proofsFor, prove, stages, temporaryWorktree, withTrailer } from './ship.mjs';
+import { localeNeeded, proof, proofEnvironment, proofsFor, prove, QUICK, SCRIPT_TESTS, stages, temporaryWorktree, withTrailer } from './ship.mjs';
 
 test('proofs follow the changed files', () => {
   assert.deepEqual(proofsFor(['docs/a.json', 'README.md']), [['npm', 'run', 'docs']]);
@@ -17,14 +17,20 @@ test('proofs follow the changed files', () => {
   assert.deepEqual(proofsFor(['src/a.ts'], false, 'abc').at(-1), ['npm', 'test', '--', '--base', 'abc']);
   assert.equal(proofsFor(['scripts/a.mjs']).at(-1).at(-1), '--no-scripts', 'the script tests run once');
   for (const file of ['.github/workflows/ci.yml', '.github/dependabot.yml'])
+    assert.ok(proofsFor([file]).includes(SCRIPT_TESTS), file);
+  for (const file of ['scripts/bench/light.mjs', 'scripts/bench/todo.test.mjs'])
     assert.ok(proofsFor([file]).some((p) => p.join(' ') === 'npm run test:scripts'), file);
+});
+test('a landing leaves out no script test but those of the benchmark', () => {
+  const listed = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts['test:scripts'].split(' ').filter((word) => word.endsWith('.test.mjs'));
+  for (const file of listed) assert.ok(/^scripts\/(bench\/|compare\/)?[^/]+$/.test(file), file);
 });
 test('independent proofs run side by side, the tests alone after them', async () => {
   const proofs = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'native/src/a.rs'], true);
   const plan = stages(proofs);
   assert.deepEqual(plan.map((stage) => stage.length), [7, 1, 1]);
   assert.deepEqual(plan.flat().map(String).sort(), proofs.map(String).sort(), 'every proof runs exactly once');
-  assert.equal(plan[1][0].at(-1), 'test:scripts');
+  assert.equal(plan[1][0], SCRIPT_TESTS);
   assert.equal(plan[2][0][1], 'test');
   let running = 0, most = 0;
   const seen = [];
@@ -146,7 +152,12 @@ test('an invalid worktree marker is cleaned up without discovering the source re
   assert.ok(removed);
 });
 
-test('a ship candidate numbers the fetched snapshot and proves its final tree on every retry', () => {
+test('a base that moved asks for the quick proofs again, never for the tests', () => {
+  assert.deepEqual(stages(proofsFor(['scripts/a.mjs', 'ui/a.ts']))[0], QUICK);
+  assert.deepEqual(stages(proofsFor(['docs/a.md']))[0], [['npm', 'run', 'docs']]);
+});
+
+test('a ship candidate numbers the fetched snapshot and checks its final tree on every retry', () => {
   const source = readFileSync(new URL('./ship.mjs', import.meta.url), 'utf8');
   assert.match(source, /'--no-write-fetch-head'.*\+refs\/heads\/dev:refs\/worktree\/faber-ship-base/);
   assert.match(source, /'scripts\/numbers\.mjs', 'assign', '--amend', '--base', base/);

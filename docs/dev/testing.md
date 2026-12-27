@@ -46,6 +46,19 @@ runs everything on every landed commit, so those tests run later, not never. `np
 Every Electron a test opens has `FABER_HIDDEN=1` and its own data folder, so it never takes the person's screen or
 touches their data. The test switches are ignored by an installed Faber (`src/desktop/testmode.ts`).
 
+## Second try
+
+A test that measures memory or motion, or that races the machine, sometimes fails on a change that never reaches it: on
+2026-12-27 one fix was reverted twice that way. So a failure in CI runs once more, from its start, before it counts:
+
+- a screen scenario alone, a `*.proof.mjs` whole, a Node test with its whole file (`scripts/second-try.mjs`);
+- at most two per job: more than that is no chance, and stays red at once;
+- with the same limits. One that fails again is red, and one that passes leaves a warning with its name on the run's page.
+
+The screen checks get no second try: theirs were real faults of the change. Nor does the nightly run, which takes the first
+answer and keeps an issue open while something fails, so an unsteady test is still found. A test in
+`tests/quarantine.txt` never fails a run but the nightly one.
+
 ## In CI
 
 `.github/workflows/ci.yml` runs lint, types, docs, the build, the script tests, the Node tests, the screen checks and the

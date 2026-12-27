@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decide, failureAction, notice, pullRequest, revertMessage, revertsOf } from './revert-red.mjs';
+import { decide, failureAction, notice, pullRequest, revertMessage, revertsOf, parentGate } from './revert-red.mjs';
 
 test('only a red commit on a green parent gate, not fixed later, is reverted', () => {
   const input = { subject: 'fix: a', parentGate: 'success', reverted: false, fixedLater: false, runnerUnavailable: false };
@@ -47,4 +47,12 @@ test('a red job of ci.yml, whichever the gate waits for, names a culprit', () =>
     const name = (/^    name: (.*)$/m.exec(block)?.[1] ?? id).replace('${{ matrix.part }}', '1');
     assert.equal(failureAction([{ name, conclusion: 'failure', runner_id: 1, steps: [{ conclusion: 'failure' }] }]), 'revert', name);
   }
+});
+
+test('a commit on top of a revert is judged by the green commit the revert went back to', () => {
+  const gates = { good: 'success', bad: 'failure' };
+  const gate = (sha) => gates[sha] ?? null;
+  assert.equal(parentGate('back t1\nbad t2\ngood t1\n', gate), 'success');
+  assert.equal(parentGate('back t3\nbad t2\ngood t1\n', gate), null, 'another landing in between was never checked');
+  assert.equal(parentGate('bad t2\ngood t1\n', gate), 'failure');
 });

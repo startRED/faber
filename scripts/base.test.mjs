@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { CACHE, failures, message, pushedToBase, tipPassed, verdict } from './base.mjs';
+import { CACHE, failures, message, pushedToBase, settled, tipPassed, verdict } from './base.mjs';
 
 const run = (conclusion, n, status = 'completed') => ({
   status,
@@ -32,6 +32,16 @@ test('a red base says since when, and which runs still going may be the fix', ()
   assert.match(text, /^dev is red since 16:14 UTC: commit 8 \(8888888\)/);
   assert.match(text, /projects home: text sits on the veil/);
   assert.match(text, /still running: commit 9/);
+});
+
+test('a red run stops nobody once its gate passed or every red commit was taken out again', () => {
+  const red = verdict([run('failure', 8), run('failure', 7), run('success', 6)]);
+  const gate = (conclusion) => [{ name: 'gate', conclusion }, { name: 'main', conclusion: 'failure' }];
+  const back = (n) => `revert: x\n\nReverts: ${`${n}`.repeat(40)}\n\0`;
+  assert.equal(settled(red, gate('success'), ''), true, 'only moving main failed, as when the network fell');
+  assert.equal(settled(red, gate('failure'), ''), false);
+  assert.equal(settled(red, gate('failure'), back(8)), false, 'the older red commit is still there');
+  assert.equal(settled(red, gate('failure'), back(8) + back(7)), true);
 });
 
 test('only a complete, later queue check of the current tip clears an older red base', () => {

@@ -36,6 +36,16 @@ function gateOf(repo, sha) {
   }
   return null;
 }
+/** The parent's gate, or that of an older commit with the very same tree: a revert goes back to one already checked, and the
+ * next landing seldom waits for the revert's own run. `log` is `git log --format='%H %T'` from the parent. */
+export function parentGate(log, gate) {
+  const commits = log.split('\n').filter(Boolean).map((line) => line.split(' '));
+  for (const [sha, tree] of commits) {
+    const known = tree === commits[0][1] && gate(sha);
+    if (known) return known;
+  }
+  return null;
+}
 function summary(text) {
   console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
@@ -48,7 +58,6 @@ export function main() {
     git('fetch', 'origin', 'dev');
     const subject = git('show', '-s', '--format=%s', sha);
     const message = git('show', '-s', '--format=%B', sha);
-    const parent = git('rev-parse', `${sha}^`);
     const runnerUnavailable = process.env.RUNNER_UNAVAILABLE === 'true';
     const jobs = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`)).flatMap((page) => page.jobs);
     if (failureAction(jobs) !== 'revert') { summary('skip: no confirmed required failure'); return 0; }
@@ -57,7 +66,7 @@ export function main() {
     if (early === 'skip' || early === 'stale') { summary(`${early}: ${sha}`); return 0; }
     const later = git('rev-list', `${sha}..origin/dev`).split('\n').filter(Boolean);
     const fixedLater = later.some((c) => gateOf(repo, c) === 'success');
-    const decision = decide({ subject, parentGate: gateOf(repo, parent), reverted, fixedLater, runnerUnavailable });
+    const decision = decide({ subject, parentGate: parentGate(git('log', '-20', '--format=%H %T', `${sha}^`), (commit) => gateOf(repo, commit)), reverted, fixedLater, runnerUnavailable });
     if (decision === 'skip' || decision === 'stale') { summary(`${decision}: ${sha}`); return 0; }
     if (decision === 'wait') {
       gh('api', '--method', 'POST', `repos/${repo}/commits/${sha}/comments`, '-f', `body=The base is red and the culprit is not yet known. Failed run: ${url}`);

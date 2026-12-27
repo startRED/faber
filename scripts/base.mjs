@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { GREP, placeholdersIn, SKIP } from './numbers.mjs';
+import { revertsOf } from './revert-red.mjs';
 import { check as owedHere, message as owedMessage, onlyOwed } from './owed.mjs';
 
 const BASE = 'dev';
@@ -27,17 +28,17 @@ const RED = new Set(['failure', 'timed_out', 'startup_failure']);
 const IGNORED = new Set(['cancelled', 'skipped', 'neutral', 'stale']);
 
 /**
- * `{ run, since, newer }` when the newest finished push or dispatched run of the base failed, `null` when it passed or nothing is known.
- * `runs` is `gh run list --json`, newest first; `since` is the oldest failure of the red streak, `newer` the runs still going.
+ * `{ run, since, newer, streak }` when the newest finished push or dispatched run of the base failed, `null` when it passed or nothing is known.
+ * `runs` is `gh run list --json`, newest first; `streak` is every failure since the last pass, `since` the oldest of them, `newer` the runs still going.
  */
 export function verdict(runs) {
   const finished = runs.filter((r) => r.status === 'completed' && !IGNORED.has(r.conclusion));
   const last = finished[0];
   if (!last || !RED.has(last.conclusion)) return null;
   const streak = finished.findIndex((r) => !RED.has(r.conclusion));
-  const since = finished[(streak === -1 ? finished.length : streak) - 1];
+  const failed = streak === -1 ? finished : finished.slice(0, streak);
   const newer = runs.slice(0, runs.indexOf(last)).filter((r) => r.status !== 'completed');
-  return { run: last, since, newer };
+  return { run: last, since: failed.at(-1), newer, streak: failed };
 }
 
 /** A later, complete queue check of the current tip supersedes an older failed base run. */
@@ -61,6 +62,27 @@ export function tipPassed(red, tip, runs, jobsFor) {
       jobs.some((job) => job.name === name && job.status === 'completed' && job.conclusion === 'success'));
   }
   return false;
+}
+
+/** A red run that says nothing about the tip: its gate passed and only a job after it failed, such as moving main, or every
+ * red commit since the last pass was taken out again. `messages` are the commit messages after the oldest red one. */
+export const settled = (red, jobs, messages) => jobs.some((job) => job.name === 'gate' && job.conclusion === 'success')
+  || red.streak.every((run) => revertsOf(messages, run.headSha));
+
+/** Whether later evidence clears a red base. What cannot be read keeps it red. */
+export function cleared(red, run) {
+  const jobs = (id) => JSON.parse(run('gh', ['run', 'view', String(id), '--json', 'jobs'])).jobs;
+  try {
+    const messages = run('gh', ['api', `repos/{owner}/{repo}/compare/${red.since.headSha}...${BASE}`, '--jq', '.commits[].commit.message + "\\u0000"']);
+    if (settled(red, jobs(red.run.databaseId), messages)) return true;
+  } catch { /* The tip's own check may still say. */ }
+  try {
+    const tip = () => run('git', ['ls-remote', 'origin', `refs/heads/${BASE}`]).trim().split(/\s+/)[0];
+    const sha = tip();
+    const candidates = JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--commit', sha, '--status', 'completed',
+      '--limit', '20', '--json', 'status,conclusion,headSha,databaseId,createdAt,event,headBranch']));
+    return tipPassed(red, sha, candidates, jobs) && tip() === sha;
+  } catch { return false; }
 }
 
 /** What failed, from `gh run view --log-failed`: the runner's `FAIL` lines and compiler errors, each once, with its job. */
@@ -116,19 +138,7 @@ function status() {
     const list = (event) => JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--branch', BASE, '--event', event, '--limit', '20', '--json', fields]));
     const runs = [...list('push'), ...list('workflow_dispatch')].sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1));
     const red = verdict(runs);
-    let cleared = false;
-    if (red) {
-      try {
-        const tip = () => run('git', ['ls-remote', 'origin', `refs/heads/${BASE}`]).trim().split(/\s+/)[0];
-        const sha = tip();
-        const candidates = JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--commit', sha, '--status', 'completed',
-          '--limit', '20', '--json', `${fields},event,headBranch`]));
-        cleared = tipPassed(red, sha, candidates, (id) => JSON.parse(run('gh', ['run', 'view', String(id), '--json', 'jobs'])).jobs) && tip() === sha;
-      } catch {
-        // Without complete evidence, retain the red warning.
-      }
-    }
-    if (!red || cleared) {
+    if (!red || cleared(red, run)) {
       text = '';
     } else {
       let checks = [];

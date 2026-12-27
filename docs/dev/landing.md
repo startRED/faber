@@ -7,17 +7,17 @@ refuses a dirty tree or a red base (`FABER_PUSH_ON_RED=1` ships the fix), squash
 `origin/dev` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
 runs the quick proofs that tree needs and pushes it: the docs check alone for words; otherwise lint, typecheck, docs,
 build and the committed native binary (`native-build.mjs --check`), then the script tests when `scripts/` or `.github/`
-changed and the tests of what changed since the base. No Rust is compiled; a change to the addon's Rust adds
+changed (those of the benchmark's own tasks only when it changed: 109 of their 126 s on 2026-12-27; CI runs them all) and the tests of what changed since the base. No Rust is compiled; a change to the addon's Rust adds
 `cargo fmt --check`. The first group runs side by side, so one try tells everything it found; the tests, some of which
 measure time, follow one group at a time. When the base moved
-meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in another file
-can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
+meanwhile, it squashes, numbers and runs the first group again on the new tip (at most three tries), since a change in another file
+can still break this one. The tests are not run again: CI runs them all, and meanwhile the base would move once more. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
 landed commit and the pull request closed. `--dry-run` stops before the push.
 
 Each delivery uses a locked detached worktree under `.faber/verify/`, sharing Git objects instead of copying the whole
 repository. Its HEAD, index and fetched base ref are private; the caller's branch, index and configuration stay intact.
 Numbering takes that exact fetched base (`numbers.mjs assign --amend --base <full SHA>`), without fetching a different tip.
-Each retry proves its new combined tree. Success and failure remove only that worktree; a cleanup failure reports its
+Each retry checks its new combined tree. Success and failure remove only that worktree; a cleanup failure reports its
 path and fails, preserving it for inspection. Installed dependencies are linked from the caller, never copied or installed again.
 Proof subprocesses stop Git discovery at the verification folder, while their own test repositories stay independent.
 On the maintainer's PC (one run, 2026-11-07), preparing the same HEAD took 100.13 s with the old private clone and
@@ -25,8 +25,8 @@ On the maintainer's PC (one run, 2026-11-07), preparing the same HEAD took 100.1
 Git metadata. This measures preparation only, not proofs, network pushes or performance on another machine.
 
 The push starts `ci.yml` on `dev`, with a separate concurrency group for every run: no newer pending push
-replaces an untested commit. Pull requests and queue branches still cancel superseded runs. `main`, which updates installed copies,
-moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. Main still moves only after a green gate.
+replaces an untested commit. Pull requests and queue branches still cancel superseded runs. A failure that a [second try](testing.md#second-try) does not repeat is no failure. `main`, which updates installed copies,
+moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. A commit on top of a revert is judged by the green commit whose tree the revert brought back. Main still moves only after a green gate.
 
 The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. It reads files only (`scripts/shown-texts.mjs`) and takes seconds.
 
