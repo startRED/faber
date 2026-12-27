@@ -40,6 +40,17 @@ test("the changes count from where the branch left its base and leave Faber's ow
   assert.ok(asked.calls.every(({ args }) => args.every((a) => !a.includes('verify/'))), 'git is never asked about the logs');
 });
 
+test('a copy brought forward past a local branch left behind counts only its own work', async () => {
+  const late = '3'.repeat(40);
+  const table = {
+    [ROOT]: `${base}\n`, [TIP]: `${HEAD}\n`, 'merge-base HEAD refs/heads/dev': `${FORK}\n`,
+    'merge-base HEAD refs/heads/dev refs/remotes/origin/dev': `${late}\n`,
+    [`diff --name-only -z --no-renames ${late} --`]: 'mine.ts\0', [`diff --name-only -z --no-renames ${FORK} --`]: 'mine.ts\0theirs.rs\0', [FRESH]: '',
+  };
+  const found = await changed(git(table), base, 'refs/heads/dev');
+  assert.deepEqual([found?.base, found?.files], [late, [['mine.ts', null]]]);
+});
+
 test('a folder outside git, or one git answers in part, has no changes to select from', async () => {
   assert.equal(await changed(git({}), base), undefined);
   const part = { [ROOT]: `${base}\n`, [TIP]: `${HEAD}\n`, 'merge-base HEAD refs/heads/main': `${FORK}\n`, [`diff --name-only -z --no-renames ${FORK} --`]: '' };
