@@ -6,7 +6,7 @@ import { itemStacks, useOf } from './uses.ts';
 
 export const COMPACT_INDEX_BUDGET = 6_000;
 /** Faber does not pick catalog skills from the words of a request: the model chooses them from this index (R601). */
-export const CHOOSE = "Before each step, compare it with the use and not parts of these lines. When one matches, load that skill first and follow it, without waiting to be asked; when none does, load none.";
+export const CHOOSE = "Before your first change, and before each later step, compare the work with the use and not parts of these lines. When one matches, load the closest skill first and follow it, without waiting to be asked and also when you already know how. Load a second only for a part of the work the first does not cover. When none matches, load none.";
 /** Replaces the keyword detector for questions about tools: the index already answers them. */
 export const ABOUT = 'A question about these skills or tools is answered from this index without loading any of them.';
 
@@ -95,7 +95,7 @@ interface Line {
 const opening = ({ native, skills }: Index): string =>
   native
     ? `Faber catalog skills for this project, available through the native Skill tool. ${CHOOSE} ${PHASES} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available alongside these catalog skills.\n`
-    : `Faber catalog skills for this project. ${CHOOSE} Loading one is reading its SKILL.md. ${PHASES} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available. Paths below are relative to ${JSON.stringify(nativePath(skills))}.\n`;
+    : `Faber catalog skills for this project. ${CHOOSE} Loading one is reading <name>/SKILL.md, or the file its line names. ${PHASES} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available. Paths below are relative to ${JSON.stringify(nativePath(skills))}.\n`;
 
 /** The lines by what this project most likely needs: pinned first, then its own stack; one that says nothing of its use only
  * takes the room left over. */
@@ -105,7 +105,7 @@ function ranked({ items, profiles, native, skills, always, apart }: Index): Line
     const profile = profiles.get(id);
     if (server !== undefined || !profile) continue;
     const not = profile.notWhen === undefined ? '' : `; not: ${profile.notWhen}`;
-    const read = !native ? `; Read ${id}/SKILL.md` : apart?.has(id) ? `; Read ${JSON.stringify(nativePath(`${skills}/${id}/SKILL.md`))}` : '';
+    const read = !native ? (cliName === undefined || cliName === id ? '' : `; Read ${id}/SKILL.md`) : apart?.has(id) ? `; Read ${JSON.stringify(nativePath(`${skills}/${id}/SKILL.md`))}` : '';
     const text = `- faber:${cliName ?? id}; use: ${profile.useWhen}${not}${read}\n`;
     const rank = (always.has(id) ? 0 : 4) + (profile.stacks.length === 0 ? 2 : 0) + (profile.useWhen === GENERIC_USE ? 1 : 0);
     ranks.set(rank, [...(ranks.get(rank) ?? []), { id, job, text }]);

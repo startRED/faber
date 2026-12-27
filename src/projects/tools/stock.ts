@@ -169,7 +169,7 @@ export async function relist(stock: Stock): Promise<void> {
   const said: Record<string, string> = {};
   for (const id of [...found.keys()].sort(byteOrder)) {
     const [item, folder] = [itemOf(stock, id)!, found.get(id)];
-    said[id] = folder !== undefined && (await verifyItem(stock, folder, item).catch(() => false)) ? item.commit : UNKNOWN;
+    said[id] = (folder !== undefined && (await pinOf(stock, folder, item))) || UNKNOWN;
   }
   // Kept for whoever wants to read what was in it.
   if (there) await rename(path, `${path}.damaged-${randomUUID().slice(0, 8)}`);
@@ -193,6 +193,21 @@ export async function writeLedger(stock: Stock, said: Ledger): Promise<void> {
   await replaceFile(realDisk, ledgerPath(stock), encodePretty(ledgerFile, said));
 }
 
+/** The item as the copy at this pin has it: a skill whose pin moved on is still the one Faber checked at its old pin. */
+export function itemAt(item: ToolItem, commit: string | undefined): ToolItem {
+  const was = item.earlier?.find((one) => one.commit === commit);
+  return was ? { ...item, ...was } : item;
+}
+/** Whether a folder holds exactly what the item was at this pin, today's or an earlier one. */
+export async function checkedAt(stock: Stock, folder: string, item: ToolItem, commit: string): Promise<boolean> {
+  const then = itemAt(item, commit);
+  return then.commit === commit && verifyItem(stock, folder, then);
+}
+/** The pin whose files a folder holds, today's or an earlier one; undefined for anything else. */
+async function pinOf(stock: Stock, folder: string, item: ToolItem): Promise<string | undefined> {
+  for (const { commit } of [item, ...(item.earlier ?? [])]) if (await checkedAt(stock, folder, item, commit).catch(() => false)) return commit;
+  return undefined;
+}
 /** Whether a folder holds exactly what the catalog pins for the item. Anything unreadable is not. */
 export async function verifyItem(stock: Stock, folder: string, item: ToolItem): Promise<boolean> {
   if (item.runtime) return verify(folder, item);

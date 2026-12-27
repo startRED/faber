@@ -12,11 +12,11 @@ import { move } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
 import { recoverFor, unfinished } from './replacement.ts';
 import { verifyState } from './runtime.ts';
-import { disabledCopy, folderOf, installed, itemOf, present, verifyItem } from './stock.ts';
+import { checkedAt, disabledCopy, folderOf, installed, itemAt, itemOf, present, verifyItem } from './stock.ts';
 import { saveSwitch, switches } from './switches.ts';
 import { retire } from './fate.ts';
 
-/** Why an agent may not change it: it must be installed, of today's pin and whole. Nothing is repaired or thrown out here, not
+/** Why an agent may not change it: it must be installed, of a pin Faber checked and whole. Nothing is repaired or thrown out here, not
  * even what changed while the person was asked. The store is held. */
 export async function whyNotSwitchNow(depot: Depot, id: string): Promise<string | undefined> {
   if (!(await usable(depot, depot.root))) return REINSTALL;
@@ -28,18 +28,20 @@ export async function whyNotSwitchNow(depot: Depot, id: string): Promise<string 
   const [active, disabled] = [await folderOf(depot, item), await disabledCopy(depot, id)];
   const off = await present(disabled);
   const copy = off ? disabled : active;
-  const right = commit === item.commit && !(off && (await present(active))) && (await plainFolder(copy)) && (await verifyItem(depot, copy, item));
+  const right = !(off && (await present(active))) && (await plainFolder(copy)) && (await checkedAt(depot, copy, item, commit));
   return right ? undefined : REINSTALL;
 }
 async function change(depot: Depot, id: string, on: boolean, agent: boolean): Promise<void> {
-  const item = itemOf(depot, id);
-  if (!item) throw new Error('Unknown tool');
+  const known = itemOf(depot, id);
+  if (!known) throw new Error('Unknown tool');
   await switches(depot);
   if (!agent) {
     await recoverFor(depot, id);
     await recoverRestores(depot);
   }
-  if (!(await installed(depot)).has(id)) throw new Error('The tool is not installed');
+  const commit = (await installed(depot)).get(id);
+  if (commit === undefined) throw new Error('The tool is not installed');
+  const item = itemAt(known, commit);
   const root = await sourceRoot(depot, id);
   await checkRoot(depot, root);
   const saved = await switches(depot);

@@ -1,6 +1,7 @@
 // The router's read of a request: how long a send waits for it, how often a draft is read, and when nobody is asked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ROUTE_BUDGET } from '../../../src/engine/auto/guess.ts';
 import { NOW, routingDesk, type RoutingDesk, settle } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
@@ -87,12 +88,100 @@ test('a first send waits for the read of its draft only as long as its budget', 
   const got: { pick?: Awaited<ReturnType<typeof d.route>> } = {};
   const routing = d.route('c', 'why is the sky blue today').then((p) => (got.pick = p));
   await settle();
-  d.clock.tick(999);
+  d.clock.tick(ROUTE_BUDGET - 1);
   await settle();
   assert.equal(got.pick, undefined, 'it waits');
   d.clock.tick(1);
   await routing;
   assert.deepEqual([got.pick!.reason, d.last('c').acts?.[0]?.why, d.asked.length], ['reason.autoImmediate', 'act.why.routerTimeout', 1]);
+});
+
+test('two first messages sent together each get their own read', async () => {
+  const d = await desk();
+  const answers = new Map<string, (said: string | null) => void>();
+  d.answers.ask = (question) => new Promise((done) => {
+    answers.set(question.text, done);
+    question.stop?.addEventListener('abort', () => done(null));
+  });
+  const texts = { a: 'why is the sky blue today', b: 'prove that there are infinitely many primes' };
+  for (const [id, text] of Object.entries(texts)) d.sent(id, text, { area: 'chat' });
+  const routing = Object.entries(texts).map(([id, text]) => d.route(id, text));
+  await settle();
+  answers.get(texts.a)?.(verdict('chat', 'easy'));
+  answers.get(texts.b)?.(verdict('math', 'hard'));
+  assert.deepEqual((await Promise.all(routing)).map((pick) => pick?.reason), ['reason.route.chat.easy', 'reason.route.math.hard']);
+});
+
+test('a cheap model that gives no verdict hands the read to the next one', async () => {
+  const d = await desk();
+  d.answers.ask = async ({ vendor }) => (vendor === 'claude' ? 'not a verdict' : verdict('chat', 'easy'));
+  d.sent('c', 'why is the sky blue today', { area: 'chat' });
+  const pick = await d.route('c', 'why is the sky blue today');
+  assert.deepEqual([d.asked.map(({ vendor }) => vendor), pick?.reason], [['claude', 'codex'], 'reason.route.chat.easy']);
+});
+
+test('a late read survives what another conversation sends, and one made with files is not another message\'s', async () => {
+  const d = await desk();
+  const reads: { stopped: () => boolean }[] = [];
+  d.answers.ask = (question) => {
+    reads.push({ stopped: () => question.stop?.aborted === true });
+    return new Promise(() => {});
+  };
+  const send = async (conversation: string, text: string, attached: number): Promise<void> => {
+    d.sent(conversation, text, { area: 'chat' });
+    const routing = d.port.route({ conversation, text, attached, fileBytes: 0 });
+    await settle();
+    d.clock.tick(ROUTE_BUDGET);
+    await routing;
+  };
+  await send('a', 'why is the sky blue today', 1);
+  await send('b', 'why is the sky blue today', 0);
+  assert.deepEqual([reads.length, reads.map(({ stopped }) => stopped())], [2, [false, false]]);
+});
+
+test('one late read counts for every conversation that waited for it, and closing ends every read under way', async () => {
+  const d = await desk();
+  const stops: (AbortSignal | undefined)[] = [];
+  const answer = Promise.withResolvers<string | null>();
+  d.answers.ask = ({ stop }) => {
+    stops.push(stop);
+    return stops.length === 1 ? answer.promise : new Promise(() => {});
+  };
+  const text = 'prove that there are infinitely many primes';
+  await typing(d, text);
+  for (const id of ['a', 'b']) d.sent(id, text, { area: 'chat' });
+  const picks = Promise.all(['a', 'b'].map((id) => d.route(id, text)));
+  await settle();
+  d.clock.tick(ROUTE_BUDGET);
+  const [first] = await picks;
+  await typing(d, 'something else entirely, for another day');
+  assert.equal(stops.length, 2);
+  answer.resolve(verdict('math', 'hard'));
+  await settle();
+  for (const id of ['a', 'b']) {
+    const before = { ...d.last(id), status: 'done' as const, effort: first!.effort };
+    d.sent(id, 'And now in one line', { area: 'chat', sessions: { [first!.vendor]: 'kept' } }, [before]);
+    assert.equal((await d.route(id, 'And now in one line'))?.reason, 'reason.autoLate');
+  }
+  await d.module.stop?.();
+  assert.equal(stops[1]?.aborted, true);
+});
+
+test('a read nobody waits for any more is not the answer to the same words sent first elsewhere', async () => {
+  const d = await desk();
+  d.answers.ask = async () => verdict('chat', 'easy');
+  d.sent('c', 'why is the sky blue today', { area: 'chat' });
+  const first = (await d.route('c', 'why is the sky blue today'))!;
+  const before = { ...d.last('c'), status: 'done' as const, effort: first.effort };
+  d.answers.ask = ({ stop }) => new Promise((done) => stop?.addEventListener('abort', () => done(null)));
+  await typing(d, 'prove that there are infinitely many primes', 'c');
+  await typing(d, 'something else entirely, for another day');
+  d.sent('c', 'prove that there are infinitely many primes', { area: 'chat', sessions: { [first.vendor]: 'kept' } }, [before]);
+  await d.route('c', 'prove that there are infinitely many primes');
+  assert.ok(d.asked.at(-1)?.text.includes('something else entirely'), 'a draft that waited for its turn is read now');
+  d.answers.ask = async () => verdict('math', 'hard');
+  d.sent('new', 'prove that there are infinitely many primes', { area: 'chat' });
+  assert.equal((await d.route('new', 'prove that there are infinitely many primes'))?.reason, 'reason.route.math.hard');
 });
 
 test('a read of the draft that answers inside the budget is the one the send uses, with no second question', async () => {
@@ -103,7 +192,8 @@ test('a read of the draft that answers inside the budget is the one the send use
   d.sent('c', 'why is the sky blue today', { area: 'chat' });
   const routing = d.route('c', 'why is the sky blue today');
   await settle();
-  d.clock.tick(300);
+  // What a read from a cold start takes, which a pasted message has to wait for.
+  d.clock.tick(4500);
   answer.resolve(verdict('chat', 'easy'));
   const pick = (await routing)!;
   assert.deepEqual([pick.reason, d.asked.length], ['reason.route.chat.easy', 1]);

@@ -263,6 +263,8 @@ export interface ToolRow {
   removedEnabled?: boolean;
   /** An engine key explaining why a present item needs reinstalling. */
   status?: string | null;
+  /** The copy is one Faber checked before: it works as it is, and `status` only offers the newer one. */
+  older?: boolean;
   enabled?: boolean;
   version?: string;
   nodeAvailable?: boolean;

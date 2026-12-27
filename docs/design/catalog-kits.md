@@ -32,8 +32,10 @@ The model chooses catalog skills (R601). Every skill on offer has one line writt
 the lines and the offered skills equal. Projects receive a frozen, domain-grouped index of those lines capped at 6,000
 bytes (about 1,500 tokens): pins first, then the project's own kind, then what serves any project; it is the same for every
 request of a project, so prompt caches stay warm, and compaction re-arms it where it went in input. Its header tells the
-model to compare each step with the lines, load the one that matches first and none when none does, and that a question
-about these tools is answered from the index without loading any. Skills for other kinds of project are one last line with
+model to compare the work with the lines before its first change and before each later step, load the closest one first
+even when it already knows how, a second only for a part the first does not cover, and none when none matches; a question
+about these tools is answered from the index without loading any. The header says once where a skill is read, and a line
+repeats it only when its folder has another name. Skills for other kinds of project are one last line with
 only their names and where to read them (only the kinds when that does not fit), for a new folder that says nothing yet.
 Claude Code loads a folder made for the project with only the skills that fit it and the pinned ones, hardlinked from the
 verified copy, so its own listing never holds a hundred descriptions; a skill named from outside it says where to read it. Codex and
@@ -48,5 +50,10 @@ also counts bare (`systematic-debugging`). `/name` and backticks are not names (
 route, backticks hold code), and a server always needs the mark, so no process starts from a word in pasted text. A pin
 or a name loads whatever the project's stack; the index holds as many lines as fit in its 6,000 bytes, pins first, and
 a skill left out of it still loads when named in Chat or pinned.
+
+Whether the right one is opened is measured with `scripts/bench/skill-eval.mjs`: 28 short requests in everyday words, sent
+through the engine to small projects and stopped at the first change. On 27/12/2026, with Auto choosing the model, the rule
+above took it from 22 to 26 right; no run opened a wrong one or one nobody needed, and the last two asked the person a
+question first. One run each, so a difference of one or two is noise.
 
 Checks: `tests/ui/catalog.check.ts` (catalog kits), `tests/node/projects/kits_selection.test.ts`, `kits.test.ts`, `tool_catalog.test.ts`.

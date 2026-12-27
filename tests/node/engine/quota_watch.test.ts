@@ -328,6 +328,7 @@ test('a draft in Auto is read while it is typed; a model picked by hand, or a pr
     await settle();
     return d.asked.length;
   };
+  d.answers.ask = async () => JSON.stringify({ kind: 'code', difficulty: 'medium', check: 'machine', scope: 'tight', confidence: 1 });
   assert.equal(await draft('Write a parser for this file', { choice: { vendor: 'claude' } }), 0);
   assert.equal(await draft('Write a parser for this file', { projectId: 'gone' }), 0);
   assert.equal(await draft('  ', {}), 0);

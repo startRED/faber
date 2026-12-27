@@ -11,7 +11,7 @@ import { smallFile } from './kits/files.ts';
 import { fileRoots, sourceRoot } from './location.ts';
 import { listed, move } from './plain.ts';
 import { recoverAll } from './replacement.ts';
-import { disabledCopy, folderOf, ledger, removedCopy, strictText, taken, verifyItem, writeLedger } from './stock.ts';
+import { checkedAt, disabledCopy, folderOf, ledger, removedCopy, strictText, taken, writeLedger } from './stock.ts';
 import { saveSwitch, switches } from './switches.ts';
 
 export const RECEIPT = 'state.json';
@@ -35,7 +35,7 @@ async function finishRestore(depot: Depot, item: ToolItem): Promise<void> {
   const [files, dest] = [join(removed, 'files'), await placeFor(depot, item, state.enabled)];
   const pending = await taken(files);
   const copy = pending ? files : dest;
-  if (!(await plainFolder(copy)) || state.commit !== item.commit || !(await verifyItem(depot, copy, item))) {
+  if (!(await plainFolder(copy)) || !(await checkedAt(depot, copy, item, state.commit))) {
     // Never left where a session would read it.
     if (!pending && (await taken(dest))) await move(dest, files);
     return writeReceipt(removed, { ...state, restoring: false });
