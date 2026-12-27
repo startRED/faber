@@ -5,7 +5,7 @@ import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { Markdown, referenceLinks } from './markdown.tsx';
 import runtime from './visual-page-runtime.js?raw';
-import { themeCss, themeFonts, viewSource } from './view-document.ts';
+import { openFrame, themeCss, themeFonts, viewSource } from './view-document.ts';
 import { viewChannel } from './view-channel.ts';
 import { Asking, drawnPiece, Offered, viewHtml, ViewFrame, type Drawn } from './ShowView.tsx';
 import { mermaidDocument, MERMAID_URL } from './visual-mermaid.ts';
@@ -388,12 +388,13 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual;  /**
   const created = (el: HTMLIFrameElement) => {
     frame = el;
     shown = undefined;
-    pending = wanted = page()!.url;
+    pending = wanted = untrack(() => page()!.url);
     watch();
+    openFrame(el, wanted);
   };
   const loaded = (e: Event) => {
     // A page that redraws itself (document.open) loads again without a navigation of ours.
-    if (e.currentTarget !== frame || pending === undefined) return;
+    if (e.currentTarget !== frame || pending === undefined || !frame.src) return;
     clearTimeout(silent);
     shown = pending;
     pending = undefined;
@@ -426,7 +427,7 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual;  /**
       <span class="side-meta">{t(!page.error && !navigationFailed() && page()?.live ? 'visual.live' : 'visual.offline')}</span>
     </div></Show>
     <Show when={!page.error && !navigationFailed()} fallback={<p class="side-meta" role="alert">{t('visual.failed')}</p>}>
-      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" src={untrack(() => page()!.url)} /></Show>
+      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" /></Show>
     </Show>
     <Offered conversationId={props.open.conversationId} text={offered()} />
   </div>;

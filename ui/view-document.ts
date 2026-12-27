@@ -155,6 +155,17 @@ export function onTheme(change: (css: string) => void): () => void {
   };
 }
 
+/** Opens `url` in a frame just made (a `ref`), once it is on the page and has its size: a page opened together with its frame
+ * can start before the screen lays it out, and a chart that measures itself then comes out empty. The frame has no `src`
+ * until then, so its first, empty load is told apart. */
+export function openFrame(frame: HTMLIFrameElement, url: string): void {
+  queueMicrotask(() => {
+    if (!frame.isConnected) return;
+    void frame.offsetWidth;
+    frame.src = url;
+  });
+}
+
 /** Frames kept alive at once: the visible ones first, then the ones near the viewport while there are few (each costs about
  * 10 MB). The others keep their height. */
 export const LIVE_FRAMES = 6;
