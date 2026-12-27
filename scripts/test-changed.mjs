@@ -239,10 +239,12 @@ export async function pool(files, { width, budget = Infinity, cut = budget, must
   return done;
 }
 
+/** How many left-out files a run names: hundreds of them pushed the failure above out of what an agent reads. */
+const NAMED = 5;
 /** What a run says about what it left out; nothing when it ran all. */
 export function leftOut(left, total, checks = [], allChecks = 0) {
   if (!left.length && !checks.length) return '';
-  const part = (files, of, what) => (files.length ? `${files.length} of ${of} ${what} were left out:\n${files.map((file) => `  ${file}`).join('\n')}\n` : '');
+  const part = (files, of, what) => (files.length ? `${files.length} of ${of} ${what} were left out:\n${files.slice(0, NAMED).map((file) => `  ${file}\n`).join('')}${files.length > NAMED ? `  and ${files.length - NAMED} more (\`npm test -- --list\` names all this change asks for)\n` : ''}` : '');
   return `${PARTIAL}: this run is partial, to answer in about a minute.\n${part(left, total, 'test files')}${part(checks, allChecks, 'screen check files')}CI runs them on every landed commit. Here: \`npm run test:all\`, or \`npm test -- --no-budget\` for what this change asks for.`;
 }
 

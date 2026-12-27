@@ -90,6 +90,8 @@ test('past the budget nothing starts, and a run that left files out never reads 
   const screen = leftOut([], 4, ['tests/ui/pin.check.ts'], 9);
   assert.ok(screen.startsWith(PARTIAL) && screen.includes('1 of 9 screen check files were left out:\n  tests/ui/pin.check.ts\n'), screen);
   assert.equal(leftOut([], 4), '');
+  const many = leftOut(Array.from({ length: 300 }, (_, n) => `t${n}`), 400);
+  assert.ok(many.includes('300 of 400') && many.includes('  t4\n  and 295 more') && !many.includes('  t5\n'), many);
   assert.deepEqual((await pool(['a', 'b'], { width: 2, run: async () => true, clock: () => 0 })).left, []);
 });
 
