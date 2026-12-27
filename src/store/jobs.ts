@@ -13,7 +13,7 @@ import { paced } from './pace.ts';
 import { type Opened, type Run, load, withRecord } from './records.ts';
 import { type Indexed, indexOf } from './row.ts';
 import { firstFields } from './scan.ts';
-import { type SearchMessage, searchHead, searchMessage, snippet, visible, vocabulary } from './search_text.ts';
+import { type SearchMessage, heldIn, searchHead, searchMessage, snippet, sum, visible, vocabulary } from './search_text.ts';
 
 /** A message that matched, with what a project's agent is told of it beside what the screen shows. */
 export interface Hit extends MessageHit {
@@ -24,6 +24,8 @@ export interface Hit extends MessageHit {
   at: number;
   /** Neither a reply nor the brief another agent opened the conversation with. */
   byPerson: boolean;
+  /** With weights: what the message holds of them. */
+  held?: number;
 }
 export interface Words {
   area: Area;
@@ -39,6 +41,8 @@ export interface Asked {
   area: Area;
   /** The project whose agent asks. */
   project?: string;
+  /** What each word is worth: the message that holds the most is the answer, instead of the first that holds them all. */
+  weights?: readonly number[];
 }
 export interface PromptsAsked {
   area: Area;
@@ -55,6 +59,9 @@ export interface StoreJobs {
   /** The person's own prompts, the newest first, and how much was read to find them. */
   promptsOf(directory: string, id: string, asked: PromptsAsked): Promise<{ read: number; prompts: string[] }>;
 }
+
+/** How much of a message an agent is shown: the screen's 80 characters seldom told it whether to read on. */
+const AGENT_SPAN = 160;
 
 const readable = async <T>(directory: string, id: string, use: (record: Opened) => Promise<T | undefined>): Promise<T | undefined> =>
   withRecord(directory, id, paced(), use).catch(() => undefined);
@@ -77,7 +84,7 @@ const latestVendor = async (runs: readonly Run[]): Promise<string | undefined> =
   }
   return undefined;
 };
-const hitIn: StoreJobs['hitIn'] = (directory, id, { words, area, project }) =>
+const hitIn: StoreJobs['hitIn'] = (directory, id, { words, area, project, weights }) =>
   readable(directory, id, async ({ fields, runs }) => {
     const head = fromWire(searchHead, fields);
     if (head.temporary || head.id !== id || head.area !== area || (project !== undefined && head.projectId !== project)) return undefined;
@@ -86,16 +93,23 @@ const hitIn: StoreJobs['hitIn'] = (directory, id, { words, area, project }) =>
     // A conversation another agent started opens with that agent's brief, which is not the person's own words.
     let brief = head.startedBy !== undefined;
     let index = 0;
+    let best: Hit | undefined;
     for (const run of runs) {
       for (const m of await messagesOf(run)) {
         const person = m.role === 'user' && !brief;
         if (m.role === 'user') brief = false;
-        const found = snippet(visible(m), words);
-        if (found) return { conversationId: id, area, title: head.title, messageIndex: index, ...found, updatedAt: head.updatedAt, archived: head.archivedAt !== undefined, byPerson: person, message: m.id, at: m.at };
+        const text = visible(m);
+        const each = weights && heldIn(text, words, weights);
+        const held = each && sum(each);
+        // The rarest word it holds says best what the message is about.
+        const shown = each ? words.filter((_, i) => i === each.indexOf(Math.max(...each))) : words;
+        const found = held === undefined || held > (best?.held ?? 0) ? snippet(text, shown, project === undefined ? undefined : AGENT_SPAN) : undefined;
+        if (found) best = { conversationId: id, area, title: head.title, messageIndex: index, ...found, updatedAt: head.updatedAt, archived: head.archivedAt !== undefined, byPerson: person, message: m.id, at: m.at, ...(held === undefined ? {} : { held }) };
+        if (best && !weights) return best;
         index++;
       }
     }
-    return undefined;
+    return best;
   });
 
 // ---- Prompts of the past ----

@@ -342,6 +342,30 @@ describe('the search of a project’s agent', () => {
     assert.deepEqual(Object.keys(shown!).sort(), ['area', 'conversationId', 'highlights', 'messageIndex', 'snippet', 'title']);
   });
 
+  test('gives the closest when few hold every word, the most telling words first', async () => {
+    const { store } = fresh();
+    const none = Array.from({ length: 6 }, (_, i) => mine(`other-${i}`, [`uma conversa sobre a tela ${i}`], 20 + i));
+    for (const c of [
+      ...none,
+      mine('best', ['oi', `${'antes '.repeat(60)}as cópias atrasadas da base`], 2),
+      mine('spread', ['uma cópia nova', 'chegou atrasado'], 3),
+      mine('one', ['a base da tela'], 4),
+      mine('theirs', ['cópia atrasada base antiga'], 9, { projectId: 'b' }),
+      mine('here', ['cópia atrasada', answer('feito', { vendor: 'local' })], 9),
+    ]) {
+      await store.saveChecked(c);
+    }
+    await store.search.start();
+    await store.search.settled();
+    const ask = (words: string): Promise<Results> => store.search.queryProject(words, 'a', 'asking', 12);
+    const { hits, near = [] } = await ask('cópia atrasada da base antiga');
+    assert.deepEqual([hits, near.map((h) => h.conversationId)], [[], ['best', 'spread']]);
+    assert.deepEqual([near[0]!.messageIndex, near[0]!.snippet.includes('atrasadas')], [1, true]);
+    assert.deepEqual((await ask('conversa tela')).near, undefined, 'enough hold them all');
+    assert.deepEqual((await ask('zebra listrada')).near, []);
+    assert.equal((await store.search.query('cópia atrasada base antiga', 'project')).near, undefined, 'the person’s own search stays exact');
+  });
+
   test('says which words are the person’s: not an answer’s, nor the brief of another agent', async () => {
     const { store } = fresh();
     await store.saveChecked(mine('answered', ['a question', answer('the zebra answer', { tools: [step('t', { output: 'zebra with toolonly' })] })], 4));

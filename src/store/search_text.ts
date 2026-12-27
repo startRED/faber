@@ -44,6 +44,22 @@ export const matches = (text: string, query: string): boolean => {
   return wanted.length > 0 && wanted.every((w) => has.some((h) => h.startsWith(w)));
 };
 
+// ---- What is close, for an agent whose words are nowhere together ----
+
+/** A word without the ending that gender, number and tense change. A number, or a short word, stays whole. */
+const stem = (word: string): string => (word.length < 5 || /^\p{N}/u.test(word) ? word : word.slice(0, word.length < 7 ? -1 : -2));
+/** The words asked for without their endings. The short ones (`de`, `the`) tell nothing about what is close. */
+export const stemsOf = (query: string): string[] => [...new Set(queryWords(query).filter((word) => word.length > 3 || /\p{N}/u.test(word)).map(stem))];
+/** What each word is worth when `counts` of `places` have it: the rarer the more, and nothing when none has. */
+export const worthOf = (counts: readonly number[], places: number): number[] => counts.map((n) => (n === 0 ? 0 : Math.log(1 + places / n)));
+export const sum = (numbers: readonly number[]): number => numbers.reduce((all, n) => all + n, 0);
+/** What each of `stems` is worth in this text: its weight when some word begins with it, else nothing. */
+export const heldIn = (text: string, stems: readonly string[], weights: readonly number[]): number[] => {
+  const held = stems.map(() => 0);
+  for (const [, word] of wordSpans(normalize(text))) for (let i = 0; i < stems.length; i++) if (held[i] === 0 && word.startsWith(stems[i]!)) held[i] = weights[i]!;
+  return held;
+};
+
 /** Whether one of the sorted words, a line each, begins with `prefix`. Nothing is kept beside the words themselves. */
 export const hasPrefix = (sorted: string, prefix: string): boolean => {
   let [low, high] = [0, sorted.length];
@@ -135,8 +151,8 @@ const back = (text: string, at: number, count: number): number => {
   return at;
 };
 
-/** The surroundings of the first word found and every match in them; undefined when a word is missing. */
-export const snippet = (text: string, words: readonly string[]): { snippet: string; highlights: MessageHighlight[] } | undefined => {
+/** The surroundings of the first word found, `span` characters, and every match in them; undefined when a word is missing. */
+export const snippet = (text: string, words: readonly string[], span = 80): { snippet: string; highlights: MessageHighlight[] } | undefined => {
   const normalized = normalize(text);
   const found: (readonly [number, string])[] = [];
   let first = Infinity;
@@ -154,7 +170,7 @@ export const snippet = (text: string, words: readonly string[]): { snippet: stri
     at += c.length;
   }
   const start = back(text, at, 36);
-  const end = start + takeChars(text.slice(start, start + 160), 80).length;
+  const end = start + takeChars(text.slice(start, start + 2 * span), span).length;
   const base = normalize(text.slice(0, start)).length;
   // Only this small window needs a map from normalized places to its own, even in an enormous answer.
   const places = new Map<number, number>();

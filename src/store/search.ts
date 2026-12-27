@@ -6,12 +6,16 @@ import { byteLength } from '../lib/text.ts';
 import { fault, plainId } from './fault.ts';
 import type { Asked, Hit, StoreJobs, Words } from './jobs.ts';
 import { promptHistoryOf, recentFiles } from './prompt_history.ts';
-import { hasPrefix, queryWords } from './search_text.ts';
+import { hasPrefix, queryWords, stemsOf, sum, worthOf } from './search_text.ts';
 
-export { matches } from './search_text.ts';
+export { heldIn, matches, stemsOf, sum, worthOf } from './search_text.ts';
 export type { Hit } from './jobs.ts';
 
 const HIT_LIMIT = 30;
+/** With fewer full matches than this an agent also gets the closest ones, at most `NEAR`, out of `LOOKED` conversations read. */
+const FEW = 3;
+const NEAR = 5;
+const LOOKED = 8;
 /** What the words of all conversations may take: the oldest lose theirs first and are then looked for in their files. */
 const PAYLOAD_BUDGET = 16 << 20;
 
@@ -19,6 +23,8 @@ export interface Results {
   /** False while the conversations of before this start are still being read. */
   ready: boolean;
   hits: Hit[];
+  /** For an agent whose words were together in few or no messages: those that hold the most of them, the closest first. */
+  near?: Hit[];
 }
 export type SavedRow = Pick<Summary, 'id' | 'area' | 'projectId' | 'updatedAt'>;
 
@@ -142,6 +148,24 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
     return { ready, hits };
   };
 
+  const near = async (text: string, project: string, asking: string, known: readonly Hit[]): Promise<Hit[]> => {
+    const [stems, left] = [stemsOf(text), new Set([asking, ...known.map((hit) => hit.conversationId)])];
+    const inProject = [...documents].filter(([, d]) => d.area === 'project' && d.projectId === project && d.words);
+    const weights = worthOf(stems.map((w) => inProject.filter(([, d]) => hasPrefix(d.words, w)).length), inProject.length);
+    const closest = inProject
+      .map(([id, d]) => ({ id, updated: d.updated, held: sum(stems.map((w, i) => (hasPrefix(d.words, w) ? weights[i]! : 0))) }))
+      // Less than half of what was asked is another subject.
+      .filter(({ id, held }) => !left.has(id) && held > 0 && held >= sum(weights) / 2)
+      .sort((a, b) => b.held - a.held || b.updated - a.updated)
+      .slice(0, LOOKED);
+    const hits: Hit[] = [];
+    for (const { id } of closest) {
+      const hit = await jobs.hitIn(directory, id, { words: stems, weights, area: 'project', project });
+      if (hit) hits.push(hit);
+    }
+    return hits.sort((a, b) => b.held! - a.held! || b.updatedAt - a.updatedAt).slice(0, NEAR);
+  };
+
   return {
     async start() {
       try {
@@ -172,7 +196,10 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
     },
     removed,
     query: (text, area, signal) => query(text, { area }, HIT_LIMIT, signal),
-    queryProject: (text, project, asking, limit) => query(text, { area: 'project', project }, limit, undefined, asking),
+    async queryProject(text, project, asking, limit) {
+      const found = await query(text, { area: 'project', project }, limit, undefined, asking);
+      return limit === 0 || found.hits.length >= Math.min(FEW, limit) ? found : { ...found, near: await near(text, project, asking, found.hits) };
+    },
     async promptHistory(conversation, area, project, signal) {
       // The first press of Up never waits for the index: until it is ready the files' own times say which are newer.
       const ids = touched

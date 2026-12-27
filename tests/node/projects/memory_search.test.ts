@@ -55,6 +55,12 @@ test('a hit says where it is from, how old it is and who spoke', () => {
   ]);
 });
 
+test('conversations with only some of the words come after the others and say so', () => {
+  const text = answer('x', { ready: true, hits: [hit('full', 0, 'all of them')], near: [hit('close', 0, 'some of them')] }, notes(), NOW).split('\n');
+  assert.deepEqual(text.map((line) => line.split(' ·')[0]), [HEADER, 'Conversations of this project, newest first (read one with the conversation tool):', 'full', 'Conversations that hold only some of the words, the closest first; judge each by its words:', 'close']);
+  assert.notEqual(answer('x', { ready: true, hits: [], near: [hit('close', 0, 's')] }, notes(), NOW), NOTHING);
+});
+
 test('ages are in the largest unit that fits', () => {
   const hour = 3_600_000;
   assert.deepEqual([5000, 59 * 60_000, hour, 47 * hour, 48 * hour].map(ago), ['just now', '59 min ago', '1 h ago', '47 h ago', '2 d ago']);
@@ -83,11 +89,14 @@ test('only the notes of Faber are quoted, each with its file, line and author', 
   ]);
 });
 
-test('a note needs every word and matches the start of a word without accents', () => {
-  const list = notes(file('.faber/memory.md', 'faber', [entry(1, 'Ação: usar o Postgres')]));
-  assert.ok(answer('acao postg', none, list, NOW).includes('memory.md:1'));
-  assert.equal(answer('acao mysql', none, list, NOW), NOTHING);
-  assert.equal(answer('stgres', none, list, NOW), NOTHING);
+test('a note with every word comes alone, by the start of a word without accents, and else the closest are named so', () => {
+  const list = notes(file('.faber/memory.md', 'faber', [entry(1, 'Ação: usar o Postgres'), entry(2, 'Cópias atrasadas voltam sozinhas'), entry(3, 'Uma cópia por conversa')]));
+  const lines = (asked: string): string[] => answer(asked, none, list, NOW).split('\n').slice(1).map((line) => line.split(' ·')[0] ?? '');
+  assert.deepEqual(lines('acao postg'), ['Notes of this project (.faber):', '.faber/memory.md:1']);
+  const some = 'Notes of this project (.faber) that hold only some of the words:';
+  assert.deepEqual(lines('cópia atrasado'), [some, '.faber/memory.md:2'], 'another ending is close, and one common word of two is not');
+  assert.deepEqual(lines('ação mysql'), [some, '.faber/memory.md:1']);
+  for (const asked of ['stgres', 'mysql', 'por de']) assert.equal(answer(asked, none, list, NOW), NOTHING, asked);
 });
 
 test('a long note is cut, the rest are counted and the whole answer stays in its size', () => {

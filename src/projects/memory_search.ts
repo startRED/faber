@@ -7,7 +7,7 @@ import type { MemoryEntry, MemoryFile, MemoryList } from '../shared/store.ts';
 import type { KeptDecision } from '../shared/kept.ts';
 import { type LearningRecords, STALE, learningAt } from '../store/project_memory.ts';
 import { faberNotes } from '../store/project_memory/jobs.ts';
-import { type Hit, type Results, matches } from '../store/search.ts';
+import { type Hit, type Results, heldIn, matches, stemsOf, sum, worthOf } from '../store/search.ts';
 
 /** Conversations and notes one answer lists; the rest are counted. */
 const SHOWN = 8;
@@ -66,14 +66,19 @@ function said(entry: MemoryEntry): string {
   return entry.stale && bare.endsWith(STALE) ? bare.slice(0, -STALE.length) : text;
 }
 
-function noteLine({ path }: MemoryFile, entry: MemoryEntry, asked: string): string | undefined {
+interface Note {
+  /** What is looked at: a topic's name counts for each of its lines. */
+  readonly whole: string;
+  readonly line: string;
+}
+function noteOf({ path }: MemoryFile, entry: MemoryEntry): Note {
   const text = said(entry);
   const topic = topicOf(path);
-  if (!matches(topic === undefined ? text : `${topic} ${text}`, asked)) return undefined;
   const old = path === '.faber/decisions-old.md' ? ' · old' : '';
   const stale = entry.stale ? ' · stale' : '';
   const learned = entry.reviewed ? 'kept by the person' : 'not reviewed';
-  return `${flat(path)}:${entry.line}${old}${stale} · ${learningAt(path) ? learned : author(entry)} · ${cut(text, NOTE_CHARS)}`;
+  const line = `${flat(path)}:${entry.line}${old}${stale} · ${learningAt(path) ? learned : author(entry)} · ${cut(text, NOTE_CHARS)}`;
+  return { whole: topic === undefined ? text : `${topic} ${text}`, line };
 }
 
 /** The first lines found, and how many there are in all. */
@@ -81,15 +86,28 @@ export interface FoundNotes {
   lines: string[];
   total: number;
   incomplete: boolean;
+  /** No line holds all the words: these hold the most of them. */
+  near?: true;
 }
+/** Those that hold at least half of what the words are worth, the closest first. */
+const closest = (notes: readonly Note[], asked: string): Note[] => {
+  const stems = stemsOf(asked);
+  const has = notes.map(({ whole }) => heldIn(whole, stems, stems.map(() => 1)));
+  const weights = worthOf(stems.map((_, i) => has.filter((held) => held[i]).length), notes.length);
+  const worth = has.map((held) => sum(held.map((one, i) => one * weights[i]!)));
+  const order = notes.map((_, i) => i).filter((i) => worth[i]! > 0 && worth[i]! >= sum(weights) / 2);
+  return order.sort((a, b) => worth[b]! - worth[a]! || a - b).map((i) => notes[i]!);
+};
 
 /**
- * The lines of the notes in `.faber` that hold all the words, in file order. `CLAUDE.md` and `AGENTS.md` are left out: the
+ * The lines of the notes in `.faber` that hold all the words, in file order, or the closest when none does. `CLAUDE.md` and `AGENTS.md` are left out: the
  * CLI already loads them.
  */
 export const notesWith = (list: MemoryList, asked: string): FoundNotes => {
-  const lines = list.files.filter((file) => file.source === 'faber').flatMap((file) => file.entries.flatMap((entry) => noteLine(file, entry, asked) ?? []));
-  return { lines: lines.slice(0, SHOWN), total: lines.length, incomplete: list.incomplete };
+  const notes = list.files.filter((file) => file.source === 'faber').flatMap((file) => file.entries.map((entry) => noteOf(file, entry)));
+  const full = notes.filter(({ whole }) => matches(whole, asked));
+  const found = full.length > 0 ? full : closest(notes, asked);
+  return { lines: found.slice(0, SHOWN).map(({ line }) => line), total: found.length, incomplete: list.incomplete, ...(full.length === 0 && found.length > 0 && { near: true as const }) };
 };
 /** The same, read from the project's folder. A job of the worker: every line of every note is looked at. */
 export const searchNotes = async (path: string, kept: readonly KeptDecision[], learned: LearningRecords, asked: string): Promise<FoundNotes> =>
@@ -133,11 +151,13 @@ export function answer(asked: string, found: Results | undefined, notes: FoundNo
       ...moreLine(hits.length - SHOWN),
     );
   }
+  const near = found?.near ?? [];
+  if (near.length > 0) lines.push('Conversations that hold only some of the words, the closest first; judge each by its words:', ...near.map((hit) => conversationLine(hit, now)));
   if (!notes) lines.push('Notes could not be read.');
   else if (notes.incomplete) lines.push(NOTES_INCOMPLETE);
   if (notes?.total) {
-    lines.push('Notes of this project (.faber):');
+    lines.push(notes.near ? 'Notes of this project (.faber) that hold only some of the words:' : 'Notes of this project (.faber):');
     lines.push(...fitting(notes, sizeOf([HEADER, ...lines])));
   }
-  return hits.length > 0 || notes?.total ? [HEADER, ...lines].join('\n') : [...lines, NOTHING].join('\n');
+  return hits.length + near.length > 0 || notes?.total ? [HEADER, ...lines].join('\n') : [...lines, NOTHING].join('\n');
 }
