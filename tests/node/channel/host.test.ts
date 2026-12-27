@@ -56,7 +56,8 @@ test('the command line gets the table without the screen\'s commands, and each r
   assert.equal(version, '9.8.7-preview.2');
   const named = (name: string) => commands.find((command) => command.name === name);
   assert.deepEqual(named('answer')?.args[1], ['turnId', 'String']);
-  assert.deepEqual(named('conversation_steps')?.inputSchema.required, ['from']);
+  assert.deepEqual(named('conversation_steps')?.inputSchema.required, []);
+  assert.deepEqual(named('answer')?.inputSchema.required, named('answer')?.args.map((arg) => (arg as [string])[0]));
   assert.ok(!named('state') && !named('screen_ready'));
   assert.deepEqual(await errorOf(person, 'no_such_command'), { key: 'error.host.unknownCommand' });
   assert.deepEqual(await errorOf(person, 'answer'), { key: 'error.reach.person' });
