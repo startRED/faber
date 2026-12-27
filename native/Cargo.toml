@@ -11,6 +11,9 @@ publish = false
 
 [lib]
 crate-type = ["cdylib"]
+# It has no tests of its own, and under `cfg(test)` napi registers nothing, so every function would count as never used.
+test = false
+bench = false
 
 [dependencies]
 faber-winproc = { path = "../winproc" }

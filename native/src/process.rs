@@ -44,6 +44,8 @@ pub struct RawProgram {
 pub fn process_program(env: &Env, identity: Identity, answer: Function<Option<RawProgram>, ()>, compare: Option<String>, script: Option<String>) -> Result<()> {
     // A late query must neither occupy a libuv worker nor keep the engine alive at exit.
     let mut tell: Notify<Option<RawProgram>> = answer.build_threadsafe_function::<Option<RawProgram>>().build()?;
+    // `clone`, which its notice names, would keep the engine alive.
+    #[allow(deprecated)]
     tell.unref(env)?;
     std::thread::Builder::new().name("faber-program".into()).spawn(move || {
         static SLOT: Mutex<()> = Mutex::new(());

@@ -173,7 +173,7 @@ mod windows {
 
     #[napi]
     pub fn has_user_value(key: String, value: String) -> Later<bool> {
-        later(move || Ok(faber_winproc::has_user_value(&key, &value)?))
+        later(move || faber_winproc::has_user_value(&key, &value))
     }
 
     #[napi]

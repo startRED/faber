@@ -11,6 +11,8 @@ Thumbs.db
 .env.*
 test-results/
 target/
+# Cargo writes one for `winproc/` when it is checked by itself; the addon that ships has its own in `native/`.
+/Cargo.lock
 src-tauri/gen/
 .ade/
 
