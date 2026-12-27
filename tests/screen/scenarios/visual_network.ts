@@ -272,11 +272,11 @@ export const scenarios: Scenario[] = [
         const { page } = app;
         const reached = await intercept(app.port, PUBLIC, fixture(own));
         const save = (webSearch: string) => invoke(page, 'save_settings', { patch: { webSearch } });
-        const openLast = () => page.eval("[...document.querySelectorAll('.visual-card .visual-open')].at(-1).click()");
+        const openLast = () => page.eval("[...document.querySelectorAll('.visual-card .visual-open')].at(-1).click();document.querySelector('.visual-expand').click()");
         await page.eval("window.__visualNetworkReports=[];window.addEventListener('message',e=>{if(e.origin==='null' && e.source===document.querySelector('.visual-frame')?.contentWindow && e.data?.visualNetworkResult)window.__visualNetworkReports.push(e.data.visualNetworkResult);});void 0");
         await page.click(css('.list .item').hasText('Visual network'));
         await page.waitCount(css('.visual-card'), 2);
-        // The cards draw by themselves and offline, whatever the setting; what is opened follows it.
+        // One document per network-policy step; inline preview and expansion have their own lifecycle check.
         await openLast();
         await report(page, 1, 2, false);
         equal(reached.requests.join(), '', 'off sends no request even to the controlled HTTPS fixture');
@@ -295,7 +295,7 @@ export const scenarios: Scenario[] = [
         const close = await page.named('button', 'run.close');
         await page.click(close);
         await page.waitCount(css('.visual-pane'), 0);
-        equal(await page.count(css('.visual-frame')), 0, 'closing removes the network-enabled frame too');
+        equal(await page.count(css('iframe')), 0, 'closing removes the network-enabled frame too');
         await save('live');
         await openLast();
         await report(page, 4, 2, true);

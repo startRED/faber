@@ -18,7 +18,7 @@ test('only the commands that open something outside or change the tools are refu
   });
   const outcome = (command: string): Promise<string> => send({ kind: 'screen' }, command, {}).then(() => 'ran', (e: unknown) => (e as { key: string }).key);
   const external = (
-    'open_link open_terminal show_file open_linked_file show_damaged_conversation show_project add_project open_folders open_theme save_theme export_conversation save_file ' +
+    'open_link open_terminal show_file show_damaged_conversation show_project add_project open_folders open_theme save_theme export_conversation save_file ' +
     'setup_install setup_sign_in tools_install tools_replace tools_remove tools_set_enabled tools_restore dictation_model_install site_open site_go site_step site_tab'
   ).split(' ');
   for (const command of external) assert.equal(await outcome(command), 'error.host.firstUserBlocked', command);

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, Show, untrack, useContext } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Index, on, onCleanup, Show, untrack } from 'solid-js';
 import { api, type VisualAnswer, type VisualVersion } from './api.ts';
 import { closeMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
@@ -7,9 +7,8 @@ import { Markdown, referenceLinks } from './markdown.tsx';
 import runtime from './visual-page-runtime.js?raw';
 import { themeCss, themeFonts, viewSource } from './view-document.ts';
 import { viewChannel } from './view-channel.ts';
-import { Asking, drawnPiece, Offered, viewHtml, ViewFrame, type Drawn } from './ShowView.tsx';
-import { mermaidDocument, MERMAID_URL } from './visual-mermaid.ts';
-import { wholePage } from './page-source.ts';
+import { Offered, viewHtml } from './ShowView.tsx';
+import { mermaidDocument } from './visual-mermaid.ts';
 
 export interface OpenVisual {
   conversationId: string;
@@ -17,6 +16,7 @@ export interface OpenVisual {
   messageId?: string;
   block?: number;
   file?: string;
+  inline?: boolean;
   /** The id of a `show_view` drawing expanded from its reply: the pane follows that view's latest call. */
   view?: string;
 }
@@ -51,39 +51,26 @@ function VisualCode(props: { conversationId: string; version: VisualVersion; cod
   </Show>;
 }
 
-/** Whether a page asks other sites for its look or its code: drawn without them it would look broken. */
-const usesWeb = (html: string) => /<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*["']?\s*(?:https?:)?\/\//i.test(html);
-
-/** The thing itself, drawn as the reply comes to the screen: a drawing whole, a page as a small picture of its start. */
 function VisualCard(props: { answer: VisualAnswer; version: VisualVersion; conversationId: string; code: string }) {
   const [code, setCode] = createSignal(false);
-  const [web, setWeb] = createSignal(false);
-  const asking = useContext(Asking);
-  const open = () => showVisual({ conversationId: props.conversationId, answerId: props.answer.id, messageId: props.version.messageId, block: props.version.block, ...(props.version.file ? { file: props.version.file } : {}) });
-  // The engine lists the answers again on every change of the conversation: only another drawing draws.
-  const version = createMemo(() => props.version, undefined, { equals: (a, b) => a?.messageId === b.messageId && a?.block === b.block && a?.file === b.file && a?.source === b.source });
-  const page = async (of: VisualVersion): Promise<Drawn | undefined> => {
-    const source = await versionSource(props.conversationId, of);
-    if (of.kind === 'svg') return drawnPiece(props.conversationId, source);
-    if (of.kind === 'mermaid') {
-      return { document: visualDocument(viewSource(mermaidDocument(source, t('visual.mermaidWeb')), themeCss(), '', true), true, true, MERMAID_URL), resource: new URL(MERMAID_URL).origin };
-    }
-    // Nothing the person did not open reaches the web.
-    if (usesWeb(source)) { setWeb(true); return undefined; }
-    return { document: visualDocument(await wholePage(props.conversationId, of.file ?? null, source)) };
+  const selection = (): OpenVisual => ({ conversationId: props.conversationId, answerId: props.answer.id, messageId: props.version.messageId, block: props.version.block, ...(props.version.file ? { file: props.version.file } : {}) });
+  const preview = () => {
+    const open = openedVisual();
+    return open?.inline && open.conversationId === props.conversationId && open.answerId === props.answer.id && open.messageId === props.version.messageId && open.block === props.version.block && open.file === props.version.file ? open : undefined;
   };
   return <div class="visual-card">
     <div class="visual-card-head">
       <Icon name="sheet" />
-      <span><b>{visualName(props.answer)}</b><Show when={props.answer.name}><small>{t(props.version.kind === 'html' ? 'visual.page' : 'visual.drawing')}</small></Show></span>
-      <button class="btn visual-open" onClick={open}>{t('file.open')}</button>
+      <span><b>{visualName(props.answer)}</b><small>{t(props.version.kind === 'html' ? 'visual.page' : 'visual.drawing')}</small></span>
+      <button class="btn visual-open" aria-expanded={!!preview()} onClick={() => showVisual(preview() ? undefined : { ...selection(), inline: true })}>{t(preview() ? 'visual.hidePreview' : 'visual.preview')}</button>
     </div>
-    <Show when={!web()} fallback={<p class="side-meta visual-web">{t('visual.web')}</p>}>
-      <div class="visual-shown" data-kind={props.version.kind}>
-        <ViewFrame conversationId={props.conversationId} place={`${props.conversationId}|${props.version.messageId}|${props.version.block}|${props.version.file ?? ''}`} title={visualName(props.answer)}
-          draw={version()} page={page} hold={asking()} onOpen={props.version.kind === 'html' ? open : undefined} />
+    <Show when={preview()}>{(open) =>
+      <div class="visual-preview">
+        <VisualPane answer={props.answer} open={open()} preview onBack={() => showVisual(undefined)} onClose={() => showVisual(undefined)} />
+        <button class="visual-expand" onClick={() => showVisual(selection())}><span>{t('visual.expand')}</span></button>
       </div>
-    </Show>
+    }</Show>
+    <Show when={props.version.file && props.version.kind !== 'mermaid'}><p class="side-meta">{t('visual.fileOnly')}</p></Show>
     <details onToggle={(e) => setCode(e.currentTarget.open)}>
       <summary>{t('visual.code')}</summary>
       <Show when={code()}><VisualCode conversationId={props.conversationId} version={props.version} code={props.code} /></Show>
@@ -127,8 +114,8 @@ export function VisualReply(props: { text: string; offset: number; messageId: st
 export const VISUAL_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'";
 export const VISUAL_LIVE_CSP = "default-src 'none'; connect-src https:; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; base-uri 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'";
 
-/** `library` is the one address a page may load, a script, when it is not otherwise live. `late` wires the event attributes a script writes later. Not for an app of a server: its own text may carry someone else's words. */
-export function visualDocument(source: string, live = false, late = true, library?: string): string {
+/** `late` wires the event attributes a script writes later. Not for an app of a server: its own text may carry someone else's words. */
+export function visualDocument(source: string, live = false, late = true): string {
   // This detached document has no browsing context: scripts and resource loads stay inactive, including during parsing.
   const doc = document.implementation.createHTMLDocument('');
   Reflect.apply(Document.prototype.open, doc, []);
@@ -228,7 +215,7 @@ export function visualDocument(source: string, live = false, late = true, librar
   }
   const policy = Document.prototype.createElement.call(doc, 'meta');
   set.call(policy, 'http-equiv', 'Content-Security-Policy');
-  set.call(policy, 'content', library ? VISUAL_CSP.replace("script-src 'unsafe-inline'", `script-src 'unsafe-inline' ${library}`) : live ? VISUAL_LIVE_CSP : VISUAL_CSP);
+  set.call(policy, 'content', live ? VISUAL_LIVE_CSP : VISUAL_CSP);
   Node.prototype.insertBefore.call(head, policy, head.firstChild);
   let early: HTMLScriptElement | undefined;
   if (resources.size) {
@@ -290,8 +277,7 @@ export function visualDocument(source: string, live = false, late = true, librar
 }
 
 /** One frame navigates between versions; the column's lifecycle releases it on back, close or navigation. */
-export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual;  /** Inside the file view, which has its own head: the page and nothing around it. */ bare?: boolean;
-  /** A page of another folder never uses the web, whatever Settings say. */ offline?: boolean; onBack: () => void; onClose: () => void }) {
+export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; preview?: boolean; onBack: () => void; onClose: () => void }) {
   let frame: HTMLIFrameElement | undefined;
   // WebView2 can drop a navigation asked while the frame's previous one still loads, leaving the old page under the new
   // counter: so one navigation at a time, the newest page waits for the frame's load, and a silent one gets a new frame.
@@ -348,12 +334,9 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual;  /**
     const source = await versionSource(props.open.conversationId, version);
     if (disposed) return undefined;
     if (version.kind === 'view') {
-      return api.visualPage(id, requested, visualDocument(viewSource(await wholePage(props.open.conversationId, null, source), themeCss(), await themeFonts(), false)), true);
+      return api.visualPage(id, requested, visualDocument(viewSource(source, themeCss(), await themeFonts(), false)), true);
     }
-    if (version.kind === 'mermaid') return api.visualPage(id, requested, visualDocument(mermaidDocument(source, t('visual.mermaidWeb')), true), props.offline);
-    const whole = await wholePage(props.open.conversationId, version.file ?? null, source);
-    if (disposed) return undefined;
-    return api.visualPage(id, requested, visualDocument(whole, true), props.offline);
+    return api.visualPage(id, requested, visualDocument(version.kind === 'mermaid' ? mermaidDocument(source, t('visual.mermaidWeb')) : source, true));
   });
   createEffect(() => { if (page.error) { retried = false; retire(); } });
   const failed = () => { retried = false; retire(); setNavigationFailed(true); };
@@ -411,22 +394,22 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual;  /**
   });
   const move = (by: number) => setPicked(Math.max(0, Math.min(at() + by, props.answer.versions.length - 1)));
   return <div class="visual-pane">
-    <Show when={!props.bare}><div class="rc-head side-head">
+    <Show when={!props.preview}><div class="rc-head side-head">
       <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
       <h2 id="running-title" class="display" title={visualName(props.answer)}>{visualName(props.answer)}</h2>
       <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
     </div></Show>
-    <Show when={!drawing() && !props.bare}><div class="visual-toolbar" role="group" aria-label={t('visual.versions')} onKeyDown={(e) => {
+    <Show when={!drawing()}><div class="visual-toolbar" role={props.preview ? undefined : 'group'} aria-label={props.preview ? undefined : t('visual.versions')} onKeyDown={(e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); move(e.key === 'ArrowLeft' ? -1 : 1);
     }}>
-      <Show when={props.answer.versions.length > 1}><button class="iconbtn visual-prev" aria-label={t('visual.previous')} title={t('visual.previous')} disabled={at() === 0} onClick={() => move(-1)}><Icon name="left" /></button>
+      <Show when={!props.preview}><button class="iconbtn visual-prev" aria-label={t('visual.previous')} title={t('visual.previous')} disabled={at() === 0} onClick={() => move(-1)}><Icon name="left" /></button>
       <span class="visual-version num" aria-live="polite">{t('visual.version', { at: at() + 1, count: props.answer.versions.length })}</span>
       <button class="iconbtn visual-next" aria-label={t('visual.next')} title={t('visual.next')} disabled={at() === props.answer.versions.length - 1} onClick={() => move(1)}><Icon name="right" /></button></Show>
       <span class="side-meta">{t(!page.error && !navigationFailed() && page()?.live ? 'visual.live' : 'visual.offline')}</span>
     </div></Show>
     <Show when={!page.error && !navigationFailed()} fallback={<p class="side-meta" role="alert">{t('visual.failed')}</p>}>
-      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" src={untrack(() => page()!.url)} /></Show>
+      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" inert={props.preview} tabIndex={props.preview ? -1 : undefined} src={untrack(() => page()!.url)} /></Show>
     </Show>
     <Offered conversationId={props.open.conversationId} text={offered()} />
   </div>;

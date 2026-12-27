@@ -1,18 +1,16 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
-import { api, type FileView, type VisualAnswer } from './api.ts';
+import { api, type FileView } from './api.ts';
 import { Breakable } from './AgentChat.tsx';
 import { Segmented } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { fromEngine, t } from './i18n.ts';
 import { Markdown, openLinks } from './markdown.tsx';
 import { attempt } from './refused.ts';
-import { VisualPane } from './VisualAnswer.tsx';
-import { opensOutside } from '../src/shared/opens.ts';
 
 // A file a reply named (parity P2), opened in the running column like the changes view: read only, at most 4,000 lines around
-// the line the agent pointed at, that line marked and scrolled into the middle. The engine reads it, in the conversation's
-// folder or, for this click, in another one of this PC; nothing is kept once it closes. A document (.md) reads as a page, a
-// table file (.csv, .tsv) as a table, and a page or a drawing (.html, .svg, .mmd) shows as it is, isolated; the lines stay one press away, and come first when the reply named a line or the file is longer than what is shown.
+// the line the agent pointed at, that line marked and scrolled into the middle. The engine reads it, inside the conversation's
+// folder only; nothing is kept once it closes. A document (.md) reads as a page and a table file (.csv, .tsv) as a table; the
+// lines stay one press away, and come first when the reply named a line or the file is longer than what is shown.
 
 // What a table shows at most, under the row that names the columns; a wide one shows fewer rows, so the page never holds more
 // than CELLS cells, and no more than that is kept.
@@ -116,14 +114,11 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
     return !!v?.line && n >= v.line && n <= (v.end ?? v.line);
   };
   // What a person can read without its marks: a page, or the rows of a table (with its first line, which names the columns).
-  const readable = createMemo((): { page: string } | { drawn: VisualAnswer } | Grid | undefined => {
+  const readable = createMemo((): { page: string } | Grid | undefined => {
     const v = view();
     if (!v || !lines().length) return;
     const text = v.text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
     if (/\.(?:md|markdown)$/i.test(v.path)) return { page: settingsAsCode(text) };
-    const kind = /\.html?$/i.test(v.path) ? 'html' : /\.svg$/i.test(v.path) ? 'svg' : /\.(?:mmd|mermaid)$/i.test(v.path) ? 'mermaid' : undefined;
-    // Half a page is no page: one cut at the last line shown stays as its lines.
-    if (kind) return v.total > lines().length ? undefined : { drawn: { id: 'file', name: v.path, kind, versions: [{ messageId: '', block: 0, start: 0, end: 0, kind, source: text, file: v.path }] } };
     if (!/\.[ct]sv$/i.test(v.path) || v.first > 1) return;
     const grid = tableOf(v.path, text);
     return grid.rows.length ? grid : undefined;
@@ -137,7 +132,6 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
   const [picked, setPicked] = createSignal<{ of?: FileView; side: 'read' | 'source' }>();
   const side = () => (picked() && picked()!.of === view() ? picked()!.side : view()?.line || long() ? 'source' : 'read');
   const reading = () => (side() === 'read' ? readable() : undefined);
-  const drawn = () => { const read = reading(); return !!read && 'drawn' in read; };
   let body: HTMLDivElement | undefined;
   createEffect(() => {
     if (!lines().length || !view()?.line || reading()) return;
@@ -158,11 +152,6 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
       long() && readable() && !v.line && !read && t('file.longSource'),
     ].filter(Boolean).join(' ');
   };
-  /** In another folder of this PC: its whole path is what names it. */
-  const away = () => /^(?:[a-z]:)?\//i.test(view()?.path ?? '');
-  const outside = (reveal: boolean) => attempt(async () => {
-    if (!(await api.openLinkedFile(props.conversationId, view()!.path, reveal))) throw 'error.file.missing';
-  });
   return (
     <>
       <div class="rc-head side-head">
@@ -173,19 +162,16 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
       {/* The path and its action stay above the lines, which scroll to the marked one. */}
       <Show when={view() && !view.loading && !view()!.error}>
         <div class="file-meta">
-          <Show when={view()!.path !== name()}><span class="side-meta change-path"><Breakable text={view()!.path} /></span></Show>
+          <span class="side-meta change-path"><Breakable text={view()!.path} /></span>
           <Show when={where()}><span class="side-meta">{where()}</span></Show>
           <Show when={readable()}>
-            <Segmented id="file-side" bare label={t('file.side')} value={side()} options={[['read', t(!('drawn' in readable()!) ? 'file.read' : /\.html?$/i.test(view()!.path) ? 'visual.page' : 'visual.drawing')], ['source', t('file.source')]]}
+            <Segmented id="file-side" bare label={t('file.side')} value={side()} options={[['read', t('file.read')], ['source', t('file.source')]]}
               onPick={(next) => setPicked({ of: view(), side: next })} />
           </Show>
-          <span class="file-acts">
-            <Show when={opensOutside(view()!.path)}><button class="btn ghost" title={t('file.openHint')} onClick={() => outside(false)}>{t('file.open')}</button></Show>
-            <button class="btn ghost" onClick={() => outside(true)}>{t('files.show')}</button>
-          </span>
+          <button class="btn ghost" onClick={() => attempt(() => api.showFile(props.conversationId, view()!.path))}>{t('files.show')}</button>
         </div>
       </Show>
-      <div class="rc-body side-body file-view" classList={{ 'file-drawn': !!drawn() }} ref={(el) => (body = el)}>
+      <div class="rc-body side-body file-view" ref={(el) => (body = el)}>
         <Show when={!view.loading} fallback={<p class="side-meta" role="status">{t('file.loading')}</p>}>
           <Show
             when={!view()?.error}
@@ -203,9 +189,7 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
                       <For each={lines()}>{(line, i) => <span class="file-line" classList={{ mark: marked(view()!.first + i()) }} data-n={view()!.first + i()}>{line || ' '}</span>}</For>
                     </pre>
                   }>
-                    {(what) => 'drawn' in what
-                      ? <VisualPane bare offline={away()} answer={what.drawn} open={{ conversationId: props.conversationId, answerId: 'file', messageId: '', block: 0, file: view()!.path }} onBack={props.onBack} onClose={props.onClose} />
-                      : 'rows' in what ? <Table grid={what} />
+                    {(what) => 'rows' in what ? <Table grid={what} />
                       : <div class="md" style={{ 'min-width': 0 }} onClick={openLinks}><Markdown text={what.page} file={view()!.path} /></div>}
                   </Show>
                 </Show>
