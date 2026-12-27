@@ -21,6 +21,7 @@ const opened = async (t: TestContext, options?: { test?: boolean; projects?: Par
   const dir = join(root, `w${++worlds}`);
   const world = await windowWorld(dir, options);
   world.answers.reveal = () => undefined;
+  world.answers.openFile = () => undefined;
   t.after(() => world.engine.stop());
   return { ...world, dir };
 };
@@ -222,6 +223,50 @@ test("read_file_at reads around a line, from inside the conversation's folder on
   assert.match((await read('a.ts:2')).text, /two/);
   assert.ok((await read('../a.ts')).error);
   assert.equal((await read('a.ts', 'gone')).error, 'error.file.missing');
+});
+
+test("a file in another folder opens for the person's click, a program never does, and an agent cannot ask", async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  const other = join(world.dir, 'other');
+  mkdirSync(other);
+  for (const name of ['page.html', 'run.bat', 'report.pdf']) writeFileSync(join(other, name), '<p>hi</p>');
+  writeFileSync(join(folder, 'own.html'), 'own');
+  const read = (path: string) => world.ask('read_linked_file', { id, path }) as Promise<{ path: string; text: string; error?: string | null }>;
+  assert.deepEqual({ ...await read(join(other, 'page.html')) }, { path: join(other, 'page.html').replaceAll('\\', '/'), first: 1, text: '<p>hi</p>', total: 1, tooLarge: false, binary: false });
+  assert.equal((await read('own.html')).path, 'own.html');
+  assert.equal((await read('../x.html')).error, 'error.file.outside');
+  assert.equal((await read(join(other, '.env'))).error, 'error.file.outside');
+  assert.ok((await world.ask('read_file_at', { id, path: join(other, 'page.html') }) as { error?: string }).error, 'what an agent may call stays inside');
+  const open = (path: string, reveal = false) => world.ask('open_linked_file', { id, path, reveal });
+  assert.equal(await open(join(other, 'report.pdf')), true);
+  assert.equal(await open('own.html'), true);
+  assert.equal(await open(join(other, 'run.bat')), false);
+  assert.equal(await open(join(other, 'run.bat'), true), true);
+  assert.equal(await open(join(other, 'gone.pdf')), false);
+  // A harmless name that leads elsewhere, inside the conversation's folder too.
+  mkdirSync(join(folder, '.git'));
+  writeFileSync(join(folder, '.git', 'report.pdf'), 'x');
+  symlinkSync(join(folder, '.git'), join(folder, 'reports'), 'junction');
+  assert.equal(await open('reports/report.pdf'), false);
+  symlinkSync(other, join(world.dir, 'way'), 'junction');
+  assert.equal((await read(join(world.dir, 'way', 'page.html'))).path, join(other, 'page.html').replaceAll('\\', '/'), 'a folder behind a link on this PC is named where it is');
+  assert.deepEqual(callsOf(world, 'openFile'), [{ path: join(other, 'report.pdf') }, { path: join(folder, 'own.html') }]);
+  assert.deepEqual(callsOf(world, 'reveal'), [{ path: join(other, 'run.bat') }]);
+});
+
+test('a page brings its own styles, scripts and pictures, from its folder and never from above it', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  mkdirSync(join(folder, 'site', 'css'), { recursive: true });
+  for (const [path, text] of [['site/index.html', 'x'], ['site/css/a.css', 'b{}'], ['site/app.js', 'go()'], ['logo.png', 'png'], ['site/data.json', '{}'], ['site/.env', 'K=1'], ['site/A~1.png', 'x']] as const) writeFileSync(join(folder, path), text);
+  const parts = (page: string | null, names: string[]) => world.ask('page_parts', { id, page, names }) as Promise<Record<string, string>>;
+  const data = (type: string, text: string) => `data:${type};base64,${Buffer.from(text).toString('base64')}`;
+  assert.deepEqual({ ...await parts('site/index.html', ['css/a.css?v=2', './app.js', '../logo.png', '/app.js', 'data.json', '.env', 'A~1.png', '../../x.png', 'gone.png']) }, {
+    'css/a.css?v=2': data('text/css', 'b{}'), './app.js': data('text/javascript', 'go()'), '../logo.png': data('image/png', 'png'), '/app.js': data('text/javascript', 'go()'),
+  });
+  assert.deepEqual({ ...await parts(null, ['logo.png', 'site/app.js']) }, { 'logo.png': data('image/png', 'png'), 'site/app.js': data('text/javascript', 'go()') });
+  assert.deepEqual({ ...await parts(join(folder, '..', 'none.html'), ['logo.png']) }, {});
 });
 
 test('read_image gives a picture as a data URL and never what a link points at', async (t) => {

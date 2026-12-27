@@ -75,9 +75,9 @@ const HELPER = `(() => {
   const measure = () => {
     if (resting) { again = true; return; }
     resting = setTimeout(() => { resting = 0; if (again) { again = false; measure(); } }, 50);
-    const page = document.documentElement;
+    const page = document.documentElement, body = getComputedStyle(document.body);
     // A sideways scroll bar takes its height from the page.
-    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight)) + (innerHeight - page.clientHeight);
+    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + parseFloat(body.marginTop) + parseFloat(body.marginBottom)) + (innerHeight - page.clientHeight);
     // A drawing sized by the window (100vh) grows by as much as its frame just did, for ever.
     if (innerHeight > room && last > 0 && height - last === innerHeight - room) return;
     if (height !== last) { room = innerHeight; last = height; send({ type: 'faber-view-height', height }); }

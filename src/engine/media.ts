@@ -7,10 +7,11 @@ import type { Services } from '../contract/ports.ts';
 import { withoutLast } from '../lib/text.ts';
 import type { HeldFile, ProtectedRoot } from '../native/types.ts';
 import { newId } from '../lib/ids.ts';
+import { readable } from '../projects/changes/files.ts';
 import { literal } from '../projects/fileview.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
-import { checked } from './library/folder.ts';
+import { checked, elsewhereChecked } from './library/folder.ts';
 import { relocatedCredentials } from '../store/permissions.ts';
 import { bounds, CHUNK, IMAGE_LIMIT, kind, type MediaChunk, MediaError, PATH_LIMIT } from './media/kind.ts';
 import { fetchMedia, mode, type Net, policy, realNet } from './media/web.ts';
@@ -23,7 +24,7 @@ interface Folder {
   readonly path: string;
   readonly identity: Buffer;
 }
-type Grant = { readonly local: string } | { readonly web: URL };
+type Grant = { readonly local: string; /** The folder it is in, when that is not the conversation's. */ readonly root?: Folder } | { readonly web: URL };
 interface View {
   readonly id: string;
   readonly lease: string;
@@ -55,7 +56,7 @@ async function pin(s: Services, path: string): Promise<ProtectedRoot | undefined
 export function relativeName(root: string, path: string): string | undefined {
   const text = process.platform === 'win32' ? path.replaceAll('\\', '/') : path;
   if (Buffer.byteLength(text) > PATH_LIMIT || text.startsWith('/') || text.includes(':')) return undefined;
-  const file = literal(root, text);
+  const file = literal(root, text, readable);
   if (!file) return undefined;
   const normal = (p: string): string => nativePath(p).replaceAll('\\', '/').replace(/[A-Z]/g, (c) => c.toLowerCase());
   const absolute = normal(join(root, file.path));
@@ -124,6 +125,29 @@ export function mediaWith(s: Services, net: Net): Media {
     policy(settings.webSearch ?? 'live', settings.blockedHosts ?? [], url);
   };
 
+  /** A picture, sound or film the AI saved in another folder of this PC: shown to the person, never sent anywhere. */
+  const grantElsewhere = async (id: string, lease: string, name: string): Promise<string> => {
+    need(id);
+    const other = await elsewhereChecked(s, name);
+    const root = other && (await pin(s, other.root));
+    if (!root) throw new MediaError('error.media.path');
+    try {
+      const path = relativeName(root.path, other.at.path);
+      if (path === undefined) throw new MediaError('error.media.path');
+      const found = await open(root, path);
+      found.file.close();
+      if (found.type.startsWith('image/') && found.length > IMAGE_LIMIT) throw new MediaError('error.media.limit');
+      const now = view;
+      if (now?.lease !== lease) throw new MediaError(CLOSED);
+      room(now);
+      const made = token();
+      now.grants.set(made, { local: path, root: { path: other.root, identity: root.identity } });
+      return made;
+    } finally {
+      root.close();
+    }
+  };
+
   const grantLocal = async (id: string, name: string): Promise<string> => {
     const { lease, root: known } = need(id);
     let folder = known?.path;
@@ -138,7 +162,7 @@ export function mediaWith(s: Services, net: Net): Media {
     }
     try {
       const path = relativeName(root.path, name);
-      if (path === undefined) throw new MediaError('error.media.path');
+      if (path === undefined) return await grantElsewhere(id, lease, name);
       const found = await open(root, path);
       found.file.close();
       if (found.type.startsWith('image/') && found.length > IMAGE_LIMIT) throw new MediaError('error.media.limit');
@@ -163,7 +187,7 @@ export function mediaWith(s: Services, net: Net): Media {
     if (!current || !grant || wanted === undefined) throw new MediaError(CLOSED);
     if ('web' in grant) return fetchMedia(grant.web, range, false, webPolicy(current.lease, wanted), net);
     const still = (): boolean => view?.lease === current.lease && view.grants.has(wanted);
-    const folder = current.root;
+    const folder = grant.root ?? current.root;
     if (!folder) throw new MediaError(CLOSED);
     const root = await pin(s, folder.path);
     try {
