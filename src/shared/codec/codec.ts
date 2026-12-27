@@ -131,14 +131,18 @@ export const bool: Codec<boolean> = {
   write: (v) => v,
 };
 
-/** A whole number of one Rust type. What does not fit refuses the value, as serde did: a file is then not half believed. */
+/**
+ * A whole number of one Rust type. What does not fit refuses the value, as serde did: a file is then not half believed. Only
+ * a fraction is dropped when it is written: a file's time has one, and refused it would keep a whole conversation unsaved.
+ */
 const integer = (from: number, to: number): Codec<number> => {
   const fits = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= from && v <= to;
   return {
     read: (v, at) => (fits(v) && !(heard !== undefined && /[.e]/.test(heard)) ? v : bad(at, `a whole number from ${from} to ${to}`, v)),
     write: (v) => {
-      if (!fits(v)) throw new TypeError(`expected a whole number from ${from} to ${to}, got ${v}`);
-      return Object.is(v, -0) ? 0 : v;
+      const whole = typeof v === 'number' ? Math.trunc(v) : v;
+      if (!fits(whole)) throw new TypeError(`expected a whole number from ${from} to ${to}, got ${v}`);
+      return Object.is(whole, -0) ? 0 : whole;
     },
   };
 };

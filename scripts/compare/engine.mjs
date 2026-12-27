@@ -180,6 +180,9 @@ function resting(world, quiet, before) {
   });
 }
 
+/** A Claude process that talks in lines for a conversation: not the reading of the plan's limits, nor the one that names it. */
+export const talks = ({ vendor, args }) => vendor === 'claude' && args.includes('stream-json') && !args.includes('--max-budget-usd') && !args.join(' ').includes('Name the conversation');
+
 /** Every start of a fake CLI, with what it was sent. */
 export function calls(world) {
   const folder = path.join(world, 'fake', 'calls');

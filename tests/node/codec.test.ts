@@ -157,6 +157,13 @@ test('a whole number fits its type, both ways', () => {
   assert.equal(fromWire(u16, 5), 5, 'a refusal leaves nothing behind for the next value');
 });
 
+test('a time with a fraction, as Windows gives one, is written whole and never refuses its record', () => {
+  assert.equal(encode(u64, 1798346142251.7354), '1798346142251');
+  assert.equal(encode(u16, 0.4), '0');
+  assert.equal(toWire(u64, 5.9), 5, 'the screen gets it too');
+  for (const wrong of [Number.NaN, Number.POSITIVE_INFINITY, -1.5, 65_536.2]) assert.throws(() => encode(u16, wrong), TypeError);
+});
+
 test('the head of a big conversation has every key sorted and its floats kept', () => {
   const read = decode(conversation, talk(',"costUsd":1.0,"tools":[{"id":"t","name":"Read","input":{"z":2.0,"y":1},"ok":true}]'));
   assert.equal(encodeSorted(conversation, read), '{"area":"chat","createdAt":2,"id":"c","messages":[{"at":5,"costUsd":1.0,"id":"m","role":"assistant","text":"Hi","tools":[{"id":"t","input":{"y":1,"z":2.0},"name":"Read","ok":true}]}],"sessions":{},"title":"T","updatedAt":3}');

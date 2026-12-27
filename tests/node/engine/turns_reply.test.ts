@@ -1,7 +1,12 @@
 // How what a CLI says lands in the replies: words, thinking and steps in their places, and messages that join a turn under way.
 import assert from 'node:assert/strict';
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
+import { endStep } from '../../../src/engine/turns/reply.ts';
+import { decode, encode } from '../../../src/shared/codec/json.ts';
+import { message } from '../../../src/shared/codec/model.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
 import type { Message, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -43,6 +48,30 @@ test('words around a step are split by a blank line, and each step keeps its pla
   assert.equal(reply.text, '🔎 Making a.txt.\n\nNow b.txt.');
   assert.deepEqual(reply.textBreaks, ['🔎 Making a.txt.'.length + 2]);
   assert.deepEqual(reply.tools!.map((s) => s.at), ['🔎 Making a.txt.'.length, reply.text.length]);
+});
+
+test('a step that wrote a file or opened a picture can be saved, whatever fraction the file’s time has', () => {
+  const folder = temporaryFolder('reply-made');
+  mkdirSync(join(folder, 'src'));
+  for (const name of ['src/uses.ts', 'shot.png']) {
+    writeFileSync(join(folder, name), 'x');
+    utimesSync(join(folder, name), 1_700_000_000.1237, 1_700_000_000.1237);
+  }
+  assert.notEqual(statSync(join(folder, 'shot.png')).mtimeMs % 1, 0, 'the disk keeps the fraction');
+  const m: Message = {
+    id: 'm', role: 'assistant', text: '', at: 1, status: 'streaming',
+    tools: [
+      { id: 'wrote', name: 'Bash', input: { command: "cat > src/uses.ts <<'E'\nexport const a = 1;\nE\nnpm test" }, started: 1 },
+      { id: 'looked', name: 'Read', input: { file_path: join(folder, 'shot.png') }, started: 1 },
+    ],
+  };
+  for (const id of ['wrote', 'looked']) endStep(m, { type: 'toolResult', id, ok: true, declined: false, text: '', parts: [] }, [], folder, 2);
+  assert.deepEqual(m.tools!.map((s) => s.made), [1_700_000_000_123, 1_700_000_000_123]);
+  assert.deepEqual(decode(message, encode(message, m)).tools!.map((s) => s.made), [1_700_000_000_123, 1_700_000_000_123]);
+
+  utimesSync(join(folder, 'shot.png'), new Date(-5500), new Date(-5500));
+  endStep(m, { type: 'toolResult', id: 'looked', ok: true, declined: false, text: '', parts: [] }, [], folder, 2);
+  assert.doesNotThrow(() => encode(message, m), 'a picture out of an archive may be dated before 1970');
 });
 
 test('several blocks of an answer, with empty ones at the end, keep their words apart and add nothing', async (t) => {

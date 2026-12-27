@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { calls, environment } from '../../../scripts/compare/engine.mjs';
+import { calls, environment, talks as talking } from '../../../scripts/compare/engine.mjs';
 import { SERVER } from '../../../src/engine/computer.ts';
 import { revision } from '../../../src/lib/ids.ts';
 import { COMPUTER } from '../../../src/projects/tools/kits/store.ts';
@@ -109,7 +109,7 @@ const working = async (t: { after(work: () => Promise<void>): void }, windowsPid
   await app.call('save_settings', { patch: { seeOtherWindows: true, permissions: 'dontAsk' } });
   const id: string = await app.call('send', { req: { area: 'project', projectId: 'p', text: 'Write a 600-word essay about the history of bread.', images: [], files: [], choice: { vendor: 'claude' } } });
   await app.when(() => app.said.some(({ payload }) => payload?.type === 'message' && payload.message?.role === 'assistant' && payload.message.text !== ''), 'the first words');
-  const talks = () => calls(world).filter((call) => call.args.join(' ').includes('stream-json'));
+  const talks = () => calls(world).filter(talking);
   return { world, app, id, talks, file: join(world, 'data/computer-control', `${id}.json`) };
 };
 const windows = { skip: process.platform !== 'win32' && 'the control of the computer is only for Windows' };

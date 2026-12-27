@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
-import { calls, Engine, type Said } from '../../../../scripts/compare/engine.mjs';
+import { calls, Engine, type Said, talks as talking } from '../../../../scripts/compare/engine.mjs';
 import { temporaryFolder } from '../../temp.ts';
 
 const ROOT = temporaryFolder('live');
@@ -36,8 +36,8 @@ export const holding = (world: string, vendor = 'claude'): void => useOf(world, 
 export const textOf = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 export const release = (world: string): void => writeFileSync(join(world, 'fake/release'), '');
 export const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
-/** The conversations' own processes, without the ones asked for a title. */
-export const talks = (world: string) => calls(world).filter((call) => call.args.includes('stream-json') && !call.args.join(' ').includes('Name the conversation'));
+/** The conversations' own processes. */
+export const talks = (world: string) => calls(world).filter(talking);
 export const ASKED = 'In one sentence: why is the sky blue?';
 export const worldOf = (name: string): string => {
   const world = join(ROOT, name);

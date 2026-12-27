@@ -22,7 +22,7 @@ test('a public issue says what is wrong and names nobody', () => {
 
 test('both ways to a release ask for the open bugs before they tag', () => {
   for (const name of ['auto-release', 'promote-stable']) {
-    const workflow = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
+    const workflow = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
     const gate = workflow.indexOf('node scripts/bugs.mjs gate');
     assert.ok(gate > 0 && gate < workflow.indexOf('git tag "$'), `${name} tags only after the gate`);
     assert.match(workflow, /\n      issues: read\n/, `${name} may read the issues`);

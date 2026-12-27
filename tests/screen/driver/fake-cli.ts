@@ -38,6 +38,8 @@ async function session(entries: Entry[], options: { models?: string; waits: bool
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     const msg = JSON.parse(line) as Message;
+    // The process that only reads the plan's limits: a recording of a chat has none, so it ends as an older CLI does.
+    if (msg.request_id === 'limits-init') return 1;
     let out: Message[] = [];
     if (msg.method === 'account/read') {
       out = [{ id: msg.id, result: { account: options.connected ? { type: 'chatgpt', planType: 'pro' } : null } }];

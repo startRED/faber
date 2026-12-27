@@ -81,8 +81,9 @@ describe('the files of a chat', () => {
     const dir = root();
     put(dir, 'old.txt');
     utimesSync(join(dir, 'old.txt'), Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+    const began = Date.now();
     put(dir, 'out/chart.png', 'png');
-    assert.deepEqual(await newFiles(dir, Date.now()), [{ path: 'out/chart.png', size: 3 }]);
+    assert.deepEqual(await newFiles(dir, began), [{ path: 'out/chart.png', size: 3 }]);
     const secrets = root();
     for (const name of ['.npmrc', 'updater.key', '.env', '.git/config', '.faber/tmp/cache', 'answer.txt']) put(secrets, name);
     assert.deepEqual(await newFiles(secrets, 0), [{ path: 'answer.txt', size: 9 }]);

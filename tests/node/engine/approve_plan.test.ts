@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { calls, Engine } from '../../../scripts/compare/engine.mjs';
+import { calls, Engine, talks as talking } from '../../../scripts/compare/engine.mjs';
 import { fixture, type Loose } from '../drivers/replay.ts';
 import { temporaryFolder } from '../temp.ts';
 
@@ -62,7 +62,7 @@ const planned = async (engine: Engine, vendor: Vendor, more: object = {}) => {
 };
 /** The conversations' own processes of an AI, without the small jobs. */
 const talks = (world: string, vendor: Vendor) =>
-  calls(world).filter((call) => call.vendor === vendor && (vendor === 'claude' ? call.args.includes('stream-json') && !call.args.join(' ').includes('Name the conversation') : call.sent.some(({ in: line }) => line.params?.threadId === 'plan-thread')));
+  calls(world).filter((call) => call.vendor === vendor && (vendor === 'claude' ? talking(call) : call.sent.some(({ in: line }) => line.params?.threadId === 'plan-thread')));
 const flag = (args: readonly string[], name: string): string | undefined => args[args.indexOf(name) + 1];
 const sentBy = (call: ReturnType<typeof talks>[number] | undefined, method: string) => call?.sent.map(({ in: line }) => line).find((line) => line.method === method);
 

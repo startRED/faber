@@ -14,6 +14,7 @@ export interface Call {
 }
 export function environment(world: string, clis: readonly string[]): Record<string, string | undefined>;
 export function calls(world: string): Call[];
+export function talks(call: Call): boolean;
 export class Engine {
   constructor(kind: 'ts' | 'rust', world: string, clis: readonly string[], site?: string, more?: Readonly<Record<string, string | undefined>>, env?: Readonly<Record<string, string | undefined>>);
   readonly said: Said[];

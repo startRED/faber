@@ -87,7 +87,11 @@ const beginStep = (m: Message, on: Stream, event: Extract<EngineEvent, { type: '
   if (parent === undefined && !runsInBackground(tool)) on.openTools.add(id);
 };
 
-const modified = (file: string): number | null => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null;
+/** As `ToolUse.made` can be saved: whole, though Windows gives a fraction, and none for a file dated before 1970. */
+const modified = (file: string): number | null => {
+  const at = Math.floor(statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? -1);
+  return at < 0 ? null : at;
+};
 /** The result on the step it belongs to, which may be one of an earlier reply. */
 export const endStep = (m: Message, event: ToolResultEvent, parts: readonly Part[], folder: string, now: number, failureTail?: string, later: readonly ToolUse[] = []): void => {
   const { id, ok, declined, exitCode, text } = event;
