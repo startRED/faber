@@ -761,7 +761,7 @@ function writtenBy(text: string, powershell: boolean, root: string): string[] {
 }
 
 /** A path as this PC's programs read it: Git Bash writes `C:/w` as `/c/w`. */
-function drivePath(path: string): string {
+export function drivePath(path: string): string {
   const p = path.replaceAll('\\', '/');
   return WINDOWS && /^\/[A-Za-z]\//.test(p) ? `${p[1]}:${p.slice(2)}` : p;
 }

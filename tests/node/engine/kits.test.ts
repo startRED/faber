@@ -8,7 +8,7 @@ import { catalogKit, type CatalogParts, EMPTY_RESOURCES, firstInput, guideCompac
 import type { ToolDelivery } from '../../../src/contract/driver.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { item, rewrite, server, type Shop, shop } from '../projects/support/tool_store.ts';
-import { toolsBench, type ToolsBench } from './support/tools.ts';
+import { liveCodex, toolsBench, type ToolsBench } from './support/tools.ts';
 
 const call: Call = { outside: false, checkRevoked: () => {} };
 const skill = (text: string): Record<string, string> => ({ 'SKILL.md': `---\nname: x\ndescription: Use for ${text}\n---\n\n${text} instructions` });
@@ -293,4 +293,74 @@ test('the tools in use are the saved kit of the AI at work, each with its job gr
   assert.deepEqual(await inUse('c'), [['design-taste', 'design']]);
   record.sessionKits = { codex: ['n', [], null] };
   assert.deepEqual(await inUse('c'), []);
+});
+
+test('catalog activity distinguishes selected tools from successful reads across replies and providers', async () => {
+  const goods = await shop([DEBUG, DOCS, [item('design-taste', 'design'), skill('design')], [item('unused'), skill('unused')]]);
+  const { engine, records, live } = await bench(goods);
+  const root = join(goods.kits.store.root, 'kits', '78ece8cd-eb26-4068-8323-1015e781a7b6', 'skills');
+  const skillFile = (id: string) => join(root, id, 'SKILL.md');
+  const record = records.get('c')!;
+  record.messages = [user('go'), reply('first', { tools: [
+    { id: 'a', name: 'commandExecution', input: `pwsh -NoProfile -Command "Get-Content -Raw '${skillFile('design-taste')}'"`, ok: true },
+    { id: 'b', name: 'Read', input: { file_path: skillFile('unused') }, ok: false },
+    { id: 'c', name: 'Bash', input: { command: `echo '${skillFile('unused')}'` }, ok: true },
+    { id: 'd', name: 'Read', input: { file_path: join('project', 'skills', 'unused', 'SKILL.md') }, ok: true },
+  ] }), reply('last', { vendor: 'claude', tools: [
+    { id: 'e', name: 'Skill', input: { skill: 'faber:systematic-debugging' }, ok: true },
+    { id: 'f', name: 'Read', input: { file_path: skillFile('systematic-debugging') }, ok: true },
+  ] })];
+  const query = () => engine.handlers.tools_in_use!({ id: 'c' }, call);
+  assert.deepEqual(await query(), [['systematic-debugging', 'debugging'], ['design-taste', 'design']]);
+  record.sessionKits = { claude: ['n', ['unused', 'design-taste'], null] };
+  assert.deepEqual(await engine.handlers.catalog_activity!({ id: 'c' }, call), [
+    ['systematic-debugging', 'debugging', true], ['design-taste', 'design', true], ['unused', 'debugging', false],
+  ]);
+  live.set('c', { ...liveCodex(3, root, []), kit: { toSave: () => ['context7'] } });
+  assert.deepEqual((await engine.handlers.catalog_activity!({ id: 'c' }, call)).at(-1), ['context7', 'research', false]);
+  record.messages.push(reply('now', { tools: [{ id: 'g', name: 'mcp__faber-context7__lookup', input: {}, ok: true }] }));
+  assert.deepEqual((await engine.handlers.catalog_activity!({ id: 'c' }, call))[0], ['context7', 'research', true]);
+});
+
+test('catalog reads include grouped commands and pipes, never destinations or skipped alternatives', async () => {
+  const goods = await shop([DEBUG, [item('design'), skill('design')]]);
+  const { records, engine } = await bench(goods);
+  const path = (id: string) => "'" + join(goods.kits.store.root, 'kits', '78ece8cd-eb26-4068-8323-1015e781a7b6', 'skills', id, 'SKILL.md') + "'";
+  const a = path('systematic-debugging');
+  const b = path('design');
+  const bash = a.replace(/^'([a-z]):/i, "'/$1").replaceAll('\\', '/');
+  for (const [line, ids] of [
+    [`cat ${bash}`, ['systematic-debugging']],
+    [`"C:\\Program Files\\PowerShell\\pwsh.exe" -Command "Get-ChildItem | Select-Object Name; if(Test-Path 'AGENTS.md'){ Get-Content 'AGENTS.md' }; Get-Content -Raw -Encoding UTF8 -LiteralPath ${a}"`, ['systematic-debugging']],
+    [`"pwsh.exe" -Command "Get-Content -Raw ${a}; [type]::GetTypeFromProgID('Excel.Application') -ne $null"`, ['systematic-debugging']],
+    [`Get-Content ${a}; Get-Content ${b}`, ['systematic-debugging', 'design']],
+    [`Get-Content ${a},${b} | Select-Object -First 5`, ['systematic-debugging', 'design']],
+    [`cat ${a} | head`, ['systematic-debugging']],
+    [`sed -n '1,120p' ${b}`, ['design']],
+    [`cat local > ${b}`, []],
+    [`echo ok || cat ${a}`, []],
+  ] as const) {
+    records.get('c')!.messages = [reply('read', { tools: [{ name: 'commandExecution', id: 'one', input: line, ok: true }] })];
+    assert.deepEqual((await engine.handlers.catalog_activity!({ id: 'c' }, call)).map(([id]) => id), ids, line);
+  }
+});
+
+test('only executing the catalog audio command counts, including its own script for Python', async () => {
+  const runtime = { source: 's', sha256: 'whole', size: 5, weights_license: '', capability: 'music' };
+  const synth = item('synth', 'audio', { runtime: { ...runtime, kind: 'file', command: 'payload/bin/synth.exe' } });
+  const speech = item('speech', 'audio', { runtime: { ...runtime, kind: 'python', command: '.venv/bin/python' } });
+  const goods = await shop([[synth, skill('music')], [speech, skill('speech')]]);
+  const { records, engine } = await bench(goods);
+  const root = join(goods.kits.store.root, 'runtimes');
+  const exe = join(root, 'synth', 'payload/bin/synth.exe');
+  const python = join(root, 'speech', process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  for (const [line, ids] of [
+    [`& '${exe}' --version`, ['synth']],
+    [`echo '${exe}'`, []],
+    [`'${python}' -I -B '${join(root, 'speech', 'run.py')}'`, ['speech']],
+    [`'${python}' -I -B other.py`, []],
+  ] as const) {
+    records.get('c')!.messages = [reply('run', { tools: [{ name: 'commandExecution', id: 'one', input: line, ok: true }] })];
+    assert.deepEqual((await engine.handlers.catalog_activity!({ id: 'c' }, call)).map(([id]) => id), ids, line);
+  }
 });

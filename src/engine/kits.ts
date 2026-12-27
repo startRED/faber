@@ -2,13 +2,19 @@
 // session was already told, so nothing is told twice and nothing taken back stays believed.
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
+import { command, nativePowershell, program, provenSegments, segments } from '../core/nudge.ts';
+import { drivePath } from '../core/proof.ts';
+import { partsOf } from './parked/split.ts';
+import { field } from '../lib/json.ts';
+import { Fail } from '../shared/failure.ts';
 import type { ServerLaunch } from '../contract/driver.ts';
 import type { Services, StartMode } from '../contract/ports.ts';
 import { kit as kitAct } from '../core/act.ts';
 import { resumable } from '../core/model.ts';
 import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
+import { commandOf } from '../projects/tools/runtime/words.ts';
 import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
@@ -156,6 +162,83 @@ export interface CatalogParts {
   readonly computer?: ComputerUse;
 }
 
+function catalogCommands(tool: Parameters<typeof command>[0]): string[][] {
+  const line = command(tool);
+  if (!line || !/skill\.md|[/\\]runtimes[/\\]/i.test(line)) return [];
+  // A pipe or a list can read several guides. An alternative after || may never have run.
+  const reads = (script: string) => script.includes('||') ? provenSegments(script) : segments(script);
+  // A Windows receipt may combine the read with unrelated PowerShell expressions or nested quotes.
+  const script = nativePowershell(tool) ?? (tool.name === 'commandExecution'
+    ? /^"(?:[^"]*[/\\])?(?:pwsh|powershell)\.exe" -Command "([\s\S]*)"$/i.exec(line)?.[1]
+    : undefined);
+  let parts = reads(script ?? line);
+  if (!parts && (script || tool.name === 'PowerShell') && !(script ?? line).includes('||')) {
+    parts = partsOf(script ?? line, 'powershell').parts;
+  }
+  const shell = parts?.length === 1 ? parts[0] : undefined;
+  if (shell?.length === 3 && ['bash', 'sh', 'zsh'].includes(program(shell[0]!)) && ['-lc', '-c'].includes(shell[1]!)) parts = reads(shell[2]!);
+  return parts ?? [];
+}
+
+/** Match only the Catalog copy, never a same-named guide in the project or a user's personal skills. No disk access. */
+function activity(record: Read, kits: Kits, selected: readonly string[]): [string, string, boolean][] {
+  const { root, resources, items } = kits.store;
+  const rows = new Map<string, [string, string, boolean]>();
+  const add = (id: string, used: boolean) => {
+    if (rows.has(id)) return;
+    const item = resources.find((one) => one.id === id) ?? items.find((one) => one.id === id);
+    if (item || !used) rows.set(id, [id, item?.job ?? '', used]);
+  };
+  const folder = join(root, 'kits');
+  const read = (file: unknown) => {
+    if (typeof file !== 'string' || !isAbsolute(file) || !/[/\\]skill\.md$/i.test(file)) return;
+    const match = /^([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})[/\\]skills[/\\]([^/\\]+)[/\\]SKILL\.md$/i.exec(relative(folder, drivePath(file)));
+    if (match) add(match[2]!, true);
+  };
+  for (let i = record.messages.length - 1; i >= 0; i--) {
+    const message = record.messages[i]!;
+    if (message.role !== 'assistant' || !message.tools) continue;
+    for (let j = message.tools.length - 1; j >= 0; j--) {
+      const tool = message.tools[j]!;
+      if (!tool.ok || tool.declined || tool.interrupted || tool.exitCode) continue;
+      if (tool.name === 'Skill') {
+        const name = field(tool.input, 'skill');
+        const item = resources.find((one) => !serves(one) && name === 'faber:' + (one.cliName ?? one.id));
+        if (item) add(item.id, true);
+      } else if (tool.name.startsWith('mcp__faber-')) {
+        const item = resources.find((one) => serves(one) && tool.name.startsWith('mcp__' + launchName(one) + '__'));
+        if (item) add(item.id, true);
+      } else if (tool.name === 'Read' || tool.name === 'read_file') {
+        read(field(tool.input, 'file_path'));
+      } else {
+        for (const [exe, ...args] of catalogCommands(tool)) {
+          if (exe && isAbsolute(exe) && /[/\\]runtimes[/\\]/i.test(exe)) {
+            for (const item of resources) {
+              if (!item.runtime || serves(item)) continue;
+              const home = join(root, 'runtimes', item.id);
+              if (relative(commandOf(home, item.runtime), drivePath(exe))) continue;
+              if (item.runtime.kind === 'python') {
+                const script = args.find((arg) => !['-I', '-B'].includes(arg));
+                if (!script || !isAbsolute(script) || relative(join(home, 'run.py'), drivePath(script))) continue;
+              }
+              add(item.id, true);
+            }
+          }
+          const reader = program(exe ?? '');
+          if (!['cat', 'get-content', 'gc', 'type', 'head', 'tail'].includes(reader) && !(reader === 'sed' && args[0] === '-n')) continue;
+          for (const arg of args) {
+            if (/^[12&]?>/.test(arg)) break;
+            if (reader === 'get-content' || reader === 'gc') arg.split(/,(?=[a-z]:|[/\\]|$)/i).forEach(read);
+            else read(arg);
+          }
+        }
+      }
+    }
+  }
+  for (const id of selected) add(id, false);
+  return [...rows.values()];
+}
+
 export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts = {}): Required<CatalogKit> {
   const computerName = launchName({ id: COMPUTER });
   const say = async (conversation: string, reply: string, report: KitReport): Promise<void> => {
@@ -227,11 +310,15 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       return computer && !(await computer.withheld(vendor)) ? [] : [computerName];
     },
     async toolsInUse(conversation) {
-      const record = await s.conversations.open(conversation).catch(() => undefined);
+      const record = await s.conversations.open(conversation).catch((error: unknown) => {
+        if (error instanceof Fail && error.key === 'error.conversationGone') return undefined;
+        throw error;
+      });
       if (!record) return [];
-      const vendor = s.sessions.live(conversation)?.vendor ?? record.messages.findLast((m) => m.role === 'assistant' && m.vendor != null)?.vendor;
-      const ids = (vendor && record.sessionKits?.[vendor]?.[1]) ?? [];
-      return ids.map((id) => [id, kits.store.items.find((item) => item.id === id)?.job ?? '']);
+      const live = s.sessions.live(conversation);
+      const vendor = live?.vendor ?? record.messages.findLast((m) => m.role === 'assistant' && m.vendor != null)?.vendor;
+      const ids = live?.kit?.toSave() ?? (vendor && record.sessionKits?.[vendor]?.[1]) ?? [];
+      return activity(record, kits, ids);
     },
   };
 }

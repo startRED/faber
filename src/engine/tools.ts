@@ -100,7 +100,10 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
   return {
     port,
-    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? { tools_in_use: ({ id }) => catalog.toolsInUse!(id) } : {}) },
+    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? {
+      catalog_activity: ({ id }) => catalog.toolsInUse!(id),
+      tools_in_use: async ({ id }) => (await catalog.toolsInUse!(id)).map(([key, job]) => [key, job] as [string, string]),
+    } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
     tools: { ...limitsAndOffers(s), ...box?.tools },
     // Its files are checked outside the start: a catalog that is not ready yet never holds up a session.

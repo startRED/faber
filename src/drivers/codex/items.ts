@@ -46,6 +46,11 @@ export const toolInput = (kind: string, item: unknown): unknown => {
 
 /** A dynamic tool reads by the name both drivers give it; any other step keeps Codex's own kind. */
 export const toolName = (kind: string, item: unknown, tools: ToolRules): string => {
+  if (kind === 'mcpToolCall') {
+    const server = str(at(item, 'server'));
+    const tool = str(at(item, 'tool'));
+    if (server?.startsWith('faber-') && tool) return 'mcp__' + server + '__' + tool;
+  }
   const name = kind === 'dynamicToolCall' ? str(at(item, 'tool')) : undefined;
   if (name === undefined) return kind;
   if (name === 'run_command') return 'Bash';

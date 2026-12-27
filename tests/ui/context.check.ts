@@ -94,14 +94,16 @@ check('context: a click opens what fills the context, part by part, and Compact 
 
 check('context: the panel names the catalog tools the conversation has now, why each was picked, and opens its Catalog detail', async () => {
   const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;top:50px;right:24px';
   document.body.append(root);
   const real = api.toolsInUse;
+  const [busy, setBusy] = createSignal(true);
   const asked: string[] = [];
-  let kit: [string, string][] = [['systematic-debugging', 'debugging'], ['design-taste-frontend', 'design']];
+  let kit: [string, string, boolean][] = [['systematic-debugging', 'debugging', true], ['design-taste-frontend', 'design', false]];
   api.toolsInUse = async (id) => { asked.push(id); return kit; };
   const opened: string[] = [];
   const dispose = render(
-    () => createComponent(ContextMeter, { id: 'c3', fill: { used: 9_000, window: 150_000 }, busy: false, onFail: () => {}, onCatalog: (id: string) => opened.push(id) }),
+    () => createComponent(ContextMeter, { id: 'c3', fill: { used: 9_000, window: 150_000 }, get busy() { return busy(); }, onFail: () => {}, onCatalog: (id: string) => opened.push(id) }),
     root,
   );
   try {
@@ -114,7 +116,7 @@ check('context: the panel names the catalog tools the conversation has now, why 
     equal(panel().querySelector('.ctx-head')?.textContent, t('ctx.tools'));
     const links = [...panel().querySelectorAll<HTMLButtonElement>('.ctx-kit .ctx-tool')];
     equal(links.map((b) => b.textContent?.trim()).join('|'), [catalogName('systematic-debugging'), catalogName('design-taste-frontend')].join('|'), 'the Catalog names');
-    equal([...panel().querySelectorAll('.ctx-why')].map((s) => s.textContent).join('|'), [t('ctx.toolsWhy', { job: t('catalog.job.debugging') }), t('ctx.toolsWhy', { job: t('catalog.job.design') })].join('|'), 'why each was picked');
+    equal([...panel().querySelectorAll('.ctx-why')].map((s) => s.textContent).join('|'), ['Used in this conversation · ' + t('catalog.job.debugging'), 'Selected for this session · ' + t('catalog.job.design')].join('|'), 'a recorded use differs from a selection');
     equal(links[0].title, t('ctx.toolsOpen', { name: catalogName('systematic-debugging') }));
     await settle();
     equal(asked.join(','), 'c3', 'read once when it opens: no polling');
@@ -130,7 +132,17 @@ check('context: the panel names the catalog tools the conversation has now, why 
     equal(panel().querySelector('.ctx-none')?.textContent, t('ctx.toolsNone'), 'a calm line when none is in use');
     useLanguage('pt-BR');
     await settle();
-    equal(panel().querySelector('.ctx-none')?.textContent, 'Nenhuma ferramenta do Catálogo em uso nesta conversa.', 'in the language of the screen');
+    equal(panel().querySelector('.ctx-none')?.textContent, 'Nenhum uso ou seleção registrado. Instalar uma ferramenta não significa que a IA já usou.', 'in the language of the screen');
+    kit = Array.from({ length: 30 }, (_, i) => ['unknown-' + i, '', true]);
+    setBusy(false);
+    await settle();
+    equal(panel().querySelectorAll('.ctx-tool').length, 30, 'refresh when work ends with the panel open');
+    ok(panel().getBoundingClientRect().bottom <= innerHeight, 'a long list remains in the window');
+    meter.click();
+    api.toolsInUse = async () => { throw new Error('offline'); };
+    meter.click();
+    await settle();
+    equal(panel().querySelector('.ctx-none')?.textContent, 'Não deu pra consultar o Catálogo. Abra o painel de novo pra tentar.', 'failure is not an empty list');
   } finally {
     useLanguage('en');
     api.toolsInUse = real;

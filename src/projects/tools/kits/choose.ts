@@ -219,7 +219,7 @@ export function instructions({ ready, wants, inline, runtimes, servers }: Choice
 
 /** The index a project session chooses from. The runtimes are listed apart with their command, all of them, so naming one
  * never changes the index's cached bytes. */
-export function skillIndex({ ready, wants, listed, elsewhere, loaded, runtimes, skills, plugin, always }: Choice): string | undefined {
+export function skillIndex({ ready, wants, report, listed, elsewhere, loaded, runtimes, skills, plugin, always }: Choice): string | undefined {
   if (!ready || wants.area !== 'project') return undefined;
   const audio = runtimeIndex(ready.texts, runtimes, COMPACT_INDEX_BUDGET);
   // Without a folder of skills there is none to list, not even the runtimes.
@@ -230,7 +230,8 @@ export function skillIndex({ ready, wants, listed, elsewhere, loaded, runtimes, 
     profiles: ready.profiles,
     skills,
     native: isClaude(wants.vendor) && plugin,
-    always,
+    // A selected guide must still be reachable when the index fills up.
+    always: new Set([...always, ...report.ids]),
     elsewhere: ready.items.filter((item) => elsewhere.includes(item.id)),
     apart: new Set(listed.filter((id) => !loaded.includes(id))),
   });

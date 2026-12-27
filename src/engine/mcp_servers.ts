@@ -71,8 +71,8 @@ export interface CatalogKit {
   serves(name: string): boolean;
   /** Its names that this CLI never gets, whatever the project says. */
   withheld(vendor: Vendor): Promise<readonly string[]>;
-  /** The catalog tools the conversation's agent has now, each with its job group. */
-  toolsInUse?(conversation: string): Promise<[string, string][]>;
+  /** Catalog ID, job group and whether the conversation has a successful call or read. */
+  toolsInUse?(conversation: string): Promise<[string, string, boolean][]>;
 }
 /** No catalog on this computer: nothing of it is offered, and nothing pretends to be. */
 export const NO_CATALOG: CatalogKit = {

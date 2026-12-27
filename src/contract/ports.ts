@@ -223,6 +223,8 @@ export interface Dispatch {
 
 /** What is known of a live session without asking it. */
 export interface LiveSession {
+  /** The selection is known even before the CLI returns a native session ID. */
+  readonly kit?: { readonly toSave: () => readonly string[] };
   readonly sid: number;
   readonly vendor: Vendor;
   /** What the CLI said it runs, which may be spelled differently from what it was asked for. */

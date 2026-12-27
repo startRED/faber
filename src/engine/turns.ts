@@ -981,7 +981,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const event = said.ok && tool && readsCommands(tool) ? { ...said, text: '', parts: [] } : said;
     const child = tool?.transcript ? tool.id : tool?.parent;
     // A long failure of a connector comes whole for its last lines, and its page keeps the beginning.
-    if (tool && child !== undefined) pages.keep(conversation, child, 'result', !event.ok && tool.name === 'mcpToolCall' ? takeChars(event.text, TOOL_OUTPUT_CHARS) : event.text, event.id);
+    if (tool && child !== undefined) pages.keep(conversation, child, 'result', !event.ok && (tool.name === 'mcpToolCall' || tool.name.startsWith('mcp__faber-')) ? takeChars(event.text, TOOL_OUTPUT_CHARS) : event.text, event.id);
     // A helper in the background answers its call as soon as it starts; its end comes as `helperDone`.
     if (owner && tool && (event.declined || !runsInBackground(tool))) {
       const parts = event.parts.length ? partsOf(s).keep(conversation, event.id, event.parts) : [];

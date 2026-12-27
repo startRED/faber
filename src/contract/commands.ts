@@ -1497,9 +1497,14 @@ export const COMMANDS = {
     args: {},
     result: nothing,
   },
+  catalog_activity: {
+    module: 'tools', kind: 'read', reach: 'screen',
+    args: { id: text },
+    result: list(tuple(str, str, bool)),
+  },
   tools_in_use: {
     module: 'tools', kind: 'read', reach: 'free',
-    about: "The catalog tools a conversation's agent has now, each with its job group, for the context meter's panel: read from the engine's memory when the panel opens; nothing is prepared, polled or started.",
+    about: "Catalog tools used in this conversation or selected for the current session, with each job group.",
     args: { id: text },
     result: list(tuple(str, str)),
   },

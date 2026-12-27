@@ -487,3 +487,14 @@ test('a kept server is checked before it goes on', async () => {
   assert.equal(next.report.error, 'error.tools.reinstall');
   kit.release();
 });
+
+test('a named guide keeps a line in a crowded project index on every provider', async () => {
+  const shelf = await skills(...Array.from({ length: 100 }, (_, n): [string, string, number] => ['guide-' + n, 'design', 120]), ['z-last', 'design', 120]);
+  for (const vendor of ['codex', 'claude', 'gemini'] as const) {
+    const ordinary = skillIndex((await once(shelf, 'Go on', { vendor })).choice)!;
+    assert.ok(!ordinary.includes('faber:z-last;'));
+    const named = skillIndex((await once(shelf, 'Use @z-last', { vendor })).choice)!;
+    assert.ok(named.includes('faber:z-last;'), vendor);
+    assert.ok(Buffer.byteLength(named) <= COMPACT_INDEX_BUDGET);
+  }
+});
