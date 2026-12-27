@@ -172,7 +172,7 @@ check('i18n: texts that mean the same place or button use its name, in every lan
 check('i18n: a helper has one name in every language', () => {
   const names = { en: 'helper', 'pt-BR': 'ajudante', es: 'ayudante', fr: 'assistant', de: 'Helfer' };
   const keys = ['side.helpers', 'side.showHelpers', 'side.hideHelpers', 'composer.stopHelpers', 'agent.label', 'agents.title', 'team.noAnswer',
-    'act.helper', 'act.helper.started', 'act.helper.group', 'act.count.helpers', 'act.wake.childDone', 'act.wake.childQuiet'];
+    'act.helper', 'act.helper.started', 'act.helper.group', 'act.count.helpers', 'act.wake.childDone', 'act.wake.childQuiet', 'act.wake.helperNote'];
   for (const { code } of LANGUAGES) {
     for (const key of keys) for (const text of textOf(code, key).split(' | ')) ok(text.toLowerCase().includes(names[code].toLowerCase()), `${code} ${key}: ${text}`);
   }
