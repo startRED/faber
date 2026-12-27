@@ -47,7 +47,10 @@ test('a full index keeps the pins, something of every job and the same bytes', (
     assert.equal(text, index([...items].reverse(), { native, always: ['stripe-best-practices'] }));
     assert.ok(text.includes('## architecture\n') && text.includes('## documents\n'));
     assert.ok(text.includes('faber:a-10;') && text.includes('faber:b-10;') && !text.includes('faber:a-59;'));
-    assert.equal(text.includes('; Read '), !native);
+    // The room is for more skills: a line says its file only where the folder has another name.
+    assert.ok(!text.includes('; Read '));
+    const renamed = index([{ ...item('marketing-launch', 'marketing'), cliName: 'launch' }], { native });
+    assert.equal(renamed.includes('faber:launch;') && renamed.includes('; Read marketing-launch/SKILL.md'), !native);
     assert.equal(text.includes('SKILL.md'), !native);
     const shown = text.split('\n').filter((line) => line.startsWith('- faber:')).length;
     assert.ok(text.endsWith('.\n') && text.includes(`\n${121 - shown} more did not fit here`), text);

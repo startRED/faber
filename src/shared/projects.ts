@@ -787,6 +787,9 @@ export interface ToolItem {
   path: string;
   /** `digest` of that folder at that commit. */
   digest: string;
+  /** A skill's pins before this one, which Faber checked too: a copy of one stays in use until the person updates it. Whoever
+   * moves a pin adds the one it leaves; without it every installed copy is lost to the sessions the day Faber updates. */
+  earlier?: { commit: string; digest: string }[];
   /** Set for a tool server rather than a skill: what installs is the npm package, and `commit` is its release's. */
   server?: ToolServer;
   /** Only reviewed servers that touch no PC files and need no setup may opt into Chat. */

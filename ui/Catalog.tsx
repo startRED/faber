@@ -81,7 +81,9 @@ function RuntimeInfo(props: { row: ToolRow }) {
   </>;
 }
 const glyph = (row: ToolRow): GlyphName => plugin(row) ? 'puzzle' : row.server && !computer(row) ? 'globe' : glyphs[row.job] ?? 'wand';
-const tone = (row: ToolRow) => row.status || unavailable(row) ? 'warn' : !row.installed ? 'none' : row.enabled === false ? 'off' : 'on';
+// Why its copy cannot be used as it is. An earlier copy Faber checked works: its status only offers the newer one.
+const stuck = (row: ToolRow) => row.older ? undefined : row.status ?? undefined;
+const tone = (row: ToolRow) => stuck(row) || unavailable(row) ? 'warn' : !row.installed ? 'none' : row.enabled === false ? 'off' : 'on';
 // The person's own shelf: what Faber holds a copy of, healthy or waiting for a repair.
 const mine = (row: ToolRow) => row.installed || !!row.status;
 const hasCopy = (row: ToolRow) => row.hasCopy ?? !!(row.installed || row.status);
@@ -96,7 +98,7 @@ type Asked = 'remove' | 'update';
 const fits = (row: ToolRow, action: Batch) => computer(row) && (action === 'install' || action === 'on' || action === 'update') ? false
   : action === 'install' ? !unavailable(row) && (!hasCopy(row) || removedCopy(row)) && !row.installed
   : action === 'update' ? outdated(row)
-  : action === 'remove' ? row.installed : row.installed && !row.status && (row.enabled === false) === (action === 'on');
+  : action === 'remove' ? row.installed : row.installed && !stuck(row) && (row.enabled === false) === (action === 'on');
 
 function PluginLimits(props: { row: ToolRow; claude: boolean }) {
   const limits = () => [
@@ -202,7 +204,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     } finally { if (!gone) setLoading(false); }
   };
   // The screen's optimistic rows and the engine's replies differ in shape (absent or null status, the flag of a removed item): compare what the screen shows.
-  const same = (list: readonly ToolRow[]) => JSON.stringify(list.map((r) => [r.id, r.installed, r.installed ? r.enabled !== false : true, r.status ?? null, hasCopy(r), r.removedEnabled ?? null, r.version ?? null, r.nodeAvailable ?? null, r.uvAvailable ?? null, r.runtimeAvailable ?? null, r.runtimeFits ?? null]));
+  const same = (list: readonly ToolRow[]) => JSON.stringify(list.map((r) => [r.id, r.installed, r.installed ? r.enabled !== false : true, r.status ?? null, !!r.older, hasCopy(r), r.removedEnabled ?? null, r.version ?? null, r.nodeAvailable ?? null, r.uvAvailable ?? null, r.runtimeAvailable ?? null, r.runtimeFits ?? null]));
   const rememberRemoved = (list: readonly ToolRow[]) => {
     const row = list.find((row) => !row.installed && typeof row.removedEnabled === 'boolean');
     if (row) setRemoved({ id: row.id, enabled: row.removedEnabled! });
@@ -333,11 +335,16 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   const item = () => rows.find((r) => r.id === selected());
   const pipeline = () => catalogPipeline(selected());
   const kit = () => kits().find(({ id }) => `kit:${id}` === selected());
-  const status = (id: string) => rows.find((row) => row.id === id)?.status ?? undefined;
+  const status = (id: string) => { const row = rows.find((one) => one.id === id); return row && stuck(row); };
   const hasServer = (row: ToolRow, name: string) => (row.server && `faber-${row.id}` === name) || row.pluginParts?.some((part) => part.kind === 'server' && `faber-${row.id}--${part.id}` === name);
   const serverStatus = (name: string) => rows.find((row) => hasServer(row, name))?.status ?? undefined;
   const available = (name: string) => rows.some((r) => hasServer(r, name) && r.installed && r.enabled !== false && !r.status);
-  const state = (row: ToolRow) => row.status ? fromEngine(row.status) : needsNode(row) ? t('catalog.needsNode') : t(row.installed ? row.enabled === false ? 'catalog.off' : 'catalog.on' : 'catalog.notInstalled');
+  const state = (row: ToolRow) => {
+    if (stuck(row)) return fromEngine(row.status!);
+    if (needsNode(row)) return t('catalog.needsNode');
+    const now = t(row.installed ? row.enabled === false ? 'catalog.off' : 'catalog.on' : 'catalog.notInstalled');
+    return row.status ? `${now} · ${fromEngine(row.status)}` : now;
+  };
   const site = (row: ToolRow) => void api.openLink(row.home).catch((e) => setError(failureText(e)));
   // Rows the engine no longer lists drop out of the selection by themselves.
   const chosen = createMemo(() => rows.filter((row) => picked().includes(row.id)));
@@ -404,7 +411,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
           // Already at the checked pin (the agent updated it meanwhile): replacing again would only overwrite its backup.
           if (plan.from !== plan.to) await api.toolsReplace(plan.plan);
           done.push(id);
-          settle(id, () => ({ installed: true, hasCopy: true, enabled: plan.enabled, status: undefined, version: plan.to }));
+          settle(id, () => ({ installed: true, hasCopy: true, enabled: plan.enabled, status: undefined, older: undefined, version: plan.to }));
           continue;
         }
         // The last one removed is still here for Undo: bringing it back is the install, with its own on/off choice.
@@ -413,7 +420,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
         else await api.toolsSetEnabled(id, action === 'on');
         done.push(id);
         // An install from this screen is logged as the person's; a removal clears the origin with the copy.
-        settle(id, (row) => ({ installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: undefined, enabled: action === 'install' ? row.enabled !== false : action !== 'off', status: undefined, installedBy: action === 'install' ? { fullAccess: false } : action === 'remove' ? undefined : row.installedBy }));
+        settle(id, (row) => ({ installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: undefined, enabled: action === 'install' ? row.enabled !== false : action !== 'off', ...((action === 'on' || action === 'off') && row.older ? {} : { status: undefined, older: undefined }), installedBy: action === 'install' ? { fullAccess: false } : action === 'remove' ? undefined : row.installedBy }));
       } catch (err) { reason = failureText(err); }
     }
     const failed = ids.length - done.length - stopped;
@@ -506,7 +513,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       return false;
     }
     setAsking(undefined);
-    if (action === 'install') return download(id, 'install', () => api.toolsInstall(id), (row) => ({ installed: true, hasCopy: true, removedEnabled: undefined, enabled: row.enabled !== false, status: undefined, installedBy: { fullAccess: false } }));
+    if (action === 'install') return download(id, 'install', () => api.toolsInstall(id), (row) => ({ installed: true, hasCopy: true, removedEnabled: undefined, enabled: row.enabled !== false, status: undefined, older: undefined, installedBy: { fullAccess: false } }));
     ++read;
     const wasEnabled = rows.find((r) => r.id === id)?.enabled !== false;
     const restoring = removed();
@@ -521,7 +528,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       const index = rows.findIndex((r) => r.id === id);
       // A removal clears the origin, and Undo writes no line, so it shows none.
       const by = action === 'toggle' ? rows[index]?.installedBy : undefined;
-      if (index >= 0) setRows(index, { installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: action === 'remove' ? wasEnabled : undefined, enabled: action === 'toggle' ? enabled : action === 'restore' ? restoring?.enabled !== false : true, status: undefined, installedBy: by });
+      if (index >= 0) setRows(index, { installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: action === 'remove' ? wasEnabled : undefined, enabled: action === 'toggle' ? enabled : action === 'restore' ? restoring?.enabled !== false : true, ...(action === 'toggle' && rows[index]?.older ? {} : { status: undefined, older: undefined }), installedBy: by });
       if (action === 'remove') { setRemoved({ id, enabled: wasEnabled }); setConfirming(false); queueMicrotask(() => undo?.focus()); }
       else if (removed()?.id === id) setRemoved(undefined);
       if (action === 'restore') rememberRemoved(rows);
@@ -552,7 +559,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     if (busy() || taken(id) || !prepared) return;
     setReplacement(undefined);
     // A failed or stale plan is never submitted again: Try again prepares a new question.
-    await download(id, 'replace', () => api.toolsReplace(prepared.plan), () => ({ installed: true, hasCopy: true, enabled: prepared.enabled, status: undefined, version: prepared.to }));
+    await download(id, 'replace', () => api.toolsReplace(prepared.plan), () => ({ installed: true, hasCopy: true, enabled: prepared.enabled, status: undefined, older: undefined, version: prepared.to }));
   };
   const again = (failure: { id: string; action: 'install' | 'replace' }, button: HTMLElement) => {
     if (failure.action === 'install') return void change(failure.id, 'install', true, true);
@@ -575,14 +582,14 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
                 <span class="catalog-name">{catalogName(row.id)}</span><span class="catalog-description">{words(`tools.${row.id}`, row.id)}</span>
                 <Show when={view() === 'installed' && row.installed && row.installedBy}><span class="catalog-by" data-installed-by={row.installedBy?.conv ? 'ai' : 'you'}>{origin(row)}</span></Show>
                 <RuntimeInfo row={row} />
-                <Show when={tone(row) === 'warn' && (row.status || needsNode(row))}><span class="catalog-state">{state(row)}</span></Show>
+                <Show when={row.status || (tone(row) === 'warn' && needsNode(row))}><span class="catalog-state">{state(row)}</span></Show>
               </span>
             </button>
             <input type="checkbox" class="catalog-pick" disabled={!!batch()} aria-label={t('catalog.pick', { name: catalogName(row.id) })} title={t('catalog.pick', { name: catalogName(row.id) })} checked={picked().includes(row.id)} onChange={(e) => pick(row.id, e.currentTarget.checked)} />
             <Show when={fits(row, 'install')}><button class="btn secondary catalog-quick" disabled={taken(row.id)} aria-label={taken(row.id) ? undefined : t('catalog.installName', { name: catalogName(row.id) })} onClick={() => void change(row.id, 'install').then((done) => done && focusCard(row.id))}>{t(fetching(row.id) ? 'catalog.downloading' : taken(row.id) ? 'catalog.queued' : 'catalog.install')}</button></Show>
             <Show when={needsUv(row)}><button class="link catalog-quick" onClick={() => void api.openLink('https://docs.astral.sh/uv/getting-started/installation/').catch((e) => setError(failureText(e)))}>{t('catalog.getUv')}</button></Show>
-            <Show when={hasCopy(row) && !!row.status && !removedCopy(row)}><button class="btn secondary catalog-quick" disabled={busy() || taken(row.id)} onClick={(e) => open(row.id, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : 'catalog.replace')}</button></Show>
-            <Show when={row.installed && !row.status}><input type="checkbox" role="switch" class="sw2 catalog-quick" aria-label={t('catalog.switchName', { name: catalogName(row.id) })} title={t(row.enabled === false ? 'catalog.off' : 'catalog.on')} checked={row.enabled !== false} aria-disabled={busy() || taken(row.id)} aria-busy={busy()} onClick={(e) => { if (busy() || taken(row.id)) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>
+            <Show when={hasCopy(row) && (view() === 'updates' ? !!row.status : !!stuck(row)) && !removedCopy(row)}><button class="btn secondary catalog-quick" disabled={busy() || taken(row.id)} onClick={(e) => open(row.id, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : 'catalog.replace')}</button></Show>
+            <Show when={row.installed && (view() === 'updates' ? !row.status : !stuck(row))}><input type="checkbox" role="switch" class="sw2 catalog-quick" aria-label={t('catalog.switchName', { name: catalogName(row.id) })} title={t(row.enabled === false ? 'catalog.off' : 'catalog.on')} checked={row.enabled !== false} aria-disabled={busy() || taken(row.id)} aria-busy={busy()} onClick={(e) => { if (busy() || taken(row.id)) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>
           </div>;
   const place = (id: View, name: string, icon: GlyphName, n?: number) => <button type="button" class="catalog-place" data-catalog-view={id} data-pipeline-filter={id === 'pipelines' ? '' : undefined} data-updates-filter={id === 'updates' ? '' : undefined} data-n={n || undefined} aria-pressed={view() === id || (id === 'all' && browsing())} onClick={() => go(id)}><Icon name={icon} small /><span>{name}</span></button>;
   const heading = () => {
@@ -728,7 +735,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
                 </Show>
               </Show>
               <Show when={row().installed}>
-                <Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!row().status && row().enabled !== false} disabled={busy() || taken(row().id) || !!replacement() || !!row().status} onChange={(next) => change(row().id, 'toggle', next)} />
+                <Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!stuck(row()) && row().enabled !== false} disabled={busy() || taken(row().id) || !!replacement() || !!stuck(row())} onChange={(next) => change(row().id, 'toggle', next)} />
                 <Show when={confirming()} fallback={<button class="btn danger" disabled={busy() || taken(row().id) || !!replacement()} onClick={() => setConfirming(true)}>{t('catalog.remove')}</button>}>
                   <div class="catalog-notice"><span>{t('catalog.confirmRemove', { name: catalogName(row().id) })}</span><button class="btn" disabled={busy()} onClick={() => setConfirming(false)}>{t('catalog.cancel')}</button><button class="btn danger" disabled={busy()} onClick={() => void change(row().id, 'remove')}>{t('catalog.remove')}</button></div>
                 </Show>

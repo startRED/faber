@@ -34,9 +34,9 @@ the router calls real requests medium and open, and what that costs in quota.
 
 ## Requests the router missed
 
-A sent message waits one second for the router, and half its answers take about 2.7 s, so a request nobody read while it
-was typed (pasted, short, queued, from the command line or from an agent) starts without a verdict. In a project that
-used to mean the row for hard code every time.
+A sent message waits up to 10 s for the router ([nearly every read](cache-router.md#the-router-measured-again-on-27122026)
+ends sooner). When it is later, or nobody may be asked, the request starts without a verdict. In a project that used to mean
+the row for hard code every time.
 
 - **Faber reads it alone** (`src/core/route/simple.ts`, `Core::unjudged`), with word lists in the five screen languages and no
   model call. It knows four small jobs: one edit to a page's text, color, font or icon that says its result ("the title in

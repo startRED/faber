@@ -13,7 +13,7 @@ import { PROFILES, type Profile } from './route/profiles.ts';
 import { simple } from './route/simple.ts';
 import { clauses, type Asked } from './route/words.ts';
 
-export { INSTRUCTIONS, ONE_READ_INSTRUCTIONS, ONE_READ_NO_CLARIFY_INSTRUCTIONS, PROFILES, type Profile } from './route/profiles.ts';
+export { ONE_READ_INSTRUCTIONS, ONE_READ_NO_CLARIFY_INSTRUCTIONS, PROFILES, type Profile } from './route/profiles.ts';
 export { simple, type Asked };
 
 /**
@@ -24,10 +24,13 @@ export function lighterRead(text: string, attached: number): Asked | null {
   return simple(text, attached);
 }
 
-/** The router itself: the fastest cheap model of each vendor. */
+/**
+ * The router itself: the fastest cheap model of each vendor, the better reader first. Measured 2026-12-27 on 305 requests
+ * (`scripts/bench/route-eval.mjs`): Haiku answers in about half of Luna's time and always with a verdict.
+ */
 export const ROUTER: readonly (readonly [Vendor, string, Effort])[] = [
-  ['codex', 'gpt-6-luna', 'medium'],
   ['claude', 'claude-haiku-5-5', 'medium'],
+  ['codex', 'gpt-6-luna', 'medium'],
 ];
 
 export const KINDS = ['chat', 'writing', 'code', 'visual', 'math', 'research', 'image', 'other'] as const;

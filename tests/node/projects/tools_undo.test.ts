@@ -61,6 +61,29 @@ test('a newer pin does not take an older copy back', async () => {
   await store.restore('careful');
 });
 
+test('an older copy Faber checked is switched and listed as itself; an edited one is not', async () => {
+  const { data, root, item } = await shelf();
+  const newer = open(data, { items: [{ ...item, commit: 'newer', digest: 'other', earlier: [{ commit: item.commit, digest: item.digest }] }] });
+  const kits = listening(newer);
+  await newer.setEnabled('careful', false, 'agent');
+  await newer.setEnabled('careful', true, 'person');
+  assert.equal(read(root, 'plugin/skills/careful/SKILL.md'), SKILL);
+  await kits.changed(true);
+  assert.deepEqual([kits.older('careful'), kits.statusOf('careful')], [true, undefined]);
+  await newer.remove('careful', 'agent');
+  assert.equal(await newer.removedEnabled('careful'), true);
+  await newer.restore('careful');
+  await newer.restore('careful');
+  assert.equal(read(root, 'plugin/skills/careful/SKILL.md'), SKILL);
+  put(join(root, 'installed.json'), 'not a ledger');
+  await newer.prune();
+  await newer.setEnabled('careful', false, 'person');
+  assert.deepEqual([...(await newer.installed())], [['careful', item.commit]], 'a ledger written again knows which copy it is');
+  put(join(root, 'disabled/careful/SKILL.md'), 'edited');
+  assert.notEqual(await newer.whyNotSwitch('careful'), undefined);
+  await assert.rejects(newer.setEnabled('careful', true, 'person'), /does not match the catalog/);
+});
+
 test('a moved pin offers an update and leaves the older copy and its switch alone', async () => {
   const { data, root, store, item } = await shelf();
   const newer = open(data, { items: [{ ...item, commit: 'newer' }] });

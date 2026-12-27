@@ -6,10 +6,11 @@ import { trim } from '../../lib/text.ts';
 import type { Auto } from '../auto.ts';
 
 /**
- * How long a conversation's first message may wait for the router. Past it the answer starts on Faber's own reading, and the
- * verdict that comes later counts for the next message.
+ * How long a conversation's first message may wait for the router: nearly every read of the first router ends by then
+ * (measured 2026-12-27: median 1.5 s, slowest 4.1 s one at a time; over 6 s now and then on a busy PC). Past it the answer starts on Faber's own reading, and the
+ * verdict that comes later counts for the next message. The person allowed up to 12 s (R567).
  */
-export const ROUTE_BUDGET = 1000;
+export const ROUTE_BUDGET = 10_000;
 /** A read includes the start of its CLI, which is often longer than what a sent message waits. */
 const ASK_LIMIT = 30_000;
 /** How many times the draft of one message is read while the person types it. */
@@ -22,14 +23,15 @@ export interface Answer {
 }
 interface Guess {
   readonly request: string;
+  readonly attached: number;
   readonly only: Vendor | undefined;
   readonly stop: AbortController;
   /** Settles with null when nobody was asked. Never rejects. */
   readonly answer: Promise<Answer | null>;
   /** Undefined while the read is under way. */
   result?: Answer | null;
-  /** The conversation whose first answer started without this read. */
-  late?: string;
+  /** The conversations whose first answer started without this read. */
+  readonly late: Set<string>;
   /** Sent messages that wait for it. */
   waiting: number;
 }
@@ -69,41 +71,53 @@ export const routerInstructions = (s: Pick<Services, 'switches'>): string => (s.
 
 export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model: string) => boolean): Guesses => {
   let guess: Guess | undefined;
+  /** Every read under way: one a sent message counts on outlives the guess that follows it. */
+  const pending = new Set<Guess>();
   let next: { readonly draft: string; readonly text: string; readonly only: Vendor | undefined } | undefined;
   const reads = new Map<string, number>();
   const lateReads = new Map<string, Asked>();
 
-  /** Asks the fastest cheap model that may be asked, once, in a session that reads and runs nothing. */
+  /** Asks the first cheap model that may be asked, and the next when it gives no verdict, in sessions that read and run nothing. */
   const ask = async (request: string, attached: number, only: Vendor | undefined, stop: AbortSignal): Promise<Answer | null> => {
     // One model left is the answer, whatever the request is.
     if (s.switches.off('router') || auto.profiles(only, false).length <= 1) return null;
-    const row = ROUTER.find(([vendor, model]) => mayAsk(vendor, model));
-    if (!row) return { read: null, actor: { who: 'faber' } };
-    const [vendor, model, effort] = row;
-    const said = await s.sessions.ask({ vendor, model, effort, instructions: routerInstructions(s), text: question(request, attached), part: 'router', withinMs: ASK_LIMIT, stop });
-    return { read: said === null ? null : oneRead(said), actor: { who: 'ai', vendor, model, role: 'router' } };
+    let answer: Answer = { read: null, actor: { who: 'faber' } };
+    for (const [vendor, model, effort] of ROUTER) {
+      if (answer.read || stop.aborted) break;
+      if (!mayAsk(vendor, model)) continue;
+      const said = await s.sessions.ask({ vendor, model, effort, instructions: routerInstructions(s), text: question(request, attached), part: 'router', withinMs: ASK_LIMIT, stop });
+      answer = { read: said === null ? null : oneRead(said), actor: { who: 'ai', vendor, model, role: 'router' } };
+    }
+    return answer;
   };
   const start = (request: string, attached: number, only: Vendor | undefined): Guess => {
-    guess?.stop.abort();
+    // A message already sent still counts on its own read, now or for its next answer: another conversation's never ends it.
+    if (guess?.waiting === 0 && guess.late.size === 0) guess.stop.abort();
     const stop = new AbortController();
     const answer = ask(request, attached, only, stop.signal).catch((e: unknown) => {
       s.log(`a request was not read: ${e instanceof Error ? e.message : 'unknown'}`);
       return { read: null, actor: { who: 'faber' } } satisfies Answer;
     });
-    const mine: Guess = { request, only, stop, answer, waiting: 0 };
+    const mine: Guess = { request, attached, only, stop, answer, waiting: 0, late: new Set() };
     guess = mine;
+    pending.add(mine);
     void answer.then((result) => {
       mine.result = result;
-      if (mine.late !== undefined && result?.read && s.conversations.get(mine.late)) lateReads.set(mine.late, result.read.asked);
+      pending.delete(mine);
+      if (result?.read) for (const id of mine.late) if (s.conversations.get(id)) lateReads.set(id, result.read.asked);
       if (guess !== mine) return;
-      const waits = next;
-      next = undefined;
-      if (waits && (waits.text !== request || waits.only !== only)) start(waits.text, 0, waits.only);
+      startNext();
     });
     return mine;
   };
+  /** Reads the draft that waited for its turn, unless the last read already was of it. */
+  const startNext = (): void => {
+    const waits = next;
+    next = undefined;
+    if (waits && (waits.text !== guess?.request || waits.only !== guess.only)) start(waits.text, 0, waits.only);
+  };
   const holding = (text: string, attached: number, only: Vendor | undefined): Guess | undefined =>
-    guess && attached === 0 && guess.only === only && covers(guess.request, text) ? guess : undefined;
+    guess && attached === 0 && guess.attached === 0 && guess.only === only && covers(guess.request, text) ? guess : undefined;
 
   const left = (draft: string): void => {
     reads.delete(draft);
@@ -121,7 +135,7 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
       if (spent >= DRAFT_ROUTES && !replaces) return;
       if (!replaces) reads.set(draft, spent + 1);
       // One read at a time; a verdict kept for a later message never holds back what is being typed.
-      if (guess && guess.result === undefined && guess.late === undefined) next = { draft, text, only };
+      if (guess && guess.result === undefined && guess.late.size === 0) next = { draft, text, only };
       else start(text, 0, only);
     },
     finished: (text, attached, only) => holding(text, attached, only)?.result,
@@ -132,7 +146,11 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
       const ready = holding(text, attached, only);
       if (!first && ready?.result === undefined) {
         // Nobody waits for it any more.
-        if (ready && ready.late === undefined && ready.waiting === 0) ready.stop.abort();
+        if (ready?.late.size === 0 && ready.waiting === 0) {
+          ready.stop.abort();
+          guess = undefined;
+          startNext();
+        }
         return { answer: null, failed: false };
       }
       const mine = ready ?? start(trim(text), attached, only);
@@ -144,7 +162,7 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
       mine.waiting -= 1;
       if (answer === undefined) {
         // It goes on without anyone waiting, and its verdict is for the next message.
-        if (mine.result === undefined) mine.late = conversation;
+        if (mine.result === undefined) mine.late.add(conversation);
         else if (mine.result?.read) lateReads.set(conversation, mine.result.read.asked);
         return { answer: null, failed: true };
       }
@@ -161,7 +179,7 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
     },
     close() {
       next = undefined;
-      guess?.stop.abort();
+      for (const { stop } of pending) stop.abort();
     },
   };
 };

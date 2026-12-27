@@ -14,7 +14,7 @@ import { discard, listed, move } from './plain.ts';
 import { prune } from './prune.ts';
 import { placeFor, RECEIPT, receiptOf, recoverRestores, writeReceipt } from './receipts.ts';
 import { recoverFor } from './replacement.ts';
-import { disabledCopy, folderOf, installed, itemOf, ledger, present, removedCopy, taken, verifyItem, writeLedger } from './stock.ts';
+import { disabledCopy, folderOf, installed, checkedAt, itemAt, itemOf, ledger, present, removedCopy, taken, writeLedger } from './stock.ts';
 import { switches } from './switches.ts';
 import { whyNotSwitchNow } from './switching.ts';
 import { retire } from './fate.ts';
@@ -23,9 +23,9 @@ import { retire } from './fate.ts';
 
 const undone = async (depot: Depot, item: ToolItem, removed: string, commit: string): Promise<boolean> => {
   const state = (await plainFolder(removed)) ? await receiptOf(removed) : undefined;
-  if (!state?.restored || state.restoring || state.commit !== item.commit || commit !== state.commit || state.enabled !== (await enabled(depot, item.id))) return false;
+  if (!state?.restored || state.restoring || commit !== state.commit || state.enabled !== (await enabled(depot, item.id))) return false;
   const dest = await placeFor(depot, item, state.enabled);
-  return !(await present(join(removed, 'files'))) && (await plainFolder(dest)) && verifyItem(depot, dest, item);
+  return !(await present(join(removed, 'files'))) && (await plainFolder(dest)) && checkedAt(depot, dest, item, commit);
 };
 /** Brings back the last removed copy, only when it is still, byte for byte, the catalog's. */
 export async function restore(depot: Depot, id: string): Promise<void> {
@@ -47,7 +47,7 @@ export async function restore(depot: Depot, id: string): Promise<void> {
     if (!(await plainFolder(removed)) || !(await plainFolder(files))) throw new Error('The removed tool is not a plain directory');
     const state = await receiptOf(removed);
     if (!state) throw new Error('The removed tool has no valid state');
-    if (state.commit !== item.commit || !(await verifyItem(depot, files, item))) throw new Error('The removed tool does not match the catalog');
+    if (!(await checkedAt(depot, files, item, state.commit))) throw new Error('The removed tool does not match the catalog');
     // The wish stays beside the files until their move and the ledger are both done.
     await writeReceipt(removed, { ...state, restoring: true });
     await recoverRestores(depot);
@@ -81,8 +81,8 @@ async function retireRemoved(depot: Depot, root: string, id: string): Promise<vo
   const item = validId(id) && (await taken(forgottenOf(depot, id))) ? itemOf(depot, id) : undefined;
   const state = item && (await holdsExactly(folder, [RECEIPT, 'files'])) ? await receiptOf(folder) : undefined;
   const files = join(folder, 'files');
-  const unchanged = item && state && !state.restored && !state.restoring && state.commit === item.commit
-    && (await plainFolder(files)) && (await verifyItem(depot, files, item).catch(() => false));
+  const unchanged = item && state && !state.restored && !state.restoring
+    && (await plainFolder(files)) && (await checkedAt(depot, files, item, state.commit).catch(() => false));
   await retire(depot, id, root, folder, unchanged ? 'removed' : undefined);
 }
 /** Only the last Undo is offered: the older copies go once this removal stands. */
@@ -168,7 +168,7 @@ export async function removedEnabled(depot: Depot, id: string): Promise<boolean 
   if (!(await plainFolder(removed)) || !(await usable(depot, root)) || !(await plainFolder(join(root, 'removed')))) return undefined;
   const state = await receiptOf(removed);
   if (!state || (await installed(depot)).has(id)) return undefined;
-  return state.agent && !state.restoring && !state.restored && state.commit === item.commit ? state.enabled : undefined;
+  return state.agent && !state.restoring && !state.restored && itemAt(item, state.commit).commit === state.commit ? state.enabled : undefined;
 }
 /** Drops what the person's own removals kept, as Catalog opens. What an agent removed stays until Faber starts again. */
 export const clearRemovedForCatalog = (depot: Depot): Promise<void> =>

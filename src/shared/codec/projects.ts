@@ -557,6 +557,7 @@ export const toolItem: Codec<ToolItem> = struct<ToolItem>({
   commit: req(str),
   path: req(str),
   digest: req(str),
+  earlier: opt(list(struct<{ commit: string; digest: string }>({ commit: req(str), digest: req(str) }))),
   server: opt(toolServer),
   chatSafe: def(bool, () => false),
   runtime: opt(toolRuntime),
