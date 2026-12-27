@@ -6,7 +6,7 @@ import { byteOrder } from '../../shared/codec/codec.ts';
 import { inBatches } from '../../lib/batch.ts';
 import { byteLength, trim } from '../../lib/text.ts';
 import type { WorkCopy } from '../../shared/model.ts';
-import { forkPoints, validOid, type Executor } from '../project/git.ts';
+import { validOid, type Executor } from '../project/git.ts';
 import { unchanged } from './cache.ts';
 import { plainSize, read, safe } from './files.ts';
 import { countLines, entry, exactFile, numstat, page, records, type Entry, type Source } from './records.ts';
@@ -22,12 +22,12 @@ async function commitAt(request: Request, root: string, args: readonly string[])
   const id = trim((await whole(request, root, args, 256))?.toString() ?? '');
   return validOid(id) ? id : null;
 }
-/** The commit the copy's work is compared with: where it left the person's branch (here or on the remote), else what is saved now. */
+/** The commit the copy's work is compared with: where it left the person's branch, else what is saved now. */
 export async function baseOf(request: Request, copy: WorkCopy): Promise<string | null> {
   const head = await commitAt(request, copy.path, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
   if (head === null) return null;
-  for (const point of forkPoints(copy.base)) {
-    const found = await commitAt(request, copy.path, ['merge-base', 'HEAD', ...point]);
+  for (const candidate of [...(copy.base === undefined ? [] : [copy.base]), 'refs/remotes/origin/HEAD', '@{upstream}', 'refs/heads/main', 'refs/heads/master']) {
+    const found = await commitAt(request, copy.path, ['merge-base', 'HEAD', candidate]);
     if (found !== null) return found;
   }
   return head;

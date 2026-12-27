@@ -18,15 +18,6 @@ export class GitError extends Fail {
 /** A commit's full name, and not the all-zero one git gives for none. */
 export const validOid = (oid: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(oid) && /[^0]/.test(oid);
 
-/** What `git merge-base HEAD` is asked with, best first, to tell the work of a folder from what it started on. `base` (the
- * person's branch a copy came from) goes first beside its place on the remote, as one: a copy brought forward past a local
- * branch nobody updated then does not count the commits of others as its own. */
-export const forkPoints = (base?: string): readonly (readonly string[])[] => [
-  ...(base?.startsWith('refs/heads/') ? [[base, base.replace('refs/heads/', 'refs/remotes/origin/')]] : []),
-  ...(base === undefined ? [] : [[base]]),
-  ['refs/remotes/origin/HEAD'], ['@{upstream}'], ['refs/heads/main'], ['refs/heads/master'],
-];
-
 /** The path without Windows' `\\?\` form, which git does not take. */
 export const nativePath = (path: string): string =>
   path.startsWith('\\\\?\\UNC\\') ? `\\\\${path.slice(8)}` : path.startsWith('\\\\?\\') ? path.slice(4) : path;

@@ -15,7 +15,6 @@ import { commits } from '../../../src/engine/commits.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
 import { draftInput, pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
-import { changed } from '../../../src/projects/verify/changes.ts';
 import { cleanup, found, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
 import { failureOnWire } from '../../../src/shared/failure.ts';
@@ -639,26 +638,8 @@ async function firstMessage() {
   assert.deepEqual(stateOf(mine), state);
 }
 
-/** A conversation's work is told from the commits of others, which its copy brought from the remote past the local branch. */
-async function countsOnlyItsOwn() {
-  const w = worldAt('own');
-  const remote = path.join(w.real, 'remote.git');
-  w.run(w.site, 'init', '-q', '--bare', remote);
-  w.run(w.site, 'remote', 'add', 'origin', remote);
-  const copy = w.past('own', 'faber/own', false);
-  const commit = (file) => { put(path.join(copy.path, file), file); w.run(copy.path, 'add', '-A'); w.run(copy.path, 'commit', '-q', '-m', file); };
-  const names = async () => (await changed(serviceIn(w.real), copy.path, copy.base))?.files.map(([name]) => name);
-  commit('theirs.txt');
-  assert.deepEqual(await names(), ['theirs.txt'], 'with no remote branch, the local one says it');
-  w.run(copy.path, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
-  w.run(copy.path, 'fetch', '-q', 'origin');
-  commit('mine.txt');
-  assert.deepEqual(await names(), ['mine.txt'], 'the local main stands behind');
-}
-
 clear();
 try {
-  await step('a copy past the local branch counts only its own work', countsOnlyItsOwn);
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
   await step('a save does what the person’s own git would', savesAsThePersonWould);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
