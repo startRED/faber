@@ -88,6 +88,7 @@ const commits = (has: readonly string[], named: Readonly<Record<string, string>>
     return oid === undefined ? false : `${oid}\n`;
   }
   if (args[0] === 'worktree') return '';
+  if (line.startsWith('for-each-ref')) return '\n';
   if (line.startsWith('rev-parse --verify --quiet refs/heads/')) return false;
   throw new Error(line);
 });
@@ -140,7 +141,7 @@ test('a copy is a work tree of its own branch from the head the person has, and 
   const { data, root, git, copy } = await setup();
   const path = join(home(data), ID);
   assert.deepEqual(copy, { path, branch: 'faber/work-1111', root, base: 'refs/heads/main' });
-  assert.deepEqual(git.said().slice(-3), ['worktree list --porcelain -z', 'rev-parse --verify --quiet refs/heads/faber/work-1111', `worktree add -b faber/work-1111 -- ${path} ${HEAD}`]);
+  assert.deepEqual(git.said().slice(-4), ['worktree list --porcelain -z', 'rev-parse --verify --quiet refs/heads/faber/work-1111', 'for-each-ref --format=%(upstream) refs/heads/main', `worktree add -b faber/work-1111 -- ${path} ${HEAD}`]);
   const again = () => make(git, { folder: root, data, id: ID, branch: copy.branch });
   assert.deepEqual(await again(), copy);
   assert.equal(git.said().filter((line) => line.startsWith('worktree add')).length, 1, 'the one in place is used');
@@ -153,6 +154,35 @@ test('a copy is a work tree of its own branch from the head the person has, and 
   const other = await make(git, { folder: root, data, id: 'b', branch: 'faber/b', from: 'faber/work-1111' });
   assert.ok(git.said().at(-1)?.endsWith(` ${'faber/work-1111'}`), 'a branched conversation starts from the other copy');
   assert.ok(other);
+});
+
+test('a copy starts at the newest known commit of the branch the person follows, and never without theirs', async () => {
+  const start = async (upstream: string, more: { tip?: string | false; ahead?: boolean; at?: string; sub?: string; kept?: boolean } = {}): Promise<string | undefined> => {
+    const { tip = LOOSE, ahead = true, at, sub = '', kept = true } = more;
+    const known = commits([BUILD]);
+    const git = scripted(async (args, _cwd, call) => {
+      const line = args.join(' ');
+      if (line === 'rev-parse --show-toplevel --show-prefix') return `/repo\n${sub}\n`;
+      if (line === `ls-tree --full-tree --name-only HEAD -- ${sub}`) return sub;
+      if (line === `ls-tree --full-tree --name-only ${LOOSE} -- ${sub}`) return kept ? sub : '';
+      if (line === 'for-each-ref --format=%(upstream) refs/heads/main') return `${upstream}\n`;
+      if (line === `rev-parse --verify --quiet ${upstream}`) return tip;
+      if (line === `merge-base --is-ancestor ${HEAD} ${LOOSE}`) return ahead && '';
+      const { success, stdout } = await known.execute(call);
+      return success && stdout;
+    });
+    await make(git, { folder: '/repo', data: fresh(), id: ID, branch: 'faber/new-1111', at });
+    assert.ok(!git.calls.some(({ args }) => ['fetch', 'pull', 'merge', 'reset', 'update-ref'].includes(args[0] ?? '')), "the person's folder and branch stay as they are");
+    return git.calls.find(({ args }) => args[0] === 'worktree' && args[1] === 'add')?.args.at(-1);
+  };
+  const follows = 'refs/remotes/origin/main';
+  assert.equal(await start(follows), LOOSE);
+  assert.equal(await start(follows, { ahead: false }), HEAD, 'the person has commits of their own');
+  assert.equal(await start(follows, { tip: false }), HEAD, 'the remote branch was never fetched, or is gone');
+  for (const other of ['refs/heads/other', 'refs/remotes/origin/trunk', 'refs/remotes/fork/main', '']) assert.equal(await start(other), HEAD, `${other}: the changes are not compared with it`);
+  assert.equal(await start(follows, { sub: 'app' }), LOOSE);
+  assert.equal(await start(follows, { sub: 'app', kept: false }), HEAD, "the newer version has no such folder");
+  assert.equal(await start(follows, { at: BUILD }), BUILD, 'a named commit wins');
 });
 
 test('a folder that git does not keep works in place, and an unsafe place is refused', async () => {

@@ -1,6 +1,6 @@
 // A project conversation's own copy (R201): a git worktree of the project's repository on a branch of its own,
-// `faber/<slug>`, made from the head the person has checked out when the conversation sends its first message. The agent
-// works there, so two conversations and the person's own checkout never touch the same files. Faber only makes and removes
+// `faber/<slug>`, made from the head the person has checked out, or the newer one its branch follows (`newestOf`), when the
+// conversation sends its first message. The agent works there, so two conversations and the person's own checkout never touch the same files. Faber only makes and removes
 // copies; bringing the work back is the agent's, and nothing merges by itself.
 //
 // A copy lives in Faber's data folder, `copies/<conversation id>`: the project's own tools never find a second checkout
@@ -81,6 +81,11 @@ function shortFolder(folder: string): string {
   return cwd;
 }
 
+/** Whether a commit holds this folder; null when git does not say. */
+const keeps = async (git: Executor, cwd: string, commit: string, sub: string): Promise<boolean | null> => {
+  const kept = await ask(git, cwd, ['ls-tree', '--full-tree', '--name-only', commit, '--', sub]);
+  return kept === null ? null : kept !== '';
+};
 /** What the person's checkout is now. Null: the folder is in no repository with a commit, or its repository does not keep it,
  * and the conversation works in the folder itself. Any other silence of git's (a setting it refuses, a folder of another
  * owner, no answer in time) is a failure: the agent must not work on the person's own files because git could not say. */
@@ -106,11 +111,25 @@ async function checkoutOf(git: Executor, folder: string): Promise<{ root: string
   // A folder the repository does not hold (an untracked folder inside a home folder kept in git) would be missing from the
   // copy: it works in the folder itself.
   if (sub !== '') {
-    const kept = await ask(git, cwd, ['ls-tree', '--full-tree', '--name-only', 'HEAD', '--', sub]);
+    const kept = await keeps(git, cwd, 'HEAD', sub);
     if (kept === null) throw failed();
-    if (kept === '') return null;
+    if (!kept) return null;
   }
   return { root, sub, head, base: branch?.startsWith('refs/heads/') ? branch : null };
+}
+
+/** Where a new copy starts when nothing else names a place: the person's commit, or the newest known one of the branch theirs
+ * follows when it only adds to theirs. Others land there while nobody pulls in the person's folder, and work begun on an old
+ * commit is done again. Nothing is fetched, and commits only the person has are never left out. Only the place `forkPoints`
+ * compares with: a branch that follows another name would show the commits of others as this conversation's. */
+async function newestOf(git: Executor, { root, sub, head, base }: { root: string; sub: string; head: string; base: string | null }): Promise<string> {
+  const upstream = base && (await ask(git, root, ['for-each-ref', '--format=%(upstream)', base]));
+  if (!upstream || upstream !== base.replace('refs/heads/', 'refs/remotes/origin/')) return head;
+  const tip = await commitOf(git, root, upstream);
+  if (tip === null || !validOid(tip) || tip === head) return head;
+  if ((await ask(git, root, ['merge-base', '--is-ancestor', head, tip])) === null) return head;
+  // The project's folder may be gone from the newer commit: the conversation would have nowhere to open.
+  return sub === '' || (await keeps(git, root, tip, sub)) ? tip : head;
 }
 
 /** A copy git was stopped in the middle of (Faber closed, the PC went off) looks like one whose files were all deleted, and
@@ -155,7 +174,7 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   if (!validConversation(id) || !ownBranch(branch) || (from !== undefined && !ownBranch(from)) || (at !== undefined && !validOid(at))) throw failed();
   const checkout = await checkoutOf(git, folder);
   if (!checkout) return null;
-  const { root, sub, head, base } = checkout;
+  const { root, sub, base } = checkout;
   const path = join(home(data), id);
   await retired(path);
   const copy: WorkCopy = { path, branch, root, ...(sub && { sub }), ...(base !== null && { base }) };
@@ -184,9 +203,9 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   let made: string | null;
   if (await has(branch)) made = await ask(git, root, [...add, '--', path, branch]);
   else {
-    const held = at !== undefined && (await ask(git, root, ['rev-parse', '--verify', '--quiet', `${at}^{commit}`])) === at ? at : head;
-    // A source branch removed since (its work merged) leaves the head the person has.
-    const start = from !== undefined && (await has(from)) ? from : held;
+    const held = at !== undefined && (await ask(git, root, ['rev-parse', '--verify', '--quiet', `${at}^{commit}`])) === at ? at : null;
+    // A source branch removed since (its work merged) leaves the project's own start.
+    const start = from !== undefined && (await has(from)) ? from : held ?? (await newestOf(git, checkout));
     made = await ask(git, root, [...add, '-b', branch, '--', path, start]);
   }
   if (made === null) throw failed();
