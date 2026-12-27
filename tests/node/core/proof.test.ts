@@ -53,6 +53,7 @@ test('a receipt before the last edit or a failed check proves nothing', () => {
     'a check after your last edit failed and has not passed since: npm test',
     'requirements is empty: list each thing the person asked, with the command, verify or look that proves it',
     'nothing ran after your last edit: no check, command or look',
+    'your last edit was /w/src/Save.tsx',
   ]);
 });
 
@@ -719,4 +720,51 @@ test('a file receipt names the file the call opened', () => {
   assert.equal(p.fileReceipt(bash('node --test out/a.test.js', true, timed), '/w', 'out/a.test.js')?.kind, 'check');
   assert.equal(p.fileReceipt(bash('cat out/a.pdf', true, timed), '/w', 'out/a.pdf'), null);
   assert.equal(p.fileReceipt({ ...read, started: 3 }, '/w', 'out/a.pdf'), null);
+});
+
+test('a PowerShell line that sets its environment first proves its check, as the app-server quotes it', () => {
+  const reqs: [string, string][] = [['tests pass', 'npm test -- --base x']];
+  const e = edit('/w/src/a.ts');
+  const quoted = (script: string, ok = true) => tool('commandExecution', `"C:\\\\pwsh.exe" -Command ${script}`, ok);
+  // Quoted runs side by side, as a POSIX shell joins them.
+  const joined = String.raw`'$env:RUSTUP_HOME='"'E:\\rust'; "'$env:Path="E:'"\\zig;"'$env:Path"; $env:TMP='"'F:\\Temp'; npm test -- --base x"`;
+  assert.deepEqual(confirmed([e, quoted(joined)], reqs), [true]);
+  const failed = powershell("$env:A = 'x'; npm test -- --base x", false);
+  assert.equal(assess([e, failed, quoted(joined)], reqs).proof.failed, undefined, 'the same check settles the failure, however the line is set up');
+  for (const elsewhere of ['cd api && npm test -- --base x', 'Set-Location api; npm test -- --base x; exit 1']) {
+    assert.equal(assess([e, powershell(elsewhere, false), powershell('npm test -- --base x')], reqs).proof.failed, true, 'in another folder it is another check');
+    assert.equal(assess([e, powershell(elsewhere, false), bash('cd api && npm test -- --base x')], reqs).proof.failed, undefined);
+  }
+  for (const [script, proven] of [
+    ["$env:TMP=$env:TEMP\nnpm test -- --base x", true],
+    ["$env:T=Join-Path $env:TEMP 'a'; npm test -- --base x", true],
+    ["$env:P='E:\\zig;'+$env:Path; npm test -- --base x", true],
+    ["$env:T=$(exit 0); npm test -- --base x", false],
+    ["$env:T='x'; npm test -- --base x; git status", false],
+    ["$env:T='x'; 'npm' test -- --base x", false],
+    ["$env:T='x'; echo \u2018&& npm test -- --base x &&\u2019", false],
+    ['Set-Location gone; npm test -- --base x', false],
+    ['"npm test -- --base x"', false],
+    ["'\"npm test -- --base x\"'", false],
+  ] as const) assert.deepEqual(confirmed([e, powershell(script)], reqs), [proven], script);
+  assert.deepEqual(confirmed([e, powershell('node --test --test-name-pattern="a b" x.test.ts')], [['t', 'node --test --test-name-pattern=a b x.test.ts']]), [true]);
+  const doubled = powershell("npm test -- 'a''b'", false);
+  assert.equal(assess([e, doubled, powershell('npm test -- ab')], reqs).proof.failed, true, 'a doubled quote is part of the name');
+  const started = performance.now();
+  confirmed([e, powershell(`$env:X="${'$env:AA'.repeat(400)}" -replace q; npm test -- --base x`)], reqs);
+  assert.ok(performance.now() - started < 1000, 'a long line is read at once');
+  // A line Faber cannot read: the check inside it settles it.
+  assert.equal(assess([e, powershell('$x = 1; npm test -- --base x', false), bash('npm test -- --base x')], reqs).proof.failed, undefined);
+});
+
+test('a refusal says what the last edit was and which commands passed after it', () => {
+  const a = assess([bash('npm test'), edit('/w/src/a.ts'), bash('git status --short'), bash('npm run lint')], [['tests pass', 'npm test'], ['tidy', 'the linter']]);
+  assert.deepEqual(a.problems, [
+    '"tests pass": "npm test" passed only before the last edit',
+    '"tidy": "the linter" matches nothing your tools ran after the last edit',
+    'your last edit was /w/src/a.ts',
+    'what passed after it, to cite word for word where it proves the thing asked: `npm run lint`, `git status --short`',
+  ]);
+  const none = assess([edit('/w/src/a.ts')], [['tests pass', 'npm test']]).problems;
+  assert.deepEqual(none.slice(-1), ['your last edit was /w/src/a.ts']);
 });

@@ -409,18 +409,37 @@ export function command(tool: Called): string | null {
   return null;
 }
 
+/**
+ * The app-server may also write the argument as a POSIX shell would: quoted runs side by side (`'$env:A='"'x'; "'npm test'`).
+ * Null when it is anything else.
+ */
+function quotedRuns(argument: string): string | null {
+  const run = /'([^']*)'|"((?:[^"\\]|\\[^])*)"/y;
+  let script = '';
+  while (run.lastIndex < argument.length) {
+    const found = run.exec(argument);
+    if (!found) return null;
+    // A piece goes in double quotes only for the quote or the backslash it holds: any other line is not joined this way.
+    if (found[1] === '' || (found[2] !== undefined && !/['\\]/.test(found[2]))) return null;
+    script += found[1] ?? (found[2] as string).replace(/\\(["\\$`])/g, '$1');
+  }
+  return script;
+}
+
 /** Native Windows command receipts can log the PowerShell launcher around the script it ran. */
 export function nativePowershell(tool: Called): string | null {
   if (tool.name !== 'commandExecution') return null;
   const found = command(tool);
   if (found === null) return null;
   const line = trim(found);
+  const argument = / -(?:command|c) (?=['"])/i.exec(line);
+  const joined = argument && quotedRuns(line.slice(argument.index + argument[0].length));
   // The app-server displays the entire native argument inside single quotes, even when its script has quotes.
-  const split = line.endsWith("'") ? line.slice(0, -1).indexOf(" '") : -1;
+  const split = joined != null ? (argument as RegExpExecArray).index + (argument as RegExpExecArray)[0].length - 1 : line.endsWith("'") ? line.slice(0, -1).indexOf(" '") : -1;
   const outer = successfulSegments(split >= 0 ? line.slice(0, split) : line);
   if (outer?.length !== 1) return null;
   const words = outer[0] as string[];
-  const script = split >= 0 ? line.slice(split + 2, -1) : words.pop();
+  const script = joined ?? (split >= 0 ? line.slice(split + 2, -1) : words.pop());
   if (script === undefined || words.length < 2) return null;
   const [shell, ...options] = words as [string, ...string[]];
   const flag = asciiLower(options.pop() as string);

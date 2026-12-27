@@ -1,7 +1,7 @@
 // A project task that ended with work done and no conclusion, or with one Faber refused, is asked once to close it. The same
 // message asks for the project's notes over their size to be folded, and what the person kept is looked for again once that
 // was done: a kept decision that is gone is told to the agent with the next message. "Keep going" asks in its own turns.
-// It reacts to the end of a turn; the notes are read by the worker. Memory: one short key for each text of a note asked about.
+// It reacts to the end of a turn; the notes are read by the worker. Memory: one number for each note asked about.
 import { needsConclusion, resultKind } from '../core/conversation_state.ts';
 import { queueWaits } from '../core/model.ts';
 import { MAX_ASKS, REFUSED, start } from '../core/proof.ts';
@@ -53,8 +53,9 @@ interface Around {
   readonly roomRefusal: (conversation: string) => Promise<string | null>;
 }
 export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, refusal, roomRefusal }: Around) => {
-  /** Texts of notes already asked about: an agent that found nothing to merge is not asked again at every end. */
-  const asked = new Set<string>();
+  /** How long each note was when a fold was last asked: one with nothing left to merge is asked about again once it grew. */
+  const asked = new Map<string, number>();
+  const due = (project: string, { path, size, target }: OverNote): boolean => size >= (asked.get(`${project} ${path}`) ?? 0) + target / 4;
 
   const mayAsk = (id: string): boolean => {
     const c = s.conversations.get(id);
@@ -67,6 +68,15 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
     return (kind === 'done' || kind === 'unconcluded') && askLeft(c);
   };
   /** What an earlier fold lost of what the person kept. Notes read only in part prove nothing: they are looked at again. */
+  /** A note folded since is measured from its new size. */
+  const measure = (project: string, { over }: FoldState): void => {
+    for (const [key, size] of asked) {
+      if (!key.startsWith(`${project} `)) continue;
+      const now = over.find((note) => key === `${project} ${note.path}`);
+      if (!now) asked.delete(key);
+      else if (now.size < size) asked.set(key, now.size);
+    }
+  };
   const checkFolds = (id: string, folded: readonly Readonly<Message>[], present: FoldState['present']): void => {
     let lost = false;
     folded.forEach((m, i) => {
@@ -78,21 +88,21 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
     const last = s.conversations.get(id)?.messages.at(-1);
     if (lost && last) s.conversations.message(id, last.id, (m) => void (m.foldLost = true));
   };
-  const ask = (id: string, state: FoldState | null): void => {
+  const ask = (id: string, state: FoldState | null, project: string): void => {
     if (!mayAsk(id)) return;
     const c = s.conversations.get(id) as Read;
     const last = c.messages.at(-1) as Readonly<Message>;
     const asks = s.switches.automatic('conclude');
     const conclude = asks && resultKind(c as Conversation) === 'unconcluded' && needsConclusion(c as Conversation);
     const refused = asks ? last.conclusionError : undefined;
-    const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => !asked.has(note.key)) : [];
+    const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => due(project, note)) : [];
     if (!conclude && notes.length === 0 && refused === undefined) return;
     const text = [
       (refused === undefined ? null : correct(c)) ?? (conclude ? CONCLUDE : TIDY),
       ...(notes.length > 0 ? [foldText(notes)] : []),
       ...(refused === undefined ? [] : [`The previous conclusion was rejected: ${takeChars(refused, REASON)}. Correct it in the closing block.`]),
     ].join('\n');
-    for (const note of notes) asked.add(note.key);
+    for (const { path, size } of notes) asked.set(`${project} ${path}`, size);
     s.conversations.message(id, last.id, (m) => {
       m.conclusionRequested = true;
       if (notes.length > 0 && state?.kept?.length) m.foldKept = [...state.kept];
@@ -112,8 +122,11 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
     // A Stop, a new message or another folder takes the place of this question.
     if (t.closing() || s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply || (await s.conversations.folder(id)) !== folder) return;
     if (s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply) return;
-    if (state) checkFolds(id, folded, state.present);
-    if (refused === null) ask(id, state);
+    if (state) {
+      measure(project, state);
+      checkFolds(id, folded, state.present);
+    }
+    if (refused === null) ask(id, state, project);
   };
 
   return {

@@ -53,7 +53,7 @@ test('after the one reminder, only a refusal of the proof brings another', async
 });
 
 test('a note’s file name cannot add an instruction line to the request to fold it, and topic notes are not folded', async () => {
-  const over = [{ path: '.faber/tasks/line\nbreak.md', size: 9000, target: 8192, key: 'k' }];
+  const over = [{ path: '.faber/tasks/line\nbreak.md', size: 9000, target: 8192 }];
   const named = await desk({ over, present: [] });
   const { id } = await named.working('project');
   await named.ends(id, { tools: [wrote] });

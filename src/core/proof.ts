@@ -129,8 +129,19 @@ function isLook(tool: ToolUse): boolean {
 /** The live CLI also emits one executable per line, exiting on each nonzero code before the next command. */
 const EXIT_IF_FAILED = 'if ($lastexitcode -ne 0) { exit $lastexitcode }';
 
+/** What a script sets before its commands, each to plain text: an environment variable or a preference. */
+const LITERAL = String.raw`(?:'[^']*'|"(?:[^"\x60$]|\$env:\w+\b)*"|\$env:\w+\b)`;
+const SETUP = new RegExp(String.raw`^\s*\$(?:env:\w+|ErrorActionPreference|ProgressPreference)\s*=\s*(?:Join-Path\s+)?${LITERAL}(?:[\t +]+${LITERAL})*\s*(?:;|\n)`, 'i');
+
+/** A script without what it sets first. A folder it moves to stays: PowerShell goes on where it was when there is none. */
+function afterSetup(script: string): string {
+  let text = script;
+  for (let set = SETUP.exec(text); set; set = SETUP.exec(text)) text = text.slice(set[0].length);
+  return text;
+}
+
 function powershellCommands(script: string): string[][] | null {
-  const all = textLines(script).map(trim).filter((l) => l !== '');
+  const all = textLines(afterSetup(script)).map(trim).filter((l) => l !== '');
   const first = all[0];
   if (first === undefined) return null;
   if (all.length === 1) return barePowershell(first);
@@ -148,10 +159,12 @@ function powershellCommands(script: string): string[][] | null {
 
 /**
  * A quoted expression can print a command without running it, and PowerShell's stop-parsing token can turn later commands
- * into arguments. Bare lines may contain one command or an `&&` chain.
+ * into arguments. Lines may contain one command or an `&&` chain, whose program is bare and whose quoted arguments are plain text.
  */
 function barePowershell(script: string): string[][] | null {
-  if (/['"`${}%@<>]/.test(script)) return null;
+  const bare = script.replace(/'[^'"`$\\]*'|"[^'"`$\\]*"/g, '\0');
+  // Two quoted pieces side by side hold a quote of their own, and PowerShell reads curly quotes as quotes too.
+  if (/['"`${}%@<>\u2018-\u201e]|(?:^|&)\s*\0|\0\0/.test(bare)) return null;
   const found = successfulSegments(script);
   const flow = ['exit', 'return', 'break', 'continue', '.'];
   return found?.every((run) => run[0] !== undefined && !flow.includes(asciiLower(run[0]))) ? found : null;
@@ -347,21 +360,33 @@ function checkKeys(tool: ToolUse, root: string): string[] {
   if (line === null) return [];
   const inner = nativePowershell(tool);
   const plain = (w: string[]): string => commandScope(w, inner ?? line);
+  const folderOf = (path: string): string => path.replace(/(?<![/\\])[/\\]+$/, '');
+  const home = folderOf(root);
   let keys: string[] = [];
+  let folder = '';
+  const move = (to: string | undefined): void => {
+    const next = parts(folderOf((to ?? '').replace(/^['"]|['"]$/g, '')));
+    folder = next === '.' || next === parts(home) ? '' : next;
+  };
+  const named = (check: string): string => (folder === '' ? check : `${check} in ${folder}`);
   if (inner !== null) {
-    keys = (powershellCommands(inner) ?? []).filter((run) => runsCheck(run, 0)).map(plain);
+    for (const run of powershellCommands(inner) ?? []) {
+      if (run[0] === 'cd') move(run[1]);
+      else if (runsCheck(run, 0)) keys.push(named(plain(run)));
+    }
   } else {
     const covered = provenSegments(line, tool.ok === true ? (tool.output ?? null) : null) ?? [];
-    const folderOf = (path: string): string => path.replace(/(?<![/\\])[/\\]+$/, '');
-    const home = folderOf(root);
-    let folder = '';
     for (const w of segments(line) ?? []) {
-      if (w[0] === 'cd') {
-        const to = w[1] === undefined ? '' : folderOf(w[1]);
-        folder = to !== home && to !== '.' ? to : '';
-      } else if (covered.some((c) => sameList(c, w)) && runsCheck(w, 0)) {
-        keys.push(folder === '' ? plain(w) : `${plain(w)} in ${folder}`);
-      }
+      if (w[0] === 'cd') move(w[1]);
+      else if (covered.some((c) => sameList(c, w)) && runsCheck(w, 0)) keys.push(named(plain(w)));
+    }
+  }
+  // Of a line Faber cannot read, the checks it seems to run: whatever stood around them, the same check settles them later.
+  if (keys.length === 0) {
+    folder = '';
+    for (const run of (inner ?? line).split(/&&|[;|\n]/).map(words)) {
+      if (['cd', 'sl', 'set-location', 'pushd', 'push-location'].includes(asciiLower(run[0] ?? ''))) move(run.at(-1));
+      else if (runsCheck(run, 0)) keys.push(named(run.join(' ')));
     }
   }
   return keys.length ? keys : [trim(line)];
@@ -1179,6 +1204,20 @@ export function assess(c: Conversation, summary: ConclusionSummary, root: string
   return assessWith(c, summary, root, null);
 }
 
+/** The call a refusal names as the last edit: the files it changed, else its command. */
+const editName = (tool: ToolUse, root: string): string => {
+  const files = new Set([...edited(tool).filter(isProduct), ...written(tool, root), ...guard.deletedByCommand(tool)]);
+  return take([...files].slice(0, 3).join(', ') || (command(tool) ?? tool.name), ASK_CHARS);
+};
+
+/** The newest commands that passed, checks first, each short enough to be cited whole. */
+function citable(receipts: readonly Receipt[]): string[] {
+  const isTest = (r: Receipt): boolean => r.kind === 'check' || r.kind === 'verify';
+  const newest = receipts.toReversed();
+  const lines = [...newest.filter(isTest), ...newest.filter((r) => !isTest(r))].flatMap((r) => r.commands);
+  return [...new Set(lines)].filter((line) => count(line) >= NAMED_CHARS && count(line) <= ASK_CHARS).slice(0, 6);
+}
+
 /** `assess` as it would read with one more call at the end. */
 function assessWith(c: Conversation, summary: ConclusionSummary, root: string, next: ToolUse | null): Assessment | null {
   const savedBatch = c.plan?.contract?.batch ? c.plan : null;
@@ -1209,11 +1248,19 @@ function assessWith(c: Conversation, summary: ConclusionSummary, root: string, n
     problems.push('requirements is empty: list each thing the person asked, with the command, verify or look that proves it');
   }
   if (receipts.length === 0) problems.push('nothing ran after your last edit: no check, command or look');
+  const before = confirmed.every(Boolean) ? [] : tools.slice(0, Math.max(lastEdit, 0)).flatMap((t) => receipt(t) ?? []);
+  let unmatched = false;
   requirements.forEach((r, i) => {
     if (confirmed[i]) return;
     const proof = trim(r.proof ?? '');
-    problems.push(proof === '' ? `"${r.asked}" names no proof` : `"${r.asked}": "${proof}" matches nothing your tools ran after the last edit`);
+    unmatched ||= proof !== '';
+    const why = matches(proof, before) ? 'passed only before the last edit' : 'matches nothing your tools ran after the last edit';
+    problems.push(proof === '' ? `"${r.asked}" names no proof` : `"${r.asked}": "${proof}" ${why}`);
   });
+  // The agent sees neither which call Faber counts as its last edit nor the words it read: with both it corrects in one go.
+  if (edit && (unmatched || receipts.length === 0)) problems.push(`your last edit was ${editName(edit, root)}`);
+  const ran = unmatched ? citable(receipts) : [];
+  if (ran.length > 0) problems.push(`what passed after it, to cite word for word where it proves the thing asked: ${ran.map((line) => `\`${line}\``).join(', ')}`);
   // A step the person redirected the agent from, named in leftOut (its words or id), is dropped work: it owes no check.
   const dropped = normal(summary.leftOut ?? '');
   if (plan) {

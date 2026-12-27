@@ -111,7 +111,7 @@ test('a message sent while the notes are read takes the place of the question', 
   assert.deepEqual(asks(d, id), []);
 });
 
-test('notes over their size are folded once for each text, and a kept decision that went is told once', async () => {
+test('notes over their size are asked to be folded again only once they grew, and a kept decision that went is told once', async () => {
   const d = await desk();
   const { id } = await d.working('project');
   const long = `${RULE} [by person]\n\n${'x'.repeat(8193)}`;
@@ -132,13 +132,23 @@ test('notes over their size are folded once for each text, and a kept decision t
   await settled();
   assert.doesNotMatch(texts().at(-1) ?? '', /Notice:/);
 
+  const same = await d.working('project');
+  await ends(d, same.id, { wrapUp: DONE });
+  assert.deepEqual(asks(d, same.id), [], 'a line that changed gives nothing more to merge');
+  d.notes(long + 'y'.repeat(2048));
   const other = await d.working('project');
   await ends(d, other.id, { wrapUp: DONE });
-  assert.equal(asks(d, other.id).length, 1, 'the notes have a new text');
+  assert.equal(asks(d, other.id).length, 1, 'the notes grew');
   await ends(d, other.id, { wrapUp: DONE }, false);
   const third = await d.working('project');
   await ends(d, third.id, { wrapUp: DONE });
-  assert.deepEqual(asks(d, third.id), [], 'this text was asked about');
+  assert.deepEqual(asks(d, third.id), [], 'this size was asked about');
+  d.notes('Short.');
+  await ends(d, (await d.working('project')).id, { wrapUp: DONE });
+  d.notes(long);
+  const fourth = await d.working('project');
+  await ends(d, fourth.id, { wrapUp: DONE });
+  assert.equal(asks(d, fourth.id).length, 1, 'folded since, it counts from its new size');
 });
 
 test('a fold that kept every decision says nothing', async () => {
