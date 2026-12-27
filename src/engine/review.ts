@@ -85,6 +85,17 @@ export const inFull = async (files: readonly FileChange[], incomplete: boolean, 
   }
   return more ? withPaths(text, 'Also changed, not in this file:', left, WHOLE_BYTES) : null;
 };
+/** Where the conversation's changes were written uncut, for a reviewer the agent called itself; null when there are none. */
+export const changesFile = async (s: Services, conversation: string, folder: string, stands: () => boolean): Promise<string | null> => {
+  const [copy, git] = [await copyOf(s, conversation), gitOf(s)];
+  if (!copy || !git) return null;
+  const page = await listPage(git, copy, undefined);
+  const whole = await inFull(page.files, page.incomplete, '', (path) => patchOf(git, copy, path));
+  if (whole === null) return null;
+  const kept = await clean(whole, s.workers);
+  // Stop writes nothing more in the person's folder.
+  return stands() ? saveBeside(folder, 'changes', kept) : null;
+};
 /** The real changes of the conversation's copy against its base; null when there are none to show. */
 const diffOf = async (s: Services, conversation: string, requested: readonly string[], folder: string, stands: () => boolean): Promise<string | null> => {
   const [copy, git] = [await copyOf(s, conversation), gitOf(s)];

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { EventSink, Launch, Session, Tuning } from '../../contract/driver.ts';
 import type { LiveSession } from '../../contract/ports.ts';
 import { reasonKey, message as guardWords } from '../../core/project_guard.ts';
-import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withoutRequest, withRequest, workerPrompt } from '../../drivers/helper.ts';
+import { fromOutside, MAX_PER_CONVERSATION, pieceOf, requestedSkills, withChanges, withoutRequest, withRequest, workerPrompt } from '../../drivers/helper.ts';
 import { offersServers } from '../../drivers/claude/launch.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import { asText, field } from '../../lib/json.ts';
@@ -18,6 +18,7 @@ import { unlessMissing } from '../not_ported.ts';
 import { GOAL_CAP } from '../siblings/rules.ts';
 import { type Level, levelOf, looking } from '../sessions/level.ts';
 import { askedHere, choose, type Chosen, modeOf } from './choice.ts';
+import { changesFile } from '../review.ts';
 import { counted, type Crew, keyOf, NoHelper, type Start } from './run.ts';
 
 /** What changes while the tools are made ready is asked again this often; a helper that never settles does not start. */
@@ -151,6 +152,8 @@ export const opening = (crew: Crew) => {
     if (seen.moved(before)) return false;
     const request = ['title', 'brief'].map((key) => trim(asText(field(input, key)) ?? '')).join('\n\n');
     const wanted: DeliveryStart = { conversation, vendor, permissions: before.permissions, folder, request, helper, job: piece.job, ...(skills ? { skills } : {}) };
+    // Codex reads the change with git; the others can run no command here.
+    const changes = piece.job === 'review' && review === undefined && vendor !== 'codex' ? await changesFile(s, conversation, folder, () => !start.stop.signal.aborted).catch(() => null) : null;
     const tools = await s.tools.delivery(wanted);
     let given = false;
     try {
@@ -166,7 +169,7 @@ export const opening = (crew: Crew) => {
       admit(asking, now);
       if (!isDeepStrictEqual(pick(before), chosen)) return false;
       const tuning = tuned(settings, now);
-      const prompt = wordsFor(input, review !== undefined, vendor, folder, asked, briefOnly(now));
+      const prompt = wordsFor(input, review !== undefined, vendor, folder, asked, briefOnly(now)) + (changes === null ? '' : withChanges(changes));
       const launch: Launch = {
         area: 'project', cwd: folder, permissions: before.permissions, tuning, tools, helper, effort,
         ...(model === null ? {} : { model }),

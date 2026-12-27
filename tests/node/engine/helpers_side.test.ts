@@ -1,6 +1,8 @@
 // What stands beside the helpers: the review before "done", the questions on the side, the two judges of a comparison, and the
 // one notice when a leading agent's job ends.
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { EngineEvent } from '../../../src/contract/driver.ts';
 import { snap } from '../../../src/core/budget.ts';
@@ -14,6 +16,7 @@ import { excerpt, inFull, instruction, notesText, reviewersFor } from '../../../
 import type { Aside } from '../../../src/shared/engine.ts';
 import type { Message, Vendor, WrapUp } from '../../../src/shared/model.ts';
 import type { ChangePatch, FileChange } from '../../../src/shared/projects.ts';
+import { scripted } from '../projects/git_support.ts';
 import { keyOf, settled, until } from './support/desk.ts';
 import { type CrewDesk, crewDesk, type CrewOptions, realRouting } from './support/helpers.ts';
 
@@ -173,6 +176,29 @@ test('a review starts beside a helper that only reads', async (t) => {
   const { id } = await d.crew(0);
   await d.hire(id, 'h0', { ...(d.piece(0) as object), job: 'read' });
   assert.equal((await reviewed(d, id)).length, 2);
+});
+
+test('a reviewer the agent calls itself gets the change in a file when it can run no command', async (t) => {
+  for (const lead of ['codex', 'claude'] as const) {
+    let folder = '';
+    const copies = () => ({ port: { ready: async () => null, guarded: () => null, folder: () => folder, storage: () => null } });
+    const d: CrewDesk = await crewDesk(t, { vendor: lead, replaced: { copies } as never });
+    d.around.vendors = ['claude', 'codex'];
+    folder = await d.s.projects.folder('p');
+    const { id } = await d.crew(0, { copy: { path: folder, branch: 'faber/x', root: folder, base: 'refs/heads/main' } });
+    writeFileSync(join(folder, 'new.ts'), 'hello');
+    Object.assign(d.s, { git: Object.assign(scripted((args) => {
+      if (args[0] === 'rev-parse') return `${'1'.repeat(40)}\n`;
+      if (args.includes('--others')) return 'new.ts\0';
+      if (args.includes('--no-index')) return '@@ -0,0 +1 @@\n+hello\n';
+      return '';
+    }), { missing: () => false }) });
+    const { sent, vendor } = await d.hire(id, 'h0', { ...(d.piece(0) as object), job: 'review' });
+    assert.notEqual(vendor, lead);
+    const file = /to (\.faber\/verify\/changes-\S+?)\. It may/.exec(sent[0] ?? '')?.[1];
+    if (vendor === 'codex') assert.equal(file, undefined, 'it reads the change with git');
+    else assert.match(readFileSync(join(folder, file ?? 'none'), 'utf8'), /--- new\.ts\n[^]*\+hello/);
+  }
 });
 
 test('a stopped turn has no review, and what it cannot review it says', async (t) => {

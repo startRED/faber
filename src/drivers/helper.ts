@@ -340,6 +340,9 @@ export const withoutRequest = (prompt: string): string =>
 export const fromOutside = (project: string, prompt: string): string =>
   `Your working folder is empty on purpose. The project is at ${project}: read its files by their full path there. You can only read files in the project. ` +
   `Writing a file, running a command and reading anywhere else are refused, and there is no folder listing, so open the files the task names and the files they lead to. Change no file.\n\n${prompt}`;
+/** After the brief of a reviewer that can run no command: git would show it nothing. */
+export const withChanges = (file: string): string =>
+  `\n\nYou can run no command, so Faber wrote what this conversation changed so far, removed lines included, to ${file}. It may hold more than the piece you review: keep to the brief.`;
 /** A message the person wrote to a helper at work: it still reports to the agent. */
 export const fromPerson = (text: string): string =>
   `The person following your work writes to you:\n\n${trim(text)}\n\nTake it into account, and still finish with your short report for the agent.`;
@@ -361,7 +364,7 @@ export const because = (error: string): string => (Object.hasOwn(ENDED, error) ?
 /** What goes back to the agent when the helper ends, with what it was not allowed to do: the agent can, where the person approves. */
 export const report = (ok: boolean, text: string, refused: readonly string[], error: string | null): Report => {
   const said = trim(text);
-  const why = error ? because(error) : 'it ended without a report';
+  const why = error ? because(error).replace(/\.$/, '') : 'it ended without a report';
   const ended = ok && said !== '' ? said : said === '' ? `The helper stopped: ${why}.` : `${said}\n\nThe helper stopped before it finished: ${why}.`;
   const denied = refused.length ? `\n\nThe helper was not allowed to use these without the person's approval, so it did not: ${refused.join(', ')}.` : '';
   return { ok: ok && said !== '', text: ended + denied };
