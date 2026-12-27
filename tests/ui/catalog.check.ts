@@ -1469,6 +1469,22 @@ check('catalog kits: the Catalog opens on them, and one button installs only wha
   } finally { view.close(); }
 });
 
+check('catalog kits: the places stay where they are when the lists come, so a click made meanwhile reaches its own', async () => {
+  const view = await panel(kitsOf);
+  try {
+    view.leave();
+    let come = () => {};
+    const waits = new Promise<void>((done) => { come = done; }), list = api.toolsList;
+    api.toolsList = async () => { await waits; return list(); };
+    await view.enter();
+    const left = () => view.root.querySelector('[data-catalog-view="all"]')!.getBoundingClientRect().left;
+    const before = left();
+    come(); await tick(); await tick();
+    ok(view.root.querySelector('[data-kit]') ?? view.root.querySelector('.kit-lead'), 'the kits came');
+    equal(left(), before, 'All extras did not move');
+  } finally { view.close(); }
+});
+
 check('catalog kits: a search answers with the kit of that work first', async () => {
   const view = await panel({ ...kitsOf, kits: [...kitsOf.kits, { id: 'roblox', items: ['animate'] }] });
   try {

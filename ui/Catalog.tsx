@@ -638,7 +638,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
             </form>
           </header>
           <div class="catalog-tabs" role="group" aria-label={t('catalog.places')}>
-            <Show when={kits().length}>{place('kits', t('catalog.kits'), 'box')}</Show>
+            <Show when={loading() || kits().length}>{place('kits', t('catalog.kits'), 'box')}</Show>
             {place('all', t('catalog.all'), 'layers')}
             {place('installed', t('catalog.installed'), 'check', rows.filter(mine).length)}
             <Show when={rows.some(outdated) || view() === 'updates'}>{place('updates', t('catalog.updatesPlace'), 'retry', rows.filter(outdated).length)}</Show>
