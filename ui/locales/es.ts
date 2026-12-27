@@ -2567,7 +2567,7 @@ export const es: Messages = {
   'set.autostart': "Abrir al iniciar sesión en Windows",
   'set.previews': "Recibir versiones de prueba",
   "set.previewsHint": "Incluye versiones que aún están en evaluación.",
-  "set.previewsMore": "Pueden estar menos pulidas. Desactivarlo nunca instala una versión anterior.",
+  "set.previewsMore": "Sale una nueva con cada cambio terminado, a menudo varias al día, y se descarga sola (unos 150 MB cada una). Pueden estar menos pulidas. Desactivarlo nunca instala una versión anterior.",
   'set.appearance': 'Apariencia',
   'set.language': 'Idioma',
   'set.languageSystem': 'Igual que el sistema',

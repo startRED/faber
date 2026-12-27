@@ -2401,7 +2401,7 @@ export const de: Messages = {
   'set.autostart': "Beim Anmelden bei Windows öffnen",
   'set.previews': "Testversionen erhalten",
   "set.previewsHint": "Enthält Versionen, die noch geprüft werden.",
-  "set.previewsMore": "Sie können noch Ecken und Kanten haben. Beim Ausschalten wird nie eine ältere Version installiert.",
+  "set.previewsMore": "Nach jeder fertigen Änderung erscheint eine neue, oft mehrere am Tag, und lädt sich von selbst herunter (je etwa 150 MB). Sie können noch Ecken und Kanten haben. Beim Ausschalten wird nie eine ältere Version installiert.",
   'set.appearance': 'Darstellung',
   'set.language': 'Sprache',
   'set.languageSystem': 'Wie das System',

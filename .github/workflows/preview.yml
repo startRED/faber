@@ -28,6 +28,9 @@ jobs:
   plan:
     if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || inputs.sha == '')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
     steps:
@@ -38,8 +41,18 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          # A landing of words or tests just after another one adds nothing to the preview already on its way: GitHub gives this
+          # repository 20 machines at once.
+          status=0
+          if [ -n "$BEFORE" ]; then node scripts/channel.mjs user-facing "$BEFORE" "$GITHUB_SHA" || status=$?; fi
+          if [ "$status" = 3 ]; then
+            coming=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/preview.yml/runs?head_sha=$BEFORE&event=push&branch=dev&per_page=1" \
+              --jq '.workflow_runs | any(.status != "completed" or .conclusion == "success")')
+            if [ "$coming" = true ]; then echo "The preview of $BEFORE, if it needed one, has all of this."; exit 0; fi
+          fi
           status=0
           next=$(node scripts/channel.mjs due-preview "$GITHUB_SHA") || status=$?
           if [ "$status" = 3 ]; then echo "Nothing that ships changed since the last preview."; exit 0; fi

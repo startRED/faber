@@ -2401,7 +2401,7 @@ export const fr: Messages = {
   'set.autostart': "Ouvrir à la connexion à Windows",
   'set.previews': "Recevoir les versions de test",
   "set.previewsHint": "Inclut des versions encore en évaluation.",
-  "set.previewsMore": "Elles peuvent être moins abouties. La désactiver n’installe jamais une version plus ancienne.",
+  "set.previewsMore": "Une nouvelle sort après chaque changement terminé, souvent plusieurs par jour, et se télécharge toute seule (environ 150 Mo chacune). Elles peuvent être moins abouties. La désactiver n’installe jamais une version plus ancienne.",
   'set.appearance': 'Apparence',
   'set.language': 'Langue',
   'set.languageSystem': 'Comme le système',

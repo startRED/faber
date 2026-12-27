@@ -2564,7 +2564,7 @@ export const ptBR: Messages = {
   'set.autostart': "Abrir ao entrar no Windows",
   'set.previews': "Receber versões de teste",
   "set.previewsHint": "Inclui versões que ainda estão em avaliação.",
-  "set.previewsMore": "Podem ter mais arestas. Desligar nunca volta para uma versão mais antiga.",
+  "set.previewsMore": "Sai uma nova a cada mudança pronta, muitas vezes várias por dia, e ela baixa sozinha (cerca de 150 MB cada). Podem ter mais arestas. Desligar nunca volta para uma versão mais antiga.",
   'set.appearance': 'Aparência',
   'set.language': 'Idioma',
   'set.languageSystem': 'Igual ao sistema',

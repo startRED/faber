@@ -88,6 +88,8 @@ test('a preview goes public only once the gate is green and its installer proven
   assert.match(publish, /if: github\.ref == 'refs\/heads\/dev' && github\.event_name == 'workflow_dispatch'/);
   assert.doesNotMatch(flow('preview').split('\n  publish:\n')[0], /bugs\.mjs/, 'the fix of a found bug is built while its issue is still open');
   assert.match(flow('release-build'), /^  prove:$/m, 'the job whose end is read above');
+  const plan = flow('preview').split('\n  plan:\n')[1].split('\n  build:\n')[0];
+  assert.match(plan, /user-facing "\$BEFORE" "\$GITHUB_SHA"[\s\S]+"\$coming" = true[\s\S]+due-preview "\$GITHUB_SHA"/, 'nothing is built twice for words');
   for (const text of [flow('preview').split('\n  publish:\n')[0], flow('ci').split('\n  main:\n')[1].split('\n  revert:\n')[0]]) {
     assert.match(text, /gh workflow run preview\.yml --repo "\$GITHUB_REPOSITORY" --ref dev -f sha="\$GITHUB_SHA"/);
   }

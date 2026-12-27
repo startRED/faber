@@ -2565,7 +2565,7 @@ export const en = {
   'set.autostart': "Open when I sign in to Windows",
   'set.previews': "Receive test versions",
   "set.previewsHint": "Includes versions still being evaluated.",
-  "set.previewsMore": "They may be rougher. Turning this off never goes back to an older version.",
+  "set.previewsMore": "A new one comes out after each finished change, often several a day, and downloads by itself (about 150 MB each). They may be rougher. Turning this off never goes back to an older version.",
   'set.appearance': 'Appearance',
   'set.language': 'Language',
   'set.languageSystem': 'Follow system',
