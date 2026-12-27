@@ -51,6 +51,8 @@ export function parseRisk(input: unknown): WorkRisk | null {
 }
 
 export const LINES = ['review.line.asked', 'review.line.correct', 'review.line.safe', 'review.line.simple', 'review.line.checked'] as const;
+/** The same five as the agent reads them. */
+export const LINE_NAMES = ['Does what was asked', 'Correct', 'Safe', 'Simple', 'Checked'] as const;
 export const TARGET = 21;
 export const MAX_ROUNDS = 3;
 export const JESTER_GAP = 6;
@@ -90,7 +92,7 @@ export function brief(role: Role, request: string, claim: string, diff: string):
   return `Review the changes against the copy base. Work read-only and change nothing. ${task}
 Score each line from 0 to 5 (5 is best): 1. Does what was asked; 2. Correct; 3. Safe; 4. Simple; 5. Checked.
 Under line 4 (Simple), flag out-of-scope edits or unnecessary over-engineering, but never penalize necessary validation, error handling, or tests.
-For every lost point give a row with its line number, file, optional line number, what is there, what it should be, and evidence: the code as it stands, the sentence of the request it breaks, or a run that fails. A row without evidence is dropped. Give severity P0 (breaks or loses data), P1 (wrong result), P2 (worse but works) or P3 (polish), and visible: true when a person using the result would notice it on a first pass. Nothing to report (all fives and no rows) is a correct answer. Never guess at a problem you cannot point to.
+For every lost point give a row with its line number, file, optional line number, what is there, what it should be, and evidence: the code as it stands, the sentence of the request it breaks, or a run that fails. A row without evidence is dropped. Give severity P0 (breaks or loses data), P1 (wrong result), P2 (worse but works) or P3 (polish), and visible: true when a person using the result would notice it on a first pass. Nothing to report (all fives and no rows) is a correct answer. Never guess at a problem you cannot point to. Write what, should and evidence in the language of the person's request, with the names in the code as they are.
 Answer with one JSON object and nothing else: {"lines":[5 ints],"rows":[{"line":1-5,"file":"path","at":int|null,"what":"...","should":"...","evidence":"...","severity":"P0-P3","visible":bool}]}
 
 The person's request:
@@ -173,6 +175,8 @@ export function parse(text: string): { ok: Verdict } | { error: 'error.review.no
 
 /** Lines this far apart in one file can be one problem described by two reviewers. */
 const NEAR = 5;
+/** This close, two reviewers that lower the same line of the score mean one problem, whatever words or language they use. */
+const SAME_PLACE = 1;
 /** Share of meaningful words two descriptions must have in common to be one problem. */
 const SAME_MEANING = 0.25;
 
@@ -220,6 +224,10 @@ export function sameProblem(a: Noted, b: Noted): boolean {
   return union > 0 && shared / union >= SAME_MEANING;
 }
 
+const samePlace = (a: Noted, b: Noted): boolean =>
+  a.line === b.line && a.at != null && b.at != null && Math.abs(a.at - b.at) <= SAME_PLACE && sameFile(a.file, b.file);
+const both = (a = '', b = ''): string => (a === b || b === '' ? a : a === '' ? b : `${a} / ${b}`);
+
 function median(values: number[]): number {
   if (values.length === 0) return 0;
   return at([...values].sort((a, b) => a - b), Math.floor((values.length - 1) / 2));
@@ -239,11 +247,14 @@ export function score(by: readonly [string, Verdict][]): Round {
   const findings: Finding[] = [];
   for (const [name, verdict] of counted) {
     for (const row of verdict.rows) {
-      const finding = findings.find((f) => sameProblem(f, row));
+      const worded = findings.find((f) => sameProblem(f, row));
+      const finding = worded ?? findings.find((f) => !f.reviewers.includes(name) && samePlace(f, row));
       if (!finding) {
         findings.push({ ...row, reviewers: [name] });
         continue;
       }
+      // One place in words that differ may still be two problems: the agent reads both.
+      if (!worded) for (const part of ['what', 'should', 'evidence'] as const) finding[part] = both(finding[part], row[part]);
       if (!finding.reviewers.includes(name)) finding.reviewers.push(name);
       // The agreed row carries evidence when either reviewer gave it, and the graver judgment.
       if (!finding.evidence && row.evidence !== undefined) finding.evidence = row.evidence;

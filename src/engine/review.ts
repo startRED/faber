@@ -5,13 +5,13 @@ import { randomUUID } from 'node:crypto';
 import type { CallAnswerer, LiveSession, Services } from '../contract/ports.ts';
 import { candidates } from '../core/route.ts';
 import { asked as askedOf } from '../core/proof.ts';
-import { blocks, brief, type Finding, fromRisk, MAX_ROUNDS, next, type Next, parse, parseRisk, reasonKey, REVIEW_DEPTHS, type ReviewDepth, type Role, type Row, score, type Verdict } from '../core/review.ts';
+import { blocks, brief, type Finding, fromRisk, LINE_NAMES, next, type Next, parse, parseRisk, reasonKey, REVIEW_DEPTHS, type ReviewDepth, type Role, type Row, score, type Verdict } from '../core/review.ts';
 import { saveBeside } from '../drivers/helper/short_report.ts';
 import { asText, field } from '../lib/json.ts';
 import { byteLength, charCount, cutBytes, isBlank, takeChars } from '../lib/text.ts';
 import { clean } from '../projects/verify/clean.ts';
 import { listPage, patch as patchOf } from '../projects/changes.ts';
-import type { Conversation, ReviewHistory, Vendor } from '../shared/model.ts';
+import type { Conversation, Message, ReviewHistory, ReviewRound, Vendor } from '../shared/model.ts';
 import type { ChangePatch, FileChange } from '../shared/projects.ts';
 import { copyOf, gitOf } from './commit.ts';
 import { codexIds } from './helpers/choice.ts';
@@ -141,7 +141,7 @@ const deeper = (a: ReviewDepth, b: ReviewDepth): ReviewDepth => (REVIEW_DEPTHS.i
 const cut = (text: string, most: number): string => (charCount(text) > most ? `${takeChars(text, most)}…` : text);
 const told = (r: Omit<Row, 'at'> & { readonly at?: number | null }, most = Infinity): string => {
   const words = (text: string): string => (most === Infinity ? text : cut(text, most));
-  return `line ${r.line}, ${r.file}${r.at == null ? '' : `:${r.at}`}: ${words(r.what)}; should: ${words(r.should)}; evidence: ${words(r.evidence ?? '')}`;
+  return `${LINE_NAMES[r.line - 1] ?? r.line}, ${r.file}${r.at == null ? '' : `:${r.at}`}: ${words(r.what)}; should: ${words(r.should)}; evidence: ${words(r.evidence ?? '')}`;
 };
 /** What the reviewers did not agree on, the gravest first: two of them seldom word one problem alike, so the agent judges each. */
 export const notesText = (notes: readonly Finding[]): string => {
@@ -163,6 +163,8 @@ interface Review {
   readonly conversation: string;
   readonly live: LiveSession;
   readonly call: string;
+  /** The files the agent named. */
+  readonly files: readonly string[];
   /** The reviewers still at work, by their own call: the name each shows. */
   readonly pending: Map<string, string>;
   readonly answers: [string, Verdict][];
@@ -193,14 +195,24 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
   });
   s.news.on('gone', ({ conversation }) => void depths.delete(conversation));
 
-  /** What the reply's own history says, without a reviewer. Null: a round may start. */
-  const settled = (history: ReviewHistory | undefined): string | null => {
-    if (history?.stop !== undefined) return `Next: stop (${history.stop})`;
-    const rounds = history?.rounds ?? [];
-    if (rounds.length === 0) return null;
+  /** The rounds of a reply that judged the change `files` name: one long reply may land several, each with rounds of its own. */
+  const roundsOf = (reply: Message | undefined, files: readonly string[]): ReviewRound[] => {
+    const path = (file: string): string => file.replaceAll('\\', '/').toLowerCase();
+    return (reply?.review?.rounds ?? []).filter((round) => {
+      const named = field(reply?.tools?.find((tool) => tool.id === round.call)?.input, 'files');
+      if (!Array.isArray(named) || files.length === 0) return true;
+      const before = new Set(named.map((file) => path(String(file))));
+      return files.filter((file) => before.has(path(file))).length * 2 >= files.length;
+    });
+  };
+  /** What the reply's own history says of these files, without a reviewer. Null: a round may start. */
+  const settled = (reply: Message | undefined, files: readonly string[]): string | null => {
+    const stop = reply?.review?.stop;
+    if (stop === 'review.stop.quota') return 'Next: stop reviewing (no quota left for reviewers)';
+    if (stop === 'review.stop.invalid') return 'Next: stop reviewing (the reviewers gave no valid answer)';
+    const rounds = roundsOf(reply, files);
     const then = next(rounds);
-    if (then !== 'fix') return instruction(then);
-    return rounds.length >= MAX_ROUNDS ? 'Next: stop (round limit)' : null;
+    return then === 'fix' ? null : `These files were reviewed in this reply already. Fix what holds of that review and prove it with the checks.\n${instruction(then)}`;
   };
   /** Never less than Faber found, whatever risk the caller names; a check that failed on this request earns at least one. */
   const depthOf = (conversation: string, input: unknown, files: number): ReviewDepth => {
@@ -219,22 +231,21 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
   };
 
   const concluded = (review: Review): void => {
-    const { conversation, live, call, answers, omitted, quotaOnly, sameVendor } = review;
+    const { conversation, live, call, files, answers, omitted, quotaOnly, sameVendor } = review;
     under.delete(conversation);
     if (s.sessions.live(conversation)?.sid !== live.sid) return;
     const reply = s.turns.current(conversation)?.reply;
     if (answers.length === 0) {
       const stop = quotaOnly ? 'review.stop.quota' : 'review.stop.invalid';
       if (reply !== undefined) show(conversation, reply, (history) => ({ ...history, stop }));
-      return live.session.helperReply(call, true, `Reviewers left out: ${omitted.join(', ')}.\nNext: stop (${stop})`);
+      return live.session.helperReply(call, true, `Reviewers left out: ${omitted.join(', ')}.\nNext: stop reviewing (${quotaOnly ? 'no quota left for reviewers' : 'the reviewers gave no valid answer'})`);
     }
     if (reply === undefined) return;
     const round = { ...score(answers), ...(omitted.length ? { omitted: [...omitted] } : {}), call };
     const [asWanted, correct, safe, simple, checked] = round.lines;
-    const rounds = [...(s.conversations.get(conversation)?.messages.find((m) => m.id === reply)?.review?.rounds ?? []), round];
-    const then = next(rounds);
+    const then = next([...roundsOf(s.conversations.get(conversation)?.messages.find((m) => m.id === reply), files), round]);
     const stop = then === 'revert' ? 'review.stop.worse' : then === 'fix' ? undefined : reasonKey(then.stop);
-    show(conversation, reply, (history) => ({ ...history, rounds, ...(stop === undefined ? {} : { stop }) }));
+    show(conversation, reply, ({ rounds }) => ({ rounds: [...rounds, round], ...(stop === undefined ? {} : { stop }) }));
     const text = [
       `Score: ${round.total} out of 25\nDoes what was asked: ${asWanted}\nCorrect: ${correct}\nSafe: ${safe}\nSimple: ${simple}\nChecked: ${checked}`,
       ...round.agreed.map((f) => `\n${blocks(f) ? 'Agreed, fix' : 'Agreed, optional'}: ${told(f)}`),
@@ -283,8 +294,6 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
     const reply = (text: string, ok = true): void => live.session.helperReply(id, ok, text);
     const c = s.conversations.get(conversation);
     if (s.switches.off('review') || c?.area !== 'project') return reply('Next: stop (unavailable)');
-    const over = settled(c.messages.find((m) => m.id === message)?.review);
-    if (over !== null) return reply(over);
     if (under.has(conversation)) return reply('A review of this conversation is already running; its verdict answers that call. Go on with other work and do not ask again before it comes.', false);
     const writers = writing(conversation);
     if (writers.length > 0) return reply(`The review did not start: ${writers.join(', ')} can still change files, and it would judge half a change. Wait for the report, or stop that helper if its piece is no longer needed, then ask again.`, false);
@@ -292,13 +301,15 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
     if (claim === null || isBlank(claim)) return reply('The review did not start: `request` is missing. Say in it what the change must do.', false);
     const files = field(input, 'files');
     if (!Array.isArray(files) || !files.every((file): file is string => typeof file === 'string')) return reply('The review did not start: `files` must be a list of paths inside the project.', false);
+    const over = settled(c.messages.find((m) => m.id === message), files);
+    if (over !== null) return reply(over);
     const depth = depthOf(conversation, input, files.length);
     if (depth === 'none') return reply('Next: stop (not needed for small low-risk work)');
     const words = takeChars(askedOf(c as Conversation), REQUEST_CHARS);
     const picked = reviewersFor(depth, live.vendor, VENDORS.filter((v) => v !== live.vendor && hasQuota(v)));
     const jobs = picked.map(([vendor, role]) => [`review-${randomUUID().replaceAll('-', '')}`, vendor, role] as const);
     const review: Review = {
-      conversation, live, call: id, answers: [], omitted: [], quotaOnly: true,
+      conversation, live, call: id, files, answers: [], omitted: [], quotaOnly: true,
       pending: new Map(jobs.map(([job, vendor], i) => [job, `${vendor} ${i + 1}`])),
       sameVendor: picked.length >= 2 && picked.every(([vendor]) => vendor === picked[0]?.[0]),
     };

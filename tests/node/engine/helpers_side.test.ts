@@ -120,7 +120,7 @@ test('two reviewers only read, and their word goes back once both answered', asy
   const [call, ok, text] = d.replies()[1] ?? [];
   assert.deepEqual([call, ok], ['rev', true]);
   assert.match(text ?? '', /Score: \d+ out of 25/);
-  assert.match(text ?? '', /Agreed, fix: line 2, a\.ts:7: The limit is off by one/);
+  assert.match(text ?? '', /Agreed, fix: Correct, a\.ts:7: The limit is off by one/);
   assert.match(text ?? '', /Next: fix the rows marked Agreed/);
   const review = d.lastOf(id).review;
   assert.deepEqual([review?.rounds.length, review?.rounds[0]?.call, review?.stop], [1, 'rev', undefined]);
@@ -164,10 +164,27 @@ test('one reviewer without an answer is named, and none ends the review', async 
   const pair = await reviewed(d, other);
   for (const one of pair) one.report('No JSON here.');
   await until(() => d.replies().length === 2);
-  assert.match(d.replies()[1]?.[2] ?? '', /Next: stop \(review\.stop\.invalid\)/);
+  assert.match(d.replies()[1]?.[2] ?? '', /Next: stop reviewing \(the reviewers gave no valid answer\)/);
   assert.equal(d.lastOf(other).review?.stop, 'review.stop.invalid');
   asksReview(d, other, 'more');
   assert.match(d.replies()[2]?.[2] ?? '', /Next: stop/, 'the same reply is not reviewed again');
+});
+
+test('one reply reviews each change it lands, and the same change no more than its rounds', async (t) => {
+  const d = await crewDesk(t);
+  d.around.vendors = ['claude', 'codex'];
+  const { id } = await d.crew(0);
+  for (const one of await reviewed(d, id)) one.report(verdict([5, 5, 5, 5, 5]));
+  await until(() => d.replies().length === 1);
+  assert.equal(d.lastOf(id).review?.stop, 'review.stop.target');
+  asksReview(d, id, 'same', { request: 'Again.', files: ['A.ts', 'b.ts'] });
+  assert.match(d.replies()[1]?.[2] ?? '', /reviewed in this reply already[^]*Next: stop reviewing \(target\)/);
+  asksReview(d, id, 'new', { request: 'Another change.', files: ['c.ts', 'd.ts', 'a.ts'] });
+  await until(() => d.opened.length === 4);
+  for (const one of d.opened.slice(2)) one.report(verdict([5, 1, 1, 5, 5], ROWS));
+  await until(() => d.replies().length === 3);
+  assert.match(d.replies()[2]?.[2] ?? '', /Next: fix the rows marked Agreed/, 'judged by itself, not against the first change');
+  assert.deepEqual([d.lastOf(id).review?.rounds.length, d.lastOf(id).review?.stop], [2, undefined]);
 });
 
 test('a review starts beside a helper that only reads', async (t) => {

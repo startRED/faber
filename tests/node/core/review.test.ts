@@ -53,7 +53,12 @@ test('distinct problems in one file never become consensus', () => {
   const second = row(2, 'store.rs', { at: 90, what: 'Load drops queued attachments' });
   const r = v.score([person('a', all(4), [first]), person('b', all(4), [second])]);
   assert.deepEqual([r.agreed.length, r.notes.map((n) => n.what)], [0, [first.what, second.what]]);
-  assert.equal(v.score([person('a', all(4), [first]), person('b', all(4), [{ ...first, what: 'Save publishes before syncing' }])]).agreed.length, 0);
+  const other = { ...first, what: 'Publica antes de sincronizar', should: 'z', evidence: '' };
+  const place = v.score([person('a', all(4), [first]), person('b', all(4), [{ ...other, at: 11 }])]);
+  assert.deepEqual(place.agreed.map((f) => [f.what, f.should, f.evidence]), [[`${first.what} / ${other.what}`, 'y / z', 'e']], 'one place agrees across languages, and keeps both texts');
+  for (const apart of [{ ...other, at: 12 }, { ...other, line: 3 }, { ...other, at: null }, { ...other, file: 'load.rs' }])
+    assert.equal(v.score([person('a', all(4), [first]), person('b', all(4), [apart])]).agreed.length, 0);
+  assert.equal(v.score([person('a', all(4), [first, other]), person('b', all(4))]).notes.length, 2, 'one reviewer names two problems of one line');
   const twice = v.score([person('a', all(4), [first, first]), person('b', all(4), [first])]);
   assert.deepEqual([twice.agreed.length, twice.agreed[0]?.reviewers], [1, ['a', 'b']]);
 });
