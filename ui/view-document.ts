@@ -38,6 +38,8 @@ button,select,textarea,input:not([type=range],[type=checkbox],[type=radio]){min-
 button:hover{background:var(--s3)}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
 input[type=range]{width:100%;margin:4px 0}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line-3);border:3px solid transparent;border-radius:5px;background-clip:padding-box}
 :focus-visible{outline:2px solid var(--ink-2);outline-offset:2px}
 `;
 
@@ -45,13 +47,40 @@ input[type=range]{width:100%;margin:4px 0}
 const HELPER = `(() => {
   const send = (message) => parent.postMessage(message, '*');
   window.sendPrompt = (text) => send({ type: 'faber-view-prompt', text: String(text).slice(0, 2000) });
-  let last = 0, resting = 0, again = false;
+  // What the person would see wrong, in few words: the screen says so under the view and tells the AI that drew it.
+  const wrong = new Set();
+  let telling = 0;
+  const trouble = (text) => {
+    if (wrong.size >= 5 || wrong.has(text)) return;
+    wrong.add(text);
+    telling ||= setTimeout(() => { telling = 0; send({ type: 'faber-view-trouble', trouble: [...wrong] }); }, 200);
+  };
+  addEventListener('error', (event) => {
+    const from = event.target;
+    if (from instanceof Element) trouble(from.localName + ' did not load: ' + String(from.getAttribute('src') || from.getAttribute('href') || '').slice(0, 120));
+    else trouble('script error: ' + String(event.message).slice(0, 200));
+  }, true);
+  addEventListener('unhandledrejection', (event) => trouble('script error: ' + String(event.reason).slice(0, 200)));
+  addEventListener('load', () => setTimeout(() => {
+    const page = document.body;
+    const painted = (el) => {
+      const style = getComputedStyle(el), box = el.getBoundingClientRect();
+      return box.width * box.height > 0 && (style.backgroundImage !== 'none' || !/, 0\\)$|transparent/.test(style.backgroundColor) || parseFloat(style.borderTopWidth) > 0);
+    };
+    if (!page.innerText.trim() && !page.querySelector('svg *, canvas, img, video, input, button, select, textarea')
+      && ![...page.querySelectorAll('*')].slice(0, 300).some(painted)) trouble('nothing visible was drawn');
+  }, 500));
+  let last = -1, room = 0, resting = 0, again = false;
   // At most 20 a second with the last one always sent: an animated change of height is not a flood.
   const measure = () => {
     if (resting) { again = true; return; }
     resting = setTimeout(() => { resting = 0; if (again) { again = false; measure(); } }, 50);
-    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight));
-    if (height !== last) { last = height; send({ type: 'faber-view-height', height }); }
+    const page = document.documentElement;
+    // A sideways scroll bar takes its height from the page.
+    const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight)) + (innerHeight - page.clientHeight);
+    // A drawing sized by the window (100vh) grows by as much as its frame just did, for ever.
+    if (innerHeight > room && last > 0 && height - last === innerHeight - room) return;
+    if (height !== last) { room = innerHeight; last = height; send({ type: 'faber-view-height', height }); }
   };
   new ResizeObserver(measure).observe(document.body);
   measure();
@@ -63,9 +92,9 @@ const HELPER = `(() => {
   });
 })();`;
 
-/** `inline` frames grow to their content and never scroll; the side pane scrolls. */
+/** `inline` frames grow to their content and scroll only sideways, when a drawing is wider than the reply; the side pane scrolls. */
 export function viewSource(html: string, theme: string, fonts: string, inline: boolean): string {
-  const scroll = inline ? 'html{overflow:hidden}' : 'html{background:var(--bg)}body{padding:16px}';
+  const scroll = inline ? 'html{overflow:auto hidden}' : 'html{background:var(--bg)}body{padding:16px}';
   return `<!doctype html><html><head><style id="faber-theme">${theme}</style><style>${fonts}${BASE}${scroll}</style><script>${HELPER}</script></head><body>${html}</body></html>`;
 }
 
@@ -123,8 +152,10 @@ export function onTheme(change: (css: string) => void): () => void {
   };
 }
 
-/** Frames kept alive at once: the ones in or near the viewport, the visible ones first. The others keep their height. */
-export const LIVE_FRAMES = 3;
+/** Frames kept alive at once: the visible ones first, then the ones near the viewport while there are few (each costs about
+ * 10 MB). The others keep their height. */
+export const LIVE_FRAMES = 6;
+const NEAR_FRAMES = 3;
 type Slot = { near: boolean; seen: number; at: number; claimed: number; live: boolean; set: (live: boolean) => void };
 const slots = new Map<Element, Slot>();
 let order = 0;
@@ -135,7 +166,7 @@ function share(): void {
   // A view the person asked to draw holds its frame while any of it is on screen.
   const wanted = [...slots.values()].filter((slot) => slot.near || slot.seen || slot.claimed)
     .sort((a, b) => b.claimed - a.claimed || weight(b) - weight(a) || Number(b.live) - Number(a.live) || b.at - a.at)
-    .slice(0, LIVE_FRAMES);
+    .slice(0, LIVE_FRAMES).filter((slot, n) => slot.seen || slot.claimed || n < NEAR_FRAMES);
   // Leaving first, so the count never passes the cap between two updates.
   for (const slot of slots.values()) if (slot.live && !wanted.includes(slot)) { slot.live = false; slot.set(false); }
   for (const slot of wanted) if (!slot.live) { slot.live = true; slot.set(true); }

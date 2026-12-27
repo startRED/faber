@@ -33,7 +33,13 @@ under a reply for the plan, the team or the before and after pictures.
   response and document policies, offline whatever the Web search setting says. It reaches no file, command or network.
 - The theme's colors, type, sizes and corners are written into it and sent again when the theme changes. The text face is
   carried as data (Latin only); without it the system's face shows.
-- The frame takes the height its page reports, between 40 and 640 px. A taller one is cut and opens whole in the pane.
+- The frame takes the height its page reports, from 40 px. Up to 900 px it shows whole; a taller one is folded at 640 px with
+  a faded edge and a "Show all of it" button that opens the rest in place (up to 6,000 px), and "Show less" folds it again.
+- A view wider than the reply scrolls sideways inside its own frame: nothing is cut off without a sign.
+- A page says what went wrong in it (`faber-view-trouble`: a script error, a picture that did not load, nothing visible
+  drawn; at most five). One quiet line under the view says so, with a button that puts a request to fix it in the message box.
+- What a script adds later works as what was there from the start: shapes written with `innerHTML` into an SVG are read as
+  SVG, never as HTML (which put each one inside the last and showed an empty chart), and `onclick` written that way runs.
 - A page may post two things: its height, and words it offers for the message box (`sendPrompt`). Faber shows offered
   words under the view as its own "Use this" button; only the person's click there adds them to what is typed, and
   nothing is sent. A frame cannot fill, focus or send anything by itself.
@@ -51,7 +57,7 @@ under a reply for the plan, the team or the before and after pictures.
 
 ## Cost
 
-- At most three frames are alive, the ones in or near the thread's viewport, visible ones first; the others keep their
+- At most six frames are alive (about 10 MB each, no process of their own): the visible ones, and the ones near the viewport while there are fewer than three; the others keep their
   height, show a Draw button that gives that one a frame, and draw again when scrolled near, which resets what was
   adjusted in them. A view's input is read only when it gets a frame. Every frame holds one page lease in
   the shell (at most eight). No process, timer or polling is added beyond the webview's own frame process.

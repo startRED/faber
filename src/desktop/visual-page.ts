@@ -7,7 +7,7 @@ const CLOSED = "base-uri 'none'; form-action 'none'; frame-src 'none'; child-src
 export const OFFLINE = `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; ${CLOSED}`;
 export const LIVE = `default-src 'none'; connect-src https:; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; ${CLOSED}`;
 /** Independent from the screen's own loader: both policies must pass. */
-export const LOADER = `script-src 'sha256-0bC38SaDD0B+6jvfczkP7RXTEuwNXQv1ydsZ0yMX1lg=' 'strict-dynamic'; sandbox allow-scripts; frame-ancestors ${SCREEN_ORIGIN}`;
+export const LOADER = `script-src 'sha256-9MPFJ0NgTlhISCrv7ybSdcwT3Cb7/qSye1p1WeelIpg=' 'strict-dynamic'; sandbox allow-scripts; frame-ancestors ${SCREEN_ORIGIN}`;
 const LIMIT = 8 * 1024 * 1024;
 /** Origins kept of one list. */
 const ORIGINS = 16;

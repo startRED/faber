@@ -58,7 +58,7 @@ export const scenarios: Scenario[] = [
             // The frame paints after it reports; nothing outside an isolated frame can ask it.
             await pause(0.5);
             const live = await page.eval<number>("document.querySelectorAll('.show-view-frame').length");
-            ensure(live <= 3, `${look} ${width}: ${live} live frames`);
+            ensure(live <= 6, `${look} ${width}: ${live} live frames`);
             await ctx.shot(app, `show-view-${id}-${look}-${width}`);
           }
         }

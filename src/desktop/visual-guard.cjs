@@ -27,6 +27,8 @@ if (!process.isMainFrame) contextBridge.executeInMainWorld({ func: () => {
   const bodyGetter = descriptor(Document.prototype, 'body').get;
   const rootGetter = descriptor(Document.prototype, 'documentElement').get;
   const nativeCreate = Document.prototype.createElement;
+  const nativeCreateNS = Document.prototype.createElementNS;
+  const parentElement = descriptor(Node.prototype, 'parentElement').get;
   const nativeRemove = Node.prototype.removeChild;
   const nativeAppend = Node.prototype.appendChild;
   const nativeReplace = Node.prototype.replaceChild;
@@ -189,15 +191,27 @@ if (!process.isMainFrame) contextBridge.executeInMainWorld({ func: () => {
     try { apply(nodeType, value, []); } catch { return value; }
     return cleanNode(value);
   };
-  const cleanHTML = (value) => {
+  const cleanHTML = (value, context) => {
     const template = apply(nativeCreate, document, ['template']);
+    const inside = apply(templateContent, template, []);
+    if (context && apply(namespace, context, []) !== htmlNamespace) {
+      // Read as HTML, `<line/>` never closes and swallows what follows: a drawing's part is parsed in its own kind of element,
+      // made in the template's document so it stays as inert as the rest.
+      const twin = apply(nativeCreateNS, apply(ownerDocument, inside, []), [apply(namespace, context, []), apply(localName, context, [])]);
+      apply(innerHTML.set, twin, [value]);
+      clean(twin);
+      return apply(innerHTML.get, twin, []);
+    }
     apply(innerHTML.set, template, [value]);
-    clean(apply(templateContent, template, []));
+    clean(inside);
     return apply(innerHTML.get, template, []);
   };
   // The last parse must use the real HTML/SVG/MathML context while still disconnected.
   const rangeFragment = (range, value) => {
-    const fragment = apply(nativeRangeFragment, range, [cleanHTML(value)]);
+    const start = range.startContainer;
+    const context = isElement(start) ? start : apply(parentElement, start, []);
+    // The context only shapes the first reading: whatever it says, what enters the page is cleaned below.
+    const fragment = apply(nativeRangeFragment, range, [cleanHTML(value, context)]);
     clean(fragment);
     return fragment;
   };
@@ -220,6 +234,9 @@ if (!process.isMainFrame) contextBridge.executeInMainWorld({ func: () => {
     }
     if (normalize(apply(attrName, attribute, [])) === 'rel') {
       apply(attrValue.set, attribute, [safeRel(apply(attrValue.get, attribute, []))]);
+    }
+    if (normalize(apply(attrName, attribute, [])) === 'http-equiv') {
+      apply(attrValue.set, attribute, [safeEquiv(apply(attrValue.get, attribute, []))]);
     }
     return attribute;
   };
@@ -382,7 +399,8 @@ if (!process.isMainFrame) contextBridge.executeInMainWorld({ func: () => {
     const qualifiedName = stringify(name);
     const text = stringify(value);
     const attribute = normalize(qualifiedName);
-    const safe = nameOf(this) === 'link' && attribute === 'rel' ? safeRel(text) : text;
+    const safe = nameOf(this) === 'link' && attribute === 'rel' ? safeRel(text)
+      : nameOf(this) === 'meta' && attribute === 'http-equiv' ? safeEquiv(text) : text;
     return apply(native, this, [ns, qualifiedName, isScript(this) && isSpeculation(text) ? scriptType : safe]);
   });
   for (const name of ['setAttributeNode', 'setAttributeNodeNS']) {
@@ -398,14 +416,15 @@ if (!process.isMainFrame) contextBridge.executeInMainWorld({ func: () => {
   lockSetter(Attr.prototype, 'value', (native) => function (value) {
     const text = stringify(value);
     const name = normalize(apply(attrName, this, []));
-    return apply(native, this, [name === 'type' && isSpeculation(text) ? scriptType : name === 'rel' ? safeRel(text) : text]);
+    return apply(native, this, [name === 'type' && isSpeculation(text) ? scriptType : name === 'rel' ? safeRel(text) : name === 'http-equiv' ? safeEquiv(text) : text]);
   });
   for (const name of ['nodeValue', 'textContent']) {
     lockSetter(Node.prototype, name, (native) => function (value) {
       const typeAttribute = apply(nodeType, this, []) === 2 && normalize(apply(attrName, this, [])) === 'type';
       const relAttribute = apply(nodeType, this, []) === 2 && normalize(apply(attrName, this, [])) === 'rel';
+      const equivAttribute = apply(nodeType, this, []) === 2 && normalize(apply(attrName, this, [])) === 'http-equiv';
       const text = typeAttribute && value !== null ? stringify(value) : value;
-      return apply(native, this, [typeAttribute && isSpeculation(text) ? scriptType : relAttribute ? safeRel(text) : text]);
+      return apply(native, this, [typeAttribute && isSpeculation(text) ? scriptType : relAttribute ? safeRel(text) : equivAttribute ? safeEquiv(text) : text]);
     });
   }
 

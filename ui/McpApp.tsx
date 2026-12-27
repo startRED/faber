@@ -137,7 +137,7 @@ function Drawn(props: { conversationId: string; tool: ToolUse }) {
     if (mine !== turn) return undefined;
     view = found;
     const csp = { connect: found.connect, resource: found.resource };
-    return api.visualPage(id, asked, visualDocument(found.html, !!(csp.connect.length || csp.resource.length)), false, csp);
+    return api.visualPage(id, asked, visualDocument(found.html, !!(csp.connect.length || csp.resource.length), false), false, csp);
   });
   // The engine's key for why nothing can be drawn.
   const why = () => lost() ?? (page.error === undefined ? undefined : errorText(page.error));

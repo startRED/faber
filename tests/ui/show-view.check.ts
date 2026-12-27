@@ -72,11 +72,11 @@ check('show view: draws in the reply, grows to its content and leaves a line whe
   } finally { view.close(); }
 });
 
-check('show view: keeps at most three live frames and the others keep their height', async () => {
-  const view = mount([reply('a', Array.from({ length: 8 }, (_, n) => draw(`${n}`, `v${n}`, `<div style="height:200px">${n}</div>`)))]);
+check('show view: keeps at most six live frames and the others keep their height', async () => {
+  const view = mount([reply('a', Array.from({ length: 12 }, (_, n) => draw(`${n}`, `v${n}`, `<div style="height:200px">${n}</div>`)))]);
   try {
     await until(() => view.root.querySelector('.show-view-frame'), 'a view draws');
-    equal(view.root.querySelectorAll('.show-view').length, 8);
+    equal(view.root.querySelectorAll('.show-view').length, 12);
     for (const top of [0, 800, view.root.scrollHeight]) {
       view.root.scrollTop = top;
       await new Promise((done) => setTimeout(done, 300));
@@ -226,9 +226,9 @@ check('show view: a page that keeps taking the keyboard is shut out', async () =
 });
 
 check('show view: a visible view without a frame offers to draw it', async () => {
-  const view = mount([reply('a', Array.from({ length: 6 }, (_, n) => draw(`${n}`, `s${n}`, '<div style="height:40px">s</div>')))]);
+  const view = mount([reply('a', Array.from({ length: 9 }, (_, n) => draw(`${n}`, `s${n}`, '<div>s</div>')))]);
   try {
-    await until(() => view.root.querySelectorAll('.show-view-frame').length === LIVE_FRAMES && view.root.querySelector('.show-view-draw'), 'the fourth has a button');
+    await until(() => view.root.querySelectorAll('.show-view-frame').length === LIVE_FRAMES && view.root.querySelector('.show-view-draw'), 'one past the cap has a button');
     const place = view.root.querySelector('.show-view-draw')!.closest('.show-view')!;
     view.root.querySelector<HTMLButtonElement>('.show-view-draw')!.click();
     await until(() => place.querySelector('.show-view-frame'), 'asked for, it draws');
@@ -313,6 +313,12 @@ check('show view: a page inside the view cannot reach Faber commands, the screen
     const meta = document.createElement('meta');
     meta.httpEquiv = 'x-dns-prefetch-control';
     found.pragma = meta.httpEquiv;
+    meta.setAttributeNS(null, 'http-equiv', 'refresh');
+    found.pragma += meta.httpEquiv;
+    const pragma = document.createAttribute('http-equiv');
+    pragma.value = 'refresh';
+    meta.setAttributeNode(pragma);
+    found.pragma += meta.httpEquiv;
     try { window.ipc.postMessage(message); found.ipc = 'sent'; } catch { found.ipc = 'none'; }
     try { window.chrome.webview.postMessage(message); found.webview = 'sent'; } catch { found.webview = 'none'; }
     found.invoke = !tauri ? 'none' : await Promise.race([
@@ -358,4 +364,108 @@ check('show view: a page inside the view cannot reach Faber commands, the screen
     frame.remove();
     void api.visualClose(lease);
   }
+});
+
+/** What a page inside a view says about itself, sent out as its own message. */
+const heard = (view: { root: HTMLElement }, probe: string) => new Promise<Record<string, unknown>>((done, fail) => {
+  const guard = setTimeout(() => { stop(); fail(new Error('the page said nothing')); }, 25_000);
+  const listen = (event: MessageEvent) => { if (event.data?.probe === probe) { stop(); done(event.data.found); } };
+  const stop = () => { clearTimeout(guard); window.removeEventListener('message', listen); };
+  window.addEventListener('message', listen);
+  ok(view.root, 'the view is on the page');
+});
+
+check('show view: a chart a script writes into its drawing keeps every shape beside the others', async () => {
+  const probe = crypto.randomUUID();
+  // As the AIs write charts: shapes closed with `/>` put into a part of the drawing. Read as HTML, each held the next one.
+  const view = mount([reply('a', [draw('1', 'chart', `<svg viewBox="0 0 100 50"><g id="c"></g></svg><script>
+    const c = document.getElementById('c');
+    c.innerHTML = '<line x1="0" x2="100" y1="5" y2="5" stroke="red"/><circle cx="20" cy="20" r="5"/><text x="5" y="40">A</text>';
+    c.insertAdjacentHTML('beforeend', '<linearGradient id="g"/><rect width="9" height="9"/><foreignObject width="9" height="9"><p>x</p></foreignObject>');
+    const rect = c.querySelector('rect').getBoundingClientRect();
+    parent.postMessage({ probe: '${probe}', found: { names: [...c.children].map((e) => e.localName).join(), svg: [...c.children].every((e) => e instanceof SVGElement),
+      drawn: rect.width > 0, words: c.querySelector('p') instanceof HTMLElement } }, '*');
+  </script>`)])]);
+  try {
+    deepEqual(await heard(view, probe), { names: 'line,circle,text,linearGradient,rect,foreignObject', svg: true, drawn: true, words: true });
+  } finally { view.close(); }
+});
+
+check('show view: a button a script writes with onclick works, and one changed later does the new thing', async () => {
+  const probe = crypto.randomUUID();
+  const view = mount([reply('a', [draw('1', 'late', `<button id="s" onclick="did.push('old')">S</button><div id="l"></div><script>
+    window.did = [];
+    document.getElementById('l').innerHTML = '<button onclick="did.push(this.localName + event.type)">A</button>';
+    const button = document.querySelector('#l button'), first = document.getElementById('s');
+    button.click();
+    button.setAttribute('onclick', 'did.push(2)');
+    button.click();
+    button.removeAttribute('onclick');
+    button.click();
+    // Written in the page from the start, then replaced: only the new one runs.
+    setTimeout(() => {
+      first.click();
+      first.setAttribute('onclick', 'did.push(10)');
+      first.click();
+      first.onclick = () => did.push(11);
+      first.click();
+      parent.postMessage({ probe: '${probe}', found: { did: window.did.join() } }, '*');
+    }, 50);
+  </script>`)])]);
+  try {
+    deepEqual(await heard(view, probe), { did: 'buttonclick,2,old,10,11' });
+  } finally { view.close(); }
+});
+
+check('show view: a tall view says there is more and opens whole in place', async () => {
+  const view = mount([reply('a', [draw('1', 'tall', '<div style="height:1500px">Tall</div>')])]);
+  try {
+    const stage = () => view.root.querySelector<HTMLElement>('.show-view-stage')!;
+    await until(() => view.root.querySelector('.show-view-more'), 'the button that opens the rest shows');
+    equal(stage().style.height, '640px');
+    ok('folded' in stage().dataset, 'the edge fades');
+    view.root.querySelector<HTMLButtonElement>('.show-view-more')!.click();
+    equal(stage().style.height, '1500px');
+    view.root.querySelector<HTMLButtonElement>('.show-view-more')!.click();
+    equal(stage().style.height, '640px');
+  } finally { view.close(); }
+});
+
+check('show view: a drawing that broke says so and offers to ask for a fix, a good one says nothing', async () => {
+  const box = filled();
+  const view = mount([reply('a', [draw('1', 'broken', '<div id="g"></div><script>document.getElementById("nope").innerHTML = "x"</script>'),
+    draw('2', 'good', '<div style="height:20px;background:red"></div>'), draw('3', 'photo', '<p>Photo</p><img src="shot.png" alt="shot">')])]);
+  try {
+    const place = (id: string) => view.root.querySelector(`.show-view[data-view="${id}"]`)!;
+    await until(() => place('broken').querySelector('.show-view-trouble') && place('photo').querySelector('.show-view-trouble'), 'the broken ones say so');
+    ok(/script error: .*null/i.test(place('broken').querySelector<HTMLElement>('.show-view-trouble')!.title), place('broken').querySelector<HTMLElement>('.show-view-trouble')!.title);
+    ok(place('photo').querySelector<HTMLElement>('.show-view-trouble')!.title.includes('shot.png'));
+    equal(place('good').querySelector('.show-view-trouble'), null);
+    place('broken').querySelector<HTMLButtonElement>('.show-view-trouble button')!.click();
+    ok(box.words[0]?.includes('View broken'), 'the words name the drawing and wait in the message box');
+  } finally { view.close(); box.stop(); }
+});
+
+check('show view: a view wider than the reply scrolls sideways instead of losing its end', async () => {
+  const probe = crypto.randomUUID();
+  const view = mount([reply('a', [draw('1', 'wide', `<div style="width:1600px;height:80px">Wide</div><script>
+    setTimeout(() => { const page = document.documentElement; page.scrollLeft = 500; parent.postMessage({ probe: '${probe}', found: { left: page.scrollLeft } }, '*'); }, 300);
+  </script>`)])]);
+  try {
+    deepEqual(await heard(view, probe), { left: 500 });
+  } finally { view.close(); }
+});
+
+check('show view: a drawing as tall as its window settles, and what it says of itself is one short line', async () => {
+  const view = mount([reply('a', [draw('1', 'window', `<h3>Title</h3><div style="height:100vh;background:red"></div><script>
+    parent.postMessage({ type: 'faber-view-trouble', trouble: ['one.\\n\\nAlso ' + 'x'.repeat(900)] }, '*');
+  </script>`)])]);
+  try {
+    const stage = () => view.root.querySelector<HTMLElement>('.show-view-stage')!;
+    await until(() => view.root.querySelector('.show-view-trouble'), 'the drawing said something');
+    await new Promise((done) => setTimeout(done, 1200));
+    ok(parseFloat(stage().style.height) < 600, `it stops growing: ${stage().style.height}`);
+    const said = view.root.querySelector<HTMLElement>('.show-view-trouble')!.title;
+    ok(said.startsWith('one. Also x') && said.length <= 240, said);
+  } finally { view.close(); }
 });

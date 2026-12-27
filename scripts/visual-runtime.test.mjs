@@ -79,7 +79,7 @@ test('the actual visual loader preserves script integrity and authored configura
   const document = new Document();
   const window = new EventTarget(); window.top = {};
   runInNewContext(readFileSync(new URL('../ui/visual-page-runtime.js', import.meta.url), 'utf8'), {
-    Document, Element, Node, EventTarget, Event, document, window,
+    Document, Element, Node, EventTarget, Event, document, window, MutationObserver: class { observe() {} },
   });
   window.dispatchEvent(new Event('DOMContentLoaded'));
   await new Promise((resolve) => setImmediate(resolve));

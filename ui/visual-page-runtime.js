@@ -42,6 +42,39 @@
       remove.call(head, setup);
     }
   }
+  // The hash policy refuses an event attribute a page writes after it opened (`innerHTML = '<button onclick=…'`): its code
+  // becomes the element's own `onclick`, which a later one replaces, as in any browser. The page may add scripts anyway.
+  const lateHandlers = () => {
+    const events = ['click', 'dblclick', 'change', 'input', 'submit', 'keydown', 'keyup', 'pointerdown', 'pointerup', 'pointermove',
+      'mousedown', 'mouseup', 'mousemove', 'mouseenter', 'mouseleave', 'mouseover', 'mouseout', 'focus', 'blur'];
+    const wire = (element, name) => {
+      const code = get.call(element, name);
+      if (code === null) { element[name] = null; return; }
+      const setup = create('script');
+      setup.faberTarget = element;
+      text.set.call(setup, `document.currentScript.faberTarget.${name} = function(event) { ${code}\n };`);
+      append.call(head, setup);
+      remove.call(head, setup);
+      delete setup.faberTarget;
+    };
+    const wireAll = (element) => {
+      for (const { name } of Array.from(attributes.call(element))) if (/^on[a-z]+$/.test(name)) wire(element, name);
+    };
+    const written = (records) => {
+      for (const record of records) {
+        if (record.type === 'attributes') wire(record.target, record.attributeName);
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element) || !node.isConnected) continue;
+          wireAll(node);
+          for (const inner of node.querySelectorAll('*')) wireAll(inner);
+        }
+      }
+    };
+    const observer = new MutationObserver(written);
+    observer.observe(document, { childList: true, subtree: true, attributeFilter: events.map((name) => `on${name}`) });
+    // A page that writes a button and presses it in the same breath is ahead of the observer.
+    for (const name of events) listen.call(window, name, () => written(observer.takeRecords()), true);
+  };
   listen.call(top ? document : window, 'DOMContentLoaded', async (event) => {
     if (top) {
       // Vite leaves its entries inert; only this hash-authorized loader starts the screen's modules.
@@ -71,6 +104,7 @@
       handlers: get.call(entry, 'data-faber-handlers'),
       order: Number(get.call(entry, 'data-faber-order')),
     }));
+    if (query('html[data-faber-late]').length) lateHandlers();
     const modules = [];
     // Modules are deferred past every classic script, including a later external script still loading.
     const replay = (entry) => {

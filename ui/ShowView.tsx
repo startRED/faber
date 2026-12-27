@@ -15,10 +15,16 @@ export const Asking = createContext<Accessor<boolean>>(() => false);
 export const Views = createContext<Accessor<Map<string, ViewState>>>(() => new Map());
 
 const MIN = 40;
-const MAX = 640;
+/** A view up to WHOLE high shows whole; a taller one is folded at FOLD, with a button that opens the rest in place. */
+const WHOLE = 900;
+const FOLD = 640;
+/** The tallest an opened view gets: past it the side pane scrolls it. */
+const MAX = 6000;
 const START = 160;
 // The last height each place reported, so a place that lets its frame go, or draws again, does not move the thread.
 const heights = new Map<string, number>();
+// The places the person opened whole, kept for the same reason.
+const opened = new Set<string>();
 
 /** A call's input: kept apart from the reply when large (`keep_input`). */
 export async function viewHtml(conversationId: string, call: ToolUse): Promise<string> {
@@ -52,6 +58,10 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   const [failed, setFailed] = createSignal(false);
   const [flooded, setFlooded] = createSignal(false);
   const [offered, setOffered] = createSignal<string>();
+  const [trouble, setTrouble] = createSignal<string[]>();
+  const [whole, setWhole] = createSignal(opened.has(props.place));
+  const tall = () => height() > WHOLE;
+  const drawn = () => (tall() && !whole() ? FOLD : height());
   let reported: number | undefined;
   let lease: Promise<string> | undefined;
   let revision = 0;
@@ -87,7 +97,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
     if (mine !== turn) return undefined;
     return api.visualPage(id, asked, visualDocument(viewSource(html, themeCss(), fonts, true)), true);
   });
-  createEffect(on(() => props.draw.id, () => { setFailed(false); setFlooded(false); setOffered(undefined); retried = false; }, { defer: true }));
+  createEffect(on(() => props.draw.id, () => { setFailed(false); setFlooded(false); setOffered(undefined); setTrouble(undefined); retried = false; }, { defer: true }));
   createEffect(on(() => props.hold || cards() > 0, fit, { defer: true }));
   const shown = () => (live() && !failed() && !flooded() && !page.error ? page.latest : undefined);
   const watch = (el: HTMLIFrameElement) => {
@@ -103,6 +113,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   onCleanup(viewChannel(() => frame, {
     height: (value) => { reported = Math.round(Math.max(MIN, Math.min(MAX, value))); fit(); },
     words: setOffered,
+    trouble: setTrouble,
     flood: () => { release(); setFlooded(true); },
   }));
   onMount(() => {
@@ -113,13 +124,19 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
     onCleanup(slot.dispose);
   });
   onCleanup(release);
+  const unfold = () => {
+    const on = !whole();
+    if (on) opened.add(props.place); else opened.delete(props.place);
+    setWhole(on);
+    if (!on) box.scrollIntoView({ block: 'nearest' });
+  };
   const again = () => { setFlooded(false); setFailed(false); slot?.claim(); };
   return <div ref={box} class="show-view-box">
-    <Show when={!failed() && !page.error && !flooded()} fallback={<p class="side-meta" role="alert" style={{ 'min-height': cards() ? `${height()}px` : undefined }}>
+    <Show when={!failed() && !page.error && !flooded()} fallback={<p class="side-meta" role="alert" style={{ 'min-height': cards() ? `${drawn()}px` : undefined }}>
       {t('view.failed', { name: props.title })}
       <Show when={flooded()}> <button type="button" class="link" onClick={again}>{t('view.draw')}</button></Show>
     </p>}>
-      <div class="show-view-stage" style={{ height: `${height()}px` }} aria-busy={live() && !shown()}>
+      <div class="show-view-stage" data-folded={tall() && !whole() ? '' : undefined} style={{ height: `${drawn()}px` }} aria-busy={live() && !shown()}>
         <Show when={measured() && !live()}>
           <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: props.title })} onClick={again}>{t('view.draw')}</button>
         </Show>
@@ -128,6 +145,13 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
             onLoad={() => clearTimeout(silent)} src={next.url} />
         }</Show>
       </div>
+      <Show when={tall()}>
+        <button type="button" class="btn ghost show-view-more" aria-expanded={whole()} onClick={unfold}>{t(whole() ? 'view.less' : 'view.more')}</button>
+      </Show>
+      <Show when={props.hold || cards() ? undefined : trouble()}>{(what) => <p class="show-view-trouble" title={what().join('\n')}>
+        <span>{t('view.trouble')}</span>{' '}
+        <button type="button" class="link" onClick={() => useWords(props.conversationId, t('view.fixWords', { name: props.title, what: what().join('; ') }))}>{t('view.fix')}</button>
+      </p>}</Show>
     </Show>
     <Offered conversationId={props.conversationId} text={props.hold || cards() ? undefined : offered()} />
   </div>;

@@ -114,7 +114,8 @@ export function VisualReply(props: { text: string; offset: number; messageId: st
 export const VISUAL_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'";
 export const VISUAL_LIVE_CSP = "default-src 'none'; connect-src https:; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; base-uri 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'";
 
-export function visualDocument(source: string, live = false): string {
+/** `late` wires the event attributes a script writes later. Not for an app of a server: its own text may carry someone else's words. */
+export function visualDocument(source: string, live = false, late = true): string {
   // This detached document has no browsing context: scripts and resource loads stay inactive, including during parsing.
   const doc = document.implementation.createHTMLDocument('');
   Reflect.apply(Document.prototype.open, doc, []);
@@ -151,6 +152,7 @@ export function visualDocument(source: string, live = false): string {
       remove.call(el, 'data-faber-handlers');
       remove.call(el, 'data-faber-events');
       remove.call(el, 'data-faber-order');
+      remove.call(el, 'data-faber-late');
       if (tag === 'template') {
         // The real parser must not hide a second browsing realm in an unobservable closed shadow tree.
         remove.call(el, 'shadowrootmode');
@@ -160,6 +162,7 @@ export function visualDocument(source: string, live = false): string {
     }
   };
   clean(doc);
+  if (late) set.call(root, 'data-faber-late', '');
   for (const script of Document.prototype.querySelectorAll.call(doc, 'script')) {
     const src = get.call(script, 'src');
     if (src !== null && (!live || !/^https:\/\//i.test(src.trim()))) { Node.prototype.removeChild.call(script.parentNode!, script); continue; }
@@ -173,7 +176,7 @@ export function visualDocument(source: string, live = false): string {
     }
   }
   // The response's hash policy also covers event attributes. Keep their behavior through confined listeners.
-  // shortcut: event attributes created later stay blocked; generated apps must use addEventListener until a scoped policy can support them.
+  // Event attributes a script writes later are wired by the loader (`visual-page-runtime.js`).
   const listeners: string[] = [];
   const resources = new Map<string, { elements: string[]; window?: string }>();
   let classics = 0;
@@ -196,7 +199,8 @@ export function visualDocument(source: string, live = false): string {
         else handlers.elements.push(`[${JSON.stringify(String(index))}, { after: ${classics}, run: ${callback} }]`);
         resources.set(event, handlers);
       }
-      else listeners.push(`${target}${listener}`);
+      // The handler's own place, not one more listener: a script that sets `onclick` later replaces it.
+      else listeners.push(`${target}.on${event} = function(event) { ${attr.value}\n };`);
     }
     if (scriptListeners.length) set.call(el, 'data-faber-handlers', scriptListeners.join('\n'));
     const scriptType = get.call(el, 'data-faber-script');
