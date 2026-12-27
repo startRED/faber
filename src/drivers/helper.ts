@@ -310,7 +310,7 @@ export const workerPrompt = (input: unknown, team: boolean): string | null => {
   const title = trim(asText(field(input, 'title')) ?? '') || 'A piece of work';
   const { job } = pieceOf(input);
   const decisions = team
-    ? 'Decide whatever you reasonably can yourself; ask the lead with team only for a choice that is not yours and costly to get wrong. Tell a teammate, or the lead, directly when your work changes what it must do; team who lists them.'
+    ? 'Decide whatever you reasonably can yourself; ask the lead with team only for a choice that is not yours and costly to get wrong. Tell a teammate directly when your work changes what it must do; team who lists them.'
     : 'Decide yourself and state any assumptions in your report.';
   const report =
     job === 'advise'
