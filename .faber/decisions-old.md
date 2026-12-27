@@ -1,2 +1,3 @@
 - Local build commands use a three-slot cache pool shared by Git worktrees, with per-invocation temporary folders and lease-aware cleanup at command boundaries; unknown system temporary folders are preserved. [by AI]
 - Keep direct windows-core updates on 0.62 patch releases while WebView2 0.39 requires its COM types; lift the Dependabot version exclusion only with a coordinated WebView2/Tauri type migration. [by AI]
+- While Faber 2.0 was being built, the GitHub page presented Faber as work in progress with the redesign's features and screens, including those not in the app yet (Erick: "apresentando ele com as features que vai ter mesmo que não estejam no app ainda e até suas telas que não tão no app ainda"). This ended with v2.0.0 on 2026-12-23. [by person]
