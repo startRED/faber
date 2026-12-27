@@ -8,7 +8,7 @@ import { type Depot, locked, tell } from './depot.ts';
 import { COMPUTER } from './kits/store.ts';
 import { checkRoot, sourceRoot, usable } from './location.ts';
 import { validId } from './names.ts';
-import { discard, move } from './plain.ts';
+import { move } from './plain.ts';
 import { recoverRestores } from './receipts.ts';
 import { recoverFor, unfinished } from './replacement.ts';
 import { verifyState } from './runtime.ts';

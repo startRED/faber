@@ -40,6 +40,9 @@ export function withTrailer(message, number) {
   return number && !/^Pull-request:\s*#\d+\s*$/im.test(text) ? `${text}\n\nPull-request: #${number}\n` : `${text}\n`;
 }
 
+/** The landing takes the words of the newest commit that is work: bringing the base in is not. */
+export const messageArgs = (commit) => ['log', '-1', '--first-parent', '--no-merges', '--format=%B', commit];
+
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, {
   encoding: 'utf8', windowsHide: true, maxBuffer: 64 << 20, ...options,
 });
@@ -129,7 +132,9 @@ export async function proof(args, cwd, env, execute = start) {
     if (partial) console.log(partial);
     return true;
   }
-  console.error(`${args.join(' ')} failed:\n${(result.stdout + '\n' + result.stderr).split('\n').slice(-40).join('\n')}${result.error || ''}`);
+  // The names of the files a cut run left out would push the failure itself out of the last lines.
+  const lines = (result.stdout + '\n' + result.stderr).split('\n').filter((line) => !/^ {2}\S+\.(check|test)\.\w+$/.test(line));
+  console.error(`${args.join(' ')} failed:\n${lines.slice(-40).join('\n')}${result.error || ''}`);
   return false;
 }
 /** The proofs that share nothing and take under half a minute run side by side, so one try tells everything they found.
@@ -156,7 +161,7 @@ export async function main(args) {
     const red = redBase();
     if (red) { console.error(red); if (process.env.FABER_PUSH_ON_RED !== '1') throw Error('Base is red; push refused.'); }
     const original = git('rev-parse', 'HEAD');
-    const msg = idx < 0 ? run('git', ['log', '-1', '--format=%B', original]) : readFileSync(args[idx + 1], 'utf8');
+    const msg = idx < 0 ? run('git', messageArgs(original)) : readFileSync(args[idx + 1], 'utf8');
     let pr;
     try { const p = JSON.parse(run('gh', ['pr', 'view', '--json', 'number,state'])); if (p.state === 'OPEN') pr = p.number; } catch { /* A branch need not have a pull request. */ }
     const remote = git('remote', 'get-url', 'origin');

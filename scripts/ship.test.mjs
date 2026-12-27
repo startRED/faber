@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import { localeNeeded, proof, proofEnvironment, proofsFor, prove, QUICK, SCRIPT_TESTS, stages, temporaryWorktree, withTrailer } from './ship.mjs';
+import { localeNeeded, messageArgs, proof, proofEnvironment, proofsFor, prove, QUICK, SCRIPT_TESTS, stages, temporaryWorktree, withTrailer } from './ship.mjs';
 
 test('proofs follow the changed files', () => {
   assert.deepEqual(proofsFor(['docs/a.json', 'README.md']), [['npm', 'run', 'docs']]);
@@ -200,4 +201,28 @@ test('a landing whose tests were cut to the budget says so', async (t) => {
   said.length = 0;
   await run('Every chosen test passed.');
   assert.deepEqual([said.length, said[0].startsWith('Passed: ')], [1, true]);
+});
+
+test('a failed landing names its failure, not the files a cut run left out', async (t) => {
+  const said = [];
+  t.mock.method(console, 'error', (line) => said.push(line));
+  const left = Array.from({ length: 60 }, (_, n) => `  tests/ui/left-${n}.check.ts`).join('\n');
+  assert.equal(await proof(['node', 'x'], '.', {}, async () => ({ status: 1, stdout: `FAILED tests/node/a.test.ts\n${left}\nTests FAILED.`, stderr: '' })), false);
+  assert.match(said[0], /FAILED tests\/node\/a\.test\.ts\nTests FAILED\./);
+});
+
+test('a branch that brought the base in lands under the words of its own work', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'faber-ship-words-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true });
+  git('init', '-q', '-b', 'dev');
+  git('commit', '-q', '--allow-empty', '-m', 'base');
+  git('checkout', '-q', '-b', 'work');
+  git('commit', '-q', '--allow-empty', '-m', 'fix(x): the work');
+  git('checkout', '-q', 'dev');
+  git('commit', '-q', '--allow-empty', '-m', 'docs: another');
+  git('checkout', '-q', 'work');
+  git('merge', '-q', '--no-ff', '--no-edit', 'dev');
+  assert.match(git('log', '-1', '--format=%s'), /^Merge/);
+  assert.equal(git(...messageArgs('HEAD')).trim(), 'fix(x): the work');
 });
