@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { byteLength } from '../../../src/lib/text.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
+import { AFTER_TURN } from '../../../src/core/look.ts';
 import { inputHash } from '../../../src/core/model.ts';
 import { parseJson } from '../../../src/shared/codec/codec.ts';
 import type { Message, ToolUse } from '../../../src/shared/model.ts';
@@ -17,6 +18,8 @@ import { openDesk, until } from './support/desk.ts';
 const BAD = 'let d = parse(s).unwrap();';
 const GOOD = 'let d = parse(s)?;';
 const root = temporaryFolder('look');
+// What is found is asked here, not how fast: a busy PC goes past the 300 ms (its own test is tests/node/core/look).
+Object.assign(AFTER_TURN, { time: 60_000 });
 let folders = 0;
 const edit = (path: string, from: string, to: string): ToolUse => ({ id: 'e1', name: 'Edit', input: { file_path: path, old_string: from, new_string: to }, ok: true });
 const check = (id: string, ok: boolean): ToolUse => ({ id, name: 'Bash', input: { command: 'cargo test' }, ok });

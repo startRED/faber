@@ -89,7 +89,9 @@ test('the project\'s own settings load only while they are the ones the person t
   assert.match(closed.codexInstructions ?? '', /Codex reads this\./);
   assert.match(readFileSync((await start()).projectInstructions!, 'utf8'), /Codex reads this\./, 'the written instructions go as text');
   const asked = await ask();
-  assert.deepEqual([asked.files, asked.trusted], [['.claude/settings.json', '.codex'], false]);
+  // Servers set up in the folders above count too, and this PC may have some above the checkout.
+  const inside = asked.files.filter((name) => !name.startsWith('../'));
+  assert.deepEqual([inside, asked.trusted], [['.claude/settings.json', '.codex'], false]);
   await assert.rejects(async () => engine.handlers.trust_project_rules!({ projectId: 'p', revision: 'x' }, call), { key: 'error.projectSettings.changed' });
   await engine.handlers.trust_project_rules!({ projectId: 'p', revision: asked.revision! }, call);
   assert.equal((await ask()).trusted, true);
