@@ -372,6 +372,8 @@ export const api = {
   toolsReplace: (plan: unknown) => invoke<void>('tools_replace', { plan }),
   toolsClearRemoved: () => invoke<void>('tools_clear_removed'),
   /** The catalog tools the conversation's agent has now, each with its job group; read once when the context panel opens. */
+  /** Each tool the AI used here (its name, the skill, how often, how many failed, why), then the makers' own tools that are on. */
+  toolsUsed: (id: string) => invoke<[[name: string, detail: string, times: number, failed: number, reasons: string[]][], string[]]>('tools_used', { id }),
   toolsInUse: (id: string) => invoke<[string, string, boolean][]>('catalog_activity', { id }),
   toolsRestore: (id: string) => invoke<void>('tools_restore', { id }),
   toolsSetEnabled: (id: string, enabled: boolean) => invoke<void>('tools_set_enabled', { id, enabled }),

@@ -80,7 +80,7 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 |---|---|---|---|---|---|---|
 | M1 | Visual answers: a page or app beside the chat, with versions, and native pieces within the reply (artifacts, canvas, inline visuals) | all four | Done: HTML/SVG/Mermaid reply blocks, bounded saved file versions, HTTPS through the existing web choice, and drawings the AI places in the reply on all three AIs ([design/show-view.md](../design/show-view.md)) | Extends the running column's pane; the lead's 27 Windows screen checks passed, including real Live Mermaid rendering and measured memory/processor cost ([design](../design/visual-answers.md)) | L | 2 |
 | M2 | Deep research with a plan you can edit and a cited report | claude.ai, ChatGPT, `/deep-research`, Codex | Done: `/research` shows a plan to edit or approve, then a report with its sources | A Faber power over both CLIs | M | 2 |
-| M3 | Create and edit images | ChatGPT, Codex | A picture Codex's own image tool makes shows in its step; nothing of Faber's own | Codex's image tool; phase 6 | L | 3 |
+| M3 | Create and edit images | ChatGPT, Codex | Done for making one: Codex's own image tool shows in its step, and Claude Code asks Codex through `make_picture` (R638); no editing by Claude Code | Codex's image tool; phase 6 | L | 3 |
 | M4 | Documents: Word, slides, sheets, PDF, ready to send | claude.ai, Codex templates | Only what a CLI skill writes | Catalog skills plus a file card | M | 3 |
 | M5 | Comments on a selected part of an answer for the AI to act on | ChatGPT canvas | None | With M1 | M | 3 |
 | M6 | The agent sees and uses the PC's other apps, with the person's approval per app (computer use) | Claude app, Codex app | Done on Windows for Claude Code and Antigravity: Computer control, off until the person turns it on, in Projects with Full access; a list of private programs stays out of reach, with no approval per app ([design/computer-control.md](../design/computer-control.md)) | A pinned tool server from the Catalog behind Faber's guard | L | 3 |
@@ -113,7 +113,7 @@ Each with its reason; a row moves back up only with the owner's word.
   billed apart; Faber works on this PC with the subscriptions.
 - Installing the Slack or GitHub apps, upgrade and credit pages, the mobile app download: the vendor's own accounts.
 - Custom GPTs: the same need is met by skills and subagents from the catalog (X2).
-- ChatGPT's connectors and driving a chat website: a non-goal of [README.md](README.md#non-goals).
+- Driving a chat website: a non-goal of [README.md](README.md#non-goals).
 - Pets, terminal colours and themes for the TUI: Faber has its own looks.
 
 ## Keeping the list complete

@@ -76,6 +76,6 @@ test('the largest prompt Faber appends, a lead\'s and a chat\'s, stays within it
     return args[args.indexOf('--append-system-prompt') + 1]!;
   };
   const [lead, chat] = [appended({ helper: 'offers', progress: true, leads: true }, 'project'), appended({}, 'chat')];
-  assert.ok(Buffer.byteLength(lead) <= 9300 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);
+  assert.ok(Buffer.byteLength(lead) <= 9500 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);
   assert.ok(lead.includes('xxxx') && chat.includes('xxxx'), `the prompt is the whole one: lead ${lead.length}, chat ${chat.length}`);
 });

@@ -199,6 +199,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // opening, before it is current; kept here, the meter shows it once it is.
   const [heardContext, setHeardContext] = createSignal<Record<string, ContextFill | undefined>>({});
   const contextOf = (c: Conversation) => (c.id in heardContext() ? heardContext()[c.id] : c.context);
+  /** Before the CLI counted anything, a conversation that used tools still says which. */
+  const metered = () => {
+    const open = current();
+    return !!open && open.id === place().id && (!!contextOf(open) || open.messages.some((m) => m.tools?.length));
+  };
   const [searchIndex, setSearchIndex] = createSignal<number>();
   // The messages of the open conversation that have other versions (parity T7), asked when it opens.
   const [versions, setVersions] = createSignal<Versions[]>([]);
@@ -2876,20 +2881,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   <Show when={picked().vendor === 'local' ? picked().model : undefined}>
                     {(model) => <LocalMeter id={model()} name={prettyModel(model())} busy={state().running.items.some((i) => i.conversationId === place().id)} onFail={fail} onFreed={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()} />}
                   </Show>
-                  <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
-                      <ContextMeter
-                        id={place().id!}
-                        fill={fill()}
-                        vendor={current()?.messages.findLast((m) => m.role === 'assistant' && m.vendor)?.vendor}
-                        // As the engine allows it: nothing at work, and the last reply ended well.
-                        busy={
-                          state().running.items.some((i) => i.conversationId === place().id) ||
-                          current()?.messages.at(-1)?.status !== 'done'
-                        }
-                        onFail={fail}
-                        onCatalog={(id) => { showInCatalog(id); closeSide(false); setFocus(false); setCatalogOpen(true); }}
-                      />
-                    )}
+                  <Show when={metered()}>
+                    <ContextMeter
+                      id={place().id!}
+                      fill={(current() && contextOf(current()!)) || undefined}
+                      vendor={current()?.messages.findLast((m) => m.role === 'assistant' && m.vendor)?.vendor}
+                      // As the engine allows it: nothing at work, and the last reply ended well.
+                      busy={
+                        state().running.items.some((i) => i.conversationId === place().id) ||
+                        current()?.messages.at(-1)?.status !== 'done'
+                      }
+                      onFail={fail}
+                      onCatalog={(id) => { showInCatalog(id); closeSide(false); setFocus(false); setCatalogOpen(true); }}
+                    />
                   </Show>
                   <Show when={current()?.id === place().id && current()}>
                     {/* The boards' five panes (4-11): browser, changes, terminal, PR and the running list. The side conversation and the

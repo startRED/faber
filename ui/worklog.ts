@@ -54,6 +54,9 @@ const KINDS: Record<string, Key> = {
   Glob: 'tool.glob',
   Grep: 'tool.grep',
   WebSearch: 'tool.webSearch',
+  Artifact: 'tool.artifact',
+  MakePicture: 'tool.makePicture',
+  imageGeneration: 'tool.makePicture',
   WebFetch: 'tool.webFetch',
   Browser: 'tool.browse',
   Conversation: 'tool.conversation',
@@ -75,6 +78,8 @@ const PAST: Partial<Record<Key, Key>> = {
   'tool.command': 'step.command',
   'tool.fileChange': 'step.fileChange',
   'tool.webSearch': 'step.webSearch',
+  'tool.artifact': 'step.artifact',
+  'tool.makePicture': 'step.makePicture',
   'tool.mcp': 'step.mcp',
   'tool.tool': 'step.mcp',
   'tool.read': 'step.read',
@@ -195,6 +200,13 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
     return { label: t(change.enabled === true ? 'tool.catalogEnable' : 'tool.catalogDisable'), detail: typeof change.id === 'string' ? change.id : '' };
   }
   if (tool.name === 'Catalog') return { label: say('tool.catalog'), detail: typeof input?.query === 'string' ? input.query : '' };
+  // Its page tool also reads, lists and answers comments: only making a page reads as one.
+  if (tool.name === 'Artifact' || tool.name === 'mcp__claude-artifacts__publish_files') {
+    const { action, title, description } = (tool.input ?? {}) as Record<string, unknown>;
+    const makes = action === undefined || action === 'publish';
+    return { label: say(makes ? 'tool.artifact' : 'tool.tool'), detail: [title, description].find((v): v is string => typeof v === 'string') ?? '' };
+  }
+  if (tool.name === 'MakePicture') return { label: say('tool.makePicture'), detail: typeof (tool.input as { path?: unknown } | undefined)?.path === 'string' ? (tool.input as { path: string }).path : '' };
   // Its own context, and compacting or clearing it, read as what they are, with nothing after.
   const action = tool.name === 'Conversation' ? (tool.input as { action?: unknown } | undefined)?.action : undefined;
   if (action === 'compact' || action === 'clear' || action === 'context') return { label: say(`tool.${action}`), detail: '' };

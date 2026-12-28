@@ -60,9 +60,10 @@ export const world: ClaudeWorld = {
   windows: true,
   paths,
   words: {
-    personaWith: ({ name }, draws) => `PERSONA${name === undefined ? '' : ` called ${name}.`}${draws ? ' VIEWS' : ''}`,
+    personaWith: ({ name }, draws, own = '') => `PERSONA${name === undefined ? '' : ` called ${name}.`}${draws ? ' VIEWS' : ''}${own}`,
     local: (_input, project) => `LOCAL ${project ? 'project' : 'chat'}`,
     projectDetails: (_tuning, verify, helper) => ` DETAILS${verify ? ' verify' : ''}${helper ? ' helper' : ''}`,
+    PAGES: ' PAGES',
     NO_SHELL: ' NO_SHELL',
     HELPERS: ' HELPERS',
     BIGGER_OFFER: ' BIGGER_OFFER',

@@ -45,6 +45,7 @@ export const toolsOf = (launch: Launch): Tools => {
     progress: project && launch.progress,
     faber: project && launch.faber,
     views: true,
+    pictures: false,
   };
 };
 

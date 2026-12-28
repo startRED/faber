@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { EFFORT } from '../../core/router.ts';
 import { guarded, type NativePoint, type Permissions } from '../contract.ts';
 import { isObject, type Json } from '../json.ts';
+import { ARTIFACT, PUBLISH_ENV, publishes, publishSettings } from './artifact.ts';
 import { fullAccessDeny, ownDeny, toolDeny, UNKEPT_TOOLS, webDeny } from './deny.ts';
 import { anyTool, CLAUDE_MCP_CONFIG, type Helper } from './faber_server.ts';
 import {
@@ -84,13 +85,14 @@ const asideArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
 const questionArgs = (instructions: string): string[] => ['--system-prompt', instructions, '--tools', '', '--no-session-persistence', '--permission-mode', 'dontAsk', ...NO_INTEGRATIONS, '--settings', '{"disableAllHooks":true}'];
 
 /** The fixed list of tools of Chat and of a model on this PC; a project's own agent has them all. */
-const toolArgs = ({ area, tuning, permissions }: ClaudeLaunch, windows: boolean): string[] => {
+const toolArgs = (launch: ClaudeLaunch, windows: boolean): string[] => {
+  const { area, tuning, permissions } = launch;
   if (area !== 'chat' && !tuning.local) return [];
   const tools = tuning.local ? LOCAL_TOOLS : CHAT_TOOLS;
   // In a guarded mode on Windows only PowerShell starts (see `guardedSettings`).
   const shell = windows && guarded(permissions) ? tools.replace('Bash', 'PowerShell') : tools;
   const more = permissions === 'plan' ? ',ExitPlanMode' : permissions === 'dontAsk' && !tuning.local ? ',ToolSearch' : '';
-  return ['--tools', `${shell}${more}`];
+  return ['--tools', `${shell}${more}${publishes(launch) ? `,${ARTIFACT}` : ''}`];
 };
 /** Ask keeps Chat restricted with no MCP servers, and Isolated also drops every startup customization. */
 const chatArgs = ({ area, permissions }: ClaudeLaunch): string[] => {
@@ -203,6 +205,7 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   // Undocumented: without it the CLI does not advertise the MCP Apps extension to the servers. Probe it on every CLI update
   // (docs/design/mcp-apps.md).
   if (drawsApps(launch)) env.CLAUDE_CODE_MCP_APPS_HOST = 'true';
+  if (publishes(launch)) Object.assign(env, publishSettings(world.env));
   // The default model of every subagent the session starts without naming one. Not forced: a model named on the call wins.
   const team = subagentsOf(launch);
   if (team) env.CLAUDE_CODE_SUBAGENT_MODEL = team.build.model;
@@ -240,7 +243,7 @@ const sessionWords = (launch: ClaudeLaunch, world: ClaudeWorld): string => {
   };
   if (tuning.local) return world.words.local(input, area === 'project', launch.helper === 'offers') + (card === undefined ? '' : `\n\n${card}`);
   if (tuning.benchPersonaOff) return card ?? '';
-  return world.words.personaWith(input, draws(launch)) + (area === 'project' ? projectWords(launch, world) : '');
+  return world.words.personaWith(input, draws(launch), publishes(launch) ? world.words.PAGES : '') + (area === 'project' ? projectWords(launch, world) : '');
 };
 const wordArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
   const { tuning, tools, area, permissions, flags, groupInstructions } = launch;
@@ -352,22 +355,25 @@ export const claudeForkArgs = (launch: ClaudeLaunch, world: ClaudeWorld, point: 
 };
 
 /**
- * What a project session's process gets so that it starts with less text nobody uses. On the process and never in
+ * What a session's process gets: its private pages, and in a project what makes it start with less text nobody uses. On the process and never in
  * `--settings`, which wins over the person's own settings; `own` says which names they set.
  */
-export const leanEnv = ({ area, instructions, helper, tuning }: ClaudeLaunch, own: (name: string) => boolean): Record<string, string> => {
-  if (area !== 'project' || instructions !== undefined || helper === 'aside' || tuning.local) return {};
+export const leanEnv = (launch: ClaudeLaunch, own: (name: string) => boolean): Record<string, string> => {
+  const { area, instructions, helper, tuning } = launch;
+  const pages = publishes(launch) ? PUBLISH_ENV : {};
+  const kept = (set: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(set).filter(([name]) => !own(name)));
+  if (area !== 'project' || instructions !== undefined || helper === 'aside' || tuning.local) return kept(pages);
   const reviews = helper === 'reviewer';
   const once = (reviews || helper === 'is') && !own('ENABLE_PROMPT_CACHING_1H');
-  const set = {
+  return kept({
+    ...pages,
     // Faber's helpers and conversations do what the CLI's workflows do, within limits the person sees.
     CLAUDE_CODE_DISABLE_WORKFLOWS: '1',
     // One job and no return, so the hour's higher price buys nothing.
     ...(once && { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' }),
     // Over this many letters the list of skills keeps names alone: elsewhere it would hide what Faber's guides are for.
     ...(reviews && { SLASH_COMMAND_TOOL_CHAR_BUDGET: '2000' }),
-  };
-  return Object.fromEntries(Object.entries(set).filter(([name]) => !own(name)));
+  });
 };
 
 const valuesOf = (args: readonly string[], flag: string): string[] => args.flatMap((arg, i) => (arg === flag ? [args[i + 1] ?? ''] : []));

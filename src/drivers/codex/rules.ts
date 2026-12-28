@@ -18,8 +18,9 @@ export interface AccessRules {
 
 /** engine-drivers/src/persona.rs, and `HELPERS` of helper.rs */
 export interface WordRules {
-  personaWith(input: { readonly name?: string; readonly tuning: Tuning; readonly research?: 'plan' | 'report' }, draws: boolean): string;
+  personaWith(input: { readonly name?: string; readonly tuning: Tuning; readonly research?: 'plan' | 'report' }, draws: boolean, own?: string): string;
   projectDetails(tuning: Tuning, verify: boolean, helper: boolean): string;
+  readonly APPS: string;
   readonly HELPERS: string;
   readonly BIGGER_OFFER: string;
   readonly ASSUMPTIONS: string;

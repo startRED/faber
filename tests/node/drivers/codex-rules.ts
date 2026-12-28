@@ -38,8 +38,9 @@ export const rules: ReadRules = {
     deniesDataWrite: (mode, _tool, input) => mode !== 'dontAsk' && JSON.stringify(input).includes('data-folder'),
   },
   words: {
-    personaWith: (input, draws) => `${PERSONA}${input.name === undefined ? '' : `called ${input.name}. `}${draws ? '' : '(no drawing) '}`,
+    personaWith: (input, draws, own = '') => `${PERSONA}${input.name === undefined ? '' : `called ${input.name}. `}${draws ? '' : '(no drawing) '}${own}`,
     projectDetails: (_tuning, verify, helper) => `DETAILS${verify ? '+verify' : ''}${helper ? '+helper' : ''} `,
+    APPS: 'APPS ',
     HELPERS: 'HELPERS ',
     BIGGER_OFFER: 'BIGGER ',
     ASSUMPTIONS: 'ASSUMPTIONS ',

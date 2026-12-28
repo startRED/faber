@@ -124,7 +124,7 @@ existing R435 work retains precedence and each candidate needs normal adoption a
 - Vendors other than Claude Code, Codex and Antigravity: no Copilot, Cursor, OpenCode or ACP drivers.
 - Faber holding an API key. A model on the person's own PC may lead a conversation when they pick it ([local models](../design/local-models.md), R622).
 - Team, admin and permission features.
-- Driving a chat website or copying its login session, and using ChatGPT's connectors.
+- Driving a chat website or copying its login session. (Codex's own connected apps are used through Codex itself, R638.)
 - Shipping any third-party tool, skill, model or MCP server inside the app or the repo.
 - Telemetry that is on by default.
 - A phone app that runs work. The phone is only a remote control.

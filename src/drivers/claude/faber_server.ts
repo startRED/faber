@@ -1,7 +1,7 @@
 // Faber's own MCP server as Claude Code speaks to it over stdio: which tools a session holds, and how one of its messages
 // becomes an answer or an event of the engine.
 // The definitions of the tools are other modules' words, so they come in through `Definitions`.
-import type { CallType, EngineEvent, Tuning } from '../contract.ts';
+import type { CallType, EngineEvent, Permissions, Tuning } from '../contract.ts';
 import { at, type Json, str } from '../json.ts';
 import { toolOf as progressTool } from '../progress.ts';
 
@@ -20,6 +20,8 @@ export interface Tools {
   readonly progress: boolean;
   readonly faber: boolean;
   readonly views: boolean;
+  /** A picture made by the other AI. */
+  readonly pictures: boolean;
 }
 export type ToolSet = keyof Tools;
 export const anyTool = (tools: Tools): boolean => Object.values(tools).some(Boolean);
@@ -41,6 +43,7 @@ const TOOLS: Readonly<Record<string, readonly [ToolSet, string, CallType]>> = {
   wrap_up: ['progress', 'WrapUp', 'progressCall'],
   show_view: ['views', 'ShowView', 'progressCall'],
   view_guide: ['views', 'ViewGuide', 'progressCall'],
+  make_picture: ['pictures', 'MakePicture', 'toolboxCall'],
   settings: ['progress', 'Settings', 'toolboxCall'],
   quota: ['progress', 'Quota', 'toolboxCall'],
   catalog: ['progress', 'Catalog', 'toolboxCall'],
@@ -78,6 +81,7 @@ export interface Offers {
   readonly progress: boolean;
   readonly faber: boolean;
   readonly views: boolean;
+  readonly permissions: Permissions;
 }
 /**
  * Whether a request to use one of Faber's own tools is allowed by itself. A call changes nothing on its own: what a helper
@@ -101,6 +105,9 @@ export const allowedByRole = (name: string, offers: Offers): boolean => {
       return offers.progress;
     case 'views':
       return offers.views;
+    // It writes a new file: Ask shows it first.
+    case 'pictures':
+      return offers.permissions !== 'ask' && offers.permissions !== 'plan';
     case 'faber':
       return offers.faber;
     default:

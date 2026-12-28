@@ -18,6 +18,7 @@ import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
 import { ownSetup } from './tools/own_setup.ts';
 import { setup, type SetupParts } from './tools/setup.ts';
+import { toolsUsedIn } from './tools/used.ts';
 import { type OwnShop, ownRuntime, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
 import { resources } from '../projects/tools/catalog.ts';
@@ -100,7 +101,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
   return {
     port,
-    handlers: { ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? {
+    handlers: { tools_used: toolsUsedIn(s), ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? {
       catalog_activity: ({ id }) => catalog.toolsInUse!(id),
       tools_in_use: async ({ id }) => (await catalog.toolsInUse!(id)).map(([key, job]) => [key, job] as [string, string]),
     } : {}) },

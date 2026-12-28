@@ -82,7 +82,8 @@ export const developerWords = (area: Area, t: CodexThread, words: WordRules): st
     ...(t.userName === undefined ? {} : { name: t.userName }),
     ...(t.research === undefined ? {} : { research: t.research }),
   };
-  const parts = [words.personaWith(input, draws(t))];
+  // The guarded modes ask for, or leave out, what reaches the person's accounts.
+  const parts = [words.personaWith(input, draws(t), draws(t) && t.permissions === 'dontAsk' ? words.APPS : '')];
   if (area === 'project') {
     parts.push(words.projectDetails(tuning, t.verify === true, t.helper === 'is' || t.helper === 'reviewer'));
     if (t.helper === 'offers') parts.push(words.HELPERS);

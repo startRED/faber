@@ -42,6 +42,7 @@ export const NO_TOOLS: Tools = {
   progress: false,
   faber: false,
   views: false,
+  pictures: false,
 };
 export const words: AgyWords = {
   projectDetails: (_tuning, verify) => ` DETAILS${verify ? ' verify fast' : ''}`,

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Tuning } from '../../../src/contract/driver.ts';
-import { BIGGER_OFFER, HELPER_REPORT, HELPERS, LEADS, local, personaWith, PROJECT_DETAILS, projectDetails, VIEWS } from '../../../src/drivers/persona.ts';
+import { BIGGER_OFFER, HELPER_REPORT, HELPERS, LEADS, local, personaWith, PROJECT_DETAILS, projectDetails, APPS, PAGES, VIEWS } from '../../../src/drivers/persona.ts';
 
 const persona = (tuning: Tuning = {}, name?: string, research?: 'plan' | 'report'): string => personaWith({ tuning, ...(name === undefined ? {} : { name }), ...(research && { research }) } as Parameters<typeof personaWith>[0], false);
 const has = (text: string, ...rules: string[]): void => rules.forEach((rule) => assert.ok(text.includes(rule), rule));
@@ -47,6 +47,7 @@ test("research keeps the person's reply style", () => {
 test('drawing is named only to a session that can draw', () => {
   has(personaWith({ tuning: {} } as Parameters<typeof personaWith>[0], true), VIEWS);
   assert.ok(VIEWS.length <= 320);
+  for (const words of [PAGES, APPS]) assert.ok(words.length <= 340 && words.startsWith(' '));
 });
 
 test('a project agent is told what ends a turn, and a helper reports without the closing block', () => {

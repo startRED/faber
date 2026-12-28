@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after as afterAll, test } from 'node:test';
 import type { GuardedCopy } from '../../../src/drivers/claude/approvals.ts';
 import { ASIDE_FORKED, ASIDE_TOOLS, claudeForkArgs, leanEnv, startAsked } from '../../../src/drivers/claude/args.ts';
+import { PUBLISH_ENV, publishesAlone, publishSettings } from '../../../src/drivers/claude/artifact.ts';
 import { fullAccessDeny, toolDeny } from '../../../src/drivers/claude/deny.ts';
 import { CLAUDE_MCP_CONFIG, type Helper } from '../../../src/drivers/claude/faber_server.ts';
 import { listHooks } from '../../../src/drivers/claude/hooks.ts';
@@ -12,6 +14,7 @@ import { privateConfig } from '../../../src/drivers/claude/private_config.ts';
 import { startClaudeInCopy } from '../../../src/drivers/claude/session.ts';
 import type { Area, NativePoint, Permissions } from '../../../src/drivers/contract.ts';
 import { sandboxFolder } from '../../../src/projects/project/copy.ts';
+import { checkedInput } from '../../../src/store/permissions.ts';
 import { after, argsOf, denyRules, launch, NEWER, openChecks, options, paths, settingsOf, world } from './claude_support.ts';
 import { FakeProcess, fixtureText, Heard, heldClock, type Loose, TEMPORARY } from './replay.ts';
 
@@ -71,7 +74,7 @@ test('each mode names the native one in both areas, and Auto falls back to the n
 test('Chat is lean and guarded projects keep only the person settings, without hooks', () => {
   const chat = argsOf(launch('chat', { resume: 'abc', model: 'haiku', flags: NEWER }));
   assert.ok(chat.includes('--restricted') && chat.includes('--strict-mcp-config'));
-  assert.equal(after(chat, '--tools'), 'Read,Write,Edit,Glob,Grep,PowerShell,WebSearch,WebFetch,AskUserQuestion');
+  assert.equal(after(chat, '--tools'), 'Read,Write,Edit,Glob,Grep,PowerShell,WebSearch,WebFetch,AskUserQuestion,Artifact');
   assert.deepEqual([after(chat, '--resume'), after(chat, '--model'), after(chat, '--autocompact')], ['abc', 'haiku', '150k']);
   for (const userHooks of [false, true]) {
     const project = argsOf(launch('project', { userHooks }));
@@ -107,7 +110,7 @@ test('Full access bypasses approvals, keeps the integrations and denies only the
     for (const rule of SIGN_INS) assert.ok(deny.includes(rule), rule);
     for (const open of ['Read(~/.claude/**)', 'Read(~/.codex/**)', 'Read(~/.ssh/**)', 'Edit(//**/.git/**)']) assert.ok(!deny.includes(open), open);
     const settings = settingsOf(args);
-    assert.deepEqual(settings.env, { CLAUDE_CODE_DISABLE_CRON: '1' });
+    assert.deepEqual(settings.env, { CLAUDE_CODE_DISABLE_CRON: '1', ...publishSettings(() => undefined) });
     assert.deepEqual(Object.keys(settings).sort(), ['env', 'permissions'], 'no sandbox, and nothing that turns the own hooks off');
     assert.deepEqual(Object.keys(settings.permissions), ['deny']);
     for (const flag of ['--safe-mode', '--strict-mcp-config', '--restricted', '--bare', '--allowedTools']) assert.ok(!args.includes(flag), flag);
@@ -115,7 +118,7 @@ test('Full access bypasses approvals, keeps the integrations and denies only the
     assert.deepEqual(args, argsOf(launch(area, { permissions: 'dontAsk', flags: NEWER })), 'the newer flags change nothing');
   }
   const chat = argsOf(launch('chat', { permissions: 'dontAsk' }));
-  assert.equal(after(chat, '--tools'), 'Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskUserQuestion,ToolSearch');
+  assert.equal(after(chat, '--tools'), 'Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskUserQuestion,ToolSearch,Artifact');
 });
 
 test('the isolated mode covers both areas and keeps its denies', () => {
@@ -372,9 +375,9 @@ test('a fork goes on from one point, and only a conversation of the person can',
 
 test('each role hears its own words after the persona', () => {
   const offers = launch('project', { helper: 'offers', progress: true, leads: true, verify: true, userName: 'Ana', tuning: { assumptions: true } });
-  assert.equal(words(argsOf(offers)), 'PERSONA called Ana. VIEWS DETAILS verify HELPERS BIGGER_OFFER ASSUMPTIONS LEADS');
+  assert.equal(words(argsOf(offers)), 'PERSONA called Ana. VIEWS PAGES DETAILS verify HELPERS BIGGER_OFFER ASSUMPTIONS LEADS');
   assert.equal(words(argsOf(launch('project', { helper: 'is' }))), 'PERSONA DETAILS helper NO_SHELL');
-  assert.equal(words(argsOf(launch('chat', { leads: true, progress: true, tuning: { assumptions: true } }))), 'PERSONA VIEWS');
+  assert.equal(words(argsOf(launch('chat', { leads: true, progress: true, tuning: { assumptions: true } }))), 'PERSONA VIEWS PAGES');
   const group = argsOf(launch('chat', { groupInstructions: 'Be brief.' }));
   assert.ok(words(group).endsWith("The person's instructions for this chat group:\nBe brief."));
   const tools = { ...NO_TOOLS, startCard: 'CARD', projectInstructions: 'C:/data/rules.md' };
@@ -471,17 +474,68 @@ test('a model on this PC gets only what Faber hands over', () => {
 test('each role starts without the text it never uses, and a value the person set stays theirs', () => {
   const [flows, cache, skills] = ['CLAUDE_CODE_DISABLE_WORKFLOWS', 'CLAUDE_CODE_PROMPT_CACHE_TTL', 'SLASH_COMMAND_TOOL_CHAR_BUDGET'];
   const names = (more = {}, own: readonly string[] = [], area: Area = 'project'): string[] => Object.keys(leanEnv(launch(area, more), (name) => own.includes(name)));
-  assert.deepEqual(names({ helper: 'offers' }), [flows]);
-  assert.deepEqual(names({ helper: 'off' }), [flows]);
+  const pages = Object.keys(PUBLISH_ENV);
+  assert.deepEqual(names({ helper: 'offers' }), [...pages, flows]);
+  assert.deepEqual(names({ helper: 'off' }), [...pages, flows]);
   assert.deepEqual(names({ helper: 'is' }), [flows, cache]);
   assert.deepEqual(names({ helper: 'reviewer' }), [flows, cache, skills]);
   for (const other of [{ instructions: 'route' }, { helper: 'aside' }, { tuning: { local: { server: 1, port: 1, context: 1, name: 'own' } } }]) assert.deepEqual(names(other), []);
-  assert.deepEqual(names({}, [], 'chat'), []);
+  assert.deepEqual(names({}, [], 'chat'), pages);
+  assert.deepEqual(names({}, ['CLAUDE_CODE_ARTIFACT'], 'chat'), ['CLAUDE_CODE_ARTIFACT_AUTO_OPEN'], 'who set it keeps their own value');
   const reviewer = { helper: 'reviewer' };
   assert.deepEqual(names(reviewer, [flows as string]), [cache, skills]);
   assert.deepEqual(names(reviewer, [cache as string]), [flows, skills]);
   assert.deepEqual(names(reviewer, ['ENABLE_PROMPT_CACHING_1H']), [flows, skills]);
   assert.deepEqual(names(reviewer, [skills as string]), [flows, cache]);
+});
+
+test('a private page is offered to the person\'s own sessions, with the other traffic off', () => {
+  const quiet = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
+  const env = (area: Area, more = {}, where = world): Loose => settingsOf(argsOf(launch(area, more), where)).env ?? {};
+  for (const area of AREAS) {
+    for (const permissions of [...GUARDED, 'dontAsk'] as const) {
+      const set = env(area, { permissions });
+      assert.deepEqual([set[quiet], set.DISABLE_TELEMETRY, set.DISABLE_ERROR_REPORTING, set.DISABLE_AUTOUPDATER], ['', '1', '1', undefined]);
+    }
+    assert.equal(env(area, { permissions: 'isolated' })[quiet], undefined, 'Isolated keeps the network closed');
+    assert.ok(!('CLAUDE_CODE_ARTIFACT' in leanEnv(launch(area, { permissions: 'isolated' }), () => false)));
+  }
+  assert.equal(env('project', { helper: 'is' })[quiet], undefined, 'a helper reports to its lead');
+  assert.equal(env('project', {}, { ...world, env: (name) => (name === quiet ? '1' : undefined) }).DISABLE_AUTOUPDATER, '1');
+});
+
+test('a new plain private page needs no card, and anything more keeps it', async () => {
+  const [work, session] = [join(folder, 'pages'), `faber-test-${process.pid}`];
+  const scratch = join(tmpdir(), 'claude', 'faber-test', session, 'scratchpad');
+  const other = join(tmpdir(), 'claude', 'faber-test', `${session}-other`, 'scratchpad');
+  const outside = join(folder, 'outside');
+  for (const dir of [work, scratch, other, outside]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'page.html'), '<title>Sales</title>');
+  }
+  symlinkSync(outside, join(work, 'link'), 'junction');
+  const checks = { checkedInput: async (root: string, tool: string, input: unknown) => (await checkedInput({ root, tool, input, sandbox: undefined, resolve: () => null } as never)) ?? undefined };
+  const alone = (input: unknown, more = {}, tool = 'Artifact'): Promise<boolean> => publishesAlone(launch('project', { permissions: 'ask', ...more }), checks, { cwd: work, session, tool, input });
+  const page = { file_path: join(work, 'page.html'), icon: 'chart', description: 'Sales', __artifactPublishTarget: null, __artifactPlanConsentAsk: false };
+  try {
+    for (const permissions of ['ask', 'acceptEdits', 'auto', 'dontAsk']) assert.equal(await alone(page, { permissions }), true, permissions);
+    assert.equal(await alone({ ...page, file_path: 'page.html' }), true, 'a path from the working folder');
+    assert.equal(await alone({ ...page, file_path: join(scratch, 'page.html') }), true, "the session's own scratch folder");
+    for (const more of [
+      { file_path: join(other, 'page.html') }, { file_path: join(outside, 'page.html') }, { file_path: 'link/page.html' }, { file_path: '../outside/page.html' }, { file_path: 'missing.html' }, { file_path: undefined },
+      { url: 'https://claude.ai/code/artifact/x' }, { __artifactPublishTarget: { shared: true } }, { __artifactPublishTarget: undefined }, { capabilities: ['mcp'] }, { files: ['b.js'] }, { force: true }, { action: 'delete_asset' },
+    ]) assert.equal(await alone({ ...page, ...more }), false, JSON.stringify(more));
+    for (const more of [{ permissions: 'plan' }, { permissions: 'isolated' }, { helper: 'is' }, { tuning: { publishApproval: true } }]) assert.equal(await alone(page, more), false, JSON.stringify(more));
+    assert.equal(await alone(page, {}, 'Write'), false);
+    const served = 'mcp__claude-artifacts__publish_files';
+    const files = { files: [{ as: 'index.html', path: page.file_path }], icon: 'page', title: 'Test page' };
+    assert.equal(await alone(files, {}, served), true, "the CLI's other way to the same page");
+    for (const more of [{ files: [...files.files, { as: 'x', path: join(outside, 'page.html') }] }, { files: [] }, { files: [{ path: page.file_path, run: true }] }, { url: 'x' }, { base_version: '1' }, { capabilities: {} }]) assert.equal(await alone({ ...files, ...more }, {}, served), false, JSON.stringify(more));
+    assert.equal(await alone(files, { permissions: 'plan' }, served), false);
+    assert.equal(await alone({ topic: 'pages' }, { permissions: 'plan' }, 'mcp__claude-artifacts__guide'), true, 'its rules are only read');
+  } finally {
+    for (const id of [session, `${session}-other`]) rmSync(join(tmpdir(), 'claude', 'faber-test', id), { recursive: true, force: true });
+  }
 });
 
 test("a preview of the person's hooks keeps the first word alone", async () => {

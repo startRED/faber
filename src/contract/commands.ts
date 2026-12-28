@@ -1502,6 +1502,12 @@ export const COMMANDS = {
     args: { id: text },
     result: list(tuple(str, str, bool)),
   },
+  tools_used: {
+    module: 'tools', kind: 'read', reach: 'free',
+    about: "The tools the AI used in this conversation, how often, how many calls failed and why in its own words; then the makers' own tools that are on in it now.",
+    args: { id: text },
+    result: tuple(list(tuple(str, str, u32, u32, list(str))), list(str)),
+  },
   tools_in_use: {
     module: 'tools', kind: 'read', reach: 'free',
     about: "Catalog tools used in this conversation or selected for the current session, with each job group.",

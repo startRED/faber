@@ -321,7 +321,8 @@ export type EngineEvent =
   /** The last native entry or completed turn: only a point to go on from. */
   | { readonly type: 'cursor'; readonly entry?: string; readonly turn?: string }
   | { readonly type: 'commands'; readonly commands: readonly AdvertisedCommand[] }
-  | { readonly type: 'started'; readonly sessionId: string; readonly model: string }
+  /** `pages`: the CLI has its maker's tool for private pages on. */
+  | { readonly type: 'started'; readonly sessionId: string; readonly model: string; readonly pages?: boolean }
   /** The CLI took a turn. The session may have no saved history until the turn shows output. */
   | { readonly type: 'turnStarted' }
   /** The CLI began a turn nobody sent (a background command's notice, a goal going on). The engine opens a reply for it or stops it. */

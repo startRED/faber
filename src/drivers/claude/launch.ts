@@ -78,6 +78,7 @@ export const mcpTools = (launch: ClaudeLaunch): Tools => ({
   progress: launch.progress,
   faber: launch.faber,
   views: draws(launch),
+  pictures: draws(launch) && launch.permissions !== 'isolated' && launch.permissions !== 'plan',
 });
 /** A helper or a reviewer that asks before it acts: nobody sees its cards, so each request is refused. */
 export const unheardHelper = ({ helper, permissions }: ClaudeLaunch): boolean => (helper === 'is' || helper === 'reviewer') && guarded(permissions);

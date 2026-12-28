@@ -51,6 +51,7 @@ type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession {
   readonly asked: string | null;
   model?: string;
+  pages?: boolean;
   retiring: boolean;
   /** The person took back something it still has: no turn begins in it by itself. */
   narrowed?: boolean;
@@ -399,6 +400,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     switch (event.type) {
       case 'started':
         held.model = event.model;
+        held.pages = event.pages === true;
         held.unsaved = event.sessionId;
         return false;
       case 'turnStarted':

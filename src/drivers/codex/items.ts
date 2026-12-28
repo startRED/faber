@@ -49,7 +49,7 @@ export const toolName = (kind: string, item: unknown, tools: ToolRules): string 
   if (kind === 'mcpToolCall') {
     const server = str(at(item, 'server'));
     const tool = str(at(item, 'tool'));
-    if (server?.startsWith('faber-') && tool) return 'mcp__' + server + '__' + tool;
+    if (server && tool) return 'mcp__' + server + '__' + tool;
   }
   const name = kind === 'dynamicToolCall' ? str(at(item, 'tool')) : undefined;
   if (name === undefined) return kind;

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dynamicResult } from '../../../src/drivers/codex/words.ts';
-import { mcpResult, type Tools } from '../../../src/drivers/claude/faber_server.ts';
+import { mcpTools } from '../../../src/drivers/claude/launch.ts';
+import { allowedByRole, mcpResult, type Tools } from '../../../src/drivers/claude/faber_server.ts';
+import { launch } from './claude_support.ts';
 import * as show from '../../../src/drivers/show_view.ts';
 import { definitions } from '../../../src/host/tools.ts';
 
-const ALL: Tools = { helper: true, team: true, browse: true, conversation: true, verify: true, map: true, progress: true, faber: true, views: true };
+const ALL: Tools = { helper: true, team: true, browse: true, conversation: true, verify: true, map: true, progress: true, faber: true, views: true, pictures: true };
 
 test('no tool a session is offered composes its schema at the top, which one of the CLIs refuses whole', () => {
   const offered = [...definitions(ALL, {}), ...definitions(ALL, { local: {} } as never)];
@@ -13,6 +15,14 @@ test('no tool a session is offered composes its schema at the top, which one of 
     assert.ok(offered.some((tool) => tool.name === name), `${name} is offered`);
   }
   for (const tool of offered) for (const word of ['anyOf', 'oneOf', 'allOf']) assert.ok(!(word in (tool.inputSchema as object)), `${tool.name} ${word}`);
+});
+
+test('a picture through the other AI is not offered in Plan, asks in Ask and goes alone in the rest', () => {
+  for (const [permissions, offered, alone] of [['plan', false, false], ['isolated', false, false], ['ask', true, false], ['acceptEdits', true, true], ['dontAsk', true, true]] as const) {
+    const one = launch('project', { permissions });
+    assert.equal(mcpTools(one).pictures, offered, permissions);
+    if (offered) assert.equal(allowedByRole('mcp__faber__make_picture', { ...one, views: true }), alone, permissions);
+  }
 });
 
 test('the pictures of the browser reach either AI after the text, as images it sees, and none leaves only the text', () => {

@@ -9,6 +9,7 @@ import { type Steps, Wire } from '../steps.ts';
 import { take } from '../text.ts';
 import { type Clock, INTERRUPT_WAIT, TurnWatch } from '../turn_watch.ts';
 import { Approvals, type Prepared, type Rules } from './approvals.ts';
+import { publishesAlone } from './artifact.ts';
 import { Apps } from './apps.ts';
 import { Background } from './background.ts';
 import { CommandOutput } from './command_output.ts';
@@ -74,6 +75,8 @@ const ofCommand = (result: unknown): boolean => str(at(result, 'origin', 'kind')
 
 export class ClaudeDriver implements Machine<Later> {
   readonly #parts: DriverParts;
+  /** The CLI's own id of this session, once it said it. */
+  #session: string | undefined;
   readonly #emit: EventSink;
   readonly #clock: Clock;
   readonly #wire = new Wire();
@@ -444,6 +447,7 @@ export class ClaudeDriver implements Machine<Later> {
       return;
     }
     this.#search.event(event);
+    if (event.type === 'started') this.#session = event.sessionId;
     switch (event.type) {
       case 'settled':
         return this.#emit(this.#background.owes || this.#ahead ? { type: 'mainIdle' } : event);
@@ -477,6 +481,8 @@ export class ClaudeDriver implements Machine<Later> {
       yield* this.#wire.write(controlSuccess(requestId, allow(tool, input)));
       return;
     }
+    const { checks, cwd } = this.#parts.rules;
+    if (yield { do: 'run', work: () => publishesAlone(launch, checks, { cwd, session: this.#session, tool, input }).catch(() => false) }) return yield* this.#decide(requestId, allow(tool, input));
     // Only the isolated mode answers for itself. Full access hands the request to the engine, which decides with the mode in
     // force at that moment, so a switch to Ask is never raced.
     if (launch.permissions === 'isolated') return yield* this.#decide(requestId, yield* this.#approvals.isolated(tool, input));

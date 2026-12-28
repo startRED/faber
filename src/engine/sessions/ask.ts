@@ -113,6 +113,7 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
     under.add(stop);
     question.stop?.addEventListener('abort', stop);
     const hear = (event: EngineEvent): void => {
+      if (!over) question.heard?.(event);
       switch (event.type) {
         case 'text':
           if (over) return;

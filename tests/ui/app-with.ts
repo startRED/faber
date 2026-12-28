@@ -16,7 +16,7 @@ const look = {
 export async function appWith(vendors: Vendor[], conversation?: Conversation, settings: Partial<Settings> = {}, projects: Project[] = []) {
   const host = document.createElement('div');
   document.body.append(host);
-  const names = ['open', 'state', 'warm', 'routeDraft', 'setClock', 'setShellTexts', 'setChoice', 'asides', 'commands', 'setupCheck', 'contextParts', 'toolsInUse'] as const;
+  const names = ['open', 'state', 'warm', 'routeDraft', 'setClock', 'setShellTexts', 'setChoice', 'asides', 'commands', 'setupCheck', 'contextParts', 'toolsInUse', 'toolsUsed'] as const;
   const before = Object.fromEntries(names.map((name) => [name, api[name]]));
   const storage = localStorage.getItem('faber.place');
   const initial = {
@@ -28,7 +28,7 @@ export async function appWith(vendors: Vendor[], conversation?: Conversation, se
   api.state = async () => initial;
   api.warm = async () => {}; api.routeDraft = async () => {}; api.setClock = async () => {}; api.setShellTexts = async () => {};
   api.setChoice = async () => {}; api.contextParts = async () => false;
-  api.asides = async () => []; api.commands = async () => []; api.toolsInUse = async () => [];
+  api.asides = async () => []; api.commands = async () => []; api.toolsInUse = async () => []; api.toolsUsed = async () => [[], []];
   api.setupCheck = (async () => ({ account: 'signedIn' })) as unknown as typeof api.setupCheck;
   localStorage.setItem('faber.place', JSON.stringify(projects.length ? { area: 'project', projectId: projects[0]!.id, id: conversation?.id } : { area: 'chat', id: conversation?.id }));
   applyLook(initial.look, host);

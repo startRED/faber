@@ -24,10 +24,11 @@ export interface PersonaInput {
   readonly research?: string;
 }
 export interface ClaudeWords {
-  personaWith(input: PersonaInput, draws: boolean): string;
+  personaWith(input: PersonaInput, draws: boolean, own?: string): string;
   /** What a model on this PC hears instead of all the rest. */
   local(input: PersonaInput, project: boolean, helper: boolean): string;
   projectDetails(tuning: Tuning, verify: boolean, helper: boolean): string;
+  readonly PAGES: string;
   readonly NO_SHELL: string;
   readonly HELPERS: string;
   readonly BIGGER_OFFER: string;

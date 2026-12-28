@@ -229,6 +229,8 @@ export interface LiveSession {
   readonly vendor: Vendor;
   /** What the CLI said it runs, which may be spelled differently from what it was asked for. */
   readonly model?: string;
+  /** The CLI said it can publish a private page. */
+  readonly pages?: boolean;
   /** The model it was started with; null for the CLI's own. */
   readonly asked?: string | null;
   readonly effort?: Effort;
@@ -266,6 +268,8 @@ export interface SideQuestion {
   readonly part: UsagePart;
   readonly withinMs: number;
   readonly sent?: () => void;
+  /** Hears each thing the reader says or does, such as a picture it made. */
+  readonly heard?: (event: EngineEvent) => void;
   /** A creative comparison dispatches both questions only once both sessions are open. */
   readonly dispatch?: (send: () => void, live: () => boolean) => void;
   /** The account and money it is counted on. */

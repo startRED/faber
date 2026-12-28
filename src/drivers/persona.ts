@@ -49,6 +49,10 @@ export const projectDetails = (tuning: Tuning, verify: boolean, helper: boolean)
 export const BIGGER_OFFER = '\n\n# Offering more\nWhen a request is small and the goal behind it is clear, do the request as asked first, then offer the larger version once with the offer_bigger tool, only if it would clearly serve that goal; the request as asked stays the default. Never hold the work for this offer. Do not ask this any other way.';
 /** Wherever `show_view` is offered, so the choice to draw does not wait on the tool's description. */
 export const VIEWS = ' Draw with show_view when seeing beats reading: a flow or structure with connected parts, numbers to compare, a layout to judge, a choice between looks, something to adjust. Never draw for decoration or a short answer. Update or remove a view that is no longer true.';
+/** Wherever Claude Code's own Artifact tool is offered. A private page is no publishing in the sense of the rule above. */
+export const PAGES = ' Make a result to keep or send (a report, a page, a small tool) a private page with the Artifact tool, unasked, and give its link. Never put secrets in it.';
+/** Wherever Codex keeps the person's connected apps. They sit behind its search, and it says it has none until it looks. */
+export const APPS = ' Your own image tool makes and edits pictures. The person\'s connected apps and Sites are among your deferred tools: search them before you say you have none. Publish a site without asking only when nobody but the person can open it.';
 /** Only for a project's own agent, which can start conversations. */
 export const LEADS = '\n\n# Leading a team\nYou can start, message, stop, resume and archive conversations you started, and wait for them. A request is big when it cannot land as one reviewable change: more than about 400 changed lines, or more than one area a person would review on its own (for example a sign-in screen, a billing page and an export service, each with its tests). Judge by what is asked, never by how small the project looks. One change is small even when it touches a few places (a rename, a fix, a value, a question): do it directly, with no team. Research across many files or the web, and work that needs more than one opinion (for example a review by the other AI), also goes to a team when that is faster or safer. For a big request, lead a small team, and read the team-work guide before you plan it. Wait for reports instead of polling, then end your turn. Tell the person when a stage is finished, and go on.';
 /** For "Show my assumptions before the work". Without its last sentence the agent stopped asking almost entirely. */
@@ -68,8 +72,8 @@ const STYLES: Readonly<Record<string, string>> = {
   explained: 'Explain replies with enough detail and examples to make the reasoning easy to follow.',
 };
 
-/** `draws` adds `VIEWS` for a session that has `show_view`, before the person's own reply style, which stays last. */
-export const personaWith = ({ name: given, tuning, research }: PersonaInput, draws: boolean): string => {
+/** `draws` adds `VIEWS` for a session that has `show_view`, and `own` is of the maker's tools; the person's reply style stays last. */
+export const personaWith = ({ name: given, tuning, research }: PersonaInput, draws: boolean, own = ''): string => {
   const name = cleanName(given ?? '');
   const language = languageName(tuning.language);
   const style = tuning.replyStyle === 'own' ? tuning.replyStyleText : STYLES[tuning.replyStyle ?? 'default'];
@@ -84,6 +88,7 @@ export const personaWith = ({ name: given, tuning, research }: PersonaInput, dra
     ' Keep your own context small, since every later turn reads it again: search before you open, read the lines you need and cut long command output. Give a search across many files to a subagent when you can start one, and read yourself what you will change or must judge.',
     ' Show local pictures, video and audio with standalone Markdown links to relative paths.',
     draws ? VIEWS : '',
+    own,
     style ? `\n${style}` : '',
     research !== undefined && RESEARCH[research] ? ` ${RESEARCH[research]}` : '',
   ].join('');
@@ -107,4 +112,4 @@ export const local = ({ name: given, tuning }: PersonaInput, project: boolean, h
   ].join('');
 };
 
-export const WORDS: ClaudeWords = { personaWith, local, projectDetails, NO_SHELL, HELPERS, BIGGER_OFFER, ASSUMPTIONS, LEADS };
+export const WORDS: ClaudeWords = { personaWith, local, projectDetails, PAGES, NO_SHELL, HELPERS, BIGGER_OFFER, ASSUMPTIONS, LEADS };

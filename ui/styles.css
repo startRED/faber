@@ -356,12 +356,25 @@ svg.i.sm { width: 14px; height: 14px; }
 .ctx-parts dt { color: var(--ink-2); }
 .ctx-parts dd { margin: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .ctx-tools { display: grid; gap: 8px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); }
+/* First in the panel, before any count, there is nothing above it to part from. */
+.ctx-tools:first-child { padding-top: 0; box-shadow: none; }
 .ctx-head { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; }
 .ctx-kit { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .ctx-kit li { display: grid; justify-items: start; gap: 1px; min-width: 0; }
 .ctx-tool { max-width: 100%; color: var(--accent-text); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; transition: text-decoration-color var(--dur-fast); }
 .ctx-tool:hover { text-decoration-color: currentColor; }
 .ctx-why, .ctx-none { margin: 0; color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.4; }
+.ctx-used { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ctx-used li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; font-size: var(--fs-sm); }
+.ctx-used-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); }
+.ctx-used-name svg { flex: none; }
+.ctx-used-name b { flex: none; max-width: 100%; font-weight: 500; overflow-wrap: anywhere; }
+.ctx-used-name i { min-width: 0; overflow: hidden; color: var(--ink-3); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-used-times { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ctx-used :is(p, details) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.ctx-tools details { min-width: 0; color: var(--ink-3); font-size: var(--fs-xs); }
+.ctx-tools details > :not(summary) { margin-top: 6px; }
+.ctx-on b { color: var(--ink-2); font-weight: 500; }
 .ctx-act { display: grid; justify-items: start; gap: 6px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); }
 .ctx-hint { color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.4; }
 .ctx-track { flex: none; width: 32px; height: 3px; overflow: hidden; border-radius: var(--r-pill); background: var(--line-3); }

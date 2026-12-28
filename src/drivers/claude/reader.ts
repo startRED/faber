@@ -8,6 +8,7 @@ import { at, isObject, list, num, str, text, uint } from '../json.ts';
 import { jsonPart, parts } from '../pending/content.ts';
 import { reported } from '../reported.ts';
 import { take, trim } from '../text.ts';
+import { hasPages } from './artifact.ts';
 import { toolLabel } from './faber_server.ts';
 import { promptTokens, resultEvents } from './usage.ts';
 
@@ -56,6 +57,8 @@ const QUIET = new Set([
   'system/commands_changed',
   'system/files_persisted',
   'system/hook_progress',
+  // Names the pages a session made, after the call that made each.
+  'system/session_metadata',
   'system/hook_response',
   'system/hook_started',
   'system/post_turn_summary',
@@ -100,7 +103,7 @@ const started = (msg: unknown): EngineEvent[] => {
   const [id, model] = [str(at(msg, 'session_id')), str(at(msg, 'model'))];
   const events: EngineEvent[] = [
     id !== undefined && model !== undefined
-      ? { type: 'started', sessionId: id, model }
+      ? { type: 'started', sessionId: id, model, ...(hasPages(list(at(msg, 'tools'))) && { pages: true }) }
       : { type: 'error', message: 'Claude Code started without a session id.', fatal: false },
   ];
   const [names, servers, can] = [at(msg, 'slash_commands'), at(msg, 'mcp_servers'), at(msg, 'capabilities')];

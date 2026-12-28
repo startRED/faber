@@ -13,6 +13,7 @@ import { byCodePoint, takeChars, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
 import { asides } from './aside.ts';
 import { creativeJudges } from './creative_judges.ts';
+import { makePicture } from './make_picture.ts';
 import { type Asking, Gone, opening, type Opened } from './helpers/opening.ts';
 import { records } from './helpers/record.ts';
 import { commandsOf, type Crew, keyOf, later, MAX_RUN, NoHelper, type Run, runsIn, type Start, stands, WRAP_UP, WRAP_UP_NOTE } from './helpers/run.ts';
@@ -341,7 +342,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     },
     handlers,
     calls: { helperCall, reviewCall: review.call },
-    tools: { CreativeJudge: creativeJudges(s) },
+    tools: { CreativeJudge: creativeJudges(s), MakePicture: makePicture(s) },
     async stop() {
       crew.closing = true;
       // The record is saved in this same tick: a report that waited for its file would miss it.

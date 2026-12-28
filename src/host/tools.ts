@@ -7,6 +7,7 @@ import type { Definition, Definitions } from '../drivers/claude/faber_server.ts'
 import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as faberTool from '../drivers/faber_tool.ts';
 import * as helper from '../drivers/helper.ts';
+import * as picture from '../drivers/picture.ts';
 import * as progress from '../drivers/progress.ts';
 import * as views from '../drivers/show_view.ts';
 import * as sibling from '../drivers/sibling.ts';
@@ -26,6 +27,7 @@ export const definitions: Definitions = (tools, tuning) =>
     ...(tools.map ? [map.mcpTool()] : []),
     ...(tools.progress ? [...progress.mcpTools(), ...toolbox.mcpTools()] : []),
     ...(tools.views ? views.mcpTools() : []),
+    ...(tools.pictures ? [picture.mcpTool()] : []),
     ...(tools.faber ? [faberTool.mcpTool()] : []),
   ] as Definition[];
 

@@ -436,8 +436,8 @@ test('usage is the total since the turn began, and says when it cannot tell', ()
   assert.deepEqual([done(read(end, resumed))?.inputTokens, done(read(end, resumed))?.incomplete], [0, true], 'never the whole thread');
 });
 
-test('a catalog server keeps its name on a tool receipt', () => {
-  for (const [server, expected] of [['faber-context7', 'mcp__faber-context7__lookup'], ['other', 'mcpToolCall']]) {
+test('a server keeps its name on a tool receipt, the connected apps too', () => {
+  for (const [server, expected] of [['faber-context7', 'mcp__faber-context7__lookup'], ['codex_apps', 'mcp__codex_apps__lookup']]) {
     const item = { type: 'mcpToolCall', id: 'a', server, tool: 'lookup', arguments: { query: 'docs' } };
     const step = read({ method: 'item/started', params: { item } }).find((event) => event.type === 'tool');
     assert.equal(step?.name, expected);

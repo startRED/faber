@@ -45,6 +45,8 @@ const KIND_OF_NAME: Record<string, ToolKind> = {
   Grep: 'search',
   ToolSearch: 'search',
   WebSearch: 'web',
+  Artifact: 'web',
+  'mcp__claude-artifacts__publish_files': 'web',
   WebFetch: 'web',
   Browser: 'web',
   webSearch: 'web',
