@@ -25,7 +25,7 @@ map's "Known incoherences": new ones, and removals of the ones the code has fixe
    `git -C E:/Documentos/ProjetosIA/faber archive --format=tar -o <tmp>/head.tar origin/dev` into a new
    folder under the system temp folder and `tar -xf head.tar` there (a relative name, so no tar reads `E:` as a host).
 3. What changed. `git -C E:/Documentos/ProjetosIA/faber log --since=<cut-off> --name-only --format="%h %s"
-   origin/dev -- ui src-tauri/src engine/src docs/product-map.md docs/design docs/product-rules.md`.
+   origin/dev -- ui src docs/product-map.md docs/design docs/product-rules.md`.
    No change since the cut-off: append the run line to `vistos.md` (step 7) and end with
    "Coerência: nada mudou desde <cut-off>."
 4. Collect, in parallel Haiku subagents, each with the export path and one job:
