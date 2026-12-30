@@ -3,7 +3,7 @@ import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import { App } from '../../ui/App.tsx';
 import { applyLook } from '../../ui/appearance.ts';
-import { api, type AppState, type Conversation, type Project, type Settings, type Vendor } from '../../ui/api.ts';
+import { api, type AppEvent, type AppState, type Conversation, type Project, type Settings, type Vendor } from '../../ui/api.ts';
 
 export const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -12,7 +12,7 @@ const look = {
   appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } },
 };
 
-/** Draws the app on a new chat, or on `conversation` (in one of `projects` when it belongs to one); `close` takes it away and puts the bridge back. */
+/** Draws the app on a new chat, or on `conversation` (in one of `projects` when it belongs to one); `tell` is news from the engine; `close` takes it away and puts the bridge back. */
 export async function appWith(vendors: Vendor[], conversation?: Conversation, settings: Partial<Settings> = {}, projects: Project[] = []) {
   const host = document.createElement('div');
   document.body.append(host);
@@ -32,10 +32,12 @@ export async function appWith(vendors: Vendor[], conversation?: Conversation, se
   api.setupCheck = (async () => ({ account: 'signedIn' })) as unknown as typeof api.setupCheck;
   localStorage.setItem('faber.place', JSON.stringify(projects.length ? { area: 'project', projectId: projects[0]!.id, id: conversation?.id } : { area: 'chat', id: conversation?.id }));
   applyLook(initial.look, host);
-  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), host);
+  let hear: ((event: AppEvent) => void) | undefined;
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: (listener) => { hear = listener; } } }), host);
   await settle();
   return {
     host,
+    tell: (event: AppEvent) => hear!(event),
     close: () => {
       dispose();
       host.remove();
