@@ -904,7 +904,7 @@ check('thread: the files button of a project message never leaves the column', a
     } finally { dispose(); root.remove(); }
   }
 });
-check('thread: a narrow reply wraps its action row instead of cutting the time and the cost', async () => {
+check('thread: in a narrow reply the cost gives way and the time is read whole, on one line', async () => {
   const root = document.createElement('div');
   root.className = 'ai';
   root.style.cssText = 'position:fixed;left:0;top:100px;width:390px;z-index:9999';
@@ -913,7 +913,9 @@ check('thread: a narrow reply wraps its action row instead of cutting the time a
   document.body.append(root);
   try {
     await frames();
-    for (const part of root.querySelectorAll<HTMLElement>('.when, .cost')) {
+    const middles = [...root.querySelectorAll('.when, .iconbtn')].map((el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; });
+    ok(Math.max(...middles) - Math.min(...middles) <= 3, `nothing wraps: ${middles}`);
+    for (const part of root.querySelectorAll<HTMLElement>('.when')) {
       ok(part.scrollWidth <= part.clientWidth && part.getBoundingClientRect().width >= part.firstChild!.textContent!.length * 4,
         `${part.className} is read whole (${part.getBoundingClientRect().width})`);
       ok(part.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1, `${part.className} stays inside the reply`);

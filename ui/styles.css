@@ -1167,11 +1167,11 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .actions button { appearance: none; color: var(--ink-3); background: none; border: 0; padding: 0; font: inherit; }
 .actions button:hover { color: var(--ink); }
 /* Under an answer: three icon buttons, a small text button when a step up is offered, then the cost in the faint data style.
-   A narrow column wraps the row, so the time and the cost are read whole. */
-.ai .actions { flex-wrap: wrap; gap: 2px; min-width: 0; }
+   Nothing here wraps: the cost gives way first, never the time. */
+.ai .actions { flex-wrap: nowrap; gap: 2px; min-width: 0; }
 .ai .actions .iconbtn { padding: 0; }
 .ai .actions .nudge { flex: none; margin-left: 8px; white-space: nowrap; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
-.ai .actions .cost { flex: none; max-width: 100%; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs) var(--font-data); color: var(--ink-3); }
+.ai .actions .cost { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs) var(--font-data); color: var(--ink-3); }
 .ai .actions .when { flex: none; margin-left: auto; }
 .ai .actions .when + .cost { margin-left: 0; }
 
