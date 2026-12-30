@@ -12,7 +12,10 @@ one with the searched words in it.
 
 Customize, on a catalog skill's page, opens the same editor on a version of the person's own; the original stays as it was.
 Saving one of a skill that is not here yet installs its original first. The editor holds the name (only for a skill they wrote), when the AI should use it (counted against the
-120 characters an AI has in view while choosing; past them, the field says it can be saved and shows the beginning the AI sees), the instructions, and the other text files. It shows the instructions as
+120 characters an AI has in view while choosing; past them, the field says it can be saved and shows the beginning the AI sees), the instructions, and the other text files. Over a catalog skill it opens on an empty field for the person's own lines, which the
+AI reads first; the original, often in English, stays folded under it, as does when to use it behind the Catalog's own line.
+"See and edit" opens the whole text, and it opens by itself when something changed inside the original. Six files or more stay
+folded too. It shows the instructions as
 they are written, as they read, or as what changed since the last save. Text not saved yet stays with the composer's unsent
 text, so leaving the Catalog or closing Faber loses none. Save, Discard and Accept stay in the bar at the top. Nothing is
 used before Save; conversations started after it get the new version.
@@ -22,7 +25,8 @@ original" and "Delete this skill" say so with Undo, and "Deleted", under the You
 with the words that were not saved yet.
 Customizing again after going back starts at the original, with the older versions still there to return to. When the original
 changes, theirs stays in use and the item waits under "Needs you": Compare shows both side by side, equal
-lines dim or folded into a count that opens them, a side without a part saying so, and they keep theirs, use the original, or have an AI join both.
+lines folded behind one button, a side without a part saying so. The question under it stays in sight: which one the AI should
+use, theirs or the original, or both joined by an AI. The same page opens from the versions at any time.
 
 ## How the AI uses a skill
 

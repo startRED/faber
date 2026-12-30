@@ -3,7 +3,7 @@ import { api, type SkillReading } from './api.ts';
 import { Segmented } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { bytes, failureText, t } from './i18n.ts';
-import { countChanges, facing, type FacingRow, lineDiff, nearChanges } from './line-diff.ts';
+import { countChanges, facing, lineDiff, nearChanges } from './line-diff.ts';
 import { Markdown } from './markdown.tsx';
 
 export const MAIN = 'SKILL.md';
@@ -78,21 +78,30 @@ export function SkillChanges(props: { before: string; after: string; none: strin
   </Show>;
 }
 
-/** The person's text and the original side by side: what is equal is dim or left out, what differs stands out on both sides. */
-export function SkillFacing(props: { mine: string; original: string }) {
+/** The person's text and the original side by side: only what differs, until the person asks for the equal lines too. */
+export function SkillFacing(props: { mine: string; original: string; used: boolean }) {
   const [whole, setWhole] = createSignal(false);
   const lines = createMemo(() => lineDiff(props.mine, props.original));
-  const near = createMemo(() => facing(nearChanges(lines())));
+  const near = createMemo(() => facing(nearChanges(lines(), 0)));
   const both = () => (whole() ? facing(lines()) : near());
-  /** A side that has nothing there says so once, at the first of its rows. */
-  const cell = (row: FacingRow, text: string | undefined, first: boolean) => <td data-side={row.same ? 'same' : text === undefined ? 'none' : 'differs'}>{text ?? (first ? t('skill.compare.nothing') : '')}</td>;
-  const starts = (at: number, side: 'left' | 'right') => { const before = both().rows[at - 1]; return !before || !!before.same || !!before.gap || before[side] !== undefined; };
+  /** The rows of one passage joined, so each side reads as the page it is and not as its marks. */
+  const passages = createMemo(() => {
+    const all: { gap?: number; same: boolean; left?: string; right?: string }[] = [];
+    const join = (a: string | undefined, b: string | undefined) => (a === undefined ? b : b === undefined ? a : `${a}\n${b}`);
+    for (const row of both().rows) {
+      const last = all.at(-1);
+      if (row.gap || !last || last.gap || last.same !== !!row.same) all.push({ ...row, same: !!row.same });
+      else { last.left = join(last.left, row.left); last.right = join(last.right, row.right); }
+    }
+    return all;
+  });
+  const side = (same: boolean, text: string | undefined) => <td data-side={same ? 'same' : text === undefined ? 'none' : 'differs'}>{text === undefined ? t('skill.compare.nothing') : <Markdown text={text} />}</td>;
   return <Show when={both().places} fallback={<p class="hint skill-same">{t('skill.compare.same')}</p>}>
-    <p class="skill-places"><b data-skill-places>{t(both().places === 1 ? 'skill.compare.place' : 'skill.compare.places', { n: both().places })}</b> <span class="hint">{t('skill.compare.how')}</span></p>
+    <p class="skill-places"><b data-skill-places>{t(both().places === 1 ? 'skill.compare.place' : 'skill.compare.places', { n: both().places })}</b></p>
     <table class="skill-facing">
-      <thead><tr><th scope="col">{t('skill.compare.mine')}</th><th scope="col">{t('skill.original')}</th></tr></thead>
-      <tbody><For each={both().rows}>{(row, at) => <Show when={row.gap} fallback={<tr>{cell(row, row.left, starts(at(), 'left'))}{cell(row, row.right, starts(at(), 'right'))}</tr>}>
-        <tr><td colSpan={2} data-side="gap"><button type="button" class="link" data-compare-whole onClick={() => setWhole(true)}>{t(row.gap === 1 ? 'skill.compare.equal' : 'skill.compare.equals', { n: row.gap! })}</button></td></tr></Show>}</For></tbody>
+      <thead><tr><th scope="col">{t('skill.compare.mine')}<Show when={props.used}><span class="skill-used"><Icon name="check" small />{t('skill.version.now')}</span></Show></th><th scope="col">{t('skill.original')}</th></tr></thead>
+      <tbody><For each={passages()}>{(row) => <Show when={row.gap} fallback={<tr>{side(row.same, row.left)}{side(row.same, row.right)}</tr>}>
+        <tr><td colSpan={2} data-side="gap"><button type="button" class="link" data-compare-whole onClick={() => setWhole(true)}>{t('skill.compare.equal')}</button></td></tr></Show>}</For></tbody>
     </table>
   </Show>;
 }

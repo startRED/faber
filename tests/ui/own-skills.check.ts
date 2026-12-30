@@ -91,7 +91,7 @@ check('own skills: customizing a catalog one saves the person\'s version, and an
   try {
     await view.open('ponytail'); await view.tap('[data-skill-edit]');
     equal(view.root.querySelector('[data-skill-field=name]'), null, 'a catalog skill keeps its name');
-    view.write('body', '# Rules\n\nBe kind.\nSay why.\n'); await tick();
+    await view.tap('[data-skill-original-open]'); view.write('body', '# Rules\n\nBe kind.\nSay why.\n'); await tick();
     await view.tap('.skill-field.grow button[aria-pressed]:last-of-type');
     deepEqual([...view.root.querySelectorAll('[data-line=add]')].map((line) => line.textContent?.includes('Be kind.')), [true], 'what changed shows against the original');
     await view.tap('[data-skill-chip="examples.md"]'); view.write('file', 'better'); await tick();
@@ -105,11 +105,27 @@ check('own skills: customizing a catalog one saves the person\'s version, and an
   } finally { view.close(); }
 });
 
+check('own skills: over a catalog one the person writes their lines first, with the original folded and whole under them', async () => {
+  const view = await panel();
+  try {
+    const original = view.texts.get('ponytail')!;
+    await view.open('ponytail'); await view.tap('[data-skill-edit]');
+    equal(view.root.querySelector('[data-skill-field=body]'), null, 'the original is folded'); equal(view.root.querySelector('[data-skill-field=use]'), null, 'and so is when to use it');
+    view.write('mine', 'Cream background.\n\n'); await tick();
+    equal(view.one<HTMLTextAreaElement>('[data-skill-field=mine]').value, 'Cream background.\n\n', 'what is typed stays as typed');
+    await view.tap('[data-skill-save]');
+    equal(view.calls.save[0]!.body, `Cream background.\n\n\n\n${original}`, 'saved above the original, which loses nothing'); equal(view.calls.save[0]!.use, 'coding');
+    await view.tap('[data-skill-edit]'); view.write('mine', ''); await tick();
+    await view.tap('[data-skill-original-open]'); equal(view.one<HTMLTextAreaElement>('[data-skill-field=body]').value, original);
+    await view.tap('[data-skill-use-open]'); equal(view.one<HTMLTextAreaElement>('[data-skill-field=use]').value, 'coding');
+  } finally { view.close(); }
+});
+
 check('own skills: a save that meets another version keeps the words and offers the saved one', async () => {
   const view = await panel();
   try {
     await view.open('ponytail'); await view.tap('[data-skill-edit]');
-    view.write('body', 'Mine'); await tick(); view.fail('error.tools.own.changed'); await view.tap('[data-skill-save]');
+    await view.tap('[data-skill-original-open]'); view.write('body', 'Mine'); await tick(); view.fail('error.tools.own.changed'); await view.tap('[data-skill-save]');
     ok(view.one('.skill-editor [role=alert]').textContent?.includes(t('error.tools.own.changed')));
     equal(view.one<HTMLTextAreaElement>('[data-skill-field=body]').value, 'Mine', 'nothing typed is lost');
     equal(keptSkill('ponytail')?.body, 'Mine');
@@ -127,7 +143,7 @@ check('own skills: what an AI proposes is read first, and enters only when the p
     ok(view.one('[data-skill-offer]').textContent?.includes('Be very short.'), 'the change is shown');
     ok(view.one('[data-skill-ask]').textContent?.includes('Shorter now.'), 'with what the AI says it did');
     deepEqual(view.calls.save, [], 'an answer saves nothing');
-    await view.tap('[data-skill-refuse]');
+    await view.tap('[data-skill-refuse]'); await view.tap('[data-skill-original-open]');
     equal(view.one<HTMLTextAreaElement>('[data-skill-field=body]').value, view.texts.get('ponytail')!, 'refused, the text is as it was');
     await view.tap('.skill-ideas button'); await view.tap('[data-skill-take]');
     ok(view.one<HTMLTextAreaElement>('[data-skill-field=body]').value.includes('Be very short.'));
@@ -186,13 +202,15 @@ check('own skills: a changed original is compared, and the person keeps theirs o
     await view.tap('[data-catalog-view=installed]');
     await view.tap('[data-catalog-compare]');
     const side = (n: number) => [...view.root.querySelectorAll(`.skill-facing tbody td:nth-child(${n})[data-side=differs]`)].map((el) => el.textContent).join(' ');
-    ok(side(1).includes('# Mine') && !side(1).includes('Be short.'), 'theirs is at the left'); ok(side(2).includes('Be short.'), 'the original at the right');
+    ok(side(1).includes('Mine') && !side(1).includes('Be short.'), 'theirs is at the left'); ok(side(2).includes('Be short.'), 'the original at the right');
     equal(view.one('[data-skill-places]').textContent, t('skill.compare.place'));
     for (const more of view.root.querySelectorAll<HTMLButtonElement>('[data-compare-whole]')) { more.click(); await tick(); }
     equal(view.root.querySelector('[data-compare-whole]'), null, 'every line can be read');
     await view.tap('[data-compare-keep]');
     deepEqual(view.calls.other, ['keep:ponytail']); equal(view.root.querySelector('[data-catalog-compare]'), null);
-    await view.tap('[data-catalog-card=ponytail]'); await view.tap('[data-skill-original]');
+    await view.tap('[data-catalog-card=ponytail]'); await view.tap('[data-skill-compare-open]');
+    await view.tap('[data-compare-keep]'); ok(view.root.querySelector('[data-skill-original]'), 'with nothing new to answer, keeping theirs only goes back');
+    await view.tap('[data-skill-original]');
     deepEqual(view.calls.other, ['keep:ponytail', 'remove:ponytail']);
     const undo = [...view.root.querySelectorAll<HTMLButtonElement>('.catalog-notice .btn')].find((el) => el.textContent === t('catalog.undo'))!;
     equal(document.activeElement, undo); undo.click(); await tick();

@@ -2782,6 +2782,11 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .skill-field.grow > textarea { min-height: max(320px, calc(100vh - 470px)); padding: 16px 18px; font-size: var(--fs-ui); line-height: 1.6; }
 .skill-field > .skill-text { min-height: 320px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .skill-bad { margin: 0; color: var(--danger); font-size: var(--fs-sm); line-height: 1.5; }
+.skill-field > textarea[data-skill-field='mine'] { min-height: 190px; field-sizing: content; }
+.skill-folded { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 10px 10px 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.skill-folded p { display: grid; gap: 2px; min-width: 0; margin: 0; line-height: 1.5; }
+.skill-folded small { color: var(--ink-3); font-size: var(--fs-sm); }
+.skill-folded .btn { flex: none; }
 .skill-seen { margin: 0; padding: 8px 12px; border-inline-start: 2px solid var(--line-3); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .skill-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .skill-chips .field { width: 200px; }
@@ -2795,12 +2800,22 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .skill-places { margin: 0 0 12px; }
 .skill-facing { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line-2); border-radius: var(--r-lg); overflow: hidden; line-height: 1.6; user-select: text; }
 .skill-facing th { padding: 12px 20px; text-align: start; font-weight: 580; }
-.skill-facing td { height: 1.6em; padding: 4px 20px; vertical-align: top; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-used { margin-inline-start: 10px; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 400; }
+.skill-used svg { margin-inline-end: 4px; vertical-align: -2px; }
+.skill-facing td { padding: 14px 20px; vertical-align: top; color: var(--ink); overflow-wrap: anywhere; }
+.skill-facing td :is(h1, h2, h3) { font-size: var(--fs-lead); }
+.skill-facing td .reply-text > :first-child { margin-top: 0; }
+.skill-facing td .reply-text > :last-child { margin-bottom: 0; }
 .skill-facing :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--line-2); }
 .skill-facing [data-side='same'] { color: var(--ink-3); }
 .skill-facing [data-side='none'] { color: var(--ink-3); font-size: var(--fs-sm); }
 .skill-facing [data-side='differs'] { background: var(--s3); }
 .skill-facing td:first-child[data-side='differs'] { background: color-mix(in srgb, var(--diff-add) 10%, var(--s1)); }
+/* The decision stays in reach however long the comparison is. */
+.skill-decide { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 12px; padding: 16px 0; background: var(--bg); }
+.skill-decide > div:first-child { flex: 1 1 320px; }
+.skill-decide h2 { margin: 0 0 4px; font-size: var(--fs-lead); }
+.skill-decide p { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
 .skill-facing [data-side='gap'] { padding-block: 8px; background: var(--s1); color: var(--ink-3); font-size: var(--fs-sm); }
 .skill-same { padding: 16px 0; }
 .skill-ask { position: sticky; top: 52px; display: grid; gap: 12px; padding: 18px; border-radius: var(--r-lg); background: var(--s1); }

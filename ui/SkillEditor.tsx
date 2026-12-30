@@ -66,6 +66,16 @@ export function SkillEditor(props: {
   const [now, setNow] = createStore<SkillText>(empty());
   /** What is saved: the text before anything the person or the AI did here. */
   const [first, setFirst] = createSignal<SkillText | undefined>(id ? undefined : empty());
+  /** The Catalog's own text under a version of it. While the person only writes above it, it stays folded. */
+  const [original, setOriginal] = createSignal<{ use: string; body: string }>();
+  const [whole, setWhole] = createSignal(false);
+  const [useOpen, setUseOpen] = createSignal(false);
+  const above = () => {
+    const under = original()?.body, body = now.body;
+    if (!under || whole() || !body.endsWith(under)) return undefined;
+    const mine = body.slice(0, body.length - under.length);
+    return !mine ? '' : mine.endsWith('\n\n') ? mine.slice(0, -2) : undefined;
+  };
   const [files, setFiles] = createSignal<string[]>([]);
   const [failed, setFailed] = createSignal<string>();
   const [look, setLook] = createSignal<Look>('write');
@@ -81,9 +91,10 @@ export function SkillEditor(props: {
     if (!id) return;
     setFailed(undefined);
     try {
-      const { use = '', body = '', files } = await api.skillRead(id);
+      const [{ use = '', body = '', files }, under] = await Promise.all([api.skillRead(id), props.row?.own?.copy ? api.skillRead(id, undefined, 'original').catch(() => undefined) : undefined]);
       if (gone) return;
       const saved = { name: catalogName(id), use, body, files: {}, base };
+      if (theirs()) setOriginal(props.row?.own ? under && { use: under.use ?? '', body: under.body ?? '' } : { use, body });
       setFiles(files.map((file) => file.path));
       setNow({ ...saved, ...keptSkill(key), files: { ...keptSkill(key)?.files } });
       setFirst(saved);
@@ -173,7 +184,7 @@ export function SkillEditor(props: {
     <div class="catalog-return"><button type="button" class="btn ghost" onClick={() => props.back()}><Icon name="left" small />{props.backTo}</button>
       <div class="catalog-hero-actions"><Show when={offered()} fallback={<>
         <Show when={dirty()}><button type="button" class="btn secondary" data-skill-discard disabled={saving()} onClick={discard}>{t('skill.discard')}</button></Show>
-        <button type="button" class="btn primary" data-skill-save disabled={saving() || !dirty()} onClick={() => void save()}>{t('skill.save')}</button>
+        <button type="button" class="btn primary" data-skill-save disabled={saving() || !dirty()} onClick={() => void save()}>{t(theirs() ? 'skill.save.mine' : 'skill.save')}</button>
       </>}>
         <button type="button" class="btn secondary" data-skill-refuse onClick={refuse}>{t('skill.offer.no')}</button>
         <button type="button" class="btn primary" data-skill-take onClick={take}>{t(fresh() ? 'skill.offer.take' : 'skill.offer.yes')}</button>
@@ -188,20 +199,28 @@ export function SkillEditor(props: {
         <div class="skill-write" inert={saving()} aria-busy={saving()}><Show when={offered()} fallback={<>
           <Show when={named}><div class="skill-field"><label for={ids.name}>{t('skill.name')}</label>
             <input id={ids.name} class="field" data-skill-field="name" autocomplete="off" maxlength="80" placeholder={t('skill.name.example')} value={now.name} {...marks('name')} onInput={(e) => setNow('name', e.currentTarget.value)} />{wrong('name')}</div></Show>
-          <div class="skill-field"><div><label for={ids.use}>{t('skill.when')}</label><Show when={now.use.length <= SEEN}><span class="hint">{t('skill.when.count', { n: now.use.length, total: SEEN })}</span></Show></div>
+          <div class="skill-field"><div><label for={ids.use}>{t('skill.when')}</label><Show when={now.use.length <= SEEN && (useOpen() || now.use !== original()?.use)}><span class="hint">{t('skill.when.count', { n: now.use.length, total: SEEN })}</span></Show></div>
+            <Show when={useOpen() || now.use !== original()?.use} fallback={<div class="skill-folded"><p>{lineOf({ ...props.row!, own: undefined })}</p><button type="button" class="btn ghost" data-skill-use-open onClick={() => { setUseOpen(true); queueMicrotask(() => document.getElementById(ids.use)?.focus()); }}>{t('skill.when.open')}</button></div>}>
             <textarea id={ids.use} class="field" data-skill-field="use" rows="1" spellcheck={!theirs()} maxlength="1024" placeholder={t('skill.when.example')} value={now.use} {...marks('use')} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onInput={(e) => setNow('use', e.currentTarget.value.replace(/\s*\n\s*/g, ' '))} />
-            <Show when={now.use.length > SEEN}><p class="hint">{t('skill.when.long')}</p><p class="skill-seen" data-skill-seen>{now.use.slice(0, SEEN)}…</p></Show>{wrong('use')}</div>
-          <div class="skill-field grow"><div><label for={ids.body}>{path() === MAIN ? t('skill.body') : fileName(path())}</label>
+            <Show when={now.use.length > SEEN}><p class="hint">{t('skill.when.long')}</p><p class="skill-seen" data-skill-seen>{now.use.slice(0, SEEN)}…</p></Show></Show>{wrong('use')}</div>
+          <div class="skill-field grow"><div><label for={ids.body}>{path() !== MAIN ? fileName(path()) : t(look() === 'write' && above() !== undefined ? 'skill.mine' : 'skill.body')}</label>
             <Show when={path() === MAIN} fallback={<button type="button" class="btn ghost" data-skill-file-drop onClick={dropFile}>{t('skill.file.drop')}</button>}>
               <Segmented<Look> id="skill-editor-look" bare label={t('skill.look')} value={look()} options={[['write', t('skill.look.write')], ['read', t('skill.look.read')], ...(id ? [['changed', t('skill.changed')] as [Look, string]] : [])]} onPick={setLook} />
             </Show></div>
             <Show when={path() === MAIN} fallback={<Show when={fileText() !== undefined} fallback={<p class="hint">{other()?.failed ?? (other() ? t('skill.notText') : t('skill.reading'))}</p>}>
               <textarea id={ids.body} class="field" data-skill-field="file" spellcheck={false} value={fileText()} onInput={(e) => setNow('files', path(), e.currentTarget.value)} /></Show>}>
-              <Show when={look() === 'write'}><textarea id={ids.body} class="field" data-skill-field="body" spellcheck={!theirs()} placeholder={t('skill.body.example')} value={now.body} {...marks('body')} onInput={(e) => setNow('body', e.currentTarget.value)} /></Show>
+              <Show when={look() === 'write' && above() !== undefined}>
+                <textarea id={ids.body} class="field" data-skill-field="mine" placeholder={t('skill.ask.example')} value={above()} onInput={(e) => setNow('body', e.currentTarget.value ? `${e.currentTarget.value}\n\n${original()!.body}` : original()!.body)} />
+                <p class="hint">{t('skill.mine.note')}</p>
+                <div class="skill-folded"><p>{t('skill.original')}<Show when={lang() !== 'en'}><small>{t('skill.glance.english')}</small></Show></p><button type="button" class="btn ghost" data-skill-original-open onClick={() => { setWhole(true); queueMicrotask(() => document.getElementById(ids.body)?.focus()); }}>{t('skill.original.open')}</button></div>
+              </Show>
+              <Show when={look() === 'write' && above() === undefined}><textarea id={ids.body} class="field" data-skill-field="body" spellcheck={!theirs()} placeholder={t('skill.body.example')} value={now.body} {...marks('body')} onInput={(e) => setNow('body', e.currentTarget.value)} /></Show>
               <Show when={look() === 'read'}><div class="skill-text" tabindex="0" role="region" aria-label={t('skill.body')}><Show when={now.body.trim()} fallback={<p class="hint">{t('skill.empty')}</p>}><Markdown text={now.body} /></Show></div></Show>
               <Show when={look() === 'changed'}><SkillChanges before={first()!.body} after={now.body} none={t('skill.same')} /></Show>
               {wrong('body')}
             </Show></div>
+          {/* A catalog skill can bring dozens of files, and hardly anyone changes them: a long list stays folded. */}
+          <details class="catalog-fold" data-skill-files open={shown().length < 6}><summary><Icon name="right" small /><span>{t('skill.files')}</span><span class="hint">{t('skill.files.note', { n: shown().length + 1 })}</span></summary>
           <div class="skill-chips" role="group" aria-label={t('skill.files')}>
             <For each={[MAIN, ...shown()]}>{(file) => <button type="button" class="chip" aria-pressed={path() === file} data-skill-chip={file} title={file} onClick={() => void openFile(file)}>{fileName(file)}</button>}</For>
             <Show when={adding() !== undefined} fallback={<button type="button" class="chip" data-skill-file-add onClick={() => setAdding('')}><Icon name="plus" small />{t('skill.file.add')}</button>}>
@@ -209,6 +228,7 @@ export function SkillEditor(props: {
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addFile(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(undefined); } }} />
             </Show>
           </div>
+          </details>
         </>}>{(offer) => <div class="skill-offer" data-skill-offer>
           <Show when={props.draft?.skill && props.draft.base !== undefined && props.draft.base !== base}><p class="skill-bad">{t('skill.offer.older')}</p></Show>
           <Show when={named && !fresh() && offer().proposal.name !== now.name}><p class="skill-field"><b>{t('skill.name')}</b><span>{offer().proposal.name}</span></p></Show>
@@ -224,7 +244,8 @@ export function SkillEditor(props: {
 }
 
 /** The person's version beside the original that changed: keep theirs, go back to it, or have an AI join both. */
-export function SkillCompare(props: { row: ToolRow; back: () => void; backTo: string; heading: (el: HTMLHeadingElement) => void; keep: () => void; original: () => void; join: () => void; busy: boolean }) {
+export function SkillCompare(props: { row: ToolRow; back: () => void; backTo: string; heading: (el: HTMLHeadingElement) => void; keep: () => void; original: () => void; join: () => void; edit: () => void; busy: boolean }) {
+  const question = createUniqueId();
   const [bodies, setBodies] = createSignal<{ mine: string; theirs: string }>();
   const [failed, setFailed] = createSignal<string>();
   let gone = false;
@@ -239,15 +260,17 @@ export function SkillCompare(props: { row: ToolRow; back: () => void; backTo: st
   return <article class="catalog-page skill-editor" data-skill-compare>
     <div class="catalog-return"><button type="button" class="btn ghost" onClick={() => props.back()}><Icon name="left" small />{props.backTo}</button></div>
     <header class="catalog-hero">
-      <div class="catalog-hero-text"><h1 class="display" ref={props.heading} tabindex="-1">{t('skill.compare.title', { name: catalogName(props.row.id) })}</h1><p class="catalog-meta">{t(news() ? 'skill.compare.changed' : 'skill.compare.note')}</p></div>
-      <div class="catalog-hero-actions">
-        <button type="button" class="btn secondary" data-compare-original disabled={props.busy} onClick={() => props.original()}>{t('skill.original.use')}</button>
-        <Show when={news()}><button type="button" class="btn secondary" data-compare-join disabled={props.busy} onClick={() => props.join()}>{t('skill.join')}</button>
-          <button type="button" class="btn primary" data-compare-keep disabled={props.busy} onClick={() => props.keep()}>{t('skill.keep')}</button></Show>
-      </div>
+      <div class="catalog-hero-text"><h1 class="display" ref={props.heading} tabindex="-1">{t('skill.compare.title', { name: catalogName(props.row.id) })}</h1><p class="catalog-meta">{t(news() ? 'skill.compare.changed' : 'skill.compare.how')}</p></div>
+      <div class="catalog-hero-actions"><button type="button" class="btn secondary" data-compare-edit disabled={props.busy} onClick={() => props.edit()}><Icon name="edit" small />{t('skill.edit')}</button></div>
     </header>
     <Show when={bodies()} fallback={<Show when={failed()} fallback={<p role="status">{t('skill.reading')}</p>}><div class="catalog-notice" role="alert"><span>{failed()}</span><button type="button" class="btn secondary" onClick={load}>{t('catalog.retry')}</button></div></Show>}>
-      {(both) => <><SkillFacing mine={both().mine} original={both().theirs} /><Show when={news()}><p class="hint">{t('skill.join.note')}</p></Show></>}
+      {(both) => <><SkillFacing mine={both().mine} original={both().theirs} used={props.row.enabled !== false} />
+        <section class="skill-decide" aria-labelledby={question}><div><h2 id={question}>{t('skill.compare.which')}</h2><p>{t(news() ? 'skill.join.note' : 'skill.compare.note')}</p></div>
+          <div class="catalog-hero-actions">
+            <button type="button" class="btn secondary" data-compare-original disabled={props.busy} onClick={() => props.original()}>{t('skill.original.use')}</button>
+            <Show when={news()}><button type="button" class="btn secondary" data-compare-join disabled={props.busy} onClick={() => props.join()}>{t('skill.join')}</button></Show>
+            <button type="button" class="btn primary" data-compare-keep disabled={props.busy} onClick={() => (news() ? props.keep() : props.back())}>{t('skill.keep')}</button>
+          </div></section></>}
     </Show>
   </article>;
 }

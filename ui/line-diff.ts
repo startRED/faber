@@ -34,9 +34,9 @@ export function lineDiff(before: string, after: string): ChangedLine[] {
 }
 
 /** Only what is near a change, with a gap where lines were left out. */
-export function nearChanges(lines: readonly ChangedLine[]): ChangedLine[] {
+export function nearChanges(lines: readonly ChangedLine[], around = AROUND): ChangedLine[] {
   const near = new Uint8Array(lines.length);
-  lines.forEach((line, i) => { if (line.kind) near.fill(1, Math.max(0, i - AROUND), i + AROUND + 1); });
+  lines.forEach((line, i) => { if (line.kind) near.fill(1, Math.max(0, i - around), i + around + 1); });
   const kept: ChangedLine[] = [];
   lines.forEach((line, i) => {
     if (near[i]) kept.push(line);
