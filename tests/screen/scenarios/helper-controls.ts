@@ -20,6 +20,9 @@ async function helperControls(ctx: Ctx, width: number): Promise<void> {
   await selectModel(page, 'Claude Haiku');
   await ask(page, 'Call the helper tool once with title "Check" and brief "What is the answer?". Then tell me in one line what it said.');
   const helper = css('article .agents .agent').hasText('Check config');
+  // Both lines come in above the helper's row and push it down: a click before that lands where the row was.
+  await page.waitVisible(css('article .faber-act'));
+  await page.waitVisible(css('article .steps'));
   await page.waitVisible(helper);
   const crumb = await page.innerText(css('.crumb b'));
   const draft = "Keep this conversation's draft.";
