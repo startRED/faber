@@ -197,7 +197,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
           </div></Show>
         </div>
       )}</For>
-      <Show when={error()}><p class="hint" role="alert">{error()}</p></Show>
+      <Show when={error()}><p class="hint note err" role="alert">{error()}</p></Show>
       <Show when={editing()} fallback={<div class="own-server-actions"><button type="button" class="btn" data-own-add onClick={() => open()}>{t('set.mcp.own.add')}</button></div>}>
         <form class="own-server-form" onSubmit={save}>
           {field('name', 'set.mcp.own.name', false, editing()!.edit)}
@@ -214,7 +214,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
           <Show when={editing()!.edit}><p class="hint">{t('set.mcp.own.keep')}</p></Show>
           <p class="hint">{t('set.mcp.own.where')}</p>
           <p class="hint">{t('set.mcp.own.plainText')}</p>
-          <Show when={formError()}><p class="hint" role="alert">{formError()}</p></Show>
+          <Show when={formError()}><p class="hint note err" role="alert">{formError()}</p></Show>
           <div class="own-server-actions">
             <button type="submit" class="btn primary" disabled={busy()}>{t('set.mcp.own.save')}</button>
             <button type="button" class="btn" onClick={() => setEditing(undefined)}>{t('set.mcp.own.cancel')}</button>

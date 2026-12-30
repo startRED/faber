@@ -382,6 +382,7 @@ check('edit-queued: a row waiting behind a running reply says when it goes and c
     equal(rows[0]!.querySelector('.queue-badge')!.textContent, t('queue.asap'));
     equal(rows[1]!.querySelector('.queue-badge')!.textContent, t('queue.after'));
     equal(rows[0]!.querySelector('.queue-up'), null, 'the first cannot go higher');
+    ok(rows[0]!.querySelector('.actions')!.lastElementChild!.classList.contains('queue-down'), 'the arrows close the row, so they do not read as the menu of the button before them');
     rows[0]!.querySelector<HTMLButtonElement>('.queue-when')!.click();
     const up = rows[1]!.querySelector<HTMLButtonElement>('.queue-up')!;
     equal(up.getAttribute('aria-label'), t('queue.upLabel', { message: 'second' }), 'the button names its message');

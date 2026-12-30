@@ -83,12 +83,14 @@ export const journeys = [
       const at = await ctx.centerOf('.composer button.send:not(.stop)');
       if (!(await expect(ctx, !!at, 'no Send button once a message is typed'))) return;
       await ctx.m.doubleClick(at.x, at.y);
-      await ctx.sleep(3500);
+      // Auto may read the message for up to ten seconds before the answer starts.
+      const answered = "[...document.querySelectorAll('.thread, main')].some((e) => /Sunlight/.test(e.textContent))";
+      for (let i = 0; i < 30 && !(await ctx.m.eval(answered)); i++) await ctx.sleep(500);
       await look(ctx, 'a double-click on Send');
       await expect(ctx, (await ctx.m.eval(SHELL)) === 'chat.thread', `a double-click on Send ends on "${await ctx.m.eval(SHELL)}", not in the conversation it started`);
       const shown = await count(ctx, '.mine .you', token);
       await expect(ctx, shown === 1, `a double-click on Send put the message in the thread ${shown} times`);
-      await expect(ctx, await ctx.m.eval("[...document.querySelectorAll('.thread, main')].some((e) => /Sunlight/.test(e.textContent))"), 'the answer never showed after a double-click on Send (the second click may have stopped it)');
+      await expect(ctx, await ctx.m.eval(answered), 'the answer never showed after a double-click on Send (the second click may have stopped it)');
       // Enter twice in a row, quickly.
       await chatHome(ctx);
       const again = PROMPT;

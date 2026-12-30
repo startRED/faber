@@ -1092,7 +1092,7 @@ export const ptBR: Messages = {
   'catalog.batch.off': { one: 'Desativar {n}', other: 'Desativar {n}' },
   'catalog.batch.remove': { one: 'Remover {n}', other: 'Remover {n}' },
   'catalog.confirmRemoveMany': { one: 'Remover {n} item? Dá pra instalar de novo depois.', other: 'Remover {n} itens? Dá pra instalar de novo depois.' },
-  'catalog.batchFailed': { one: '{n} item não pôde ser alterado e continua selecionado.', other: '{n} itens não puderam ser alterados e continuam selecionados.' },
+  'catalog.batchFailed': { one: "{n} item não deu certo.", other: "{n} itens não deram certo." },
   "catalog.updates": { one: "Atualizações ({n})", other: "Atualizações ({n})" },
   "catalog.checkUpdates": "Verificar atualizações",
   "catalog.checking": "Verificando…",

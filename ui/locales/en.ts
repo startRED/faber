@@ -1092,7 +1092,7 @@ export const en = {
   "catalog.batch.off": { one: "Turn off {n}", other: "Turn off {n}" },
   "catalog.batch.remove": { one: "Remove {n}", other: "Remove {n}" },
   "catalog.confirmRemoveMany": { one: "Remove {n} item? You can install it again later.", other: "Remove {n} items? You can install them again later." },
-  "catalog.batchFailed": { one: "{n} item could not be changed and stays selected.", other: "{n} items could not be changed and stay selected." },
+  "catalog.batchFailed": { one: "{n} item did not go through.", other: "{n} items did not go through." },
   "catalog.updates": { one: "Updates ({n})", other: "Updates ({n})" },
   "catalog.checkUpdates": "Check for updates",
   "catalog.checking": "Checking…",

@@ -1502,12 +1502,6 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
                       {t(props.q.after ? 'queue.sendAsap' : 'queue.sendAfter')}
                     </button>
                   </Show>
-                  <Show when={canUp()}>
-                    <button type="button" class="queue-up" ref={(el) => (upButton = el)} aria-label={t('queue.upLabel', { message: named() })} title={t('queue.up')} onClick={() => move('up')}><Icon name="down" small /></button>
-                  </Show>
-                  <Show when={canDown()}>
-                    <button type="button" class="queue-down" ref={(el) => (downButton = el)} aria-label={t('queue.downLabel', { message: named() })} title={t('queue.down')} onClick={() => move('down')}><Icon name="down" small /></button>
-                  </Show>
                   <Show when={!props.busy}>
                     <button type="button" onClick={() => api.sendQueued(props.conversationId, props.q.id).catch((err) => props.onError?.(err))} aria-label={t('queue.sendNowLabel')}>
                       {t('queue.sendNow')}
@@ -1519,6 +1513,12 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
                     }>
                       <StopAsk helpers={props.helpers!} onStop={() => { setAsking(false); void cutIn(); }} onKeep={() => setAsking(false)} back={() => cutButton} />
                     </Show>
+                  </Show>
+                  <Show when={canUp()}>
+                    <button type="button" class="queue-up" ref={(el) => (upButton = el)} aria-label={t('queue.upLabel', { message: named() })} title={t('queue.up')} onClick={() => move('up')}><Icon name="down" small /></button>
+                  </Show>
+                  <Show when={canDown()}>
+                    <button type="button" class="queue-down" ref={(el) => (downButton = el)} aria-label={t('queue.downLabel', { message: named() })} title={t('queue.down')} onClick={() => move('down')}><Icon name="down" small /></button>
                   </Show>
                 </div>
               </Show>
