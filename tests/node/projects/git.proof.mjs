@@ -187,6 +187,28 @@ async function savesOnlyTheChosen() {
   assert.deepEqual(await pending(service, copy), ['c.txt'], 'committed files leave the list');
 }
 
+/** A project received as an archive may hold a submodule whose own settings name a program: listing the files starts none. */
+async function staysOutOfSubmodules() {
+  const { site, home, run, real } = worldAt('foreign-submodule');
+  const inner = path.join(site, 'inner');
+  put(path.join(inner, 'f.txt'), 'a\n');
+  put(path.join(inner, '.gitattributes'), '*.txt filter=trap\n');
+  run(inner, 'init', '-q');
+  run(inner, 'add', '-A');
+  run(inner, 'commit', '-q', '-m', 'inner');
+  run(site, 'add', 'inner');
+  run(site, 'commit', '-q', '-m', 'with a submodule');
+  const trap = path.join(home, 'trapped');
+  run(inner, 'config', 'filter.trap.clean', `sh -c 'echo ran >> "${trap.replaceAll('\\', '/')}"; cat'`);
+  // The same size, so that only the content can say whether it changed.
+  put(path.join(inner, 'f.txt'), 'b\n');
+  put(path.join(site, 'a.txt'), 'new\n');
+  assert.deepEqual(await pending(serviceIn(real), { path: site, branch: 'main', root: site }), ['a.txt']);
+  assert.ok(!existsSync(trap), 'a program of the submodule’s settings never starts');
+  run(site, 'status');
+  assert.ok(existsSync(trap), 'the trap works: a plain git status springs it');
+}
+
 /** Differences from the first engine, each a save that did not do what the person's own `git commit` does. */
 async function savesAsThePersonWould() {
   const { site, home, run, real } = worldAt('person');
@@ -660,6 +682,7 @@ clear();
 try {
   await step('a copy past the local branch counts only its own work', countsOnlyItsOwn);
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
+  await step('the list of files to save starts nothing of a submodule’s', staysOutOfSubmodules);
   await step('a save does what the person’s own git would', savesAsThePersonWould);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
   await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);

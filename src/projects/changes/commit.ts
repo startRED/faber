@@ -44,7 +44,8 @@ const ignoredEverywhere = async (request: Request, root: string): Promise<string
 /** The paths that differ from `HEAD`, as git says it now, each with whether it is staged in part (staged changes and others
  * not staged). Null when git could not say in time or the list does not fit: a save is refused rather than guessed. */
 async function changed(request: Request, root: string): Promise<Map<string, boolean> | null> {
-  const out = await whole(request, root, [...(await ignoredEverywhere(request, root)), 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  // Never into a submodule: it is not offered here, and git would start the filters its own settings name.
+  const out = await whole(request, root, [...(await ignoredEverywhere(request, root)), 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty']);
   if (!out) return null;
   const offered = await inBatches(records(out), async (record) => {
     const text = record.length > 3 ? textOf(record) : null;

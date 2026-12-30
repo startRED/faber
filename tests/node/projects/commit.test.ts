@@ -88,6 +88,12 @@ const refused = async (git: Fake, paths: readonly string[], message = 'feat: x')
 const limitOf = (git: Fake, word: string): number => git.calls.find(({ args }) => args[0] === word)?.whole.deadline ?? assert.fail(`no limit for ${word}`);
 const RESET = [['reset', '--quiet', '--', ':(top,literal)src/a.ts']];
 
+test('the list of files to save never looks inside a submodule, whose own settings could name a program to run', async () => {
+  const git = fake();
+  await pending(git, COPY);
+  assert.ok(git.ran('status').length > 0 && git.ran('status').every((args) => args.includes('--ignore-submodules=dirty')));
+});
+
 test('the choice is only what git listed, never a conflict or a protected file', async () => {
   assert.deepEqual(await pending(fake(), COPY), ['-odd name.txt', 'gone.ts', 'src/a.ts', 'src/new.ts']);
 });
