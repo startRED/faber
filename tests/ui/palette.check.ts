@@ -230,6 +230,7 @@ check('palette: a row shows its key or where it lives, a waiting conversation is
     for (const gone of [t('site.browser'), t('changes.title'), t('palette.model')]) equal(row(gone), undefined, `${gone} is not offered without a conversation that has it`);
     const foot = () => document.querySelector('.pal-foot')!.textContent!;
     ok(foot().includes(t('palette.navigate')) && foot().includes(t('side.new')) && foot().endsWith(t('palette.modes')), 'the foot names the row Enter runs, and the one prefix');
+    for (const cap of document.querySelectorAll('.pal-foot kbd')) ok(cap.scrollWidth <= cap.clientWidth, `the key cap holds its word: ${cap.textContent}`);
     press({ key: 'ArrowDown' }, box()!);
     ok(foot().includes(t('palette.projectChanges')), 'and follows the choice');
     type('?');

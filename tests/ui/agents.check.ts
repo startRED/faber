@@ -439,6 +439,12 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     deepEqual(rows.map((row) => row.querySelector('b')!.textContent), ['Ajudante 1', 'Conferir a gravação', 'Ajudante 3']);
     equal(root.querySelectorAll('.agents-head').length, 1, 'a run of helpers says its counts once, above the first row');
     ok(/d/.test(root.querySelector('.agents-head')!.textContent!), 'and the counts are numbers');
+
+    const doing = root.querySelector<HTMLElement>('.agents .agent-now')!;
+    const list = doing.closest<HTMLElement>('.agents')!;
+    list.style.width = '400px';
+    ok(doing.getBoundingClientRect().top >= doing.parentElement!.querySelector('.agent-name')!.getBoundingClientRect().bottom - 1, 'in a narrow column what a helper does goes under its name');
+    list.style.width = '';
     equal(rows[0]!.title, 'procura informações · Explore · pronto e conferido · 0 etapas', 'its checks passed');
     equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'conferido');
     ok(rows[0]!.querySelector('.agent-ai')!.textContent!.includes('procura informações'), 'the row says what it was called for');

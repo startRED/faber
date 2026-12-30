@@ -1232,7 +1232,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       setSearchIndex(undefined);
     });
     if (pane && done.conversation?.area === 'project') {
-      if (pane === 'changes') setChangesOpen(next.id);
+      if (pane === 'changes') showChanges(next.id);
       else showDetails(next.id);
     }
     if (done.conversation) askVersions(done.conversation.id);
@@ -2234,13 +2234,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     }
     return sideMap() && colShown() ? closeColumn() : showMap(current()?.id);
   };
-  const toggleChanges = () => {
-    if (columnExit) {
-      const same = !!sideChanges();
-      openColumn(true);
-      if (same) return;
-    }
-    if (sideChanges() && colShown()) return closeColumn();
+  /** Whatever else has the column gives it up, or its view would stay in front of the changes. */
+  const showChanges = (id: string | undefined) => {
     showAgent(undefined);
     showSite(undefined);
     showVisual(undefined);
@@ -2249,7 +2244,16 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     showDetails(undefined);
     showMap(undefined);
     setBackgroundOpen(false);
-    setChangesOpen(current()?.id);
+    setChangesOpen(id);
+  };
+  const toggleChanges = () => {
+    if (columnExit) {
+      const same = !!sideChanges();
+      openColumn(true);
+      if (same) return;
+    }
+    if (sideChanges() && colShown()) return closeColumn();
+    showChanges(current()?.id);
     // The same conversation's changes again: the signal does not move, so the column is opened here.
     if (!colShown()) openColumn(true);
   };

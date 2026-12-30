@@ -337,6 +337,47 @@ check('details: the checks count is distinct commands by their latest result, no
   } finally { view.close(); }
 });
 
+check('details: with nothing changed yet, the palette still brings the project changes to the front of an open detail', async () => {
+  const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes };
+  const storage = localStorage.getItem('faber.place');
+  const c = structuredClone(recorded.conversation) as Conversation;
+  c.messages = structuredClone(messages);
+  const initial = {
+    conversations: [{ id: c.id, title: c.title, area: 'project', projectId: 'p1', updatedAt: c.updatedAt }],
+    projects: [{ id: 'p1', name: 'Greeting', path: 'E:/greeting' }], vendors: ['claude'],
+    settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } },
+    running: { revision: store.list().revision + 1, items: [] }, quotas: [], usage: [], models: [], version: 'test',
+    look: { vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
+      appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } } },
+  } as AppState;
+  api.open = async () => c; api.state = async () => initial;
+  api.warm = async () => {}; api.routeDraft = async () => {}; api.setClock = async () => {}; api.setShellTexts = async () => {};
+  api.changes = async () => ({ files: [], incomplete: false });
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'project', projectId: 'p1', id: c.id }));
+  store.offer(initial.running);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), host);
+  const press = (key: string, more = {}) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+  try {
+    await settle();
+    host.querySelector<HTMLButtonElement>('.det-line button')!.click();
+    await settle();
+    ok(host.querySelector('.details-view'), 'the detail has the column');
+    press('k', { ctrlKey: true, code: 'KeyK' });
+    await settle();
+    [...document.querySelectorAll<HTMLElement>('.pal-row')].find((row) => row.querySelector('.pal-t')?.textContent === t('palette.projectChanges'))!.click();
+    await settle();
+    press('Enter');
+    for (let tries = 0; tries < 40 && host.querySelector('.details-view'); tries++) await settle();
+    equal(host.querySelector('.details-view'), null, 'the detail does not stay in front');
+    ok(host.querySelector('.changes-view'), 'and the changes are shown');
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before);
+    if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
+  }
+});
+
 check('details: the project thread opens the real column, sharing changes, checks and follow controls', async () => {
   const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, changePatch: api.changePatch };
   const storage = localStorage.getItem('faber.place');
