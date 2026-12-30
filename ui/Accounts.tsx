@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api, type CheckResult, type ToolBreak, type Vendor, type VendorUsage } from './api.ts';
-import { Collapse, Fold, Group, Opt } from './controls.tsx';
+import { Collapse, Fold, Group, Kept, Opt } from './controls.tsx';
 import { VendorMark } from './Glyphs.tsx';
 import { fromEngine, lang, money, percent, t } from './i18n.ts';
 import { vendorName } from './models.ts';
@@ -194,32 +194,32 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
         {(x) => (
           <>
             <div class="acct-rows" ref={animateList}>
-              <For each={rows().filter((r) => r.window)}>
+              <Kept each={rows().filter((r) => r.window)} key={(r) => r.window!}>
                 {(row) => {
-                  const w = () => x().windows.find((win) => win.name === row.window);
+                  const w = () => x().windows.find((win) => win.name === row().window);
                   // A share that may still rise on a reading no longer recent reads "at least" (C010); the long explanation stays in Details.
-                  const fresh = () => freshness(props.usage, v(), row.window);
+                  const fresh = () => freshness(props.usage, v(), row().window);
                   const open = () => floorOnly(fresh(), props.now);
                   return (
                     <div class="urow">
-                      <span class="uname">{t('quota.window', { window: windowName(row.window!) })}</span>
-                      <Show when={row.used !== undefined} fallback={<span class="unread">{t('usage.noReading')}</span>}>
+                      <span class="uname">{t('quota.window', { window: windowName(row().window!) })}</span>
+                      <Show when={row().used !== undefined} fallback={<span class="unread">{t('usage.noReading')}</span>}>
                       <span class="share num">
-                        {open() ? t('quota.atLeast', { share: percent(row.used!) }) : percent(row.used!)}
-                        <Show when={row.used !== undefined && fresh().counting}>
+                        {open() ? t('quota.atLeast', { share: percent(row().used!) }) : percent(row().used!)}
+                        <Show when={row().used !== undefined && fresh().counting}>
                           <span class="sr-only"> {t('quota.counting')}</span>
                         </Show>
                       </span>
                       <span class="meter" aria-hidden="true">
                         <Show when={w()}>{(win) => <b class="expected" style={{ left: `${Math.round(win().expected * 100)}%` }} />}</Show>
-                        <i style={{ 'clip-path': `inset(0 ${100 - Math.round(Math.min(1, Math.max(0, row.used ?? 0)) * 100)}% 0 0)` }} />
+                        <i style={{ 'clip-path': `inset(0 ${100 - Math.round(Math.min(1, Math.max(0, row().used ?? 0)) * 100)}% 0 0)` }} />
                       </span>
-                      <span class="reset">{row.used !== undefined && row.resetsAt ? t('usage.resets', { when: untilReset(row.resetsAt) }) : ''}</span>
+                      <span class="reset">{row().used !== undefined && row().resetsAt ? t('usage.resets', { when: untilReset(row().resetsAt!) }) : ''}</span>
                       </Show>
                     </div>
                   );
                 }}
-              </For>
+              </Kept>
             </div>
             {/* Without a current reading, said once per card: where the limit can still be checked. */}
             <Show when={rows().some((r) => r.used === undefined)}><p class="acct-foot acct-unread">{t('quota.unavailable')}</p></Show>

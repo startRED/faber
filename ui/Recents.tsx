@@ -1,6 +1,7 @@
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api, type FolderView, type Project } from './api.ts';
 import { openMenu } from './contextmenu.ts';
+import { Kept } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './locales/en.ts';
@@ -15,22 +16,6 @@ export function shortPath(path: string): string {
 }
 
 type Section = 'rec' | 'env';
-
-/** Reads the list again without remaking the rows that did not change, so forgetting one entry moves only that row. */
-function steady<T>(key: (item: T) => string) {
-  let kept = new Map<string, T>();
-  return (list: T[] | undefined): T[] => {
-    const next = new Map<string, T>();
-    const out = (list ?? []).map((item) => {
-      const old = kept.get(key(item));
-      const same = old !== undefined && JSON.stringify(old) === JSON.stringify(item);
-      next.set(key(item), same ? old : item);
-      return same ? old : item;
-    });
-    kept = next;
-    return out;
-  };
-}
 
 /** The last five folders (one click each) and, in the project area, the saved environments and the tray that builds a new one.
  * The engine judges each folder when the list is read: one that is gone or refused arrives with a reason and cannot be picked. */
@@ -49,10 +34,8 @@ export function Recents(props: {
     window.addEventListener('focus', onFocus);
     onCleanup(() => window.removeEventListener('focus', onFocus));
   });
-  const sameFolders = steady<FolderView>((f) => f.path);
-  const sameEnvironments = steady<NonNullable<ReturnType<typeof data>>['environments'][number]>((e) => e.id);
-  const folders = createMemo(() => sameFolders(data()?.folders));
-  const environments = createMemo(() => sameEnvironments(data()?.environments));
+  const folders = createMemo(() => data()?.folders ?? []);
+  const environments = createMemo(() => data()?.environments ?? []);
   const [selected, setSelected] = createSignal<FolderView[]>([]);
   const [name, setName] = createSignal('');
   let box: HTMLDivElement | undefined;
@@ -95,22 +78,22 @@ export function Recents(props: {
         <section aria-labelledby="rec-title" data-section="rec">
           <h2 id="rec-title">{t('recents.title')}</h2>
           <ul ref={animateList}>
-            <For each={folders()}>
+            <Kept each={folders()} key={(f) => f.path}>
               {(f, i) => (
-                <li class="rec" classList={{ gone: !!f.reason, on: chosen(f) }} onContextMenu={(e) => menuAt(e, 'recents.forget', () => api.forgetRecent(f.path), 'rec', i())}>
+                <li class="rec" classList={{ gone: !!f().reason, on: chosen(f()) }} onContextMenu={(e) => menuAt(e, 'recents.forget', () => api.forgetRecent(f().path), 'rec', i())}>
                   {/* A folder that is gone keeps its focus, so the menu key still reaches its removal. */}
-                  <button type="button" class="rec-main" disabled={props.disabled} aria-disabled={f.reason ? 'true' : undefined} title={f.path} onClick={() => !f.reason && props.onPick(f.path)}>
-                    <span class="n">{f.name}</span>
-                    <span class="d" title={f.reason ? undefined : f.parent}>{f.reason ? t(f.reason as Key) : shortPath(f.parent)}</span>
+                  <button type="button" class="rec-main" disabled={props.disabled} aria-disabled={f().reason ? 'true' : undefined} title={f().path} onClick={() => !f().reason && props.onPick(f().path)}>
+                    <span class="n">{f().name}</span>
+                    <span class="d" title={f().reason ? undefined : f().parent}>{f().reason ? t(f().reason as Key) : shortPath(f().parent)}</span>
                   </button>
-                  <Show when={props.mode === 'project' && !f.reason}>
-                    <button type="button" class="rec-sel" aria-pressed={chosen(f)} aria-label={t('recents.select', { name: f.name })} title={t('recents.select', { name: f.name })} onClick={() => toggle(f)}>
-                      <Icon name={chosen(f) ? 'check' : 'plus'} small />
+                  <Show when={props.mode === 'project' && !f().reason}>
+                    <button type="button" class="rec-sel" aria-pressed={chosen(f())} aria-label={t('recents.select', { name: f().name })} title={t('recents.select', { name: f().name })} onClick={() => toggle(f())}>
+                      <Icon name={chosen(f()) ? 'check' : 'plus'} small />
                     </button>
                   </Show>
                 </li>
               )}
-            </For>
+            </Kept>
           </ul>
         </section>
       </Show>
@@ -136,15 +119,15 @@ export function Recents(props: {
         <section aria-labelledby="env-title" data-section="env">
           <h2 id="env-title">{t('env.title')}</h2>
           <ul ref={animateList}>
-            <For each={environments()}>
+            <Kept each={environments()} key={(env) => env.id}>
               {(env, index) => {
-                const none = () => env.folders.every((f) => f.reason);
+                const none = () => env().folders.every((f) => f.reason);
                 return (
-                  <li class="rec" classList={{ gone: none() }} onContextMenu={(e) => menuAt(e, 'env.forget', () => api.forgetEnvironment(env.id), 'env', index())}>
-                    <button type="button" class="rec-main" disabled={props.disabled} aria-disabled={none() ? 'true' : undefined} onClick={() => !none() && void guard(async () => props.onOpened?.(await api.startEnvironment(env.id)))}>
-                      <span class="n">{env.name}</span>
+                  <li class="rec" classList={{ gone: none() }} onContextMenu={(e) => menuAt(e, 'env.forget', () => api.forgetEnvironment(env().id), 'env', index())}>
+                    <button type="button" class="rec-main" disabled={props.disabled} aria-disabled={none() ? 'true' : undefined} onClick={() => !none() && void guard(async () => props.onOpened?.(await api.startEnvironment(env().id)))}>
+                      <span class="n">{env().name}</span>
                       <span class="d">
-                        <For each={env.folders}>
+                        <For each={env().folders}>
                           {(f, i) => (
                             <>
                               {i() > 0 ? ' · ' : ''}
@@ -159,7 +142,7 @@ export function Recents(props: {
                   </li>
                 );
               }}
-            </For>
+            </Kept>
           </ul>
         </section>
       </Show>

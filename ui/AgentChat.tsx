@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
 import { api, errorText, findingBlocks, type ChildWords, type ReviewFinding, type ReviewRound, type ToolUse, type TranscriptEntry } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { ToEnd } from './Floating.tsx';
@@ -223,16 +223,16 @@ function Facts(props: { facts: NonNullable<ToolUse['facts']> }) {
 /** What the person wrote to a helper at work, each with where it got to. */
 function Told(props: { told: NonNullable<ToolUse['told']> }) {
   return (
-    <For each={props.told}>
+    <Index each={props.told}>
       {(told) => (
         <section class="side-told" aria-label={t('agent.helper.you')}>
-          <div class="you">{told.text}</div>
-          <p classList={{ bad: told.taken === false }}>
-            {t(told.taken === undefined ? 'agent.helper.sent' : told.taken ? 'agent.helper.taken' : 'agent.helper.missed')}
+          <div class="you">{told().text}</div>
+          <p classList={{ bad: told().taken === false }}>
+            {t(told().taken === undefined ? 'agent.helper.sent' : told().taken ? 'agent.helper.taken' : 'agent.helper.missed')}
           </p>
         </section>
       )}
-    </For>
+    </Index>
   );
 }
 
@@ -627,9 +627,10 @@ export function AgentChat(props: {
             );
           }}
         </For>}>{(_callId) => <Transcript step={props.step} />}</Show>
-        <For each={props.step.call.team?.messages}>
-          {(message) => <p class="side-meta">{message.from === 'lead' ? t('agent.team.lead') : message.from === 'engine' ? t('agent.team.engine') : message.fromName} → {message.to === 'lead' ? t('agent.team.lead') : message.toName}: {message.kind === 'noAnswer' ? t('agent.team.noAnswer') : message.text}</p>}
-        </For>
+        {/* The call is a new object at every update, and these lists only grow: a line stays where it is. */}
+        <Index each={props.step.call.team?.messages}>
+          {(message) => <p class="side-meta">{message().from === 'lead' ? t('agent.team.lead') : message().from === 'engine' ? t('agent.team.engine') : message().fromName} → {message().to === 'lead' ? t('agent.team.lead') : message().toName}: {message().kind === 'noAnswer' ? t('agent.team.noAnswer') : message().text}</p>}
+        </Index>
         <Show when={props.step.call.told?.length}>
           <Told told={props.step.call.told!} />
         </Show>

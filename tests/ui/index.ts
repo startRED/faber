@@ -24,6 +24,7 @@ import './find-words.check.ts';
 import './control.check.ts';
 import './profile.check.ts';
 import './sidebar-navigation.check.ts';
+import './kept-rows.check.ts';
 import './sidebar-results.check.ts';
 import './details.check.ts';
 import './shown-true.check.ts';

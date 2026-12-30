@@ -9,6 +9,7 @@ import { Commands } from './Commands.tsx';
 import { Terminal } from './Terminal.tsx';
 import { PrTab } from './PrTab.tsx';
 import { Asks, Parkeds } from './Ask.tsx';
+import { Kept } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph, stateKind } from './icons/kinds.tsx';
 import { Grip } from './Grip.tsx';
@@ -363,36 +364,36 @@ export function Running(props: {
                             </li>
                           )}
                         </For>
-                        <For each={block().done}>
+                        <Kept each={block().done} key={(c) => c.id}>
                           {(c) => {
                             const [pending, setPending] = createSignal(false);
                             const [error, setError] = createSignal<string>();
-                            const tasks = () => c.followUps?.filter((t) => t.ready && !t.sent) ?? [];
+                            const tasks = () => c().followUps?.filter((t) => t.ready && !t.sent) ?? [];
                             const act = async (file: string, dismiss: boolean) => {
                               if (pending()) return;
                               setPending(true); setError(undefined);
-                              try { await props.onFollowUp?.(c, file, dismiss); }
+                              try { await props.onFollowUp?.(c(), file, dismiss); }
                               catch (err) { setError(failureText(err)); }
                               finally { setPending(false); }
                             };
                             return (
-                            <li class="ri done" classList={{ need: ended(c).kind !== 'done' }} ref={animateList}>
+                            <li class="ri done" classList={{ need: ended(c()).kind !== 'done' }} ref={animateList}>
                               <div class="rhead">
                                 <span class="vm end">
-                                  <StateGlyph state={stateKind(ended(c).kind)} small />
-                                  <span class="verb">{endWords(c)}</span>
+                                  <StateGlyph state={stateKind(ended(c()).kind)} small />
+                                  <span class="verb">{endWords(c())}</span>
                                 </span>
-                                <Show when={ended(c).workMs}><span class="time num">{worked(c)}</span></Show>
-                                <Show when={!props.waiting?.has(c.id)}>
-                                  <button class="iconbtn dismiss" aria-label={t('run.dismiss', { title: c.title || t('run.untitled') })} title={t('run.dismiss', { title: c.title || t('run.untitled') })} onClick={() => props.onDismiss?.(c)}>
+                                <Show when={ended(c()).workMs}><span class="time num">{worked(c())}</span></Show>
+                                <Show when={!props.waiting?.has(c().id)}>
+                                  <button class="iconbtn dismiss" aria-label={t('run.dismiss', { title: c().title || t('run.untitled') })} title={t('run.dismiss', { title: c().title || t('run.untitled') })} onClick={() => props.onDismiss?.(c())}>
                                     <Icon name="close" small />
                                   </button>
                                 </Show>
                               </div>
-                              <button class="name" onClick={() => props.onOpenDone?.(c)}>
-                                {c.title || t('run.untitled')}
+                              <button class="name" onClick={() => props.onOpenDone?.(c())}>
+                                {c().title || t('run.untitled')}
                               </button>
-                              <Show when={ended(c).line}>{(line) => <p class="run-kg"><span class="last" title={line()}>{line()}</span></p>}</Show>
+                              <Show when={ended(c()).line}>{(line) => <p class="run-kg"><span class="last" title={line()}>{line()}</span></p>}</Show>
                               <For each={tasks().slice(0, 5)}>{(task) => <div class="wrap-ask" data-testid="follow-up">
                                 <p class="q">{task.title}</p>
                                 <div class="wrap-actions">
@@ -404,7 +405,7 @@ export function Running(props: {
                               <Show when={error()}>{(why) => <p class="note" role="status">{why()}</p>}</Show>
                             </li>
                           ); }}
-                        </For>
+                        </Kept>
                       </ul>
                     </section>
                   ); }}

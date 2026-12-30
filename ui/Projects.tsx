@@ -1,6 +1,7 @@
-import { createMemo, For, Show } from 'solid-js';
+import { createMemo, Show } from 'solid-js';
 import { api, type Project, type RunningItem, type Summary, type Vendor } from './api.ts';
 import { Ambient } from './Ambient.tsx';
+import { Kept } from './controls.tsx';
 import { Empty } from './Empty.tsx';
 import { Recents } from './Recents.tsx';
 import { t } from './i18n.ts';
@@ -55,9 +56,9 @@ export function Projects(props: Props) {
               {/* At most three: the sidebar already lists every project, so this screen does not list them again. */}
               <section class="p-resume" aria-labelledby="pickup-title" ref={animateList}>
                 <h3 id="pickup-title">{t('s1.pickUp')}</h3>
-                <For each={conversations()}>
-                  {(c) => <ResumeRow conversation={c} item={props.running.find((i) => i.conversationId === c.id)} needs={props.needs?.has(c.id)} where={projectName(c)} onOpen={props.onOpen} />}
-                </For>
+                <Kept each={conversations()} key={(c) => c.id}>
+                  {(c) => <ResumeRow conversation={c()} item={props.running.find((i) => i.conversationId === c().id)} needs={props.needs?.has(c().id)} where={projectName(c())} onOpen={props.onOpen} />}
+                </Kept>
               </section>
             </div>
           </Show>

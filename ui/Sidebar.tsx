@@ -1,7 +1,7 @@
 import { confirmProjectRemoval } from './RecoveryNotes.tsx';
-import { type Accessor, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { fitHint } from './controls.tsx';
+import { fitHint, Kept } from './controls.tsx';
 import { UpdateFailed, UpdateLine } from './UpdateStage.tsx';
 import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type Unsaved, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
 import { windowHidden } from './appearance.ts';
@@ -72,13 +72,6 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   );
 }
 
-/** Rows kept by their key: news of one is drawn in the row that is there. Built again, a row would fade out over its new
- * self, and while an AI works the titles would never stop trembling. */
-function Kept<T>(props: { each: readonly T[]; key: (item: T) => string; children: (item: Accessor<T>) => JSX.Element }) {
-  const byKey = createMemo(() => new Map(props.each.map((item) => [props.key(item), item])));
-  // A row on its way out keeps what it last held.
-  return <For each={[...byKey().keys()]}>{(key) => props.children(createMemo<T>((held) => byKey().get(key) ?? held!))}</For>;
-}
 function ConversationGroup(props: { label: string; pinned?: boolean; dim?: boolean; children: JSX.Element }) {
   const heading = createUniqueId();
   return (
@@ -685,16 +678,16 @@ export function Sidebar(props: Props) {
               </div>
             }
           >
-            <For each={projects()}>
+            <Kept each={projects()} key={(p) => p.id}>
               {(p) => {
-                const tail = () => tailOf(props.running, p.id);
-                const count = createMemo(() => inProject(p).length);
-                const here = () => props.place.area === 'project' && props.place.projectId === p.id;
-                const shown = keepForExit(() => expanded(p));
-                const gone = () => p.state === 'missing' || p.state === 'disconnected';
-                const findFolder = () => (props.onFindProjectFolder ? props.onFindProjectFolder(p.id) : void api.repointProject(p.id).catch((err) => props.onError?.(err)));
-                const removeFromFaber = () => (props.onRemoveProject ? props.onRemoveProject(p.id) : void api.removeProject(p.id).then(() => forgetProject(p.id), (err) => props.onError?.(err)));
-                const pause = (on: boolean) => void mutate(opt.projectPaused(p.id, on), () => api.projectPause(p.id, on)).catch((err) => props.onError?.(err));
+                const tail = () => tailOf(props.running, p().id);
+                const count = createMemo(() => inProject(p()).length);
+                const here = () => props.place.area === 'project' && props.place.projectId === p().id;
+                const shown = keepForExit(() => expanded(p()));
+                const gone = () => p().state === 'missing' || p().state === 'disconnected';
+                const findFolder = () => (props.onFindProjectFolder ? props.onFindProjectFolder(p().id) : void api.repointProject(p().id).catch((err) => props.onError?.(err)));
+                const removeFromFaber = () => (props.onRemoveProject ? props.onRemoveProject(p().id) : void api.removeProject(p().id).then(() => forgetProject(p().id), (err) => props.onError?.(err)));
+                const pause = (on: boolean) => void mutate(opt.projectPaused(p().id, on), () => api.projectPause(p().id, on)).catch((err) => props.onError?.(err));
                 // One list for the right-click and the ⋯ button, so neither knows an action the other lacks.
                 const actions = (): MenuItem[] => gone()
                   ? [
@@ -702,18 +695,18 @@ export function Sidebar(props: Props) {
                       { id: 'remove', label: t('projects.removeFromFaber'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: removeFromFaber },
                     ]
                   : [
-                      { id: 'new', label: t('menu.newHere'), run: () => (toggle(p.id, true), props.onNewIn(p.id)) },
-                      { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p.id).catch((err) => props.onError?.(err)) },
+                      { id: 'new', label: t('menu.newHere'), run: () => (toggle(p().id, true), props.onNewIn(p().id)) },
+                      { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p().id).catch((err) => props.onError?.(err)) },
                       // The terminal belongs to a conversation, so a project without one has none to open.
-                      ...(props.onProjectTerminal && count() > 0 ? [{ id: 'terminal', label: t('menu.openTerminal'), run: () => props.onProjectTerminal?.(p.id) }] : []),
+                      ...(props.onProjectTerminal && count() > 0 ? [{ id: 'terminal', label: t('menu.openTerminal'), run: () => props.onProjectTerminal?.(p().id) }] : []),
                       // A pause also cuts a reply that waits for an answer, a helper or a command, so any of them makes it ask once more.
-                      p.paused
+                      p().paused
                         ? { id: 'resume', label: t('menu.resumeProject'), run: () => pause(false) }
-                        : { id: 'pause', label: t('set.projects.pause'), confirm: props.running.some((i) => i.area === 'project' && i.projectId === p.id) ? t('projects.pauseConfirm') : undefined, run: () => pause(true) },
-                      { id: 'remove', label: t('menu.removeProject'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: () => void mutate(opt.withoutProject(p.id), () => api.removeProject(p.id)).then(() => forgetProject(p.id), (err) => props.onError?.(err)) },
+                        : { id: 'pause', label: t('set.projects.pause'), confirm: props.running.some((i) => i.area === 'project' && i.projectId === p().id) ? t('projects.pauseConfirm') : undefined, run: () => pause(true) },
+                      { id: 'remove', label: t('menu.removeProject'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: () => void mutate(opt.withoutProject(p().id), () => api.removeProject(p().id)).then(() => forgetProject(p().id), (err) => props.onError?.(err)) },
                     ];
                 return (
-                  <div class="proj" data-project-id={p.id} data-folder-state={p.state ?? 'present'}>
+                  <div class="proj" data-project-id={p().id} data-folder-state={p().state ?? 'present'}>
                     <div
                       class="prow"
                       classList={{ gone: gone() }}
@@ -722,38 +715,38 @@ export function Sidebar(props: Props) {
                       <button
                         class="item"
                         aria-current={here() && !props.catalogOpen ? (props.place.id ? 'location' : 'true') : undefined}
-                        aria-expanded={expanded(p)}
-                        title={p.path}
+                        aria-expanded={expanded(p())}
+                        title={p().path}
                         onClick={() => {
                           // A second click on the project the user is in folds its conversations.
-                          toggle(p.id, !(here() && open().has(p.id)));
-                          props.onProject(p.id);
+                          toggle(p().id, !(here() && open().has(p().id)));
+                          props.onProject(p().id);
                         }}
                       >
-                        <Icon name="folder" small /><span class="t">{p.name}</span>
-                        <Show when={p.paused}><span class="paused-tag">{t('projects.paused')}</span></Show>
+                        <Icon name="folder" small /><span class="t">{p().name}</span>
+                        <Show when={p().paused}><span class="paused-tag">{t('projects.paused')}</span></Show>
                         <span class="project-count num" aria-label={t('side.conversationCount', { n: count() })}>{count()}</span>
-                        <Show when={!expanded(p) && tail().running && tail().needs === 0}>
+                        <Show when={!expanded(p()) && tail().running && tail().needs === 0}>
                           <StateGlyph state="working" small label={t('side.running')} />
                         </Show>
                         {/* Amber always comes with its words, as on the run button and in the running column. */}
-                        <Show when={!expanded(p) && tail().needs > 0}>
+                        <Show when={!expanded(p()) && tail().needs > 0}>
                           <span class="tail amber-tag">
                             <Icon name="ask" small />
                             {t('run.needs', { n: tail().needs })}
                           </span>
                         </Show>
                       </button>
-                      <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: p.name })} title={t('side.actions', { name: p.name })} onClick={(e) => openMenu(e, actions(), e.currentTarget)}>
+                      <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: p().name })} title={t('side.actions', { name: p().name })} onClick={(e) => openMenu(e, actions(), e.currentTarget)}>
                         <Icon name="more" small />
                       </button>
-                      <button class="plus" aria-label={t('side.newIn', { name: p.name })} title={t('side.newIn', { name: p.name })} onClick={() => (toggle(p.id, true), props.onNewIn(p.id))}>
+                      <button class="plus" aria-label={t('side.newIn', { name: p().name })} title={t('side.newIn', { name: p().name })} onClick={() => (toggle(p().id, true), props.onNewIn(p().id))}>
                         <Icon name="plus" small />
                       </button>
                     </div>
                     <Show when={gone()}>
                       <div class="proj-missing" role="status">
-                        <p>{t(p.state === 'disconnected' ? 'projects.disconnectedNote' : 'projects.missingNote', { path: p.path })}</p>
+                        <p>{t(p().state === 'disconnected' ? 'projects.disconnectedNote' : 'projects.missingNote', { path: p().path })}</p>
                         <div class="proj-missing-actions">
                           <button type="button" class="btn" data-action="find-folder" onClick={findFolder}>
                             {t('projects.findFolder')}
@@ -764,17 +757,17 @@ export function Sidebar(props: Props) {
                         </div>
                       </div>
                     </Show>
-                    <div class="fold" classList={{ open: expanded(p) }} inert={!expanded(p)}>
+                    <div class="fold" classList={{ open: expanded(p()) }} inert={!expanded(p())}>
                       <div class="fold-inner">
                         <Show when={shown()}>
                           <div class="proj-chats" ref={animateList}>
-                            <Show when={projectItems(p).pins.length > 0}>
+                            <Show when={projectItems(p()).pins.length > 0}>
                               <ConversationGroup label={t('side.pinned')}>
-                                <Folded items={projectItems(p).pins} />
+                                <Folded items={projectItems(p()).pins} />
                               </ConversationGroup>
                             </Show>
                             {/* Conversations an agent started fold into one line under the one that started them. */}
-                            <Folded items={projectItems(p).rest} />
+                            <Folded items={projectItems(p()).rest} />
                           </div>
                         </Show>
                       </div>
@@ -782,7 +775,7 @@ export function Sidebar(props: Props) {
                   </div>
                 );
               }}
-            </For>
+            </Kept>
           </Show>
         </section>
         </Show>

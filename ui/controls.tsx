@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
+import { type Accessor, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from './Glyphs.tsx';
 import { lang, t } from './i18n.ts';
 import { keepForExit } from './motion.ts';
@@ -365,4 +365,12 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
       </Show>
     </div>
   );
+}
+
+/** Rows kept by their key: news of one is drawn in the row that is there. Built again, a row would fade out over its new
+ * self (`animateList`), and while an AI works the words would never stop trembling. */
+export function Kept<T>(props: { each: readonly T[]; key: (item: T) => string; children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element }) {
+  const byKey = createMemo(() => new Map(props.each.map((item) => [props.key(item), item])));
+  // A row on its way out keeps what it last held.
+  return <For each={[...byKey().keys()]}>{(key, index) => props.children(createMemo<T>((held) => byKey().get(key) ?? held!), index)}</For>;
 }

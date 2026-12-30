@@ -121,8 +121,8 @@ Windows contrast themes use system colours and visible edges for cards, the comp
   `clip-path` cut from the right edge over `--dur-ui` (as `reveal()` does), so a new reading slides and a theme's striped fill is
   not squeezed as a scale would squeeze it. A disclosure's chevron turns over `--dur-ui` with its 2 px drop folded into the
   same transform. The tutorial's own exit is the screen's exit copy fading
-  (`animateList` on the app), and an answered question card in the running column folds away as it does in the thread: the column keeps each row by its
-  conversation and turn across the engine's lists, so the card's own exit runs once.
+  (`animateList` on the app). News never rebuilds a row under `animateList`, or it fades over its new self and the words tremble: `Kept`
+  (`ui/controls.tsx`, by key) or `Index` (a list that only grows) draws it in place (`tests/ui/kept-rows.check.ts`).
 - Reduced motion and no motion both remove every animation and transition. A system that asks for less motion
   caps the user's level, and a change in the system setting changes only the level.
 - The running column slides and fades over `transform` and `opacity`; the stage takes its new width in one step ([layers](layers.md)).

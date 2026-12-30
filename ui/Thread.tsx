@@ -20,6 +20,7 @@ import { Asks, Parkeds } from './Ask.tsx';
 import { copyItem, openBesideItem, openMenu } from './contextmenu.ts';
 import { SentList } from './Sent.tsx';
 import { keep, kept, recoverQueuedDraft, release, useDraft } from './unsent.ts';
+import { Kept } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { readCommand, type CommandKind } from './commands.ts';
 import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind, type ToolKind } from './icons/kinds.tsx';
@@ -1118,7 +1119,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <Show when={props.last && props.area === 'project'}><div style={{ display: lastSteps() < 0 ? 'contents' : 'none' }}><ResultsNote conversationId={props.conversationId} message={m()} onResults={setDelivered} /></div></Show>
       <Show when={m().files?.length}>
         <div class="files" aria-label={t('files.label')} ref={animateList}>
-          <For each={m().files}>{(f) => <FileCard conversationId={props.conversationId} file={f} inline={inlineMedia()?.has(localMedia(f.path)?.path ?? '') ?? false} />}</For>
+          <Kept each={m().files ?? []} key={(f) => f.path}>{(f) => <FileCard conversationId={props.conversationId} file={f()} inline={inlineMedia()?.has(localMedia(f().path)?.path ?? '') ?? false} />}</Kept>
         </div>
       </Show>
       <Show when={extraMedia().length}>
@@ -1129,7 +1130,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <div class="answer-artifacts">
         <Show when={sites().length}>
           <div class="files" aria-label={t('site.label')} ref={animateList}>
-            <For each={sites()}>{(s) => <SiteCard conversationId={props.conversationId} tool={s.tool} site={s.site} steps={pageSteps} />}</For>
+            <Kept each={sites()} key={(s) => s.site.url}>{(s) => <SiteCard conversationId={props.conversationId} tool={s().tool} site={s().site} steps={pageSteps} />}</Kept>
           </div>
         </Show>
         <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>

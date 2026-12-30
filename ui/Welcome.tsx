@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
 import { api, type AppState, type CliSession, type Project, type RunningItem, type Summary } from './api.ts';
+import { Kept } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
@@ -130,9 +131,9 @@ export function Welcome(props: {
                   <button type="button" class="btn" onClick={props.onProjects}><Icon name="folder" small />{t('s1.openProjects')}</button>
                 </Show>
               </header>
-              <For each={rows()}>
-                {(c) => <ResumeRow conversation={c} item={live(c.id)} needs={props.needs?.has(c.id)} where={where(c)} onOpen={props.onOpen} />}
-              </For>
+              <Kept each={rows()} key={(c) => c.id}>
+                {(c) => <ResumeRow conversation={c()} item={live(c().id)} needs={props.needs?.has(c().id)} where={where(c())} onOpen={props.onOpen} />}
+              </Kept>
             </section>
           </Show>
         </Show>
@@ -143,9 +144,9 @@ export function Welcome(props: {
               <Show when={rows().length > 1}>
                 <section class="resume home-resume" aria-labelledby="resume-title" ref={animateList}>
                   <header><h2 id="resume-title">{t('s1.pickUp')}</h2></header>
-                  <For each={rows().slice(1)}>
-                    {(c) => <ResumeRow conversation={c} item={live(c.id)} needs={props.needs?.has(c.id)} onOpen={props.onOpen} />}
-                  </For>
+                  <Kept each={rows().slice(1)} key={(c) => c.id}>
+                    {(c) => <ResumeRow conversation={c()} item={live(c().id)} needs={props.needs?.has(c().id)} onOpen={props.onOpen} />}
+                  </Kept>
                 </section>
               </Show>
               <ProjectResults projectId={project().id} summaries={props.recent} />
