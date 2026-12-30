@@ -13,8 +13,9 @@ async function heldClick(ctx: Ctx, width: number, language: string, reduce: bool
   const motion = reduce ? 'reduced' : 'full';
   await page.waitFor('the requested motion mode', `document.documentElement.dataset.motion === '${motion}'`);
   equal(await page.eval('window.innerWidth'), width, 'the held permission test uses its requested viewport');
+  // The person goes on typing until the press, however slow the PC is: the column opens by itself 1.5 s after the last key.
+  await page.eval("window.heldTyping = setInterval(() => document.querySelector('textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })), 200)");
   await askTwoWrites(page);
-  await page.pressOn(await page.labelled('composer.message'), 'ArrowLeft');
   equal(await page.count(css('.runcol')), 0, 'the permission click begins before automatic opening');
   const target = css('article .ask').hasText('a.txt').role('button', await page.textOf('ask.allow')).exact();
   await page.hover(target);
@@ -23,6 +24,7 @@ async function heldClick(ctx: Ctx, width: number, language: string, reduce: bool
   const mouse = (type: string, buttons: number) => page.cdp.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
   let columns = -1;
   await mouse('mousePressed', 1);
+  await page.eval('clearInterval(window.heldTyping)');
   try {
     // Cross the 1.5 s typing pause and the column's entry motion while the real button stays pressed.
     await pause(2.2);
