@@ -260,7 +260,8 @@ export const localServer = (s: Services, parts: ServerParts) => {
       served.port = await parts.freePort();
       if (stopped()) throw new Fail('error.localModel.stopped');
       if (keyFile !== undefined) writeFileSync(keyFile, served.key, { mode: 0o600 });
-      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port, keyFile), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
+      // It takes every core for minutes: below normal, the screen, the AIs and the person's own programs still come first.
+      const child = await s.native.spawn({ belowNormal: true, file: runner.program, args: argumentsOf(served.model, served.port, keyFile), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
       if (stopped()) {
         await end(child);
         throw new Fail('error.localModel.stopped');

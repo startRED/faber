@@ -53,6 +53,7 @@ export const PID = 4242;
 export interface Start {
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string | null>>;
+  readonly belowNormal: boolean;
   readonly log: (line: string) => void;
   /** The program ends by itself. */
   readonly dies: () => void;
@@ -135,14 +136,14 @@ export const localDesk = async (options: DeskOptions = {}) => {
       },
     },
     native: {
-      async spawn({ args = [], env = {} }: SpawnOptions) {
+      async spawn({ args = [], env = {}, belowNormal = false }: SpawnOptions) {
         const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()];
         const end = (): void => {
           stdout.end();
           stderr.end();
         };
         const start: Start = {
-          args, env, ended: false,
+          args, env, belowNormal, ended: false,
           log: (line) => void stderr.write(`${line}\n`),
           dies: end,
         };

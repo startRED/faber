@@ -207,6 +207,7 @@ test('one server runs at a time, and a changed setting starts it again', plain(a
   const [run, same] = await Promise.all([port.serve('a', model.id), port.serve('b', model.id)]);
   assert.deepEqual(run, same, 'conversations share the one that runs');
   assert.deepEqual([starts.length, port.status()?.state], [1, 'loading']);
+  assert.ok(starts[0]!.belowNormal, 'it uses every core, and the screen comes first');
   const args = starts[0]!.args.join(' ');
   const key = starts[0]!.env['LLAMA_API_KEY']!;
   assert.ok(args.includes(`--port ${run.port}`) && args.includes('--host 127.0.0.1'), args);
