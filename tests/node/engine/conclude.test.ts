@@ -34,14 +34,15 @@ const desk = async (on: readonly string[] = ['conclude', 'foldNotes']): Promise<
   Object.assign(d.s.store, { decisions: { read: async () => kept } });
   for (const name of on) d.around.automatic.add(name);
   mkdirSync(join(d.project, '.faber'), { recursive: true });
-  // Windows holds a file for a moment after it was written, on a busy PC (EBUSY in a full run, 2026-12-27).
-  const notes = (text: string, tries = 20): void => {
-    try {
-      writeFileSync(join(d.project, '.faber/decisions.md'), text);
-    } catch (e) {
-      if (tries === 0 || (e as NodeJS.ErrnoException).code !== 'EBUSY') throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-      notes(text, tries - 1);
+  // The engine may still be reading the file (EBUSY on Windows). It lets go on this same thread, so the wait must not block it.
+  const notes = async (text: string): Promise<void> => {
+    for (let tries = 200; ; tries -= 1) {
+      try {
+        return writeFileSync(join(d.project, '.faber/decisions.md'), text);
+      } catch (e) {
+        if (tries === 0 || (e as NodeJS.ErrnoException).code !== 'EBUSY') throw e;
+        await new Promise((done) => setTimeout(done, 10));
+      }
     }
   };
   return { ...d, looks: () => looks, notes };
@@ -125,11 +126,11 @@ test('notes over their size are asked to be folded again only once they grew, an
   const d = await desk();
   const { id } = await d.working('project');
   const long = `${RULE} [by person]\n\n${'x'.repeat(8193)}`;
-  d.notes(long);
+  await d.notes(long);
   await ends(d, id, { wrapUp: DONE });
   assert.match(asks(d, id)[0] ?? '', /tidy the project notes[\s\S]*\nFold \.faber\/decisions\.md \(8\.\d KB, target 8 KB\): merge duplicates/);
   assert.deepEqual(d.s.conversations.get(id)?.messages[1]?.foldKept, [keptOf(RULE)]);
-  d.notes(long.replace('local', 'remote'));
+  await d.notes(long.replace('local', 'remote'));
   await ends(d, id, { wrapUp: DONE });
   assert.equal(asks(d, id).length, 1, 'one fold for a request, even when the notes are still long');
   assert.equal(d.lastOf(id).foldLost, true);
@@ -145,7 +146,7 @@ test('notes over their size are asked to be folded again only once they grew, an
   const same = await d.working('project');
   await ends(d, same.id, { wrapUp: DONE });
   assert.deepEqual(asks(d, same.id), [], 'a line that changed gives nothing more to merge');
-  d.notes(long + 'y'.repeat(2048));
+  await d.notes(long + 'y'.repeat(2048));
   const other = await d.working('project');
   await ends(d, other.id, { wrapUp: DONE });
   assert.equal(asks(d, other.id).length, 1, 'the notes grew');
@@ -153,9 +154,9 @@ test('notes over their size are asked to be folded again only once they grew, an
   const third = await d.working('project');
   await ends(d, third.id, { wrapUp: DONE });
   assert.deepEqual(asks(d, third.id), [], 'this size was asked about');
-  d.notes('Short.');
+  await d.notes('Short.');
   await ends(d, (await d.working('project')).id, { wrapUp: DONE });
-  d.notes(long);
+  await d.notes(long);
   const fourth = await d.working('project');
   await ends(d, fourth.id, { wrapUp: DONE });
   assert.equal(asks(d, fourth.id).length, 1, 'folded since, it counts from its new size');
@@ -164,9 +165,9 @@ test('notes over their size are asked to be folded again only once they grew, an
 test('a fold that kept every decision says nothing', async () => {
   const d = await desk();
   const { id } = await d.working('project');
-  d.notes(`${RULE} [by person]\n\n${'x'.repeat(8193)}`);
+  await d.notes(`${RULE} [by person]\n\n${'x'.repeat(8193)}`);
   await ends(d, id, { wrapUp: DONE });
-  d.notes(`${RULE} [by person]\n`);
+  await d.notes(`${RULE} [by person]\n`);
   await ends(d, id, { wrapUp: DONE });
   assert.equal(d.s.conversations.get(id)?.messages.some((m) => m.foldKept || m.foldLost), false);
 });
