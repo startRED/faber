@@ -27,9 +27,10 @@ import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
 import { opensOutside } from '../shared/opens.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
-import { BLANK, installScreen, registerSchemes } from './screen.ts';
+import { BLANK, installScreen, registerSchemes, serveScreen } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { keepSpellingHere } from './spelling.ts';
+import { liveScreen } from './live.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -127,8 +128,8 @@ let wanted = false;
 /** While the message of a broken engine is up: opens Faber again, as its button does. */
 let startAgain: (() => void) | null = null;
 const pages = createPages();
-// The start with Windows is one value that the installed Faber owns.
-const autostart = testmode.sandboxed || edition ? fakeAutostart() : windowsAutostart(process.execPath);
+// The start with Windows is one value that the installed Faber owns: a run from the sources on the same data shows it and leaves it.
+const autostart = testmode.sandboxed || edition ? fakeAutostart() : { ...windowsAutostart(process.execPath), ...(!app.isPackaged && { set: async () => {} }) };
 const holds = new Map<number, () => void>();
 
 let blocker: number | null = null;
@@ -194,6 +195,7 @@ const updates = desktopUpdates({
 });
 
 const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
+const live = testmode.liveHome ? liveScreen(testmode.liveHome, screenFolder) : null;
 const lot = createLot();
 const appView = createAppView({
   lot,
@@ -569,8 +571,12 @@ void ready.then(async () => {
       void refused.catch(() => app.exit(1));
     },
   });
-  installScreen(screenFolder, pages, (token, range) =>
+  installScreen(live?.folder() ?? screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
+  live?.watch((folder) => {
+    serveScreen(session.defaultSession, folder);
+    window.current()?.webContents.reloadIgnoringCache();
+  });
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
   // Before the screen loads for the first time, and once: what it never sent, and its layout.

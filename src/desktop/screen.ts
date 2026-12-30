@@ -29,12 +29,13 @@ export function registerSchemes(): void {
 const denied = () => new Response(null, { status: 404 });
 
 /** Serves `folder` under the screen's address. Every answer carries the policy, so no file there can become a page without
- * it. Also used by an agent's own view of the app, which has a session of its own. */
+ * it. Also used by an agent's own view of the app, which has a session of its own. Again on one session, it takes the last one's place. */
 export function serveScreen(to: Session, folder: string): void {
   // The real folder, so a link inside it can never lead outside.
   const root = realpathSync(folder);
   const policy = screenPolicy(readFileSync(path.join(root, 'index.html'), 'utf8'));
   const headers = { 'Content-Security-Policy': policy, 'Permissions-Policy': PERMISSIONS_POLICY, 'X-Content-Type-Options': 'nosniff' };
+  if (to.protocol.isProtocolHandled(SCREEN_SCHEME)) to.protocol.unhandle(SCREEN_SCHEME);
   to.protocol.handle(SCREEN_SCHEME, async (request) => {
     if (request.url === BLANK) return new Response('', { headers: { ...headers, 'Content-Type': 'text/html' } });
     const file = screenPath(request.url, root);

@@ -1,6 +1,6 @@
 # Faber Dev
 
-The owner's own copy of Faber for trying what landed, next to the installed Faber and never touching it
+The owner's own copy of Faber for trying what landed, next to the installed Faber, and, live, what an AI is still working on
 (`scripts/dev-edition.mjs`).
 
 ## What it is
@@ -18,14 +18,15 @@ The owner's own copy of Faber for trying what landed, next to the installed Fabe
 
 ## Commands
 
-All in `FABER_DEV_HOME` (default `F:\Apps\FaberDev`): `src` (the clone and its build), `data`, `hub`.
+All in `FABER_DEV_HOME` (default `F:\Apps\FaberDev`): `src` (the clone and its build), `data`, `hub`, `live`.
 
 ```bash
 node scripts/dev-edition.mjs install
 ```
 
-builds it, writes the hub page and puts three shortcuts on the desktop:
+builds it, writes the hub page and puts four shortcuts on the desktop:
 
+- **Faber ao vivo** (`live`): [on the real data](#live-on-the-real-data).
 - **Faber Dev** (`start`): opens it as a new person, then looks for a newer green build in the background at idle
   priority; that build is used from the next start.
 - **Faber Dev continuar** (`start --keep`): reopens the newest session instead.
@@ -33,6 +34,30 @@ builds it, writes the hub page and puts three shortcuts on the desktop:
 
 `update --force` builds again even when nothing new landed. The shortcuts run the copy in `FABER_DEV_HOME`, which each
 update replaces with the one from the clone.
+
+## Live, on the real data
+
+```bash
+node scripts/dev-edition.mjs live            # shortcut "Faber ao vivo"
+node scripts/dev-edition.mjs show [folder]   # the AI's part: this checkout by default
+node scripts/dev-edition.mjs show --base     # back to the landed screen
+```
+
+`live` opens the newest landed Faber on the person's own data folder: their conversations, projects and settings, for daily
+use in place of the installed one. Both may not have that data open, so it builds first, asks the person to quit the installed
+Faber and opens once they did. Going back is quitting it and opening the installed one. It never updates itself while open
+(each start does) and leaves the start with Windows as it is.
+
+`show` builds the screen of a checkout nobody landed and puts it in that open window, again after each change, while answers
+keep running: only the page reloads. A state that does not build leaves the last screen up. It runs until `--base`, another
+`show` or the app's end, so an AI starts it in the background. Opening the shortcut again also goes back to the landed
+screen, the way out of one that is broken.
+
+- **Only the screen is live.** The engine and the window stay the landed ones, so a change in `src/` that the screen does not
+  import is not in it, and a screen that needs a new command fails there. Unlanded engine code never opens the person's data:
+  try it in the [mirror](mirror.md) or the test edition.
+- **The screen shown can do what the person can**, so show only work the person asked to see.
+- A packaged Faber does not hear `FABER_LIVE` ([src/desktop/live.ts](../../src/desktop/live.ts)).
 
 ## The test edition
 

@@ -35,7 +35,9 @@ export function exitWords(code: number): string {
 }
 
 export function startEngine({ entry, start, handlers, ended }: EngineOptions): EngineProcess {
-  const child: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: 'Faber engine', stdio: 'inherit' });
+  // A Faber that an AI starts from here for a test is not the live one.
+  const { FABER_LIVE: _live, ...env } = process.env;
+  const child: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: 'Faber engine', stdio: 'inherit', env });
   const link = createLink<EngineCalls>((frame) => child.postMessage(frame), handlers);
   let stopping = false;
   let told = false;

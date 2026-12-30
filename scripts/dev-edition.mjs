@@ -2,6 +2,8 @@
 //
 //   node scripts/dev-edition.mjs install          first time: builds Faber Dev, the hub page and the desktop shortcuts
 //   node scripts/dev-edition.mjs start [--keep]   opens Faber Dev as a new person (--keep: reopens the last session)
+//   node scripts/dev-edition.mjs live             opens it on the person's own data, in place of the installed Faber
+//   node scripts/dev-edition.mjs show [folder]    shows in it the screen of a checkout, again at each change, until --base
 //   node scripts/dev-edition.mjs update [--force] builds the newest green `dev` and refreshes the hub page
 //   node scripts/dev-edition.mjs hub              refreshes and opens the hub page (changes by day and every screen)
 //   node scripts/dev-edition.mjs package          builds one installer of this checkout, as it is, under the name FaberTest
@@ -12,23 +14,25 @@
 // Everything else lives in one folder (FABER_DEV_HOME, default F:\Apps\FaberDev): its own clone of the repository (never the
 // working checkout other sessions change), its own data and the hub page. It builds only commits
 // that landed on `dev`, which CI lets in only when every system is green, and a failed build keeps the last
-// working version. It runs from that clone with its own Electron. Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
+// working version. It runs from that clone with its own Electron. But for `live`, Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
 // itself, never registers to start with Windows and never holds the single-instance lock. The AIs are the real CLIs with
 // their own sign-in; nothing here reads or copies it.
 //
 // No shell anywhere: every program starts with an argument list. Builds run at idle priority so a game keeps the processor.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const HOME = resolve(process.env.FABER_DEV_HOME ?? 'F:\\Apps\\FaberDev');
 const SRC = join(HOME, 'src');
 const DATA = join(HOME, 'data');
 const ELECTRON = join(SRC, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const HUB = join(HOME, 'hub');
+const LIVE = join(HOME, 'live');
 const STATE = join(HOME, 'state.json');
 const LOCK = join(HOME, 'update.lock');
 const LOG = join(HOME, 'update.log');
@@ -94,6 +98,10 @@ function npmCli() {
 
 function update({ force = false, quiet = false } = {}) {
   mkdirSync(HOME, { recursive: true });
+  if (liveOpen()) {
+    say('Faber Dev live is open and runs from these files: the update waits until it closes');
+    return false;
+  }
   if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 60 * 60 * 1000) {
     say('another update is running');
     return false;
@@ -173,6 +181,127 @@ function start({ keep = false } = {}) {
   const out = openSync(LOG, 'a');
   const script = existsSync(SELF) ? SELF : fileURLToPath(import.meta.url);
   spawn(process.execPath, [script, 'update', '--quiet'], { detached: true, windowsHide: true, stdio: ['ignore', out, out] }).unref();
+}
+
+// --------------------------------------------------------------------------------------------------------------- live
+
+/** Whether the app `live` started is open: it writes its process id there and takes it away (src/desktop/live.ts). */
+function liveOpen() {
+  const pid = running(join(LIVE, 'app.pid'));
+  // After a crash the number may be another program's by now.
+  return pid > 0 && /electron/i.test(run('tasklist.exe', ['/FI', `PID eq ${pid}`, '/NH']).stdout);
+}
+
+/** The process whose id `file` holds, or 0 when it is over. */
+function running(file) {
+  try {
+    const pid = Number(readFileSync(file, 'utf8'));
+    return pid > 0 && process.kill(pid, 0) ? pid : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** The shortcut's own window is minimized and closes: what the person must know comes in a message. */
+const tell = (text) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show('${text.replaceAll("'", "''")}','Faber ao vivo')`]);
+
+async function until(done, late) {
+  for (const end = Date.now() + 10 * 60_000; !done(); await sleep(1000)) if (Date.now() > end) throw new Error(late);
+}
+
+/** The screen that landed, again. A `show` still running sees that its turn ended. */
+function base() {
+  for (const name of ['builder', 'screen']) rmSync(join(LIVE, name), { force: true });
+}
+
+const installedOpen = () => /faber\.exe/i.test(run('tasklist.exe', ['/FI', 'IMAGENAME eq faber.exe', '/NH']).stdout);
+
+/**
+ * The real thing: the newest landed Faber on the person's own conversations, projects and settings. Two cannot have that data
+ * open, so it waits until the person closes the installed one. Opened again while open, it goes back to the landed screen,
+ * which is the way out of a broken one.
+ */
+async function live() {
+  base();
+  if (!liveOpen()) {
+    // A process of its own: it lowers its priority, and the app would inherit that. With no network the last build opens.
+    run(process.execPath, [fileURLToPath(import.meta.url), 'update', '--quiet'], { stdio: 'inherit', allowFail: true });
+    if (installedOpen()) {
+      tell('O Faber ao vivo usa as suas conversas de verdade, e só um Faber pode abrir elas por vez. Feche o Faber normal pela bandeja (Sair). O ao vivo abre sozinho em seguida.');
+      await until(() => !installedOpen(), 'O Faber normal continuou aberto por 10 minutos. Feche ele pela bandeja (Sair) e abra o Faber ao vivo de novo.');
+    }
+    // One that `start` began goes on in these same files.
+    await until(() => !running(LOCK), 'A atualização do Faber Dev não terminou. Tente de novo daqui a pouco.');
+    if (!existsSync(join(SRC, 'dist', 'index.html')) || !existsSync(ELECTRON)) throw new Error('O Faber ao vivo ainda não foi montado: a primeira montagem precisa de internet e falhou.');
+    // What a `show` that was ended left behind.
+    if (existsSync(LIVE)) for (const name of readdirSync(LIVE)) if (/^(tree|slot)-/.test(name)) rmSync(join(LIVE, name), { recursive: true, force: true });
+  }
+  // Nothing of a Faber or an AI this was started from: the app would take it for its own.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(FABER_|ELECTRON_)/i.test(name)));
+  // The folder, not the file: Electron then reads the version from its package.json.
+  spawn(ELECTRON, [SRC], { cwd: SRC, env: { ...env, FABER_LIVE: LIVE, FABER_COMMIT: readState().current ?? '' }, detached: true, stdio: 'ignore' }).unref();
+}
+
+/** What a build of the screen reads. */
+const SCREEN_PARTS = ['ui', 'assets', 'src', join('tests', 'ui'), 'scripts', 'package.json', 'tsconfig.json', 'vite.config.ts'];
+
+/**
+ * Builds the screen of a checkout and shows it in the open live app, again after each change, until `--base`, another `show`
+ * or the app's end. The files are copied beside the clone's packages, so the checkout needs none of its own and gets nothing
+ * written. The two slots take turns: the one on screen stays whole, and a build that fails changes nothing.
+ */
+async function show(folder) {
+  if (!existsSync(join(folder, 'ui', 'index.html'))) throw new Error(`${folder} is no checkout of Faber`);
+  if (!liveOpen()) throw new Error('Faber Dev live is not open: the person opens it with the "Faber ao vivo" shortcut');
+  const me = String(process.pid);
+  const builder = join(LIVE, 'builder');
+  const mine = () => running(join(LIVE, 'app.pid')) > 0 && existsSync(join(folder, 'ui')) && existsSync(builder) && readFileSync(builder, 'utf8') === me;
+  writeFileSync(builder, me);
+  const tree = join(LIVE, `tree-${me}`);
+  mkdirSync(join(tree, 'tests'), { recursive: true });
+  if (!existsSync(join(LIVE, 'node_modules'))) symlinkSync(join(SRC, 'node_modules'), join(LIVE, 'node_modules'), 'junction');
+  const changed = new Set(SCREEN_PARTS);
+  let [dirty, last] = [true, 0];
+  // A checkout removed under the watch ends it at the next look, in `mine`.
+  const watchers = SCREEN_PARTS.map((part) =>
+    watch(join(folder, part), { recursive: true }, (_event, name) => {
+      [dirty, last] = [true, Date.now()];
+      changed.add(statSync(join(folder, part), { throwIfNoEntry: false })?.isDirectory() && name ? join(part, name) : part);
+    }).on('error', () => {}));
+  try {
+    let shown = false;
+    for (; mine(); await sleep(200)) {
+      if (!dirty || Date.now() - last < 300) continue;
+      dirty = false;
+      const parts = [...changed];
+      try {
+        for (const part of parts) {
+          rmSync(join(tree, part), { recursive: true, force: true });
+          if (existsSync(join(folder, part))) cpSync(join(folder, part), join(tree, part), { recursive: true });
+        }
+        // A copy that failed halfway is made again with the next change.
+        for (const part of parts) changed.delete(part);
+        const now = existsSync(join(LIVE, 'screen')) ? readFileSync(join(LIVE, 'screen'), 'utf8') : '';
+        const slot = join(LIVE, `slot-${me}-${now.endsWith('-a') ? 'b' : 'a'}`);
+        run(process.execPath, [join(SRC, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'error', '--outDir', slot], { cwd: tree });
+        // Another `show` may have taken the turn while this one built.
+        if (!mine()) break;
+        writeFileSync(join(LIVE, 'screen'), slot);
+        shown = true;
+        say(`showing the screen of ${folder}`);
+      } catch (error) {
+        say(`this state does not build, the last screen stays: ${error.message}`);
+        if (!shown) {
+          rmSync(builder, { force: true });
+          process.exitCode = 1;
+        }
+      }
+    }
+    say('no longer showing it');
+  } finally {
+    for (const watcher of watchers) watcher.close();
+    rmSync(tree, { recursive: true, force: true });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------- hub
@@ -350,6 +479,7 @@ function shortcuts() {
   const source = join(SRC, 'installer', 'icons', 'icon.ico');
   if (existsSync(source)) copyFileSync(source, icon);
   const items = [
+    ['Faber ao vivo', 'live'],
     ['Faber Dev', 'start'],
     ['Faber Dev continuar', 'start --keep'],
     ['Faber Dev novidades', 'hub'],
@@ -360,7 +490,7 @@ function shortcuts() {
   );
   const script = `$w=New-Object -ComObject WScript.Shell;$d=[Environment]::GetFolderPath('Desktop');${lines.join(';')}`;
   run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
-  say('shortcuts on the desktop: Faber Dev, Faber Dev continuar, Faber Dev novidades');
+  say('shortcuts on the desktop: Faber ao vivo, Faber Dev, Faber Dev continuar, Faber Dev novidades');
 }
 
 function install() {
@@ -375,7 +505,16 @@ const [command = 'start', ...flags] = process.argv.slice(2);
 try {
   if (command === 'install') install();
   else if (command === 'start') start({ keep: flags.includes('--keep') });
-  else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
+  else if (command === 'live') {
+    await live().catch((error) => {
+      tell(error.message);
+      throw error;
+    });
+  }
+  else if (command === 'show') {
+    if (flags.includes('--base')) base();
+    else await show(resolve(flags[0] ?? join(HERE, '..')));
+  } else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
   else if (command === 'hub') hub();
   else if (command === 'package') await pack();
   else if (command === 'shortcuts') shortcuts();
