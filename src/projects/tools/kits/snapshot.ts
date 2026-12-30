@@ -139,9 +139,21 @@ export interface Making {
   readonly node: FindNode;
   /** Whether the catalog is still the one this copy was asked for. */
   readonly current: () => Promise<boolean>;
+  /** Right before a copy that is not what it should be is replaced: whoever offers it to sessions lets go. */
+  readonly replacing?: () => void;
+}
+/** What a session is told of a copy. */
+async function handed(store: ToolStore, root: string, held: readonly ToolItem[], plugins: readonly PluginDefinition[], node: FindNode, release: () => void): Promise<Snapshot> {
+  const command = held.some((item) => item.server !== undefined) ? await node() : undefined;
+  const servers = held.flatMap((item): ServerLaunch[] =>
+    item.server === undefined || command === undefined
+      ? []
+      : [{ name: launchName(item), command, args: [join(folderOf(root, item), item.server.entry), ...item.server.args], env: { ...item.server.env } }]);
+  const skills = held.some((item) => item.server === undefined) ? join(root, 'skills') : undefined;
+  return { root, plugins, plugin: skills !== undefined || hasNativeParts(plugins), skills, servers, agents: await store.parts.agents(root, plugins), release };
 }
 /** The snapshot of what is wanted, made or found, and kept from the sweep until `release`. Nothing when nothing is wanted. */
-export async function snapshot(store: ToolStore, wanted: Wanted, { node, current }: Making): Promise<Snapshot | undefined> {
+export async function snapshot(store: ToolStore, wanted: Wanted, { node, current, replacing }: Making): Promise<Snapshot | undefined> {
   const { items, plugins } = wanted;
   if (items.length === 0 && plugins.length === 0) return undefined;
   for (const path of [store.root, ...['plugin', 'plugin/skills', 'servers'].map((name) => join(store.root, name))]) {
@@ -152,19 +164,31 @@ export async function snapshot(store: ToolStore, wanted: Wanted, { node, current
   await mkdir(parent, { recursive: true });
   if (!(await plainFolder(parent))) throw new Error('Not a plain kit folder');
   let root = join(parent, uuidOf('faber-catalog-snapshot-v5\0', state));
-  const there = await lstat(root).then(() => true, (e: unknown) => !missing(e));
+  let there = await lstat(root).then(() => true, (e: unknown) => !missing(e));
   if (there && !(await plainFolder(root))) throw new Error('Not a plain cached snapshot folder');
   const beside = (): string => join(parent, randomUUID());
-  let release: (() => void) | undefined;
-  if (there && (await intact(store, root, held, plugins, state))) {
-    if (!(await current())) throw new Error('Catalog changed during preparation');
-    release = keep(root);
+  // One the sweep is taking away right now is not looked at, and nothing is put in its place before it is gone.
+  if (leaving.has(root)) [root, there] = [beside(), false];
+  // Kept while it is read, or the sweep could take it between the check and the start.
+  let release = there ? keep(root) : undefined;
+  const whole = there && (await intact(store, root, held, plugins, state).catch((e: unknown) => {
+    release?.();
+    throw e;
+  }));
+  if (whole) {
+    if (!(await current())) {
+      release?.();
+      throw new Error('Catalog changed during preparation');
+    }
   } else {
+    release?.();
+    release = undefined;
     const made = await temporaryCopy(store.root, '.kit-staging-');
     try {
       await fill(store, made.path, held, plugins, state);
       if (!(await current())) throw new Error('Catalog changed during preparation');
       // A folder that is not what it should be is replaced, and left alone while a session reads it.
+      replacing?.();
       if (there && inUse(root)) root = beside();
       else if (there) await retryBusy(() => rm(root, { recursive: true, force: true }));
       release = keep(root);
@@ -177,19 +201,38 @@ export async function snapshot(store: ToolStore, wanted: Wanted, { node, current
     }
   }
   try {
-    const command = held.some((item) => item.server !== undefined) ? await node() : undefined;
-    const servers = held.flatMap((item): ServerLaunch[] =>
-      item.server === undefined || command === undefined
-        ? []
-        : [{ name: launchName(item), command, args: [join(folderOf(root, item), item.server.entry), ...item.server.args], env: { ...item.server.env } }]);
-    const skills = held.some((item) => item.server === undefined) ? join(root, 'skills') : undefined;
-    return { root, plugins, plugin: skills !== undefined || hasNativeParts(plugins), skills, servers, agents: await store.parts.agents(root, plugins), release };
+    return await handed(store, root, held, plugins, node, release!);
   } catch (e) {
-    release();
+    release?.();
     throw e;
   }
 }
 
+/** The copy of what is wanted that an earlier start left, kept until `release`. Its skills are read again here and are the
+ * checked ones; its servers are not, and nobody may start one before `checkForLaunch`. Nothing when anything is not as it was made. */
+export async function leftCopy(store: ToolStore, wanted: Wanted, node: FindNode): Promise<Snapshot | undefined> {
+  const { held, text: state } = stateOf(wanted);
+  const parent = join(store.root, 'kits');
+  const root = join(parent, uuidOf('faber-catalog-snapshot-v5\0', state));
+  if (held.length === 0 || !(await plainWay(store.root, root))) return undefined;
+  const release = keep(root);
+  const right = async (): Promise<boolean> => {
+    if (!(await plainFile(join(root, MARKER))) || (await smallFile(join(root, STATE)))?.toString('utf8') !== state) return false;
+    if (!(await pluginIntact(root, held)) || !(await store.parts.intact(root, wanted.plugins))) return false;
+    for (const item of held) if (item.server === undefined && (await folderDigest(folderOf(root, item))) !== item.digest) return false;
+    return true;
+  };
+  try {
+    if (await right()) return await handed(store, root, held, wanted.plugins, node, release);
+  } catch {
+    // The whole check that follows says what is wrong.
+  }
+  release();
+  return undefined;
+}
+
+/** Copies the sweep is removing. */
+const leaving = new Set<string>();
 /** Removes copies cut short and snapshots of another state of the catalog that no session reads. */
 export async function sweep(store: ToolStore, wanted: Wanted | undefined): Promise<void> {
   if (!(await plainFolder(store.root))) return;
@@ -202,6 +245,9 @@ export async function sweep(store: ToolStore, wanted: Wanted | undefined): Promi
     if (!UUID.test(name) || inUse(root) || !(await plainFolder(root))) continue;
     if (state !== undefined && (await smallFile(join(root, STATE)))?.toString('utf8') === state) continue;
     // Its mark is locked while a session of another Faber reads it.
-    if (await markFree(join(root, MARKER))) await rm(root, { recursive: true, force: true }).catch(() => {});
+    if (!(await markFree(join(root, MARKER))) || inUse(root)) continue;
+    leaving.add(root);
+    await rm(root, { recursive: true, force: true }).catch(() => {});
+    leaving.delete(root);
   }
 }

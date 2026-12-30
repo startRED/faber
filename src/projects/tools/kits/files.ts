@@ -4,10 +4,11 @@ import { createHash, type Hash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { copyFile, link, lstat, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import { setImmediate as breathe } from 'node:timers/promises';
 import { missing } from '../../../lib/files.ts';
 import { type Closable, lockFile } from '../../../native/index.ts';
 import { plain, plainFile, plainFolder } from '../../tool_inventory.ts';
-import { inByteOrder } from '../runtime/walk.ts';
+import { each, inByteOrder } from '../runtime/walk.ts';
 
 /** No tool is larger. A file planted to be huge stops a check before it is read. */
 const TOOL_LIMIT = 64 * 1024 * 1024;
@@ -36,18 +37,25 @@ export async function plainWay(root: string, path: string): Promise<boolean> {
   return true;
 }
 
+/** So many files are read at once. After a start of the computer or of Faber, each of the catalog's 20,000 small files waits for
+ * the disk and the antivirus: read one by one they held the first conversations for minutes. */
+const AT_ONCE = 16;
 /** The files of a folder, with `/` between the parts of each name. A link planted after an install would be read by the CLIs
  * without being hashed, so one anywhere throws. */
 export async function filesUnder(root: string): Promise<string[]> {
   const files: string[] = [];
-  const pending = [''];
-  for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
-    for (const entry of await readdir(join(root, folder), { withFileTypes: true })) {
-      const rel = folder === '' ? entry.name : `${folder}/${entry.name}`;
-      if (entry.isDirectory()) pending.push(rel);
-      else if (entry.isFile()) files.push(rel);
-      else throw new Error(`Not a plain file: ${join(root, rel)}`);
+  for (let level = ['']; level.length > 0;) {
+    const next: string[] = [];
+    const listed = await each(level, async (folder) => ({ folder, entries: await readdir(join(root, folder), { withFileTypes: true }) }), AT_ONCE);
+    for (const { folder, entries } of listed) {
+      for (const entry of entries) {
+        const rel = folder === '' ? entry.name : `${folder}/${entry.name}`;
+        if (entry.isDirectory()) next.push(rel);
+        else if (entry.isFile()) files.push(rel);
+        else throw new Error(`Not a plain file: ${join(root, rel)}`);
+      }
     }
+    level = next;
   }
   return inByteOrder(files, (rel) => rel);
 }
@@ -69,18 +77,45 @@ async function hashFile(hash: Hash, path: string): Promise<void> {
     await file.close();
   }
 }
+/** The bytes of a file of this size, and no more of one that grew. */
+async function readExactly(path: string, size: number): Promise<Buffer> {
+  const file = await open(path, 'r');
+  try {
+    const bytes = Buffer.allocUnsafe(size + 1);
+    let done = 0;
+    for (let read = -1; read !== 0 && done <= size; done += read) read = (await file.read(bytes, done, bytes.length - done, done)).bytesRead;
+    if (done !== size) throw new Error(`Changed while it was read: ${path}`);
+    return bytes.subarray(0, size);
+  } finally {
+    await file.close();
+  }
+}
 /**
  * The digest that pins a tool: SHA-256 over every file, sorted by its path with forward slashes, each as
  * `path NUL length NUL bytes`. The same tool gives the same digest on every system.
  */
 export async function folderDigest(folder: string): Promise<string> {
   const files = await filesUnder(folder);
-  let total = 0;
-  for (const rel of files) if ((total += (await stat(join(folder, rel))).size) > TOOL_LIMIT) throw new Error('Larger than any tool may be');
+  const sizes = await each(files, async (rel) => (await stat(join(folder, rel))).size, AT_ONCE);
+  if (sizes.reduce((total, size) => total + size, 0) > TOOL_LIMIT) throw new Error('Larger than any tool may be');
   const hash = createHash('sha256');
-  for (const rel of files) {
-    hash.update(`${rel}\0`);
-    await hashFile(hash, join(folder, rel));
+  let hashed = 0;
+  for (let from = 0; from < files.length; from += AT_ONCE) {
+    const some = files.slice(from, from + AT_ONCE);
+    // Read together, hashed in their order. A large file is read by itself below, a piece at a time.
+    const read = await each(some, async (rel, at) => (sizes[from + at]! <= PIECE ? readExactly(join(folder, rel), sizes[from + at]!) : undefined), AT_ONCE);
+    for (const [at, rel] of some.entries()) {
+      hash.update(`${rel}\0`);
+      const bytes = read[at];
+      if (!bytes) await hashFile(hash, join(folder, rel));
+      else {
+        hash.update(`${bytes.length}\0`).update(bytes);
+        // Sixteen of the largest would hold the engine: it answers others after each megabyte.
+        if ((hashed += bytes.length) < PIECE) continue;
+        hashed = 0;
+        await breathe();
+      }
+    }
   }
   return hash.digest('hex');
 }

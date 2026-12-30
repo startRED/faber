@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import files from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { frontValue, standaloneSkill } from '../../../src/projects/project_skills/front.ts';
@@ -118,4 +120,30 @@ test('a large file is hashed in short steps, to the same digest', async () => {
   const hold = await longestHold(async () => void (digest = await folderDigest(join(dir, 'tool'))));
   assert.ok(hold < 100, `${hold} ms`);
   assert.equal(digest, createHash('sha256').update(`model.bin\0${bytes.length}\0`).update(bytes).digest('hex'));
+});
+
+test('the many small files of a tool are read together, to the same digest as one by one', async (t) => {
+  const dir = fresh();
+  const bytesOf = new Map(Array.from({ length: 60 }, (_, i): [string, Buffer] => [`node_modules/p${i % 7}/file-${i}.js`, Buffer.from(`file ${i}`.repeat(i))]));
+  bytesOf.set('node_modules/p1/large.bin', Buffer.alloc(3 * 1024 * 1024 + 5, 'large'));
+  for (const [rel, bytes] of bytesOf) {
+    mkdirSync(join(dir, 'tool', rel, '..'), { recursive: true });
+    writeFileSync(join(dir, 'tool', rel), bytes);
+  }
+  const { open } = files;
+  let [now, most] = [0, 0];
+  t.mock.method(files, 'open', async (...asked: Parameters<typeof open>) => {
+    most = Math.max(most, ++now);
+    return open(...asked).finally(() => now--);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const digest = await folderDigest(join(dir, 'tool'));
+  const hash = createHash('sha256');
+  for (const rel of [...bytesOf.keys()].sort()) hash.update(`${rel}\0${bytesOf.get(rel)!.length}\0`).update(bytesOf.get(rel)!);
+  assert.equal(digest, hash.digest('hex'));
+  assert.ok(most > 1 && most <= 16, `${most} files open at once`);
 });

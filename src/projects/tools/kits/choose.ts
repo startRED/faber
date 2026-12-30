@@ -36,6 +36,8 @@ export interface Ready {
   /** Each skill's instructions as a session is given them, and each runtime's line. */
   readonly texts: ReadonlyMap<string, string>;
   readonly profiles: ReadonlyMap<string, UsageProfile>;
+  /** Only in the copy an earlier start of Faber left: the programs that are on and not checked yet in this one. */
+  readonly unchecked?: readonly ToolItem[];
 }
 /** The catalog as it is now. */
 export interface Shelf {

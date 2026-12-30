@@ -19,10 +19,10 @@ import { checkForLaunch, retained } from './kits/check.ts';
 import { type Choice, choose, CONTEXT_BUDGET, eligible, isClaude, type Ready, type Shelf, usable, type Wants } from './kits/choose.ts';
 import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
-import { projectStacks } from './kits/selection.ts';
+import { named, projectStacks } from './kits/selection.ts';
 import { itemAt } from './stock.ts';
 import { inProject, type Modes, readModes, wantedSomewhere, writeModes } from './kits/modes.ts';
-import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
+import { InvalidItem, leftCopy, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import type { FindNode } from './node.ts';
 import { hasMode, isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
@@ -231,14 +231,19 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       else unread = true;
     }
     if (unread) throw new Error('The plugin source could not be checked');
-    const checked: ToolItem[] = [];
-    for (const item of items) {
-      if (damaged.has(item.id)) continue;
-      const right = (item.runtime === undefined || (await store.runtimes.verified(item))) && (await sourceDigest(store, item)) === item.digest;
-      if (right) checked.push(item);
-      else damaged.add(item.id);
-    }
-    return { items: checked, plugins: good };
+    const right = async (item: ToolItem): Promise<boolean> => (item.runtime === undefined || (await store.runtimes.verified(item))) && (await sourceDigest(store, item)) === item.digest;
+    const [programs, others] = [items.filter((item) => item.runtime !== undefined), items.filter((item) => item.runtime === undefined)];
+    const wrong = new Set<string>();
+    const check = async (some: readonly ToolItem[]): Promise<void> => {
+      for (const item of some) if (!damaged.has(item.id) && !(await right(item))) wrong.add(item.id);
+    };
+    // The programs are hundreds of megabytes in a few files, the others thousands of small ones: neither waits for the other.
+    // Both have ended before an error is told, so nothing still reads what is changed next.
+    const ended = await Promise.allSettled([check(programs), check(others)]);
+    // What is known to be wrong is said even when another one could not be read.
+    for (const id of wrong) damaged.add(id);
+    for (const one of ended) if (one.status === 'rejected') throw one.reason;
+    return { items: items.filter((item) => !damaged.has(item.id)), plugins: good };
   };
   const copied = async (wanted: { items: ToolItem[]; plugins: PluginDefinition[] }, damaged: Set<string>, at: number): Promise<Snapshot | undefined> => {
     const current = async (): Promise<boolean> => {
@@ -247,7 +252,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     };
     for (;;) {
       try {
-        return await snapshot(store, wanted, { node, current });
+        return await snapshot(store, wanted, { node, current, replacing: () => void (ready?.unchecked && drop()) });
       } catch (e) {
         if (!(e instanceof InvalidItem)) throw e;
         damaged.add(e.id);
@@ -273,6 +278,33 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     return { texts, profiles };
   };
 
+  /** Resolved once the copy an earlier start left may be used; gone when the first whole check ended. Every file of the catalog
+   * is read in that check, which takes minutes while something else keeps the disk busy: no conversation waits for it. */
+  let early: PromiseWithResolvers<void> | undefined = Promise.withResolvers<void>();
+  const earlier = async (wanted: Wanted, at: number): Promise<Ready | undefined> => {
+    if (stuck.size > 0) return undefined;
+    const snapshot = await leftCopy(store, wanted, node);
+    if (!snapshot) return undefined;
+    const items = wanted.items.filter((item) => item.runtime === undefined);
+    try {
+      return { generation: at, items, snapshot, servers: snapshot.servers, ...(await read(items, snapshot)), unchecked: wanted.items.filter((item) => item.runtime !== undefined) };
+    } catch {
+      snapshot.release();
+      return undefined;
+    }
+  };
+  /** Waits for the copy this session may use: the earlier start's, unless it asks for a program, which nobody checked yet. */
+  const copyFor = async (wants: Omit<KitAsk, 'folder' | 'wait' | 'previous'>): Promise<void> => {
+    const whole = prepare();
+    await Promise.race([whole, ...(early ? [early.promise] : [])]);
+    if (!ready?.unchecked) return whole;
+    // A switch turned since that copy was found counts.
+    await refresh().catch(() => {});
+    const asks = (item: ToolItem): boolean =>
+      eligible(item, wants) && (isComputer(item) || named(wants.request, item) || selection.always.includes(item.id) || inProject(rule, modes, wants.project).always.includes(item.id) || wants.skills?.includes(item.id) === true);
+    if (!ready?.unchecked || ready.unchecked.some(asks)) await prepare();
+  };
+
   const fail = (): void => {
     drop();
     attempted = undefined;
@@ -295,6 +327,13 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     const wanted = await wantedNow();
     const asked = JSON.stringify(wanted);
     if (attempted === asked) return wanted;
+    if (early && !ready) {
+      const left = await earlier(wanted, at);
+      if (left && generation === at && !closed) {
+        ready = left;
+        early.resolve();
+      } else left?.snapshot?.release();
+    }
     const damaged = new Set(stuck);
     let next: Ready | undefined;
     let copy: Snapshot | undefined;
@@ -334,6 +373,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       while (again && !closed) {
         again = false;
         const wanted = await prepareOnce();
+        early = undefined;
         await sweep(store, wanted).catch(() => {});
       }
     })().finally(() => {
@@ -375,9 +415,10 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       await refresh(files);
       void prepare();
     },
-    async kit({ folder, wait, previous = [], project, ...ask }) {
+    async kit(asked) {
+      const { folder, wait, previous = [], project, ...ask } = asked;
       const stacks = await projectStacks(folder, ask.stacks);
-      if (wait) await prepare();
+      if (wait) await copyFor({ ...ask, project });
       else await refresh().catch(() => {});
       const wants: Wants = { ...ask, disabled: [...ask.disabled, ...inProject(rule, modes, project).disabled], stacks };
       const choice = choose(shelf(project), wants);
@@ -390,9 +431,19 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       };
       try {
         let { choice: now, damaged, unread } = await checkForLaunch(store, choice);
+        // The earlier start's copy is used whole or not at all: the check under way makes another.
+        const again = async (): Promise<Kit> => {
+          release();
+          await prepare();
+          return self.kit(asked);
+        };
+        const left = wait && choice.ready?.unchecked !== undefined;
+        if (left && (damaged.length > 0 || unread)) return await again();
         note(damaged, unread);
         if (previous.length > 0 && choice.servers.length === 0) {
-          const kept = await retained(store, shelf(project), now, previous);
+          // Judged by the copy this start took: the whole check may have put another in its place meanwhile.
+          const kept = await retained(store, { ...shelf(project), ready: choice.ready?.generation === generation ? choice.ready : undefined }, now, previous);
+          if (left && kept && (kept.damaged.length > 0 || kept.unread)) return await again();
           if (kept) {
             note(kept.damaged, kept.unread);
             now = kept.choice;

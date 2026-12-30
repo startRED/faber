@@ -18,10 +18,15 @@ const WRONG = new Set(['ENOTDIR', 'NotADirectory', 'InvalidData']);
 export const failureOf = (error: unknown): Integrity => (error instanceof Damaged || missing(error) || WRONG.has(codeOf(error) ?? '') ? 'tampered' : 'cannotCheck');
 export const integrityOf = (check: Promise<boolean>): Promise<Integrity> => check.then((right) => (right ? 'intact' : 'tampered'), failureOf);
 
-/** Runs `work` on each, some at a time, and answers in their order. */
-export async function each<T, R>(all: readonly T[], work: (one: T) => Promise<R>, atOnce = 32): Promise<R[]> {
+/** Runs `work` on each, some at a time, and answers in their order. One that fails is told once those beside it have ended. */
+export async function each<T, R>(all: readonly T[], work: (one: T, at: number) => Promise<R>, atOnce = 32): Promise<R[]> {
   const done: R[] = [];
-  for (let from = 0; from < all.length; from += atOnce) done.push(...(await Promise.all(all.slice(from, from + atOnce).map(work))));
+  for (let from = 0; from < all.length; from += atOnce) {
+    for (const ended of await Promise.allSettled(all.slice(from, from + atOnce).map(async (one, i) => work(one, from + i)))) {
+      if (ended.status === 'rejected') throw ended.reason;
+      done.push(ended.value);
+    }
+  }
   return done;
 }
 

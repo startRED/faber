@@ -48,7 +48,8 @@ export async function checkForLaunch(store: ToolStore, choice: Choice): Promise<
     if (await store.parts.changed(one)) damaged.push(one.id);
     else unread = true;
   }
-  const held = ready.items.filter((item) => !isComputer(item));
+  // Programs nobody checked yet are never offered, and their words stand in the folder all the same.
+  const held = [...ready.items, ...(ready.unchecked ?? [])].filter((item) => !isComputer(item));
   if (badPlugins.length > 0) plugin = false;
   else if (plugin && !(whole && (await pluginIntact(root, held)))) {
     plugin = false;

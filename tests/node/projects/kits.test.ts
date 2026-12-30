@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { lockFile } from '../../../src/native/index.ts';
 import { copyChecked, folderDigest, sweepCopies, temporaryCopy } from '../../../src/projects/tools/kits/files.ts';
 import { ABOUT, CHOOSE, COMPACT_INDEX_BUDGET } from '../../../src/projects/tools/kits/profile.ts';
 import { CONTEXT_BUDGET, eligible, RUNTIME_INDEX_HEAD } from '../../../src/projects/tools/kits/choose.ts';
+import { sweep } from '../../../src/projects/tools/kits/snapshot.ts';
 import { instructions, type Kit, resources, skillIndex } from '../../../src/projects/tools/kits.ts';
 import type { PermissionMode } from '../../../src/shared/model.ts';
 import type { ToolItem } from '../../../src/shared/projects.ts';
@@ -119,6 +120,130 @@ test('installed runtimes are listed for the task and loaded only when named', as
     assert.ok(!(resources(changed.choice) ?? '').includes('processor-audio'), 'a changed runtime is never offered, not even unloaded');
     assert.equal(changed.report.error, 'error.tools.reinstall');
   }
+});
+
+test('the check of a large program and that of the skills do not wait for each other', async () => {
+  const shelf = await shop([runtime('processor-audio', 'qa'), [item('debug'), { 'SKILL.md': 'debug' }]]);
+  const { runtimes, source } = shelf.store;
+  const [skillRead, tooLate] = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()];
+  const { verified } = runtimes;
+  Object.assign(shelf.store, { source: async (one: ToolItem) => {
+    if (one.id === 'debug') skillRead.resolve(true);
+    return source(one);
+  } });
+  const cancel = setTimeout(() => tooLate.resolve(false), 5000);
+  Object.assign(runtimes, { verified: async (one: ToolItem) => (await Promise.race([skillRead.promise, tooLate.promise])) && verified(one) });
+  const kit = await once(shelf, 'Narrate with @processor-audio');
+  clearTimeout(cancel);
+  assert.deepEqual([kit.report.ids, kit.report.error], [['processor-audio'], undefined], 'the program was checked only after the skill was read');
+});
+
+test('after a start of Faber a conversation takes the copy of the last one and does not wait for the whole check', async () => {
+  const before = await shop([runtime('processor-audio', 'qa'), measure(), [item('debug'), { 'SKILL.md': 'debug' }]]);
+  const first = await once(before, '@debug');
+  const index = skillIndex(first.choice)!;
+  const { servers } = await once(before, 'Run @measure', { permissions: 'dontAsk' });
+  let last = before;
+  const again = (): { shelf: Shop; end: () => void } => {
+    last.kits.close();
+    const shelf = (last = before.again());
+    const { verified } = shelf.store.runtimes;
+    const whole = Promise.withResolvers<void>();
+    Object.assign(shelf.store.runtimes, { verified: async (one: ToolItem) => (await whole.promise, verified(one)) });
+    after(() => whole.resolve());
+    return { shelf, end: whole.resolve };
+  };
+  const pending = (work: Promise<unknown>): Promise<boolean> => Promise.race([work.then(() => false), new Promise<boolean>((done) => setTimeout(done, 300, true))]);
+
+  const { shelf, end } = again();
+  const early = await once(shelf, '@debug');
+  assert.deepEqual([early.report.ids, early.report.error, early.choice.catalogReady, root(early)], [['debug'], undefined, true, root(first)]);
+  assert.ok(!skillIndex(early.choice)!.includes('processor-audio'), 'a program nobody checked yet is not offered');
+  assert.deepEqual((await once(shelf, 'Run @measure', { permissions: 'dontAsk' })).servers, servers);
+  const asks = once(shelf, 'Narrate with @processor-audio');
+  assert.ok(await pending(asks), 'one that is asked for is checked first');
+  end();
+  assert.deepEqual((await asks).report.ids, ['processor-audio']);
+  assert.equal(skillIndex((await once(shelf, '@debug')).choice), index);
+
+  // A server changed in that copy is seen before it runs, and only the whole check gives another.
+  writeFileSync(join(root(first), 'servers/measure/run.js'), 'planted');
+  const second = again();
+  const served = once(second.shelf, 'Run @measure', { permissions: 'dontAsk' });
+  assert.ok(await pending(served), 'nothing planted runs');
+  second.end();
+  const kit = await served;
+  assert.deepEqual([kit.report.ids, kit.report.error], [['measure'], undefined]);
+  assert.equal(readFileSync(join(root(kit), 'servers/measure/run.js'), 'utf8'), 'trusted server');
+
+  // The same for the words of a skill, and a switch turned after that copy was made is another copy.
+  rewrite(join(root(kit), 'skills/debug/SKILL.md'), 'planted');
+  const third = again();
+  const words = once(third.shelf, '@debug');
+  assert.ok(await pending(words), 'nothing planted is read');
+  third.end();
+  assert.equal(readFileSync(join(root(await words), 'skills/debug/SKILL.md'), 'utf8'), 'debug');
+  await third.shelf.enable('debug', false);
+  const fourth = again();
+  const without = once(fourth.shelf, '@debug');
+  assert.ok(await pending(without), 'that copy is not taken');
+  fourth.end();
+  assert.deepEqual((await without).report.ids, []);
+});
+
+test('a thread keeps its server when the whole check ends while it starts', async () => {
+  const before = await shop([runtime('processor-audio', 'qa'), measure(), [item('debug'), { 'SKILL.md': 'debug' }]]);
+  const { servers } = await once(before, 'Run @measure', { permissions: 'dontAsk' });
+  before.kits.close();
+  const shelf = before.again();
+  const { runtimes, parts } = shelf.store;
+  const [{ verified }, { intact }, whole] = [runtimes, parts, Promise.withResolvers<void>()];
+  after(() => whole.resolve());
+  Object.assign(runtimes, { verified: async (one: ToolItem) => (await whole.promise, verified(one)) });
+  await once(shelf, 'Hello');
+  let ended = false;
+  Object.assign(parts, { intact: async (...asked: Parameters<typeof intact>) => {
+    if (!ended) {
+      ended = true;
+      whole.resolve();
+      await shelf.kits.prepare();
+    }
+    return intact(...asked);
+  } });
+  const kit = await once(shelf, 'Go on', { permissions: 'dontAsk', previous: ['measure'] });
+  assert.deepEqual([ended, kit.servers], [true, servers]);
+});
+
+test('the sweep leaves a folder that a conversation is checking', async () => {
+  const shelf = await skills(['stripe-best-practices', 'payments', 100], ['debug', 'debugging', 100]);
+  // Without a wait, whose own sweep would come first.
+  const ask = (wait: boolean) => shelf.ask('Hello', { vendor: 'claude', wait });
+  const first = await ask(true);
+  const folder = first.plugin!;
+  assert.notEqual(folder, root(first));
+  first.release();
+  const { parts } = shelf.store;
+  const { intact } = parts;
+  let swept = false;
+  Object.assign(parts, { intact: async (at: string, ...rest: [Parameters<typeof intact>[1]]) => {
+    const right = await intact(at, ...rest);
+    if (at === folder && !swept) {
+      swept = true;
+      await sweep(shelf.store, undefined);
+    }
+    return right;
+  } });
+  const second = await ask(false);
+  assert.deepEqual([swept, second.plugin, existsSync(join(folder, 'skills/debug/SKILL.md'))], [true, folder, true]);
+  second.release();
+});
+
+test('a damaged tool is said to need a reinstall also while another one cannot be read', async () => {
+  const shelf = await skills(['debug', 'debugging', 100], ['design', 'design', 100]);
+  rewrite(join(shelf.folder('debug'), 'SKILL.md'), 'planted');
+  symlinkSync(shelf.folder('debug'), join(shelf.folder('design'), 'inside'), 'junction');
+  await shelf.kits.prepare();
+  assert.deepEqual([shelf.kits.statusOf('debug'), shelf.kits.error()], ['error.tools.reinstall', 'error.tools.snapshot']);
 });
 
 test('the control of the computer is a server of full-access projects only', async () => {
@@ -402,8 +527,10 @@ test('a start of Faber finds the copy of the last one, and clears what was cut s
   const foreign = left('kits/notes', false);
   const active = await temporaryCopy(shelf.root, '.staging-');
   mkdirSync(active.path);
-  const next = await once(shelf.again(), '@debug');
+  const started = shelf.again();
+  const next = await once(started, '@debug');
   assert.equal(root(next), root(kit));
+  await started.kits.prepare();
   for (const path of [...cut, ...cut.map((one) => `${one}.lease`), join(shelf.root, '.trash-c.lease'), orphan]) assert.ok(!existsSync(path), path);
   assert.ok(existsSync(foreign) && existsSync(active.path), 'neither what is not a copy nor one being made');
   await active.done();
@@ -440,11 +567,11 @@ test('what another Faber is making or reading is never swept', async () => {
   // A lock of its own on each mark, as another program holds it. The last has not made its folder yet.
   const marks = ['.staging-a.lease', '.download-a.lease', `${snapshot}/.lease`, '.kit-staging-b.lease'].map((name) => join(shelf.root, name));
   const locks = await Promise.all(marks.map(lockFile));
-  await once(shelf.again(), '@debug');
+  await shelf.again().kits.prepare();
   const kept = [...marks, ...['.staging-a', '.download-a', snapshot].map((name) => join(shelf.root, name))];
   assert.deepEqual(kept.filter((path) => !existsSync(path)), []);
   for (const lock of locks) lock!.close();
-  await once(shelf.again(), '@debug');
+  await shelf.again().kits.prepare();
   assert.deepEqual(kept.filter(existsSync), []);
 });
 
