@@ -521,7 +521,7 @@ export const fr: Messages = {
   "skill.compare": "Comparer",
   "skill.compare.title": "{name} : le vôtre et l’original",
   "skill.compare.changed": "L’original a changé. Rien ne change avant votre choix.",
-  "skill.compare.note": "Si vous utilisez l’original, la vôtre peut revenir pendant 30 jours.",
+  "skill.compare.note": "Si vous utilisez l’original, le vôtre peut revenir pendant 30 jours.",
   "skill.compare.how": "Ce qui est identique dans les deux reste replié.",
   "skill.compare.mine": "Le vôtre",
   "skill.compare.which": "Laquelle des deux l’IA doit-elle utiliser ?",

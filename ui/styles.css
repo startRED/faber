@@ -2783,7 +2783,7 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .skill-field.grow > textarea { min-height: max(320px, calc(100vh - 470px)); padding: 16px 18px; font-size: var(--fs-ui); line-height: 1.6; }
 .skill-field > .skill-text { min-height: 320px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .skill-bad { margin: 0; color: var(--danger); font-size: var(--fs-sm); line-height: 1.5; }
-.skill-field > textarea[data-skill-field='mine'] { min-height: 190px; field-sizing: content; }
+.skill-field.grow > textarea[data-skill-field='mine'] { min-height: 190px; field-sizing: content; }
 .skill-folded { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 10px 10px 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .skill-folded p { display: grid; gap: 2px; min-width: 0; margin: 0; line-height: 1.5; }
 .skill-folded small { font-size: var(--fs-sm); }
