@@ -9,7 +9,7 @@ import { store } from '../../ui/running.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import { agentSteps } from '../../ui/worklog.ts';
 import { atSize } from './at-size.ts';
-import { check, equal, frames, ok } from './check.ts';
+import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 const look = {
   vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
@@ -284,4 +284,63 @@ check('side panel: a tab name is whole or is its icon at any width, with or with
     }
     equal(bad.join('; '), '', 'every tab is whole and reachable');
   } finally { useLanguage('en'); }
+});
+
+check('sidebar: news of a conversation draws its row again in place, and no title shows twice', async () => {
+  const layout = localStorage.getItem('faber.layout');
+  localStorage.removeItem('faber.layout');
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:288px;height:700px';
+  root.dataset.motion = 'full';
+  document.body.append(root);
+  const now = 1_800_000_000_000;
+  const [groups] = createSignal<ChatGroup[]>([{ id: 'g', name: 'Trips', conversationIds: ['grouped'] } as ChatGroup]);
+  const [rows, setRows] = createSignal<Summary[]>([
+    { id: 'parent', title: 'Build the shop', area: 'project', projectId: 'p', updatedAt: now },
+    { id: 'helper', title: 'Read the notes', area: 'project', projectId: 'p', startedBy: 'parent', updatedAt: now },
+    { id: 'other', title: 'Fix the menu', area: 'project', projectId: 'p', updatedAt: now },
+    { id: 'chat', title: 'Weekend ideas', area: 'chat', updatedAt: now },
+    { id: 'grouped', title: 'Lisbon', area: 'chat', updatedAt: now },
+  ]);
+  const [area, setArea] = createSignal<Area>('project');
+  const dispose = render(() => createComponent(Sidebar, {
+    get conversations() { return rows(); }, get groups() { return groups(); },
+    projects: [{ id: 'p', name: 'Shop', path: 'C:/shop' }], vendors: [], version: '1', get place() { return { area: area(), ...(area() === 'project' ? { projectId: 'p' } : { groupId: 'g' }) }; }, running: [], quotas: {}, now,
+    onNew: () => {}, onArea: setArea, onProject: () => {}, onNewIn: () => {}, onAddProject: () => {}, onOpen: () => {}, onRemove: () => {}, onSettings: () => {},
+  }), root);
+  const row = (id: string) => root.querySelector<HTMLElement>(`[data-conversation-id="${id}"]`);
+  const copies = () => [...document.querySelector('.motion-exit')?.shadowRoot?.querySelectorAll('.motion-exit') ?? []].map((one) => one.textContent);
+  // The area that left fades as a copy of its own (the page's list of animations leaves out the copies').
+  const settle = () => [document, document.querySelector('.motion-exit')?.shadowRoot].flatMap((at) => at?.getAnimations() ?? [])
+    .forEach((one) => { if (one.effect?.getComputedTiming().iterations !== Infinity) one.finish(); });
+  const moving = () => root.getAnimations({ subtree: true }).filter((one) => (one.effect as KeyframeEffect).target?.closest('.crow, .helper-fold')).length;
+  const news = async (ids: string[]) => {
+    const before = ids.map(row), fold = root.querySelector('.helper-fold');
+    ok(before.every(Boolean), 'the rows are there');
+    for (const words of ['one', 'two']) {
+      setRows((all) => all.map((one) => (one.id === ids[0] ? { ...one, title: `News ${words}`, updatedAt: one.updatedAt + 1 } : one)));
+      await Promise.resolve(); await new Promise((done) => setTimeout(done, 0));
+      deepEqual(copies(), [], 'no copy of a row fades over the row itself');
+      equal(moving(), 0, 'and nothing moves');
+      ok(row(ids[0]!)!.textContent!.includes(`News ${words}`), 'the news shows');
+      ids.forEach((id, i) => equal(row(id), before[i], `${id} is the row that was there`));
+      equal(root.querySelector('.helper-fold'), fold);
+    }
+  };
+  try {
+    await frames(2);
+    settle();
+    await frames(2);
+    await news(['parent', 'other']);
+    setArea('chat');
+    await frames(2);
+    if (!row('grouped')) { root.querySelector<HTMLElement>('[data-chat-group-id="g"] .item')!.click(); await frames(2); }
+    settle();
+    await frames(2);
+    await news(['chat', 'grouped']);
+    await news(['grouped', 'chat']);
+  } finally {
+    dispose(); root.remove();
+    if (layout === null) localStorage.removeItem('faber.layout'); else localStorage.setItem('faber.layout', layout);
+  }
 });

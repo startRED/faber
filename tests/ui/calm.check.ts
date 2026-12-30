@@ -554,7 +554,7 @@ check('calm: the usage line never wraps, "still counting" reads "up to share" wi
   }
 });
 
-check('calm: a refreshed list keeps the sidebar rows that did not change', async () => {
+check('calm: a refreshed list keeps the sidebar rows, also one whose words changed', async () => {
   useLanguage('en');
   const rows: Summary[] = [
     { id: 'c1', title: 'One', area: 'chat', updatedAt: 1_800_000_000_000 },
@@ -583,7 +583,7 @@ check('calm: a refreshed list keeps the sidebar rows that did not change', async
     const after = [...root.querySelectorAll<HTMLElement>('.list .crow')];
     ok(after.includes(before[1]!), 'the row that did not change is the very node it was');
     const renamed = after.find((row) => row.textContent!.includes('One!'));
-    ok(renamed && renamed !== before[0], 'the renamed one is built again');
+    equal(renamed, before[0], 'and the renamed one says its new name in place');
   } finally {
     dispose();
     root.remove();

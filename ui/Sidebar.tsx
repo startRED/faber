@@ -1,5 +1,5 @@
 import { confirmProjectRemoval } from './RecoveryNotes.tsx';
-import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
+import { type Accessor, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { fitHint } from './controls.tsx';
 import { UpdateFailed, UpdateLine } from './UpdateStage.tsx';
@@ -30,6 +30,8 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   let done = false;
   let box: HTMLInputElement | undefined;
   const draft = props.id === undefined ? undefined : renameDrafts.get(props.id);
+  // Read once: news of the conversation must not write over what is being typed.
+  const start = draft ?? props.title;
   // Enter and Esc give focus back to the row; leaving the box by a click leaves focus where the click put it.
   const finish = (title?: string, refocus = false) => {
     if (done) return;
@@ -42,7 +44,7 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   return (
     <input
       class="field sm rename"
-      value={draft ?? props.title}
+      value={start}
       maxLength={120}
       aria-label={t('menu.renameLabel')}
       ref={(el) => ((box = el), queueMicrotask(() => {
@@ -70,6 +72,13 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   );
 }
 
+/** Rows kept by their key: news of one is drawn in the row that is there. Built again, a row would fade out over its new
+ * self, and while an AI works the titles would never stop trembling. */
+function Kept<T>(props: { each: readonly T[]; key: (item: T) => string; children: (item: Accessor<T>) => JSX.Element }) {
+  const byKey = createMemo(() => new Map(props.each.map((item) => [props.key(item), item])));
+  // A row on its way out keeps what it last held.
+  return <For each={[...byKey().keys()]}>{(key) => props.children(createMemo<T>((held) => byKey().get(key) ?? held!))}</For>;
+}
 function ConversationGroup(props: { label: string; pinned?: boolean; dim?: boolean; children: JSX.Element }) {
   const heading = createUniqueId();
   return (
@@ -221,6 +230,11 @@ export function Sidebar(props: Props) {
     cancelRowFocus = stop;
     queueMicrotask(restore);
   };
+  // A row that only changes place is moved in the page, which drops its focus.
+  createComputed(on(() => props.conversations, () => {
+    const id = list?.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>('.crow')?.dataset.conversationId : undefined;
+    if (id) followRowFocus(list!, id);
+  }, { defer: true }));
   const [confirming, setConfirming] = createSignal<string>();
   // A delete refused because the conversation's copy holds work found nowhere else: the same row asks once more.
   const [losing, setLosing] = createSignal<Unsaved & { id: string }>();
@@ -413,9 +427,12 @@ export function Sidebar(props: Props) {
     );
   };
 
-  const FoldItem = (p: { item: FoldItem<Summary> }) => 'row' in p.item
-    ? <Row c={p.item.row} child={p.item.child} />
-    : <HelperFold parent={p.item.fold} kids={p.item.kids} open={p.item.open} />;
+  type Line = Extract<FoldItem<Summary>, { row: unknown }>;
+  type Fold = Exclude<FoldItem<Summary>, Line>;
+  const Folded = (p: { items: FoldItem<Summary>[] }) => <Kept each={p.items} key={(item) => ('row' in item ? item.row.id : `fold:${item.fold}`)}>{(item) => 'row' in item()
+    ? <Row c={(item() as Line).row} child={(item() as Line).child} />
+    : <HelperFold parent={(item() as Fold).fold} kids={(item() as Fold).kids} open={(item() as Fold).open} />}</Kept>;
+  const Rows = (p: { chats: Summary[] }) => <Kept each={p.chats} key={(c) => c.id}>{(c) => <Row c={c()} />}</Kept>;
 
   const Row = (row: { c: Summary; child?: boolean }) => {
     let rowEl: HTMLDivElement | undefined;
@@ -753,11 +770,11 @@ export function Sidebar(props: Props) {
                           <div class="proj-chats" ref={animateList}>
                             <Show when={projectItems(p).pins.length > 0}>
                               <ConversationGroup label={t('side.pinned')}>
-                                <For each={projectItems(p).pins}>{(item) => <FoldItem item={item} />}</For>
+                                <Folded items={projectItems(p).pins} />
                               </ConversationGroup>
                             </Show>
                             {/* Conversations an agent started fold into one line under the one that started them. */}
-                            <For each={projectItems(p).rest}>{(item) => <FoldItem item={item} />}</For>
+                            <Folded items={projectItems(p).rest} />
                           </div>
                         </Show>
                       </div>
@@ -795,7 +812,7 @@ export function Sidebar(props: Props) {
                   <button class="plus" aria-label={t('group.newIn', { name: g.name })} title={t('group.newIn', { name: g.name })} onClick={() => { toggle(g.id, true); props.onNewGroupChat?.(g.id); }}><Icon name="plus" small /></button>
                 </div>
                 <div class="fold" classList={{ open: expanded() }} inert={!expanded()}><div class="fold-inner"><Show when={shown()}><div class="proj-chats" ref={animateList}>
-                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'} dim={group !== 'pinned' && group !== 'today'}><For each={sections().find((section) => section.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For></ConversationGroup>}</For>
+                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'} dim={group !== 'pinned' && group !== 'today'}><Rows chats={sections().find((section) => section.group === group)?.chats ?? []} /></ConversationGroup>}</For>
                 </div></Show></div></div>
               </div>;
             }}</For>
@@ -805,7 +822,7 @@ export function Sidebar(props: Props) {
             <For each={chats().map((g) => g.group)}>
               {(group) => (
                 <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'} dim={group !== 'pinned' && group !== 'today'}>
-                  <For each={chats().find((g) => g.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For>
+                  <Rows chats={chats().find((g) => g.group === group)?.chats ?? []} />
                 </ConversationGroup>
               )}
             </For>
