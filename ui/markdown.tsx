@@ -584,9 +584,7 @@ function updateNodes(parent: Node, fresh: ChildNode[], start = 0): void {
  * only the changing suffix is parsed and sanitised. Compatible nodes in that suffix are updated in place so selection,
  * keyboard focus and a code block's scroll stay where they are.
  */
-// The text is read a second time only when it can hold a definition (`[label]: address`).
-const NO_LINKS: Links = {};
-export const referenceLinks = (text: string): Links => text.includes(']:') ? marked.lexer(text, OPTIONS).links : NO_LINKS;
+export const referenceLinks = (text: string): Links => marked.lexer(text, OPTIONS).links;
 
 export function pageAddress(raw: string): string {
   try { return new URL(raw).href; } catch { return raw; }

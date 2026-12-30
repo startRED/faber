@@ -1714,10 +1714,6 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         {(_id, i) => {
           const at = createMemo(() => props.from + i());
           const m = createMemo(() => props.messages[at()]!);
-          // Read from the whole list, which is new at each piece of text: kept here, so an answer hears only its own changes.
-          const asked = createMemo(() => prompt(at()));
-          const canReview = createMemo(() => reviewable(at()));
-          const replies = createMemo(() => answered(at()));
           return <Show
             when={m().role === 'user'}
             fallback={
@@ -1726,16 +1722,16 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
                   {(run) => <RunBlock messages={props.messages} run={run()} shown={at()} earlier={earlier} drawn={(at) => drawn(props.messages[at]!, at)} onActChange={props.onActChange} reveal={props.searchIndex} from={props.from} offset={props.earlier} />}
                 </Show>
                 {/* The newest turn of a run is drawn even with nothing of its own when it holds the run's answers. */}
-                <Show when={drawn(m(), at()) || replies()?.length}>
+                <Show when={drawn(m(), at()) || answered(at())?.length}>
                   <Answer
                     {...props}
                     onPlanComparison={props.onPlanComparison ?? openComparison}
                     pieceRevision={revision()}
                     m={m}
-                    prompt={asked()}
-                    reviewable={canReview()}
+                    prompt={prompt(at())}
+                    reviewable={reviewable(at())}
                     last={at() === lastShown()}
-                    answered={replies()}
+                    answered={answered(at())}
                     messageIndex={(props.earlier ?? 0) + at()}
                   />
                 </Show>

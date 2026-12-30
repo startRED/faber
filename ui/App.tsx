@@ -169,8 +169,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   onCleanup(() => clearTimeout(asksTimer));
   const removeAgentAsk = (id: string) => receiveAsks(agentAsks().filter((ask) => ask.id !== id));
   const [visuals, setVisuals] = createSignal<{ id: string; answers: VisualAnswer[] }>();
-  // Kept as one value: every answer on screen reads it, and none is drawn again while another is being written.
-  const visualAnswers = createMemo(() => visuals()?.id === current()?.id ? visuals()?.answers : undefined);
+  const visualAnswers = () => visuals()?.id === current()?.id ? visuals()!.answers : [];
   // Ask only when fence markers or the reply's state change, never for each word or tool tick. The engine decides what closed.
   let visualTimer: ReturnType<typeof setTimeout> | undefined;
   let visualAsk = 0;
@@ -935,7 +934,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!open || current()?.id !== open.conversationId) return undefined;
     const view = open.view === undefined ? undefined : foldViews(current()!.messages).get(open.view);
     // A view the AI took away closes its pane.
-    const answer = open.view === undefined ? visualAnswers()?.find((a) => a.id === open.answerId)
+    const answer = open.view === undefined ? visualAnswers().find((a) => a.id === open.answerId)
       : view && !view.removed ? { id: open.answerId, name: view.title, kind: 'html' as const, versions: [{ messageId: view.messageId, block: 0, start: 0, end: 0, kind: 'view' as const, source: '', call: view.draw }] }
       : undefined;
     return answer && { answer, open };
@@ -3001,28 +3000,17 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                 when={current()?.messages.length || current()?.rewindNotice ? current() : undefined}
                                 fallback={<Show when={!loading()} fallback={<Show when={!visibleSend()}><div class="note" role="status">{t('feedback.openingConversation')}</div></Show>}><NoAiOrProject vendors={state().vendors.length} area={area()} project={project()} onConnect={openSetup} />{setupReceipt()}<Show when={area() === 'project' && project() && project()!.state !== 'missing' && project()!.state !== 'disconnected' ? project() : undefined}>{(project) => <><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show></Show>}
                               >
-                                {(c) => {
-                                  // Every answer on screen reads these. The open conversation is a new value for each piece of text that arrives, so
-                                  // each is kept on its own: only what changed is worked out again.
-                                  const still = {
-                                    id: createMemo(() => c().id),
-                                    area: createMemo(() => c().area),
-                                    earlier: createMemo(() => c().earlier),
-                                    temporary: createMemo(() => c().temporary),
-                                    workingFolder: createMemo(() => c().workingFolder),
-                                    plan: createMemo(() => c().plan),
-                                  };
-                                  return (<>
+                                {(c) => (<>
                                   <Show when={state().conversations.find((row) => row.id === c().summaryOrigin?.conversationId)}>
                                     {(origin) => <button type="button" class="btn" onClick={() => openSummary(origin())}>{t('requestWork.origin')}</button>}
                                   </Show>
                                   <Thread
-                                    temporary={still.temporary()}
+                                    temporary={current()?.temporary}
                                     archived={archived()}
                                     conversations={linkedConversations()}
                                     running={items()}
                                     onOpenChild={openSummary}
-                                    workingFolder={still.workingFolder()}
+                                    workingFolder={c().workingFolder}
                                     replyWeb={{
                                       mode: state().settings.webSearch,
                                       blocked: state().settings.blockedHosts ?? [],
@@ -3032,8 +3020,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                       onSettings: () => openSettings('access'),
                                     }}
                                     messages={c().messages}
-                                    earlier={still.earlier()}
-                                    endState={state().conversations.find((conversation) => conversation.id === still.id())?.state}
+                                    earlier={c().earlier}
+                                    endState={state().conversations.find((conversation) => conversation.id === c().id)?.state}
                                     background={state().background?.items ?? []}
                                     rewindNotice={c().rewindNotice}
                                     onRewind={() => go(place())}
@@ -3042,29 +3030,29 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                     noConnectedAccounts={state().vendors.length === 0}
                                     busy={checking()}
                                     onError={fail}
-                                    area={still.area()}
+                                    area={current()!.area}
                                     onQueuedRecovered={showRecoveredQueue}
                                     usage={state().usage ?? []}
                                     from={from()}
                                     until={until()}
                                     searchIndex={searchIndex()}
-                                    conversationId={still.id()}
-                                    waitingOn={state().conversations.find((conversation) => conversation.id === still.id())?.waitingOn}
+                                    conversationId={c().id}
+                                    waitingOn={state().conversations.find((conversation) => conversation.id === c().id)?.waitingOn}
                                     onOpenWaitAccounts={openSetup}
                                     onWriteWaitMessage={showDock() ? focusWaitDraft : undefined}
                                     options={options()}
                                     choice={picked()}
                                     onBranch={(messageId, text, chosen) => void branch(messageId, text, chosen ?? picked())}
                                     onBranchHere={(messageId) => void branchHere(messageId)}
-                                    onDeliveries={still.area() === 'project' ? (request) => setRequestWork({ id: c().id, request }) : undefined}
-                                    onContinueSummary={still.area() === 'project' && summaryDestinations().length ? (sourceMessage) => setRequestWork({ id: c().id, sourceMessage }) : undefined}
+                                    onDeliveries={c().area === 'project' ? (request) => setRequestWork({ id: c().id, request }) : undefined}
+                                    onContinueSummary={c().area === 'project' && summaryDestinations().length ? (sourceMessage) => setRequestWork({ id: c().id, sourceMessage }) : undefined}
                                     versions={versions()}
                                     visuals={visualAnswers()}
                                     onVersion={(to, index, by) => {
                                       versionFocus = { index, by };
                                       void go({ ...place(), id: to.conversationId }, index);
                                     }}
-                                    plan={still.plan()}
+                                    plan={c().plan}
                                     onOpenConversation={openPlanConversation}
                                     sending={pendingSends().has(composerKey())}
                                     onReply={(text) => void send({ text, images: [], files: [] })}
@@ -3075,8 +3063,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                       else openSettings(target === 'checks' ? 'projects' : 'general');
                                     }}
                                   />
-                                </>);
-                                }}
+                                </>
+                                )}
                               </Show>
                               {sendPreview()}
                               <For each={agentAsks().filter((ask) => ask.conversation === current()?.id)}>{(ask) => <AgentAskCard ask={ask} onAnswered={removeAgentAsk} />}</For>

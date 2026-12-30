@@ -199,4 +199,3 @@ import './lesson.check.ts';
 import './team.check.ts';
 import './voice.check.ts';
 import './local-models.check.ts';
-import './still-answers.check.ts';
