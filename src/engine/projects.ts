@@ -88,7 +88,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       made = { id: s.newId(), name: basename(path) || path, path, separateCopies: true };
       return [...all, made];
     });
-    if (known) return { ...known, ...(await folderNow(known.path)) };
+    if (known) return { ...known, ...(await states.look(known)) };
     const project = made as unknown as Project;
     states.keep(project.id, now);
     return { ...project, ...now };

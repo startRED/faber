@@ -42,6 +42,17 @@ test('two folders opened at once are two projects, and one opened twice at once 
   assert.equal(made[0]?.id, made[2]?.id);
 });
 
+test('opening a restored folder clears the missing state in the project list', async () => {
+  const b = await projectsBench();
+  const path = b.folder('site');
+  const { id } = await b.projects.openFolder(path);
+  rmSync(path, { recursive: true });
+  await (b.projects as ProjectsPlus).refreshFolders();
+  assert.equal(b.projects.get(id)?.state, 'missing');
+  assert.equal((await b.projects.openFolder(b.folder('site'))).id, id);
+  assert.equal(b.projects.get(id)?.state, 'present');
+});
+
 test('the folder is checked at every start', async () => {
   const b = await projectsBench();
   const path = b.folder('site');

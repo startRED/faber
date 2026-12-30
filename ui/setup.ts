@@ -96,7 +96,7 @@ export function toggleSubscription(
  * - notInstalled: not installed, action is ['install'] or ['officialPage'] based on canInstall, both after a failed install
  * - installing: installation in progress
  * - signedOut: installed but not signed in, action is ['signIn']
- * - waiting: sign-in initiated, waiting for completion, action is ['checkAgain']
+ * - waiting: the terminal may have closed, so sign-in stays available alongside Check again
  * - connected: installed and signed in, no actions
  * Technical errors are translated with error.detail preserved for disclosure.
  */
@@ -143,7 +143,7 @@ export function setupCard(
   }
 
   if (waiting) {
-    return { status: 'waiting', actions: ['checkAgain'], error };
+    return { status: 'waiting', actions: ['signIn', 'checkAgain'], error };
   }
 
   return { status: 'signedOut', actions: ['signIn'], error };

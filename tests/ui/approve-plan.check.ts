@@ -93,6 +93,21 @@ check('approve-plan: a tool-only plan is safe Markdown in the card and detail in
   } finally { dispose(); root.remove(); }
 });
 
+check('approve-plan: the steps stand clear of the plan title above them', () => {
+  const root = document.createElement('div');
+  root.className = 'col';
+  const reply = root.appendChild(document.createElement('div'));
+  reply.className = 'ai';
+  document.body.append(root);
+  const dispose = render(() => createComponent(PlanCard, {
+    conversationId: 'conversation', turnId: 'turn', permission: { requestId: 'request', tool: 'ExitPlanMode', input: { plan: '## Send the receipt\n\n1. Write it.\n2. Test it.' } },
+  }), reply);
+  try {
+    const gap = root.querySelector('.md ol')!.getBoundingClientRect().top - root.querySelector('.md :is(h1, h2, h3)')!.getBoundingClientRect().bottom;
+    ok(gap >= 6, `${gap}px between the title and the first step`);
+  } finally { dispose(); root.remove(); }
+});
+
 check('approve-plan: mode choices share the composer chip words and one-line meanings', () => {
   const root = document.createElement('div');
   document.body.append(root);

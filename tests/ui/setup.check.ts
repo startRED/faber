@@ -212,6 +212,12 @@ check('setup first run: inside Customize installation the three AIs are offered,
   }
 });
 
+check('setup: a closed sign-in can be opened again while the card still waits', () => {
+  const check = { vendor: 'codex', installed: true, account: 'signedOut', canInstall: true } as const;
+  deepEqual(setupCard({ check, waiting: true }, (key) => key).actions, ['signIn', 'checkAgain']);
+  deepEqual(setupCard({ check: { ...check, account: 'signedIn' }, waiting: true }, (key) => key).actions, []);
+});
+
 check('setup: a failed install says what to do and offers the official page beside trying again', () => {
   const check = { vendor: 'claude', installed: false, canInstall: true, account: 'unknown' } as unknown as Parameters<typeof setupCard>[0]['check'];
   deepEqual(setupCard({ check }, (k) => k).actions, ['install'], 'before any failure, one action');

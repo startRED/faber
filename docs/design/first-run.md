@@ -26,6 +26,7 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   scrolls into view when its actions appear. Opened later, from the no-AI state or from Settings, the same cards are a plain
   dialog with only a Close button. They save `setup` and nothing else, so reconnecting an account never restarts the first
   run or the tutorial.
+- While waiting for sign-in, the card keeps Sign in beside Check again so a closed terminal can be reopened.
 - Antigravity is a third choice, after Codex, always. Its CLI (`agy`) is found on PATH or in its installer's folder
   (`%LOCALAPPDATA%\agy\bin` on Windows). Without it, its card is the other two's: Not installed with Install, the same
   steps while installing, and Try again beside the official page (antigravity.google/docs/cli/install) after a failure;
