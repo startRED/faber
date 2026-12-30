@@ -131,7 +131,13 @@ export const guesses = (s: Services, auto: Auto, mayAsk: (vendor: Vendor, model:
       if (text === '') return;
       const replaces = next?.draft === draft;
       const spent = reads.get(draft) ?? 0;
-      if (guess?.request === text && guess.only === only) return;
+      if (guess?.request === text && guess.only === only) {
+        if (replaces) {
+          next = undefined;
+          reads.set(draft, spent - 1);
+        }
+        return;
+      }
       if (spent >= DRAFT_ROUTES && !replaces) return;
       if (!replaces) reads.set(draft, spent + 1);
       // One read at a time; a verdict kept for a later message never holds back what is being typed.

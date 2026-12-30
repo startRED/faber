@@ -82,7 +82,8 @@ Workflow definitions and run checkpoints have versioned project storage in `src/
 | Cache warm | The latest answer’s cost tooltip says how long the next message may cost less. | `ui/Thread.tsx`, `ui/running.ts` |
 
 Later Auto routes retain their records but draw a row only for an effort change or a stronger-model offer. Typing later
-messages never warms a spare router; their two draft routes open it on demand. Busy Claude sessions or non-resumable
+messages never warms a spare router; their two draft routes open it on demand. Undoing an edit before its read starts
+preserves the current read and leaves room for another edit. Busy Claude sessions or non-resumable
 conversations hold reductions without counting toward Claude's consecutive pair; raises stay immediate. Steering preserves plan-limit
 hand-overs, no verdict preserves the reason silently, and the model-bar offer appears once per conversation
 (`src/engine/auto.ts`: `auto_effort_`; `tests/ui/auto-effort.check.ts`).

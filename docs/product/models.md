@@ -74,7 +74,8 @@ name. Auto aims for a model that does the task well, fast and without waste.
   chat), or a lighter one for a [plainly small request](auto-task-guide.md); a later one keeps its choice, but not that light one. Reusing an easy route preserves its eligibility for later drafts, even
   after an immediate send or a temporary single-profile limit; the displayed explanation is separate from that marker.
   Later sends only read finished verdicts. The first answer shows the chosen model and why. While the person types, the
-  draft is routed at most twice per message. An accepted send, including queueing or steering into a running answer,
+  draft is routed at most twice per message. Returning to the text being read drops that draft's queued edit
+  without spending a read. An accepted send, including queueing or steering into a running answer,
   resets that conversation's count and discards its queued draft classification; other conversations keep theirs
   (`src/engine/auto.ts`).
   Later messages never warm a spare router on keystrokes: a draft classification opens it only when it fires. Each later

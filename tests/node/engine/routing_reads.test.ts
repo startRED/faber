@@ -80,6 +80,21 @@ test('with reading the draft turned off nothing typed leaves the box, and only w
   assert.equal(d.asked.length, 1);
 });
 
+test('returning to the draft being read cancels the queued edit and saves the second read', async () => {
+  const d = await desk();
+  const first = Promise.withResolvers<string>();
+  d.answers.ask = () => first.promise;
+  const original = 'why is the sky blue today';
+  await typing(d, original);
+  await typing(d, 'explain a different question instead');
+  await typing(d, original);
+  first.resolve(verdict('chat', 'easy'));
+  await settle();
+  assert.equal(d.asked.length, 1);
+  await typing(d, 'why does the moon look red at night');
+  assert.equal(d.asked.length, 2);
+});
+
 test('a first send waits for the read of its draft only as long as its budget', async () => {
   const d = await desk();
   d.answers.ask = () => new Promise(() => {});
