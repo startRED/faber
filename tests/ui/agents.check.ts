@@ -440,6 +440,8 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     equal(root.querySelectorAll('.agents-head').length, 1, 'a run of helpers says its counts once, above the first row');
     ok(/d/.test(root.querySelector('.agents-head')!.textContent!), 'and the counts are numbers');
 
+    const ends = rows.map((row) => row.getBoundingClientRect().right - row.querySelector('.agent-meta')!.getBoundingClientRect().right);
+    ok(ends.every((gap) => Math.abs(gap - ends[0]!) < 1), `every state stands at the end of its row, with or without a result beside it: ${ends}`);
     const doing = root.querySelector<HTMLElement>('.agents .agent-now')!;
     const list = doing.closest<HTMLElement>('.agents')!;
     list.style.width = '400px';
