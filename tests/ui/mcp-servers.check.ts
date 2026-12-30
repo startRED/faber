@@ -23,7 +23,7 @@ async function panel(read: (id: string) => Promise<McpServerList[]>) {
   const before = { ...api };
   const projects = [{ id: 'first', name: 'First project', path: 'C:/first' }, { id: 'second', name: 'Second project', path: 'C:/second' }];
   api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, nodeAvailable: true, server: true }];
-  api.toolsKits = async () => []; api.skillDrafts = async () => [];
+  api.toolsKits = async () => [];
   api.toolsInventory = async () => [];
   api.ownMcpServers = async () => [];
   api.toolsSetEnabled = async () => {};
@@ -45,13 +45,11 @@ async function panel(read: (id: string) => Promise<McpServerList[]>) {
   return {
     root,
     publish: () => listener?.({ type: 'catalog' }),
-    open: async () => { if (!root.querySelector('[data-catalog-card]')) { root.querySelector<HTMLButtonElement>('[data-catalog-view=kits]')!.click(); const input = root.querySelector<HTMLInputElement>('input[type=search]')!; input.value = 'devtools'; input.dispatchEvent(new Event('input', { bubbles: true })); await tick(); } root.querySelector<HTMLButtonElement>('[data-catalog-card="chrome-devtools"]')!.click(); await tick(); },
-    back: async () => { root.querySelector<HTMLButtonElement>('.catalog-return .btn')!.click(); await tick(); },
+    open: async () => { root.querySelector<HTMLButtonElement>('[data-catalog-card="chrome-devtools"]')!.click(); await tick(); },
+    back: async () => { button(t('catalog.back')).click(); await tick(); button(t('catalog.all')).click(); await tick(); },
     installed: async () => {
-      root.querySelector<HTMLButtonElement>('[data-catalog-view=installed]')!.click(); await tick();
-      const input = root.querySelector<HTMLInputElement>('input[type=search]')!; input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
-      root.querySelector<HTMLDetailsElement>('[data-catalog-outside]')!.open = true; await tick();
-      const picker = root.querySelector<HTMLSelectElement>('[data-catalog-scope]')!;
+      button(t('catalog.installed')).click(); await tick();
+      const picker = root.querySelector<HTMLSelectElement>('.catalog-project select')!;
       picker.value = 'first'; picker.dispatchEvent(new Event('change', { bubbles: true })); await tick();
     },
     close: () => { dispose(); root.remove(); Object.assign(api, before); },
@@ -170,7 +168,7 @@ check('mcp-servers: Installed reads on demand, shows both agents sources and rep
     equal(changed.querySelector<HTMLInputElement>('[role="switch"]')?.checked, false, 'a failed save restores the saved choice');
     ok(view.root.querySelector('[role=alert]'), 'a failed save is shown in the catalog');
     await view.open();
-    await view.back(); view.root.querySelector<HTMLButtonElement>('[data-catalog-view=kits]')!.click(); await tick();
+    await view.back();
     equal(view.root.querySelector('[data-mcp-servers]'), null, 'closing removes the project list');
     const beforeReopen = reads.length;
     await tick(); equal(reads.length, beforeReopen, 'no background reading');
@@ -199,7 +197,7 @@ check('mcp-servers: changing projects ignores an older project list that arrives
   ]));
   try {
     await view.installed();
-    const picker = view.root.querySelector<HTMLSelectElement>('[data-catalog-scope]')!;
+    const picker = view.root.querySelector<HTMLSelectElement>('.catalog-project select')!;
     picker.value = 'second';
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
@@ -256,17 +254,16 @@ check('mcp-servers: removal disables a reported catalog server in Installed and 
   api.toolsRemove = async () => {};
   api.toolsRestore = async () => {};
   api.setMcpServer = async (_id, _name, enabled) => { saved.push(enabled); };
-  const button = (key: 'catalog.undo') => {
+  const button = (key: 'catalog.remove' | 'catalog.undo') => {
     const found = [...view.root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === t(key));
     ok(found); return found;
   };
   const toggle = (vendor: string) => view.root.querySelector<HTMLInputElement>(`[data-mcp-vendor="${vendor}"] [role=switch]`)!;
   try {
     await view.open();
-    view.root.querySelector<HTMLButtonElement>('[data-catalog-remove]')!.click(); await tick();
-    view.root.querySelector<HTMLButtonElement>('[data-catalog-confirm]')!.click(); await tick();
-    if (view.root.querySelector('.catalog-page')) await view.back();
-    await view.installed();
+    button('catalog.remove').click(); await tick();
+    button('catalog.remove').click(); await tick();
+    await view.back(); await view.installed();
     for (const vendor of ['claude', 'codex']) {
       equal(toggle(vendor).disabled, true); equal(toggle(vendor).checked, false);
       toggle(vendor).click(); await tick();
@@ -304,8 +301,8 @@ check('mcp-servers: the person adds, edits, switches and removes their own serve
   };
   const submit = async () => { one<HTMLFormElement>('.own-server-form').requestSubmit(); await tick(); };
   try {
-    one('[data-catalog-view=installed]').click(); await tick();
-    one<HTMLDetailsElement>('[data-catalog-servers]').open = true; await tick();
+    const kind = one<HTMLSelectElement>('[data-catalog-kind]');
+    kind.value = 'servers'; kind.dispatchEvent(new Event('change', { bubbles: true })); await tick();
     one('[data-own-add]').click(); await tick();
     ok(view.root.textContent?.includes(t('set.mcp.own.where')), 'the form says where they are used');
     ok(view.root.textContent?.includes(t('set.mcp.own.plainText')), 'the form says values are plain text');

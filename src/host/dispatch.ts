@@ -56,7 +56,7 @@ const PROJECT_IDS = new Set(['project_memory', 'edit_project_memory', 'project_s
 const FIRST_USER_BLOCKED = new Set(
   (
     'open_link open_terminal show_file open_linked_file show_damaged_conversation show_project add_project open_folders open_theme save_theme export_conversation save_file ' +
-    'setup_install setup_sign_in tools_install tools_replace tools_remove tools_set_enabled tools_restore skill_bring skill_ask dictation_model_install site_open site_go site_step site_tab'
+    'setup_install setup_sign_in tools_install tools_replace tools_remove tools_set_enabled tools_restore dictation_model_install site_open site_go site_step site_tab'
   ).split(' '),
 );
 

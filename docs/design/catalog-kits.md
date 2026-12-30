@@ -5,33 +5,29 @@ The [Catalog](catalog.md) opens on its kits (R635), and the model picks what eac
 ## Kits
 
 A kit is a set of checked items for one kind of work, curated in `kits` of `tools.json` with at most eight items each and
-drawn by `ui/CatalogKits.tsx`. The essential kit comes first while it is missing: what helps any project, used by itself once installed.
+drawn by `ui/CatalogKits.tsx`. The essential kit leads the page: what helps any project, used by itself once installed; then its card shrinks.
 The others are for what the person makes (websites, Roblox, 3D, browser games, phone apps, documents, launching, video,
-audio, Godot, Unity, Unreal, Minecraft), those already begun first. Each is a folder with a few words, or how much of it is here.
-The chosen one is open beside them: what the AI learns with each item, by a name that does not repeat the kit's, a tick to leave
-it out and an arrow to read it first, a request to try, one Install button always in view, and whether any program comes with
-it. Their order is decided on arrival, so no folder moves while it installs; a kit that becomes whole stays in place until the
-person leaves, then goes to the folded line of complete ones. Each kit has a hue of its own on its folder, never as the only
-sign. In a window too narrow for both, a folder opens the kit's page, which the panel also leads to. It shows the kit's items as ordinary rows, one request to try (it opens in a new conversation, not sent) and, for Roblox, the
-ready-made requests. A search shows up to two fitting kits before the items.
+audio, Godot, Unity, Unreal, Minecraft). A card says what the kit is for, names its first items (those here read brighter) and counts the rest, and
+has one button: Install kit, or Install the N missing. A bar of one stretch per item shows only while the kit is partly
+here. Each kit has a hue of its own beside its name and drawing, never as the only sign. Opening a kit shows its items as
+the ordinary cards; Back from an item returns to the kit it was opened from. A search shows up to two fitting kits before
+the items.
 
 Installing and removing a kit go through the same queue as items picked by hand: one after another, Stop, failures kept
-with Try again. Remove, on the kit's page, asks once by the kit's name, takes out what no other complete kit needs and says how
-many stay; Cancel leaves nothing picked. The last item removed is still kept for Undo, so installing the kit again brings that
-one back from there. A version the person made of a skill is theirs and leaves with no kit.
+with Try again. Remove asks once by the kit's name, takes out what no other complete kit needs and says how many stay; Cancel leaves
+nothing picked. The last item removed is still kept for Undo, so installing the kit again brings that one back from there.
 No kit is saved anywhere: a kit is here when its items are.
 
 An item whose tier is `retired` left the Catalog because models do that work well without it or a better one took its
 place. Nobody is offered it, no search or agent finds it, and a session gets it only when pinned or named. A person who has some sees one
-line above the kits with Remove all N; Your extras still lists them.
+line above the kits with Remove all N; Installed still lists them.
 
 ## How the AI chooses
 
 Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use
 the project's manifest dependencies and fixed marker files (`project.godot`, `pubspec.yaml`, `schema.prisma`,
 `wrangler.toml`...) and file endings in the project's own folder (`.rbxl`, `.uproject`, `.blend`, `.vmap`), never words in the request.
-The model chooses among the skills the person leaves on "AI chooses" (R601); [always and off](own-skills.md#how-the-ai-uses-a-skill)
-are the person's word. A skill of theirs is indexed by the words they wrote for when to use it. Every skill on offer has one line written by hand in
+The model chooses catalog skills (R601). Every skill on offer has one line written by hand in
 `src/projects/tools/kits/uses.ts`: the moment it helps, when it does not, and the kinds of project it is for. A test keeps
 the lines and the offered skills equal. Projects receive a frozen, domain-grouped index of those lines capped at 6,000
 bytes (about 1,500 tokens): pins and selected guides first, then the project's own kind, then general skills. Ordinary

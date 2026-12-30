@@ -6,7 +6,7 @@ import { matches as holds } from './sidebar.ts';
 import { catalogName, failureText, fromEngine, t } from './i18n.ts';
 
 /** File discovery, not an invented live CLI report. External installs stay read-only. */
-export function CatalogInventory(props: { revision: number; projectId?: string; projects: Project[]; query?: string; status?: (id: string) => string | undefined; serverStatus?: (name: string) => string | undefined; available?: (name: string) => boolean; onOpen: (id: string) => void }) {
+export function CatalogInventory(props: { revision: number; projectId?: string; projects: Project[]; query?: string; catalogMatches?: number; status?: (id: string) => string | undefined; serverStatus?: (name: string) => string | undefined; available?: (name: string) => boolean; onProject: (id: string) => void; onOpen: (id: string) => void; onBrowse: () => void }) {
   const [retry, setRetry] = createSignal(0);
   const [error, setError] = createSignal<string>();
   const [lists] = createResource(() => ({ project: props.projectId, revision: props.revision, retry: retry() }), async ({ project }) => { setError(undefined); try { return await api.toolsInventory(project); } catch (err) { setError(failureText(err)); return []; } });
@@ -19,7 +19,7 @@ export function CatalogInventory(props: { revision: number; projectId?: string; 
       holds(`${row.name} ${row.catalogId ? catalogName(row.catalogId) : ''} ${t(`catalog.kind.${row.kind}`)} ${t(`set.mcp.source.${row.source}`)} ${row.location === 'pluginRecord' ? t('catalog.pluginRecord') : row.location}`, query)) }));
   });
   const count = () => Math.max(0, ...filtered().map((list) => list.rows.length));
-  const matches = () => filtered().reduce((n, list) => n + list.rows.length, 0) + (props.projectId ? servers().matching : 0);
+  const matches = () => (props.catalogMatches ?? 0) + filtered().reduce((n, list) => n + list.rows.length, 0) + (props.projectId ? servers().matching : 0);
   // A source that could not be read is named and offers another try; what a folder list can never show is one line at the end.
   const broken = (issue: { reason: string }) => issue.reason === 'unavailable' || issue.reason === 'unreadable';
   const some = (list: { rows: unknown[]; issues: { reason: string }[] }) => list.rows.length > 0 || list.issues.some(broken);
@@ -28,8 +28,12 @@ export function CatalogInventory(props: { revision: number; projectId?: string; 
   const unavailable = () => lists()?.some((list) => list.issues.some(broken));
   const ready = () => !lists.loading && (!props.projectId || servers().ready);
   return <section class="catalog-inventory" data-catalog-inventory>
+    <Show when={ready() && !error() && !unavailable() && !matches()}><div class="catalog-empty" role="status"><p>{t(props.query?.trim() ? 'catalog.noMatch' : 'catalog.emptyInstalled')}</p><Show when={!props.query?.trim()}><button type="button" class="btn primary" onClick={props.onBrowse}>{t('catalog.browse')}</button></Show></div></Show>
+    <h2>{t('catalog.cliSees')}</h2>
     <p class="hint">{t('catalog.discovery')}</p>
-    <Show when={ready() && !error() && !unavailable() && !matches() && props.query?.trim()}><p class="hint" role="status">{t('catalog.noMatch')}</p></Show>
+    <label class="catalog-project">{t('catalog.project')}<select class="field" aria-label={t('catalog.project')} value={props.projectId ?? ''} onChange={(e) => { props.onProject(e.currentTarget.value); setPage(0); }}>
+      <option value="">{t('catalog.personOnly')}</option><For each={props.projects}>{(project) => <option value={project.id}>{project.name}</option>}</For>
+    </select></label>
     <Show when={lists.loading}><p role="status">{t('catalog.loading')}</p></Show>
     <Show when={error()}><p role="alert">{error()}</p><button class="btn" onClick={() => setRetry(retry() + 1)}>{t('catalog.retry')}</button></Show>
     <Show when={unavailable() && !error()}><button class="btn" onClick={() => setRetry(retry() + 1)}>{t('catalog.retry')}</button></Show>

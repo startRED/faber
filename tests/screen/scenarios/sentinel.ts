@@ -125,11 +125,11 @@ async function catalogControls(ctx: Ctx): Promise<void> {
     }
     await systemMotion(page, mode === 'reduced');
     await page.click(css('[data-catalog-tab]'));
-    await page.click(css('.catalog-subjects [data-catalog-view="code"]'));
+    await page.click(css('[data-catalog-view="all"]'));
     await page.waitFor('Catalog cards', "!!document.querySelector('[data-catalog-card]')");
     await page.waitFor('Catalog to finish arriving', STILL_DONE);
     ensure(await page.eval("matchMedia('(hover: hover)').matches"), 'infrastructure: this pointer cannot qualify Catalog hover motion');
-    await page.eval("(() => { const tile = document.querySelector('.catalog-row'); tile.dataset.motionCatalog = 'true'; tile.querySelector('.catalog-pick').dataset.surface = 'catalog-pick'; return true; })()");
+    await page.eval("(() => { const tile = document.querySelector('.catalog-tile'); tile.dataset.motionCatalog = 'true'; tile.querySelector('.catalog-pick').dataset.surface = 'catalog-pick'; return true; })()");
     const card = css('[data-motion-catalog] [data-catalog-card]');
     await page.waitVisible(card);
     // The tick waits in the picture's place: it comes with the pointer on it or the keyboard, one Tab after the card.

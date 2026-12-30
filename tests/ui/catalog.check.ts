@@ -5,7 +5,6 @@ import catalog from '../../src/projects/tools/tools.json';
 import { api, type AppEvent, type AppState, type OpenHit, type ToolInventoryList, type ToolRow, type Vendor } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
-import { nameWithin } from '../../ui/CatalogKits.tsx';
 import { catalogName, LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 
 check('catalog: shipped servers carry licences, pinned trees and explicit Chat declarations', () => {
@@ -53,9 +52,7 @@ const sources: ToolInventoryList[] = [{ vendor: 'claude', rows: [
   { name: 'personal-skill', kind: 'skill', source: 'user', location: 'C:/person/.claude/skills/personal-skill' },
   { name: 'team-plugin', kind: 'plugin', source: 'project', location: 'C:/person/.claude/plugins/installed_plugins.json' },
 ], issues: [{ source: 'user', kind: 'plugin', reason: 'unsupported' }] }];
-type Options = {
-  /** Room for the panel beside the folders. */
-  wide?: boolean; /** Stay on the first screen instead of listing every item. */ front?: boolean; kits?: { id: string; items: string[] }[]; keepView?: boolean; rows?: ToolRow[]; hits?: OpenHit[]; failSearch?: string; conversations?: { id: string; title: string }[]; inventory?: ToolInventoryList[]; vendors?: Vendor[]; failList?: boolean; failInventory?: boolean; failInstall?: boolean; failToggle?: boolean; failRemove?: boolean; failRestore?: boolean; failReplace?: boolean };
+type Options = { kits?: { id: string; items: string[] }[]; keepView?: boolean; rows?: ToolRow[]; hits?: OpenHit[]; failSearch?: string; conversations?: { id: string; title: string }[]; inventory?: ToolInventoryList[]; vendors?: Vendor[]; failList?: boolean; failInventory?: boolean; failInstall?: boolean; failToggle?: boolean; failRemove?: boolean; failRestore?: boolean; failReplace?: boolean };
 const cards = (root: Element) => [...root.querySelectorAll<HTMLButtonElement>('[data-catalog-card]')];
 const byId = (root: Element, id: string) => cards(root).find((card) => card.dataset.catalogCard === id)!;
 function button(root: Element, key: Key) {
@@ -64,19 +61,7 @@ function button(root: Element, key: Key) {
 }
 const tap = async (element: HTMLElement) => { element.click(); await tick(); };
 const place = (root: Element, id: string) => tap(root.querySelector<HTMLButtonElement>(`[data-catalog-view="${id}"]`)!);
-const goBack = (root: Element) => tap(root.querySelector<HTMLButtonElement>('.catalog-return .btn')!);
-const removeHere = async (root: Element) => { await tap(root.querySelector<HTMLButtonElement>('[data-catalog-remove]')!); await tap(root.querySelector<HTMLButtonElement>('[data-catalog-confirm]')!); };
-/** Every fixture's source says "fixture": the search that lists them all. */
-const everything = async (root: Element) => { if (root.querySelector('[data-catalog-view=installed][aria-pressed=true]')) await place(root, 'kits'); search(root, 'fixture'); await tick(); };
-/** How the AI uses the skill whose page is open. */
-const mode = (root: Element) => root.querySelector<HTMLInputElement>('.skill-modes input:checked')?.value;
-const pickMode = (root: Element, value: string) => tap(root.querySelector<HTMLInputElement>(`.skill-modes input[value=${value}]`)!);
-/** The same choice, on an item's row. */
-const rowMode = (root: Element, id: string) => root.querySelector<HTMLSelectElement>(`[data-catalog-card="${id}"] ~ .catalog-act select`);
-const pickRowMode = async (root: Element, id: string, value: string) => { const box = rowMode(root, id)!; box.value = value; box.dispatchEvent(new Event('change', { bubbles: true })); await tick(); };
-/** Opens what the AIs already have, outside the Catalog. */
-const outside = async (root: Element) => { await place(root, 'installed'); search(root, ''); const fold = root.querySelector<HTMLDetailsElement>('[data-catalog-outside]')!; fold.open = true; await tick(); await tick(); };
-const forProject = async (root: Element, id: string) => { const picker = root.querySelector<HTMLSelectElement>('[data-catalog-scope]')!; picker.value = id; picker.dispatchEvent(new Event('change', { bubbles: true })); await tick(); await tick(); };
+const kind = async (root: Element, id: string) => { const choice = root.querySelector<HTMLSelectElement>('[data-catalog-kind]')!; choice.value = id; choice.dispatchEvent(new Event('change', { bubbles: true })); await tick(); };
 const tickAll = async (root: Element) => { for (const box of root.querySelectorAll<HTMLInputElement>('.catalog-pick')) box.click(); await tick(); };
 function search(root: Element, value: string) {
   const input = root.querySelector<HTMLInputElement>('input[type=search]')!;
@@ -101,15 +86,11 @@ async function panel(options: Options = {}) {
   api.toolsRemove = async (id) => { calls.remove.push(id); if (options.failRemove) throw 'error.tools.remove'; const row = store.find((r) => r.id === id)!; removed.set(id, structuredClone(row)); row.installed = false; };
   api.toolsRestore = async (id) => { Object.assign(store.find((r) => r.id === id)!, removed.get(id)); if (options.failRestore) throw 'error.tools.restore'; };
   api.toolsSetEnabled = async (id, enabled) => { calls.enabled.push(enabled); if (options.failToggle) throw 'error.tools.toggle'; store.find((r) => r.id === id)!.enabled = enabled; };
-  api.skillDrafts = async () => [];
-  api.skillRead = async (_id, path = 'SKILL.md') => ({ files: [{ path: 'SKILL.md', size: 12 }], path, text: '# Rules', body: '# Rules' });
-  api.skillMode = async (id, value) => { calls.enabled.push(value !== 'off'); if (options.failToggle) throw 'error.tools.toggle'; const row = store.find((r) => r.id === id)!; row.enabled = value !== 'off'; row.mode = value ?? 'auto'; };
   api.openLink = async (url) => { calls.links.push(url); };
   api.mcpServers = async () => [];
   api.toolsSearch = async (query) => { calls.search.push(query); if (options.failSearch) throw options.failSearch; return structuredClone(options.hits ?? []); };
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:600px;display:flex;flex-direction:column';
-  if (options.wide) root.style.width = '1180px';
   root.dataset.motion = 'reduced';
   for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
   document.body.append(root);
@@ -117,7 +98,6 @@ async function panel(options: Options = {}) {
   const mount = () => render(() => createComponent(Catalog, { projects: [project], vendors: options.vendors ?? ['claude'], conversations: options.conversations }), root);
   let dispose = mount();
   await tick();
-  if (!options.front && !options.keepView && !options.kits) await everything(root);
   // `leave` and `enter` are the person going to Chat and back: the fixture's engine stays.
   return { root, leave: () => dispose(), enter: async () => { dispose = mount(); await tick(); }, calls, store, publish: () => listener?.({ type: 'catalog' }), close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
 }
@@ -159,17 +139,18 @@ check('catalog runtimes: licence warnings precede installation in every language
         ok(by.textContent?.includes(t('catalog.license.attribution')), locale.code);
         ok(by.textContent?.includes(t('catalog.runtimeMemory', { n: 4096 })));
         await tap(nc);
-        ok(view.root.querySelector('.catalog-page')?.textContent?.includes(t('catalog.license.nonCommercial')));
-        const notices = [...view.root.querySelectorAll<HTMLElement>('.catalog-page [data-license-notice]')];
-        const info = view.root.querySelector<HTMLElement>('.catalog-page [data-runtime-info]')!;
+        ok(view.root.querySelector('.catalog-detail')?.textContent?.includes(t('catalog.license.nonCommercial')));
+        const notices = [...view.root.querySelectorAll<HTMLElement>('.catalog-detail [data-license-notice]')];
+        const info = view.root.querySelector<HTMLElement>('.catalog-detail [data-runtime-info]')!;
+        const install = button(view.root, 'catalog.install').getBoundingClientRect();
         let previous = info.getBoundingClientRect().bottom;
         for (const notice of notices) {
           const box = notice.getBoundingClientRect();
-          ok(box.top >= previous && box.height > 0, 'licence notices have separate readable lines');
+          ok(box.top >= previous && box.bottom <= install.top, 'licence notices have separate readable lines before Install');
           previous = box.bottom;
         }
         deepEqual(view.calls.install, []);
-        await goBack(view.root);
+        await tap(button(view.root, 'catalog.back'));
         // The model's licence is independent of the code's.
         view.store[1].license = 'MIT'; view.store[1].runtime!.weights_license = 'CC-BY-NC-4.0'; view.publish(); await tick();
         ok(cards(view.root).find((card) => card.dataset.catalogCard === 'utmosv2')?.textContent?.includes(t('catalog.license.nonCommercial')));
@@ -198,9 +179,9 @@ check('catalog runtimes: GPU memory warning blocks installation and refreshes wh
   try {
     const card = cards(view.root).find((card) => card.dataset.catalogCard === 'utmosv2')!;
     ok(card.querySelector('[data-runtime-memory-unavailable]'));
-    equal(card.parentElement?.querySelector('[data-catalog-install]'), null);
+    equal(card.parentElement?.querySelector('[data-catalog-quick-install]'), null);
     await tap(card);
-    ok(view.root.querySelector('.catalog-page [data-runtime-memory-unavailable]'));
+    ok(view.root.querySelector('.catalog-detail [data-runtime-memory-unavailable]'));
     ok(button(view.root, 'catalog.install').disabled);
     deepEqual(view.calls.install, []);
     view.store[1].runtimeFits = true; view.publish(); await tick();
@@ -216,7 +197,7 @@ Object.assign(window, { __faberCatalogPipelinePreview: async (detail: boolean) =
   closePipelinePreview = view.close;
   useLanguage('pt-BR');
   view.root.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);z-index:10000';
-  search(view.root, 'roblox'); await tick();
+  await tap(view.root.querySelector<HTMLButtonElement>('[data-pipeline-filter]')!);
   if (detail) await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-pipeline="production"]')!);
   const screen = view.root.querySelector('.catalog')!;
   equal(screen.scrollWidth, screen.clientWidth, 'the catalog fits this viewport');
@@ -233,7 +214,6 @@ check('catalog pipeline: searches, copies to Projects and returns focus without 
     copied = text;
   } } });
   try {
-    search(view.root, ''); await tick();
     equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 0, 'default browsing stays focused on tools');
     search(view.root, 'rObLoX');
     equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 5);
@@ -243,7 +223,7 @@ check('catalog pipeline: searches, copies to Projects and returns focus without 
       const card = view.root.querySelector<HTMLButtonElement>(`[data-catalog-pipeline="${id}"]`);
       ok(card, `search shows ${id}`);
       await tap(card!);
-      equal(document.activeElement, view.root.querySelector('.catalog-page h1'));
+      equal(document.activeElement, view.root.querySelector('.catalog-detail h1'));
       const prompt = view.root.querySelector<HTMLTextAreaElement>('[data-pipeline-prompt]');
       ok(prompt?.readOnly && prompt.value.includes('Roblox'), 'the starter prompt is visible and selectable');
       seen.add(prompt!.value);
@@ -262,7 +242,11 @@ check('catalog pipeline: searches, copies to Projects and returns focus without 
     search(view.root, 'trailer');
     equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 1);
     ok(view.root.querySelector('[data-catalog-pipeline="launch"]'), 'search finds a topic mentioned inside a pipeline');
-    await place(view.root, 'installed');
+    search(view.root, '');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-pipeline-filter]')!);
+    equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 5);
+    equal(cards(view.root).length, 0, 'pipelines are distinct from installable tools');
+    await tap(button(view.root, 'catalog.installed'));
     equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 0);
     deepEqual(view.calls.install, []);
     equal(view.calls.list, 1, 'switching between workflows does not reread tools');
@@ -280,13 +264,14 @@ const hits: OpenHit[] = [
 const askPublic = (root: Element) => tap(root.querySelector<HTMLButtonElement>('[data-catalog-ask]')!);
 
 check('catalog: the screen says what it is for and starts with the question; public sites wait for their own button', async () => {
-  const view = await panel({ hits, front: true, kits: [{ id: 'essential', items: ['ponytail'] }], rows: sample().map((row) => ({ ...row, installed: false })) });
+  const view = await panel({ hits });
   try {
-    ok(view.root.querySelector('.catalog-intro')?.textContent, 'one sentence under the name says what this place gives');
+    ok(view.root.querySelector('h1 + .catalog-intro')?.textContent, 'one sentence under the name says what this place gives');
     const form = view.root.querySelector<HTMLFormElement>('form[role=search]')!;
     const input = form.querySelector<HTMLInputElement>('input[type=search]')!;
     equal(input.labels?.[0]?.textContent, t('catalog.ask'), 'the field is named by the question');
-    equal(view.root.querySelector('.catalog-list input'), input, 'and it is the first field of the screen');
+    equal([...view.root.querySelectorAll('.catalog-list button, .catalog-list input')][0], input, 'the search box is the first control of the screen');
+    for (const shelf of view.root.querySelectorAll('[data-shelf]')) ok(!!(form.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING));
     equal(view.root.querySelector('[data-catalog-ask]'), null, 'nothing offers public sites before words are typed');
     search(view.root, 'fixture'); await tick();
     form.requestSubmit(); await tick();
@@ -297,7 +282,7 @@ check('catalog: the screen says what it is for and starts with the question; pub
     await askPublic(view.root);
     deepEqual(view.calls.search, ['fixture'], 'one press sends its words once');
     equal(document.activeElement, view.root.querySelector('[data-shelf="open"] h2'), 'the keyboard goes on from what came');
-    ok(!!(cards(view.root)[0].compareDocumentPosition(view.root.querySelector('[data-shelf="open"]')!) & Node.DOCUMENT_POSITION_FOLLOWING), 'what Faber checked comes first');
+    deepEqual([...view.root.querySelectorAll<HTMLElement>('[data-shelf]')].map((shelf) => shelf.dataset.shelf), ['kit', 'open'], 'what Faber checked comes first');
     equal(view.root.querySelector('[data-shelf="open"] h2')?.textContent, t('catalog.shelf.open'));
     deepEqual(cards(view.root).map((card) => card.dataset.catalogCard).sort(), ['chrome-devtools', 'ponytail', 'systematic-debugging'], 'a search finds what the person has beside what they do not');
     search(view.root, 'other'); await tick();
@@ -312,28 +297,27 @@ check('catalog: a card says what the item does and offers one thing to do; its p
   const view = await panel();
   try {
     const card = byId(view.root, 'systematic-debugging');
-    equal(card.textContent, `${catalogName('systematic-debugging')}${t('tools.systematic-debugging.short')}`, 'no source, licence, seal or "not installed" repeated on every card');
+    equal(card.textContent, `${catalogName('systematic-debugging')}${t('tools.systematic-debugging')}`, 'no source, licence, seal or "not installed" repeated on every card');
     equal(card.parentElement!.querySelectorAll('button:not(.catalog-card)').length, 1, 'one button');
     await tap(card);
-    const page = view.root.querySelector('.catalog-page')!.textContent!;
-    ok(page.includes('fixture/debugging') && page.includes('MIT') && page.includes(t('catalog.version')), 'where it comes from, its licence and the checked version are on its page');
+    const page = view.root.querySelector('.catalog-detail')!.textContent!;
+    ok(page.includes('fixture/debugging') && page.includes('MIT') && page.includes(t('catalog.seal.checked')), 'where it comes from, its licence and the check are on its page');
   } finally { view.close(); }
 });
 
-check('catalog: the first screen names every subject with its count, and a subject opens all of its items', async () => {
+check('catalog: the first screen shows a few of each subject, and a subject opens all of its items', async () => {
   const rows = Array.from({ length: 30 }, (_, i) => ({ ...sample()[0], id: `fixture-${i}`, tier: undefined, job: i < 20 ? 'debugging' : 'design' })) as ToolRow[];
-  const view = await panel({ rows, front: true });
+  const view = await panel({ rows });
   try {
-    equal(cards(view.root).length, 0, 'no item is listed before the person asks for a subject');
-    const subject = (id: string) => view.root.querySelector<HTMLButtonElement>(`.catalog-subjects [data-catalog-view=${id}]`)!;
-    equal(subject('code').querySelector('small')?.textContent, '20', 'the place says how many it has'); equal(subject('design').querySelector('small')?.textContent, '10');
-    await tap(subject('code'));
+    const group = (id: string) => view.root.querySelector<HTMLElement>(`[data-subject="${id}"]`)!;
+    equal(cards(group('code')).length, 4); equal(cards(group('design')).length, 4);
+    equal(view.root.querySelector('[data-catalog-view=code]')?.getAttribute('data-n'), '20', 'the place says how many it has');
+    await tap(group('code').querySelector<HTMLButtonElement>('[data-see-all]')!);
     equal(cards(view.root).length, 20);
+    equal(view.root.querySelector('[data-catalog-view=code]')?.getAttribute('aria-pressed'), 'true');
     equal(document.activeElement, view.root.querySelector('.catalog-bar h2'), 'the keyboard lands on the subject it opened');
     search(view.root, 'fixture-25'); await tick();
     deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['fixture-25'], 'words look in every subject, not only the open one');
-    search(view.root, ''); await tick(); await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-up]')!);
-    ok(subject('design'), 'and one press goes back to the first screen');
   } finally { view.close(); }
 });
 
@@ -349,9 +333,9 @@ check('catalog: open world hits are marked unchecked and offer no install contro
       equal(item.querySelector('[data-seal]')?.textContent, t('catalog.seal.unchecked'));
     }
     ok(open.querySelector('.hint')?.textContent === t('catalog.shelf.openNote'), 'one line above them says Faber has not checked them and cannot install them');
-    await place(view.root, 'installed');
+    await tap(button(view.root, 'catalog.installed'));
     equal(view.root.querySelector('[data-shelf="open"]'), null, 'Installed lists only what the person has');
-    await everything(view.root);
+    await tap(button(view.root, 'catalog.all'));
     ok(items[1].textContent?.includes(t('catalog.kind.server')) && items[0].textContent?.includes(t('catalog.kind.skill')));
     equal(open.querySelectorAll('button, input, a, [role=switch]').length, 0, 'no install, switch, select or link on an unchecked hit');
     deepEqual(view.calls.install, []);
@@ -378,26 +362,33 @@ check('catalog: open world hits are marked unchecked and offer no install contro
 });
 
 check('catalog: an installed item says who installed it, you or the AI in a named conversation', async () => {
-  const conversations = [{ id: 'c1', title: 'Fix the login page' }];
-  const by = async (root: Element, id: string) => { await tap(byId(root, id)); const said = root.querySelector('.catalog-facts [data-installed-by]'); const found = { by: said?.getAttribute('data-installed-by'), text: said?.textContent }; await goBack(root); return found; };
   const rows = sample();
   rows[0].installed = true; rows[0].installedBy = { conv: 'c1', fullAccess: false };
   rows[1].installedBy = { fullAccess: false };
   rows[2].installed = true; rows[2].installedBy = { conv: 'gone', fullAccess: true };
-  const view = await panel({ rows, conversations });
+  const view = await panel({ rows, conversations: [{ id: 'c1', title: 'Fix the login page' }] });
   try {
-    deepEqual(await by(view.root, 'systematic-debugging'), { by: 'ai', text: t('catalog.by.ai', { title: 'Fix the login page' }) });
-    deepEqual(await by(view.root, 'ponytail'), { by: 'you', text: t('catalog.by.you') });
-    equal((await by(view.root, 'chrome-devtools')).text, t('catalog.by.aiSomewhere'), 'a deleted conversation is not named');
+    const by = (id: string) => view.root.querySelector(`[data-catalog-card="${id}"] .catalog-by`);
+    equal(by('ponytail'), null, 'who installed it is a matter of the Installed list');
+    await place(view.root, 'installed');
+    equal(by('systematic-debugging')?.getAttribute('data-installed-by'), 'ai');
+    equal(by('systematic-debugging')?.textContent, t('catalog.by.ai', { title: 'Fix the login page' }));
+    equal(by('ponytail')?.getAttribute('data-installed-by'), 'you');
+    equal(by('ponytail')?.textContent, t('catalog.by.you'));
+    equal(by('chrome-devtools')?.textContent, t('catalog.by.aiSomewhere'), 'a deleted conversation is not named');
+    await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'systematic-debugging')!);
+    equal(view.root.querySelector('.catalog-detail .catalog-by')?.textContent, t('catalog.by.ai', { title: 'Fix the login page' }), 'the detail repeats the origin');
+    await tap(button(view.root, 'catalog.back'));
   } finally { view.close(); }
   const full = sample();
   full[1].installedBy = { conv: 'c1', fullAccess: true };
   full[2].installed = true;
-  const fullView = await panel({ rows: full, conversations });
+  const fullView = await panel({ rows: full, conversations: [{ id: 'c1', title: 'Fix the login page' }] });
   try {
-    equal((await by(fullView.root, 'ponytail')).text, t('catalog.by.aiFull', { title: 'Fix the login page' }));
-    equal((await by(fullView.root, 'systematic-debugging')).by, undefined, 'an item not installed has no origin');
-    equal((await by(fullView.root, 'chrome-devtools')).by, undefined, 'an install the log does not name gets no guessed origin');
+    await place(fullView.root, 'installed');
+    equal(fullView.root.querySelector('[data-catalog-card="ponytail"] .catalog-by')?.textContent, t('catalog.by.aiFull', { title: 'Fix the login page' }));
+    equal(fullView.root.querySelector('[data-catalog-card="systematic-debugging"] .catalog-by'), null, 'an item not installed has no origin');
+    equal(fullView.root.querySelector('[data-catalog-card="chrome-devtools"] .catalog-by'), null, 'an install the log does not name gets no guessed origin');
   } finally { fullView.close(); }
 });
 
@@ -407,24 +398,24 @@ check('catalog: the origin follows installs, removals and Undo made on this scre
   const view = await panel({ rows, conversations: [{ id: 'c1', title: 'Fix the login page' }] });
   try {
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'ponytail')!);
-    equal(view.root.querySelector('.catalog-page [data-installed-by]')?.textContent, t('catalog.by.ai', { title: 'Fix the login page' }));
-    await removeHere(view.root);
+    equal(view.root.querySelector('.catalog-detail .catalog-by')?.textContent, t('catalog.by.ai', { title: 'Fix the login page' }));
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
     await tap(button(view.root, 'catalog.undo'));
-    equal(view.root.querySelector('.catalog-page [data-installed-by]'), null, 'Undo writes no line, so the old AI origin is not shown');
-    await goBack(view.root);
+    equal(view.root.querySelector('.catalog-detail .catalog-by'), null, 'Undo writes no line, so the old AI origin is not shown');
+    await tap(button(view.root, 'catalog.back'));
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'systematic-debugging')!);
     await tap(button(view.root, 'catalog.install'));
-    equal(view.root.querySelector('.catalog-page [data-installed-by]')?.textContent, t('catalog.by.you'), "an install here is the person's");
+    equal(view.root.querySelector('.catalog-detail .catalog-by')?.textContent, t('catalog.by.you'), "an install here is the person's");
   } finally { view.close(); }
 });
 
 check('catalog: a list offers to select all of it beside its heading; the first screen does not', async () => {
-  const view = await panel({ front: true });
+  const view = await panel();
   try {
-    equal(view.root.querySelector('[data-catalog-pick-shown]'), null, 'the first screen lists no item to select');
+    equal(view.root.querySelector('[data-catalog-pick-shown]'), null, 'selecting a taste of every subject means nothing');
     search(view.root, 'fixture'); await tick();
     const all = view.root.querySelector<HTMLButtonElement>('[data-catalog-pick-shown]')!;
-    ok(!!(all.compareDocumentPosition(view.root.querySelector('.catalog-rows')!) & Node.DOCUMENT_POSITION_FOLLOWING), 'in sight before the cards');
+    ok(!!(all.compareDocumentPosition(view.root.querySelector('.catalog-grid')!) & Node.DOCUMENT_POSITION_FOLLOWING), 'in sight before the cards');
     await tap(all);
     ok(view.root.querySelector('[data-catalog-batch]')?.textContent?.includes(t('catalog.picked', { n: 3 })));
     await tap(all); equal(view.root.querySelector('[data-catalog-batch]'), null, 'and clears them again');
@@ -437,11 +428,11 @@ check('catalog manual replacement: a quick repair opens details before any insta
   const view = await panel({ rows });
   try {
     const tile = view.root.querySelector('[data-catalog-card="ponytail"]')?.parentElement;
-    const action = tile?.querySelector<HTMLButtonElement>('[data-catalog-fix]');
+    const action = tile?.querySelector<HTMLButtonElement>('.catalog-quick');
     ok(action, 'a damaged held item offers its repair action');
     await tap(action!);
     deepEqual(view.calls.install, [], 'the existing copy cannot be replaced before reviewing and confirming its details');
-    ok(view.root.querySelector('.catalog-page'), 'repair opens the existing item details');
+    ok(view.root.querySelector('.catalog-detail'), 'repair opens the existing item details');
   } finally { view.close(); }
 });
 
@@ -466,7 +457,7 @@ check('catalog manual replacement: confirmation, cancellation and failed-plan re
     equal(view.calls.replace.length, 1);
     await tap(button(view.root, 'catalog.confirmReplaceAction'));
     equal(view.calls.replace.length, 2); equal(view.store[1].enabled, false);
-    equal(mode(view.root), 'off');
+    equal(view.root.querySelector<HTMLInputElement>('[role=switch]')?.checked, false);
     deepEqual(view.calls.install, []);
   } finally { view.close(); }
 });
@@ -503,7 +494,7 @@ check('catalog updates: one check lists the moved pins and Update all replaces e
     equal(looks.length, 1, 'and asks the app updater once, since newer checked pins come with a newer Faber');
     const line = view.root.querySelector('[data-catalog-looked]')?.textContent ?? '';
     ok(line.includes(t('catalog.updatesFound', { n: 2 })) && line.includes(t('catalog.appUpdateReady')), line);
-    equal(view.root.querySelector('[data-catalog-filter=needs]')?.getAttribute('aria-pressed'), 'true', 'what needs the person opens by itself');
+    equal(view.root.querySelector('[data-updates-filter]')?.getAttribute('aria-pressed'), 'true', 'the Updates filter opens by itself');
     deepEqual(cards(view.root).map((card) => card.dataset.catalogCard).sort(), ['ponytail', 'systematic-debugging']);
     await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-update-all]')!);
     ok(view.root.textContent?.includes(t('catalog.confirmUpdateMany', { n: 2 })), 'one question names what is replaced and what stays');
@@ -512,7 +503,7 @@ check('catalog updates: one check lists the moved pins and Update all replaces e
     deepEqual(view.calls.prepare.sort(), ['ponytail', 'systematic-debugging'], 'each item gets a fresh plan of its own');
     equal(view.calls.replace.length, 2);
     equal(view.store[1].enabled, false, 'the off choice stays');
-    ok(view.root.querySelector('[data-catalog-none]')?.textContent?.includes(t('catalog.none.needs')));
+    ok(view.root.querySelector('[data-catalog-updates]')?.textContent?.includes(t('catalog.upToDate')));
     equal(view.root.querySelector('[data-batch]'), null, 'done items leave the selection');
     deepEqual(view.calls.install, []);
   } finally { view.close(); }
@@ -523,13 +514,15 @@ check('catalog updates: an older copy that still works shows its own switch, and
   const view = await panel({ rows });
   try {
     const card = (id: string) => `[data-catalog-card="${id}"]`;
-    equal(rowMode(view.root, 'systematic-debugging'), null, 'a copy that cannot be used is only replaced');
-    equal(rowMode(view.root, 'ponytail')?.value, 'off');
+    equal(view.root.querySelector(`${card('systematic-debugging')} ~ [role=switch]`), null, 'a copy that cannot be used is only replaced');
+    const quick = view.root.querySelector<HTMLInputElement>(`${card('ponytail')} ~ [role=switch]`)!;
+    equal(quick.checked, false);
     ok(view.root.querySelector(card('ponytail'))?.textContent?.includes(t('error.tools.update')));
-    await pickRowMode(view.root, 'ponytail', 'auto');
+    quick.click(); await tick();
     deepEqual(view.calls.enabled, [true]);
     await tap(view.root.querySelector<HTMLButtonElement>(card('ponytail'))!);
-    equal(mode(view.root), 'auto'); ok(!view.root.querySelector<HTMLFieldSetElement>('.skill-modes')!.disabled);
+    const detail = view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!;
+    ok(detail.checked && !detail.disabled);
     ok(view.root.querySelector('.catalog-meta')?.textContent?.includes(t('error.tools.update')), 'the update is still offered');
   } finally { view.close(); }
 });
@@ -580,12 +573,12 @@ check('catalog updates: the check finds a pin that moved after the Catalog opene
   const view = await panel({ rows: sample() });
   api.updateCheck = async () => ({ phase: 'none' });
   try {
-    search(view.root, ''); await tick(); equal(view.root.querySelector('[data-catalog-waiting]'), null, 'nothing waits when the Catalog opens');
-    search(view.root, 'words that match nothing'); await tick();
+    equal(view.root.querySelector('[data-catalog-view=updates]'), null, 'nothing waits when the Catalog opens');
+    await kind(view.root, 'servers'); search(view.root, 'words that match nothing'); await tick();
     view.store[1].status = 'error.tools.update';
     await checkUpdates(view.root);
     equal(view.root.querySelector('[data-catalog-looked]')?.textContent?.trim(), t('catalog.updatesFound', { n: 1 }), 'the count comes from the new read');
-    equal(view.root.querySelector('[data-catalog-filter=needs] span')?.textContent, '1');
+    equal(view.root.querySelector('[data-catalog-view=updates]')?.getAttribute('data-n'), '1');
     deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['ponytail'], 'and what it found is listed, whatever was chosen before');
     await tap(view.root.querySelector<HTMLInputElement>('.catalog-pick')!);
     await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=update]')!);
@@ -607,7 +600,7 @@ check('catalog updates: an item already at its checked pin is not replaced again
     await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=confirm-update]')!); await tick();
     deepEqual(view.calls.replace.map((plan) => (plan as { id: string }).id), ['systematic-debugging']);
     equal(view.root.querySelector('.catalog-batch-error'), null);
-    ok(view.root.querySelector('[data-catalog-none]')?.textContent?.includes(t('catalog.none.needs')));
+    ok(view.root.querySelector('[data-catalog-updates]')?.textContent?.includes(t('catalog.upToDate')));
   } finally { view.close(); }
 });
 
@@ -618,7 +611,7 @@ check('catalog updates: with nothing moved the check says so and offers no updat
   try {
     await checkUpdates(view.root);
     equal(view.root.querySelector('[data-catalog-looked]')?.textContent?.trim(), t('catalog.upToDate'), 'a failed app check does not hide the catalog answer');
-    equal(view.root.querySelector('[data-catalog-update-all]'), null);
+    equal(view.root.querySelector('[data-updates-filter]'), null);
     await tickAll(view.root);
     equal(view.root.querySelector('[data-batch=update]'), null);
     deepEqual(view.calls.prepare, []);
@@ -632,7 +625,7 @@ check('catalog manual replacement: an explicitly missing copy installs afresh an
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'ponytail')!);
     await tap(button(view.root, 'catalog.install'));
     deepEqual(view.calls.install, ['ponytail']); deepEqual(view.calls.prepare, []);
-    equal(mode(view.root), 'off');
+    equal(view.root.querySelector<HTMLInputElement>('[role=switch]')?.checked, false);
   } finally { view.close(); }
 });
 
@@ -645,7 +638,7 @@ check('catalog manual replacement: Escape cancels the question and returns focus
     equal(document.activeElement, button(view.root, 'catalog.cancel'));
     keyboard('Escape'); await tick();
     equal(view.root.querySelector('[data-catalog-replacement]'), null);
-    equal(document.activeElement, view.root.querySelector('.catalog-page h1'));
+    equal(document.activeElement, view.root.querySelector('.catalog-detail h1'));
     deepEqual(view.calls.replace, []);
   } finally { view.close(); }
 });
@@ -657,7 +650,7 @@ check('catalog manual replacement: leaving details discards a late preparation',
     let finish!: (value: Awaited<ReturnType<typeof api.toolsPrepareReplacement>>) => void;
     api.toolsPrepareReplacement = () => new Promise((resolve) => { finish = resolve; });
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'ponytail')!);
-    await tap(button(view.root, 'catalog.replace')); await goBack(view.root);
+    await tap(button(view.root, 'catalog.replace')); await tap(button(view.root, 'catalog.back'));
     finish({ plan: { id: 'ponytail' }, from: 'old', to: 'new', enabled: false }); await tick();
     equal(view.root.querySelector('[data-catalog-replacement]'), null);
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'ponytail')!);
@@ -669,7 +662,7 @@ check('catalog manual replacement: leaving details discards a late preparation',
 check('catalog: the AIs with nothing installed share one line instead of an empty heading each', async () => {
   const view = await panel({ inventory: [...sources, { vendor: 'codex', rows: [], issues: [] }, { vendor: 'gemini', rows: [], issues: [{ source: 'user', kind: 'plugin', reason: 'unsupported' }] }] });
   try {
-    await outside(view.root);
+    await tap(button(view.root, 'catalog.installed'));
     deepEqual([...view.root.querySelectorAll('[data-inventory-vendor]')].map((section) => section.getAttribute('data-inventory-vendor')), ['claude']);
     equal(view.root.querySelector('[data-inventory-none]')?.textContent, t('catalog.noneFound', { names: 'Codex, Antigravity' }));
   } finally { view.close(); }
@@ -685,10 +678,11 @@ check('catalog: reinstall status follows catalog-owned inventory and reported se
     { name: 'person-browser', source: 'user', status: 'connected' },
   ] }];
   try {
-    await outside(view.root);
+    await tap(button(view.root, 'catalog.installed'));
     ok(view.root.querySelector('[data-inventory-source=catalog]')?.textContent?.includes(t('error.tools.reinstall')));
     ok(!view.root.querySelector('[data-inventory-source=user]')?.textContent?.includes(t('error.tools.reinstall')));
-    await forProject(view.root, project.id);
+    const picker = view.root.querySelector<HTMLSelectElement>('.catalog-project select')!;
+    picker.value = project.id; picker.dispatchEvent(new Event('change', { bubbles: true })); await tick();
     const server = view.root.querySelector('[data-mcp-row=faber-chrome-devtools]')!;
     ok(server.textContent?.includes(t('error.tools.reinstall')));
     equal(server.querySelector<HTMLInputElement>('[role=switch]')?.disabled, true);
@@ -704,12 +698,12 @@ check('catalog: background publication preserves Remove Undo and its previous of
   const view = await panel();
   try {
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === 'ponytail')!);
-    await removeHere(view.root);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
     view.publish(); await tick();
     ok(view.root.querySelector('[role=status]')?.textContent?.includes(t('catalog.removed', { name: catalogName('ponytail') })));
     await tap(button(view.root, 'catalog.undo'));
     equal(view.store[1].installed, true); equal(view.store[1].enabled, false);
-    equal(mode(view.root), 'off');
+    equal(view.root.querySelector<HTMLInputElement>('[role=switch]')?.checked, false);
   } finally { view.close(); }
 });
 
@@ -722,26 +716,28 @@ check('catalog: a publication read started before a successful toggle cannot res
     let publish!: (rows: ToolRow[]) => void;
     api.toolsList = () => new Promise((resolve) => { publish = resolve; });
     view.publish();
-    const off = view.root.querySelector<HTMLInputElement>('.skill-modes input[value=off]')!;
-    off.focus(); await tap(off);
-    equal(view.store[0].enabled, false); equal(mode(view.root), 'off');
+    const toggle = view.root.querySelector<HTMLInputElement>('[role=switch]')!;
+    toggle.focus(); await tap(toggle);
+    equal(view.store[0].enabled, false); equal(toggle.checked, false);
     publish(previous); await tick();
-    equal(view.root.querySelector('.skill-modes input[value=off]'), off, 'the native input survives');
-    equal(document.activeElement, off, 'and the keyboard stays on it');
-    equal(mode(view.root), 'off', 'the late pre-action snapshot cannot undo a saved choice');
+    equal(view.root.querySelector('[role=switch]'), toggle, 'the native input and focus survive');
+    equal(document.activeElement, toggle);
+    equal(toggle.checked, false, 'the late pre-action snapshot cannot undo a saved choice');
     equal(view.store[0].enabled, false);
   } finally { view.close(); }
 });
 
-check('catalog: search covers translated descriptions and jobs without case', async () => {
+check('catalog: search covers translated descriptions and jobs without case, and kind filters share one list', async () => {
   const view = await panel();
   try {
     equal(cards(view.root).length, 3);
     for (const query of [t('tools.systematic-debugging').toUpperCase(), t('catalog.job.debugging').toUpperCase(), 'FIXTURE/DEBUGGING']) {
       search(view.root, query); equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, 'systematic-debugging');
     }
-    search(view.root, ''); await place(view.root, 'installed'); deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['ponytail'], 'their own shelf has only what is installed');
-    equal(view.root.querySelector('[data-catalog-view=installed]')?.getAttribute('aria-pressed'), 'true');
+    search(view.root, ''); await kind(view.root, 'skills'); equal(cards(view.root).length, 2);
+    await kind(view.root, 'servers'); equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, 'chrome-devtools');
+    await kind(view.root, 'all'); await tap(button(view.root, 'catalog.installed')); equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, 'ponytail');
+    equal(button(view.root, 'catalog.installed').getAttribute('aria-pressed'), 'true');
     equal(view.calls.list, 1, 'browsing does not reread the store');
   } finally { view.close(); }
 });
@@ -752,17 +748,17 @@ check('catalog: the subjects hold the full curated list without duplicates, and 
     server: 'server' in item, installed: index < 49, home: `https://github.com/${item.repo}`,
   }));
   const offered = rows.filter((row) => row.tier !== 'retired');
-  const newcomer = await panel({ front: true, rows: rows.map((row) => ({ ...row, installed: false })) });
+  const newcomer = await panel({ rows: rows.map((row) => ({ ...row, installed: false })) });
   try {
-    equal(cards(newcomer.root).length, 0, 'the first screen stays short: subjects, no item');
+    ok(cards(newcomer.root).length <= 4 * newcomer.root.querySelectorAll('[data-subject]').length, 'the first screen stays short');
+    equal(new Set(cards(newcomer.root).map((card) => card.dataset.catalogCard)).size, cards(newcomer.root).length, 'and shows nothing twice');
   } finally { newcomer.close(); }
-  const view = await panel({ rows, front: true });
+  const view = await panel({ rows });
   try {
     ok(rows.length > 100, 'exercise the shipped catalog rather than a short synthetic list');
     const seen: string[] = [];
-    for (const id of [...view.root.querySelectorAll<HTMLElement>('.catalog-subjects [data-catalog-view]')].map((subject) => subject.dataset.catalogView!)) {
-      const subject = view.root.querySelector<HTMLElement>(`.catalog-subjects [data-catalog-view="${id}"]`)!;
-      const n = Number(subject.querySelector('small')!.textContent), pages = Math.ceil(n / 48);
+    for (const subject of view.root.querySelectorAll<HTMLElement>('.catalog-filters [data-n]')) {
+      const n = Number(subject.dataset.n), pages = Math.ceil(n / 48);
       await tap(subject);
       for (let page = 0; page < pages; page++) {
         const pageCards = cards(view.root);
@@ -773,7 +769,6 @@ check('catalog: the subjects hold the full curated list without duplicates, and 
         equal(button(view.root, 'catalog.next').disabled, page === pages - 1);
         if (page < pages - 1) await tap(button(view.root, 'catalog.next'));
       }
-      await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-up]')!);
     }
     equal(new Set(seen).size, seen.length, 'each item is in exactly one subject and page');
     deepEqual([...seen].sort(), offered.map((row) => row.id).sort());
@@ -787,28 +782,33 @@ check('catalog: the subjects hold the full curated list without duplicates, and 
         equal(view.root.querySelector('.catalog-pages'), null, 'search resets pagination');
       }
     }
+    search(view.root, ''); await kind(view.root, 'skills');
+    equal(cards(view.root).length, 48);
+    await kind(view.root, 'servers');
+    deepEqual(cards(view.root).map((card) => card.dataset.catalogCard).sort(), offered.filter((row) => row.server).map((row) => row.id).sort(), 'the tools filter lists every server on offer');
+    await kind(view.root, 'all');
     search(view.root, target.id); await tick(); await tap(cards(view.root)[0]);
     ok(view.root.textContent?.includes(t(`tools.${target.id}.needs` as Key)), 'prerequisites are readable before installation');
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.back'));
     search(view.root, 'marketing-seo-audit'); await tick(); await tap(cards(view.root)[0]);
     ok(view.root.textContent?.includes(t('catalog.cliName', { name: 'seo-audit' })), 'details show the pinned name used by the AI tool');
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.back'));
     search(view.root, '');
-    await place(view.root, 'installed'); await tap(button(view.root, 'catalog.next'));
+    await tap(button(view.root, 'catalog.installed')); await tap(button(view.root, 'catalog.next'));
     equal(cards(view.root).length, 1);
     await tap(cards(view.root)[0]);
-    await removeHere(view.root);
-    if (view.root.querySelector('.catalog-page')) await goBack(view.root);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
+    await tap(button(view.root, 'catalog.back'));
     equal(cards(view.root).length, 48, 'removing the last item on a page returns to the remaining page');
     equal(view.root.querySelector('.catalog-pages'), null);
     equal(view.calls.list, 1, 'filtering and paging keep the one local snapshot');
-    equal(view.calls.inventory, 0, 'what lives outside the Catalog is read only when its line is opened');
+    equal(view.calls.inventory, 2, 'only entering Installed and the removal refresh external discovery');
   } finally { view.close(); }
 });
 
 check('catalog: return stays reachable after reading a small-window detail', async () => {
   const view = await panel({ vendors: [] });
-  const describe = (element: Element | null) => element ? { tag: element.tagName, id: element.id.slice(0, 80), class: element.getAttribute('class')?.slice(0, 80), detail: !!element.closest('.catalog-page') } : null;
+  const describe = (element: Element | null) => element ? { tag: element.tagName, id: element.id.slice(0, 80), class: element.getAttribute('class')?.slice(0, 80), detail: !!element.closest('.catalog-detail') } : null;
   const events: Array<Record<string, unknown>> = [];
   let passStarted = performance.now();
   // Keep this scenario's last native events, without collecting text or input values.
@@ -833,7 +833,7 @@ check('catalog: return stays reachable after reading a small-window detail', asy
         // WebKit reveals the newly focused heading in a later rendering step; reading starts once it has (on macOS
         // CI the reveal undid the scroll below on 2026-10-28, failing queues that never touched the catalog).
         await frames();
-        const heading = view.root.querySelector<HTMLElement>('.catalog-page h1')!;
+        const heading = view.root.querySelector<HTMLElement>('.catalog-detail h1')!;
         const headingBounds = heading.getBoundingClientRect();
         const returnBounds = view.root.querySelector('.catalog-return')!.getBoundingClientRect();
         equal(document.activeElement, heading);
@@ -845,14 +845,14 @@ check('catalog: return stays reachable after reading a small-window detail', asy
         try { ok(surface.scrollTop > 0, 'the detail was scrolled'); } catch {
           throw new Error(`the detail was scrolled ${JSON.stringify({ locale: locale.code, enlarged, motion: view.root.dataset.motion, scrollTop: surface.scrollTop, clientHeight: surface.clientHeight, scrollHeight: surface.scrollHeight, at: performance.now() - passStarted, active: describe(document.activeElement), connected: surface.isConnected, focused: document.hasFocus(), visibility: document.visibilityState, beforeOpen, afterSet, events })}`);
         }
-        const back = view.root.querySelector<HTMLButtonElement>('.catalog-return .btn')!;
+        const back = button(view.root, 'catalog.back');
         const bounds = back.getBoundingClientRect(), viewport = surface.getBoundingClientRect();
         ok(bounds.top >= viewport.top && bounds.bottom <= viewport.bottom, `${locale.code}: return stays inside the reading viewport`);
         ok(bounds.right <= viewport.right, `${locale.code}: the whole return label fits`);
         const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
         equal(hit?.closest('button'), back, `return is not covered: ${hit?.outerHTML.slice(0, 180)}`);
         await tap(back);
-        equal(view.root.querySelector('.catalog-page'), null);
+        equal(view.root.querySelector('.catalog-detail'), null);
         equal((document.activeElement as HTMLElement).dataset.catalogCard, 'systematic-debugging');
       }
     }
@@ -866,22 +866,22 @@ check('catalog: details open their original source in the system browser and ins
   const view = await panel();
   try {
     await tap(byId(view.root, 'systematic-debugging'));
-    ok(view.root.querySelector('.catalog-page'));
+    ok(view.root.querySelector('.catalog-detail'));
     ok(view.root.textContent?.includes(t('catalog.whenSkill')) && view.root.textContent?.includes(t('catalog.accessSkill')));
     ok(view.root.textContent?.includes('abc123') && view.root.textContent?.includes('MIT'));
-    await tap([...view.root.querySelectorAll<HTMLButtonElement>('.catalog-facts button')].find((el) => el.textContent?.includes('fixture/debugging'))!);
+    await tap(view.root.querySelector<HTMLButtonElement>('.catalog-detail dl button')!);
     deepEqual(view.calls.links, ['https://github.com/fixture/debugging']);
     await tap(button(view.root, 'catalog.install')); equal(view.store[0].installed, true);
-    const off = view.root.querySelector<HTMLInputElement>('.skill-modes input[value=off]')!;
-    ok(off.labels?.length, 'each choice has a screen-reader name');
-    off.focus(); await tap(off); equal(mode(view.root), 'off'); equal(document.activeElement, off);
-    await pickMode(view.root, 'auto'); equal(mode(view.root), 'auto'); await pickMode(view.root, 'off'); equal(mode(view.root), 'off');
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-remove]')!); await tap(button(view.root, 'catalog.cancel')); equal(view.calls.remove.length, 0);
-    await removeHere(view.root);
+    const toggle = view.root.querySelector<HTMLInputElement>('[role=switch]')!;
+    ok(toggle.labels?.length, 'the switch has a screen-reader name');
+    toggle.focus(); await tap(toggle); equal(toggle.checked, false); equal(document.activeElement, toggle);
+    await tap(toggle); equal(toggle.checked, true); await tap(toggle); equal(toggle.checked, false);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.cancel')); equal(view.calls.remove.length, 0);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
     equal(view.store[0].installed, false); ok(view.root.textContent?.includes(t('catalog.removed', { name: catalogName('systematic-debugging') })));
     await tap(button(view.root, 'catalog.undo'));
     equal(view.store[0].installed, true); equal(view.store[0].enabled, false);
-    equal(mode(view.root), 'off', 'undo restores the off choice');
+    equal(view.root.querySelector<HTMLInputElement>('[role=switch]')?.checked, false, 'undo restores the off choice');
     deepEqual(view.calls.install, ['systematic-debugging']); deepEqual(view.calls.enabled, [false, true, false]);
   } finally { view.close(); }
 });
@@ -891,19 +891,19 @@ check('catalog: a failed removal of another item preserves the previous Undo ite
   const options: Options = { rows }, view = await panel(options);
   try {
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === rows[0].id)!);
-    await removeHere(view.root);
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
+    await tap(button(view.root, 'catalog.back'));
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === rows[1].id)!);
     options.failRemove = true;
-    await removeHere(view.root);
+    await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
     ok(view.root.querySelector('[role=alert]'));
     equal(view.store[1].installed, true); equal(view.store[1].enabled, false);
     ok(view.root.querySelector('[role=status]')?.textContent?.includes(t('catalog.removed', { name: catalogName(rows[0].id) })));
     await tap(button(view.root, 'catalog.undo'));
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.back'));
     await tap(cards(view.root).find((card) => card.dataset.catalogCard === rows[0].id)!);
     equal(view.store[0].installed, true); equal(view.store[0].enabled, true);
-    equal(mode(view.root), 'auto', 'the screen and restored store agree');
+    equal(view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')?.checked, true, 'the screen and restored store agree');
     equal(view.root.querySelector('[role=status]'), null, 'Undo clears only its own removal');
   } finally { view.close(); }
 });
@@ -914,14 +914,14 @@ check('catalog: Retry after a failed Undo refreshes the restored on/off state an
     const options: Options = { rows, failRestore: true }, view = await panel(options);
     try {
       await tap(cards(view.root).find((card) => card.dataset.catalogCard === rows[0].id)!);
-      await removeHere(view.root);
+      await tap(button(view.root, 'catalog.remove')); await tap(button(view.root, 'catalog.remove'));
       await tap(button(view.root, 'catalog.undo'));
       ok(view.root.querySelector('[role=alert]'));
       ok(view.root.querySelector('[role=status]'), 'a failed Undo keeps its recovery action');
-      equal(mode(view.root), undefined, 'the failed acknowledgement has not changed the screen');
+      equal(view.root.querySelector('#catalog-enabled-switch'), null, 'the failed acknowledgement has not changed the screen');
       options.failRestore = false; await tap(button(view.root, 'catalog.retry'));
       equal(view.root.querySelector('[role=alert], [role=status]'), null);
-      equal(mode(view.root), enabled ? 'auto' : 'off');
+      equal(view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')?.checked, enabled);
       equal(view.store[0].installed, true); equal(view.store[0].enabled, enabled);
     } finally { view.close(); }
   }
@@ -934,11 +934,11 @@ check('catalog: shortcuts focus search, details focus their heading, Escape unwi
     card.focus(); keyboard('f', { code: 'KeyF', ctrlKey: true }); await tick();
     equal(document.activeElement, view.root.querySelector('input[type=search]'));
     equal(view.root.querySelector('input')?.getAttribute('aria-keyshortcuts'), null, 'caps and matching both come from the shared shortcut list');
-    await tap(card); equal(document.activeElement, view.root.querySelector('.catalog-page h1'));
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-remove]')!); keyboard('Escape'); await tick();
-    ok(view.root.querySelector('.catalog-page')); equal(view.root.textContent?.includes(t('catalog.confirmRemove', { name: catalogName('ponytail') })), false);
+    await tap(card); equal(document.activeElement, view.root.querySelector('.catalog-detail h1'));
+    await tap(button(view.root, 'catalog.remove')); keyboard('Escape'); await tick();
+    ok(view.root.querySelector('.catalog-detail')); equal(view.root.textContent?.includes(t('catalog.confirmRemove', { name: catalogName('ponytail') })), false);
     keyboard('Escape'); await tick();
-    equal(view.root.querySelector('.catalog-page'), null);
+    equal(view.root.querySelector('.catalog-detail'), null);
     equal(document.activeElement, view.root.querySelector('[data-catalog-card=ponytail]'));
   } finally { view.close(); }
 });
@@ -946,11 +946,10 @@ check('catalog: shortcuts focus search, details focus their heading, Escape unwi
 check('catalog: first-run, empty, no matches and missing Node are actionable without an AI', async () => {
   const view = await panel({ rows: [], vendors: [], inventory: [{ vendor: 'claude', rows: [], issues: [] }] });
   try {
-    ok(view.root.textContent?.includes(t('catalog.noAi')));
-    await outside(view.root); ok(view.root.textContent?.includes(t('catalog.emptyInstalled')));
+    ok(view.root.textContent?.includes(t('catalog.noAi')) && view.root.textContent?.includes(t('catalog.empty')));
+    await tap(button(view.root, 'catalog.installed')); ok(view.root.textContent?.includes(t('catalog.emptyInstalled')));
     ok(view.root.textContent?.includes(t('catalog.noneFound', { names: 'Claude' })));
-    search(view.root, 'nothing-here'); await tick(); ok(view.root.textContent?.includes(t('catalog.noMatchMine', { words: 'nothing-here' })));
-    await place(view.root, 'kits'); search(view.root, 'nothing-here'); await tick(); ok(view.root.querySelector('[data-catalog-create-from]'), 'no result offers to write a skill for it');
+    search(view.root, 'nothing-here'); await tick(); ok(view.root.textContent?.includes(t('catalog.noMatch')));
   } finally { view.close(); }
   const rows = sample(); rows[2].nodeAvailable = false;
   const node = await panel({ rows });
@@ -971,8 +970,9 @@ check('catalog: failed listing, installation and switching expose retry and keep
     await tap(byId(view.root, 'systematic-debugging')); await tap(button(view.root, 'catalog.install'));
     equal(view.store[0].installed, false); ok(view.root.textContent?.includes(t('error.tools.install')));
     options.failInstall = false; await tap(button(view.root, 'catalog.retry')); equal(view.store[0].installed, true);
-    await pickMode(view.root, 'off'); equal(mode(view.root), 'auto', 'a choice that was not saved is not shown as made'); equal(view.store[0].enabled, true);
-    options.failToggle = false; await tap(button(view.root, 'catalog.retry')); equal(mode(view.root), 'off');
+    const toggle = view.root.querySelector<HTMLInputElement>('[role=switch]')!;
+    await tap(toggle); equal(toggle.checked, true); equal(view.store[0].enabled, true);
+    options.failToggle = false; await tap(button(view.root, 'catalog.retry')); equal(toggle.checked, false);
   } finally { view.close(); }
 });
 
@@ -980,7 +980,7 @@ check('catalog: installed source inventory is read-only for personal and project
   const options: Options = { inventory: sources, failInventory: true }, view = await panel(options);
   try {
     equal(view.calls.inventory, 0, 'the inventory starts unmounted');
-    await outside(view.root); ok(view.root.querySelector('[data-catalog-inventory] [role=alert]'));
+    await tap(button(view.root, 'catalog.installed')); ok(view.root.querySelector('[data-catalog-inventory] [role=alert]'));
     options.failInventory = false; await tap(button(view.root, 'catalog.retry'));
     for (const source of ['catalog', 'user', 'project']) {
       const row = view.root.querySelector(`[data-inventory-source=${source}]`)!;
@@ -991,10 +991,11 @@ check('catalog: installed source inventory is read-only for personal and project
     equal(view.root.querySelector('[data-inventory-source=catalog] button')?.textContent, catalogName('ponytail'));
     ok(view.root.textContent?.includes('personal-skill') && view.root.textContent?.includes('team-plugin'));
     ok(view.root.querySelector('[data-inventory-issue]')?.textContent?.includes(t('catalog.issue.unsupported')));
-    await forProject(view.root, project.id);
-    ok(view.calls.inventory >= 3);
+    const picker = view.root.querySelector<HTMLSelectElement>('.catalog-project select')!;
+    picker.value = project.id; picker.dispatchEvent(new Event('change', { bubbles: true })); await tick();
+    equal(picker.value, project.id); ok(view.calls.inventory >= 3);
     await tap(view.root.querySelector<HTMLButtonElement>('[data-inventory-source=catalog] button')!);
-    equal(view.root.querySelector('.catalog-page h1')?.textContent, catalogName('ponytail'));
+    equal(view.root.querySelector('.catalog-detail h1')?.textContent, catalogName('ponytail'));
   } finally { view.close(); }
 });
 
@@ -1002,9 +1003,9 @@ check('catalog: German reduced-motion cards fit 720px, never travel on hover, pa
   const rows = Array.from({ length: 55 }, (_, i) => ({ ...sample()[0], id: `fixture-${i}-${'long-name'.repeat(6)}` }));
   const view = await panel({ rows });
   try {
-    useLanguage('de'); equal(cards(view.root).length, 48);
+    useLanguage('de'); await place(view.root, 'code'); equal(cards(view.root).length, 48);
     const outer = view.root.getBoundingClientRect();
-    for (const item of view.root.querySelectorAll<HTMLElement>('.catalog-search, .catalog-row, .catalog-tab, .catalog-act')) {
+    for (const item of view.root.querySelectorAll<HTMLElement>('.catalog-search, .catalog-kind, .catalog-tile, .catalog-place')) {
       const box = item.getBoundingClientRect(); ok(box.left >= outer.left - 1 && box.right <= outer.right + 1, `${item.className} stays inside 720px`);
     }
     equal(getComputedStyle(cards(view.root)[0]).transform, 'none');
@@ -1012,7 +1013,7 @@ check('catalog: German reduced-motion cards fit 720px, never travel on hover, pa
     equal(getComputedStyle(cards(view.root)[0].parentElement!).transitionDuration, '0s');
     let hoverRules = 0;
     const inspect = (rules: CSSRuleList) => { for (const rule of rules) {
-      if (rule instanceof CSSStyleRule && /\.catalog-(?:card|row|name)[^,]*:hover|:hover[^,]*\.catalog-/.test(rule.selectorText)) { hoverRules++; ok(!rule.style.transform || rule.style.transform === 'none', 'hover does not translate or scale a card'); }
+      if (rule instanceof CSSStyleRule && /\.catalog-(?:card|tile):hover/.test(rule.selectorText)) { hoverRules++; ok(!rule.style.transform || rule.style.transform === 'none', 'hover does not translate or scale a card'); }
       if ('cssRules' in rule) inspect((rule as CSSGroupingRule).cssRules);
     } };
     for (const sheet of document.styleSheets) { let rules: CSSRuleList; try { rules = sheet.cssRules; } catch { continue; } inspect(rules); }
@@ -1050,7 +1051,7 @@ check('catalog: installed inventories also cap each AI at 48 rows per page', asy
   const inventory: ToolInventoryList[] = [{ vendor: 'codex', issues: [], rows: Array.from({ length: 51 }, (_, i) => ({ name: `own-${i}`, kind: 'skill', source: 'user', location: `C:/person/.agents/skills/own-${i}` })) }];
   const view = await panel({ inventory });
   try {
-    await outside(view.root); equal(view.root.querySelectorAll('[data-inventory-source]').length, 48);
+    await tap(button(view.root, 'catalog.installed')); equal(view.root.querySelectorAll('[data-inventory-source]').length, 48);
     await tap(button(view.root.querySelector('[data-catalog-inventory]')!, 'catalog.next'));
     equal(view.root.querySelectorAll('[data-inventory-source]').length, 3); equal(view.calls.inventory, 1);
   } finally { view.close(); }
@@ -1104,7 +1105,7 @@ check('catalog: the sidebar opens a browse-only tab and Chat unmounts it without
   } finally { dispose(); host.remove(); Object.assign(api, before); view.close(); if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place); }
 });
 
-check('catalog: Installed search includes external skills, linked entries, plugin records and reported servers', async () => {
+check('catalog: Installed search includes external skills, linked entries, plugin records and reported servers before showing empty states', async () => {
   const external: ToolInventoryList[] = [{ vendor: 'claude', issues: [], rows: [
     { name: 'personal-skill', kind: 'skill', source: 'user', location: 'C:/person/skills/personal-skill', linked: true },
     { name: 'project-plugin', kind: 'plugin', source: 'project', location: 'pluginRecord' },
@@ -1112,20 +1113,24 @@ check('catalog: Installed search includes external skills, linked entries, plugi
   const view = await panel({ rows: [], inventory: external });
   api.mcpServers = async () => [{ vendor: 'claude', rows: [{ name: 'project-reader', source: 'project', status: 'connected' }] }];
   try {
-    await outside(view.root);
+    await tap(button(view.root, 'catalog.installed'));
+    equal(view.root.textContent?.includes(t('catalog.emptyInstalled')), false, 'personal installs prevent a false empty state');
     search(view.root, 'PERSONAL-SKILL'); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source]').length, 1);
     ok(view.root.querySelector('[data-inventory-linked]')?.textContent?.includes(t('catalog.linked')));
+    equal(view.root.textContent?.includes(t('catalog.noMatch')), false);
     search(view.root, t('catalog.pluginRecord')); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source]').length, 1);
     ok(view.root.querySelector('[data-inventory-source]')?.textContent?.includes('project-plugin'));
     equal(view.root.querySelector('.catalog-location')?.textContent, t('catalog.pluginRecord'));
-    await forProject(view.root, project.id);
+    const picker = view.root.querySelector<HTMLSelectElement>('.catalog-project select')!;
+    picker.value = project.id; picker.dispatchEvent(new Event('change', { bubbles: true }));
     search(view.root, 'project-reader'); await tick();
     ok(view.root.querySelector('[data-mcp-row=project-reader]'));
+    equal(view.root.textContent?.includes(t('catalog.noMatch')), false, 'reported external servers also count as a match');
     search(view.root, 'no-external-match'); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source], [data-mcp-row]').length, 0);
-    ok(view.root.textContent?.includes(t('catalog.noMatchMine', { words: 'no-external-match' })));
+    ok(view.root.textContent?.includes(t('catalog.noMatch')));
   } finally { view.close(); }
 });
 
@@ -1134,12 +1139,17 @@ check('catalog: cards act in place and a selection installs, switches and remove
   const pick = (id: string) => view.root.querySelector<HTMLInputElement>(`[data-catalog-card="${id}"] ~ .catalog-pick`)!;
   const batch = (action: string) => view.root.querySelector<HTMLButtonElement>(`[data-batch="${action}"]`);
   try {
-    const choice = rowMode(view.root, 'ponytail')!;
-    equal(choice.value, 'off');
-    choice.focus();
-    await pickRowMode(view.root, 'ponytail', 'auto');
-    equal(document.activeElement, rowMode(view.root, 'ponytail'), 'saving preserves focus');
-    deepEqual(view.calls.enabled, [true]); equal(view.store[1].enabled, true, 'the row saves the same choice as the page');
+    const quick = view.root.querySelector<HTMLInputElement>('[data-catalog-card="ponytail"] ~ [role=switch]')!;
+    equal(quick.checked, false);
+    quick.focus();
+    quick.click();
+    equal(quick.getAttribute('aria-disabled'), 'true', 'the switch declines another press during its save');
+    equal(document.activeElement, quick, 'saving preserves focus');
+    quick.click();
+    equal(quick.checked, true, 'a second click does not undo the pending selection');
+    ok(view.root.querySelector('.catalog-notice[role=status]')?.textContent?.includes(t('catalog.working')));
+    await tick();
+    deepEqual(view.calls.enabled, [true]); equal(view.store[1].enabled, true, 'the card switch saves the same choice as the detail');
     equal(view.root.querySelector('[data-catalog-batch]'), null, 'no bar before anything is selected');
     await tickAll(view.root);
     ok(view.root.querySelector('[data-catalog-batch]')?.textContent?.includes(t('catalog.picked', { n: 3 })));
@@ -1174,17 +1184,24 @@ check('catalog: cards act in place and a selection installs, switches and remove
 });
 
 check('catalog: the filter and the search are still there when the Catalog is opened again', async () => {
-  const first = await panel({ front: true });
+  const first = await panel();
   try {
-    await place(first.root, 'installed'); await tap(first.root.querySelector<HTMLButtonElement>('[data-catalog-filter=off]')!);
+    // Earlier checks leave a card selected, which is kept like the rest: go back to the list first.
+    const back = [...first.root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === t('catalog.back'));
+    if (back) await tap(back);
+    await place(first.root, 'installed'); await kind(first.root, 'skills');
     search(first.root, 'pony');
   } finally { first.close(); }
   const again = await panel({ keepView: true });
   try {
-    equal(again.root.querySelector('[data-catalog-view=installed]')?.getAttribute('aria-pressed'), 'true', 'the place comes back');
-    equal(again.root.querySelector('[data-catalog-filter=off]')?.getAttribute('aria-pressed'), 'true', 'the filter comes back');
+    equal(button(again.root, 'catalog.installed').getAttribute('aria-pressed'), 'true', 'the place comes back');
+    equal(again.root.querySelector<HTMLSelectElement>('[data-catalog-kind]')!.value, 'skills', 'the kind comes back');
     equal(again.root.querySelector<HTMLInputElement>('.catalog-search input')!.value, 'pony', 'the search comes back');
-  } finally { again.close(); forgetCatalogView(); }
+  } finally {
+    await kind(again.root, 'all'); await tap(button(again.root, 'catalog.all'));
+    search(again.root, '');
+    again.close();
+  }
 });
 
 check('catalog_remove: an agent removal is shown with the existing Undo when Catalog opens', async () => {
@@ -1215,7 +1232,7 @@ check('catalog_remove: Undo keeps the next agent removal available without reope
     await tap(button(view.root, 'catalog.undo'));
     deepEqual(restored, [rows[0].id, rows[1].id]);
     equal(view.store[0].enabled, false); equal(view.store[1].enabled, true);
-    ok(!view.root.querySelector('.catalog-notice[role=status]'), 'all restored receipts leave no Undo notice');
+    ok(!view.root.querySelector('[role=status]'), 'all restored receipts leave no Undo notice');
   } finally { view.close(); }
 });
 
@@ -1231,7 +1248,7 @@ check('catalog computer control: one card before install, replace and Undo, and 
   api.saveSettings = async (patch) => { saved.push(patch); return {} as Awaited<ReturnType<typeof api.saveSettings>>; };
   try {
     const card = byId(view.root, 'computer-control');
-    equal(card.parentElement?.querySelector('[data-catalog-install]'), null, 'no one-press install');
+    equal(card.parentElement?.querySelector('[data-catalog-quick-install], .catalog-quick.secondary'), null, 'no one-press install');
     await tickAll(view.root);
     equal(view.root.querySelector('[data-batch=install]'), null, 'a batch never installs it');
     await tap(card);
@@ -1248,7 +1265,8 @@ check('catalog computer control: one card before install, replace and Undo, and 
     await tap(view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!);
     ok(view.root.querySelector('[data-computer-card]'));
     deepEqual(view.calls.enabled, [false], 'switching it on shows the card first');
-    await removeHere(view.root);
+    await tap(button(view.root, 'catalog.remove'));
+    await tap([...view.root.querySelectorAll<HTMLButtonElement>('.catalog-notice .btn.danger')].at(-1)!);
     await tap(button(view.root, 'catalog.undo'));
     ok(view.root.querySelector('[data-computer-card]'), 'Undo shows the card first');
     ok(view.store[0]!.installed === false, 'and restores nothing before it is answered');
@@ -1267,7 +1285,7 @@ function slowInstalls(view: { calls: { install: string[] }; store: ToolRow[] }) 
 }
 /** Three items nobody has, so any two of them make a batch. */
 const missing = () => sample().map((row) => ({ ...row, installed: false }));
-const quick = (root: Element, id: string) => root.querySelector<HTMLButtonElement>(`[data-catalog-card="${id}"] ~ .catalog-act button`);
+const quick = (root: Element, id: string) => root.querySelector<HTMLButtonElement>(`[data-catalog-card="${id}"] ~ button.catalog-quick`);
 
 check('catalog background: a batch goes on after the person leaves, and the Catalog shows it and its result on return', async () => {
   const view = await panel({ rows: missing() });
@@ -1321,7 +1339,7 @@ check('catalog background: an install still running says Downloading with its si
   const rows = [...missing(), { ...audioRows()[0], runtimeDownloadSize: 5706 * 1024 * 1024 }];
   const view = await panel({ rows });
   const slow = slowInstalls(view);
-  const main = () => view.root.querySelector<HTMLButtonElement>('[data-catalog-get]')!;
+  const main = () => view.root.querySelector<HTMLButtonElement>('.catalog-actions .btn.primary')!;
   try {
     await tap(byId(view.root, 'faster-whisper'));
     await tap(button(view.root, 'catalog.install'));
@@ -1329,7 +1347,7 @@ check('catalog background: an install still running says Downloading with its si
     view.leave(); await view.enter();
     equal(main().textContent?.trim(), t('catalog.downloadingSize', { n: 5706 }), 'coming back finds it running');
     equal(main().disabled, true);
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.back'));
     equal(quick(view.root, 'faster-whisper')?.textContent?.trim(), t('catalog.downloading'));
     equal(quick(view.root, 'faster-whisper')?.disabled, true);
     ok(view.root.querySelector('.catalog-notice[role=status]')?.textContent?.includes(t('catalog.keepsDownloading', { names: catalogName('faster-whisper') })), 'the list says what is on its way');
@@ -1337,14 +1355,15 @@ check('catalog background: an install still running says Downloading with its si
     await tap(quick(view.root, 'ponytail')!);
     deepEqual(view.calls.install, ['faster-whisper', 'ponytail']);
     await slow.end('ponytail');
-    await pickRowMode(view.root, 'ponytail', 'auto');
+    const box = view.root.querySelector<HTMLInputElement>('[data-catalog-card="ponytail"] ~ [role=switch]')!;
+    await tap(box);
     deepEqual(view.calls.enabled, [true]);
     search(view.root, 'whisper'); await tick();
     const field = view.root.querySelector<HTMLInputElement>('input[type=search]')!; field.focus();
     await slow.end('faster-whisper');
     equal(document.activeElement, field, 'the end of a download takes no focus from someone typing');
     equal(quick(view.root, 'faster-whisper'), null);
-    ok(view.root.querySelector('[data-catalog-card="faster-whisper"] ~ .catalog-act [role=switch]'), 'installed and on');
+    ok(view.root.querySelector('[data-catalog-card="faster-whisper"] ~ [role=switch]'), 'installed and on');
   } finally { view.close(); }
 });
 
@@ -1375,9 +1394,9 @@ check('catalog background: a failure stays until its item is seen, tried again o
     await slow.fail('ponytail');
     await tap(byId(view.root, 'systematic-debugging'));
     ok(alert()?.textContent?.includes(catalogName('ponytail')), 'opening another item does not hide what failed');
-    await goBack(view.root);
+    await tap(button(view.root, 'catalog.back'));
     ok(alert()?.textContent?.includes(catalogName('ponytail')), 'nor does going back');
-    await tap(byId(view.root, 'ponytail')); await goBack(view.root);
+    await tap(byId(view.root, 'ponytail')); await tap(button(view.root, 'catalog.back'));
     equal(alert(), null, 'its own page was the answer');
     await tap(quick(view.root, 'ponytail')!);
     await slow.fail('ponytail');
@@ -1400,7 +1419,7 @@ check('catalog: an item page tells what that item does, never what another one d
     for (const locale of LANGUAGES) {
       useLanguage(locale.code);
       const view = await panel({ rows });
-      const page = async (id: string) => { search(view.root, id); await tick(); await tap(byId(view.root, id)); const text = view.root.querySelector('.catalog-page')!.textContent!; await goBack(view.root); return text; };
+      const page = async (id: string) => { search(view.root, id); await tick(); await tap(byId(view.root, id)); const text = view.root.querySelector('.catalog-detail')!.textContent!; await tap(button(view.root, 'catalog.back')); return text; };
       try {
         const pages = new Map<string, string>();
         for (const row of rows) pages.set(row.id, await page(row.id));
@@ -1420,20 +1439,20 @@ check('catalog: an item page tells what that item does, never what another one d
   } finally { useLanguage(language); }
 });
 
-check('catalog: their own shelf filters by what they wrote, what needs them and what is off, each with its count', async () => {
-  const rows = [...sample(), { ...sample()[0], id: 'animate', job: 'design', installed: true, status: 'error.tools.reinstall', hasCopy: true },
-    { ...sample()[0], id: 'my-shop', job: 'mine', installed: true, own: { name: 'Shop voice', copy: false, use: 'writing an ad', versions: [{ digest: 'a'.repeat(64), at: 1 }] } }] as ToolRow[];
-  const view = await panel({ rows, front: true });
-  const shown = () => cards(view.root).map((card) => card.dataset.catalogCard).sort();
-  const filter = (id: string) => view.root.querySelector<HTMLButtonElement>(`[data-catalog-filter=${id}]`)!;
+check('catalog: the Tools filter lists the programs too, and each subject counts what the filter shows', async () => {
+  const view = await panel({ rows: [...sample(), ...audioRows()] });
+  const counted = (id: string) => view.root.querySelector(`[data-catalog-view="${id}"]`)?.getAttribute('data-n');
   try {
-    await place(view.root, 'installed');
-    deepEqual(['own', 'needs', 'off'].map((id) => filter(id).querySelector('span')?.textContent), ['1', '1', '1']);
-    equal(view.root.querySelector<HTMLElement>('[data-subject]')?.dataset.subject, 'needs', 'what needs the person comes first');
-    await tap(filter('own')); deepEqual(shown(), ['my-shop']);
-    await tap(filter('needs')); deepEqual(shown(), ['animate']);
-    await tap(filter('off')); deepEqual(shown(), ['ponytail']);
-    await tap(filter('all')); equal(shown().length, 3);
+    equal(counted('audio'), '3'); equal(counted('code'), '2');
+    await kind(view.root, 'servers');
+    equal(counted('audio'), '3');
+    equal(view.root.querySelector('[data-catalog-view=code]'), null, 'a subject with no tool is not offered');
+    await place(view.root, 'audio');
+    deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['faster-whisper', 'utmosv2', 'audiobox-aesthetics']);
+    await kind(view.root, 'skills');
+    equal(cards(view.root).length, 0);
+    equal(view.root.querySelector('[data-catalog-view=audio]')?.getAttribute('aria-pressed'), 'true', 'the place the person is in stays in the list');
+    equal(counted('code'), '2');
   } finally { view.close(); }
 });
 
@@ -1444,7 +1463,7 @@ check('catalog: its titles wear the same display style as every other page', asy
   try {
     equal(style(), '380 80%');
     await tap(byId(view.root, 'ponytail')); equal(style(), '380 80%', 'an item page');
-    await goBack(view.root); search(view.root, 'roblox'); await tick();
+    await tap(button(view.root, 'catalog.back')); await place(view.root, 'pipelines');
     await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-pipeline]')!); equal(style(), '380 80%', 'a ready-made request');
   } finally { view.close(); }
 });
@@ -1452,61 +1471,20 @@ check('catalog: its titles wear the same display style as every other page', asy
 const shelf = () => [...sample(), { ...sample()[0], id: 'animate', job: 'design' }, { ...sample()[0], id: 'pricing', job: 'marketing', tier: 'retired' as const, installed: true }];
 const kitsOf = { rows: shelf(), kits: [{ id: 'essential', items: ['systematic-debugging', 'ponytail'] }, { id: 'web', items: ['systematic-debugging', 'animate'] }] };
 const kitCard = (root: Element, id: string) => root.querySelector<HTMLElement>(`[data-kit="${id}"]`)!;
-/** The kit's folder chosen, so the panel beside the folders is its own. */
-const chooseKit = (root: Element, id: string) => tap(kitCard(root, id).querySelector<HTMLButtonElement>('[data-catalog-kit]')!);
-const kitButton = (root: Element, id: string, action: string) => root.querySelector<HTMLButtonElement>(`[data-kit-pane="${id}"] [data-kit-${action}]`);
-/** Its own page: straight from the folder when the window has no room for the panel. */
-const openKit = async (root: Element, id: string) => { await chooseKit(root, id); const page = root.querySelector<HTMLButtonElement>(`[data-kit-page="${id}"]`); if (page) await tap(page); };
+const kitButton = (root: Element, id: string, action: string) => kitCard(root, id).querySelector<HTMLButtonElement>(`[data-kit-${action}]`);
 
 check('catalog kits: the Catalog opens on them, and one button installs only what is missing', async () => {
-  const view = await panel({ ...kitsOf, wide: true });
+  const view = await panel(kitsOf);
   try {
     equal(view.root.querySelector('[data-catalog-view=kits]')?.getAttribute('aria-pressed'), 'true');
-    equal(cards(view.root).length, 0, 'the items wait in their subjects');
+    equal(cards(view.root).length, 0, 'the items wait under All extras');
     deepEqual([...view.root.querySelectorAll<HTMLElement>('[data-kit]')].map((kit) => kit.dataset.kit), ['essential', 'web']);
     await tap(kitButton(view.root, 'essential', 'install')!); await tick();
     deepEqual(view.calls.install, ['systematic-debugging']);
     ok(kitCard(view.root, 'essential').hasAttribute('data-whole'));
     equal(kitButton(view.root, 'essential', 'install'), null);
-    equal(view.root.querySelector<HTMLElement>('[data-kit-pane]')?.dataset.kitPane, 'essential', 'the panel stays on what was just installed');
-    await chooseKit(view.root, 'web');
     ok(!kitCard(view.root, 'web').hasAttribute('data-whole') && kitButton(view.root, 'web', 'install'));
   } finally { view.close(); }
-});
-
-check('catalog kits: what the person unticks stays out, and nothing ticked is nothing to install', async () => {
-  const view = await panel({ ...kitsOf, wide: true });
-  const box = (id: string) => view.root.querySelector<HTMLInputElement>(`[data-kit-item="${id}"] input`)!;
-  try {
-    await chooseKit(view.root, 'web');
-    ok(box('animate').checked && box('systematic-debugging').checked);
-    await tap(box('systematic-debugging'));
-    await tap(kitButton(view.root, 'web', 'install')!); await tick();
-    deepEqual(view.calls.install, ['animate']);
-    ok(kitButton(view.root, 'web', 'install')!.disabled, 'what is left is unticked');
-    await tap(box('systematic-debugging')); ok(!kitButton(view.root, 'web', 'install')!.disabled);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-kit-read=animate]')!); ok(view.root.querySelector('[data-catalog-detail=animate]'));
-    await goBack(view.root); ok(view.root.querySelector('[data-kit-pane=web]'), 'back to the same kit');
-  } finally { view.close(); }
-});
-
-check('catalog: the three places of Always fill, free up and never list a skill twice', async () => {
-  const view = await panel({ rows: shelf().map((row) => ({ ...row, installed: true, enabled: true })), front: true });
-  try {
-    await place(view.root, 'installed');
-    equal(view.root.querySelectorAll('[data-always-add]').length, 3);
-    const add = view.root.querySelector<HTMLSelectElement>('[data-always-add]')!;
-    add.value = 'animate'; add.dispatchEvent(new Event('change', { bubbles: true })); await tick(); await tick();
-    ok(view.root.querySelector('[data-always-place=animate]')); equal(byId(view.root, 'animate'), undefined, 'it left the list below');
-    equal(view.root.querySelectorAll('[data-always-add]').length, 2);
-    equal(document.activeElement?.closest<HTMLElement>('[data-always-place]')?.dataset.alwaysPlace, 'animate', 'the keyboard follows it');
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-always-place=animate] .iconbtn')!); await tick();
-    ok(byId(view.root, 'animate')); equal(view.root.querySelectorAll('[data-always-add]').length, 3);
-  } finally { view.close(); }
-});
-
-check('catalog kits: a kit does not repeat its own name on what comes in it', () => {
-  for (const [name, kit, short] of [['Rede no Roblox', 'Roblox', 'Rede'], ['Roblox-Sicherheit', 'Roblox', 'Sicherheit'], ['Unity physics', 'Unity', 'Physics'], ['C++ in Unreal Engine', 'Unreal Engine', 'C++'], ['Testes do Godot sem janela', 'Godot', 'Testes do Godot sem janela'], ['Base do Blender', '3D com Blender', 'Base do Blender']] as const) equal(nameWithin(name, kit), short);
 });
 
 check('catalog kits: the places stay where they are when the lists come, so a click made meanwhile reaches its own', async () => {
@@ -1517,11 +1495,11 @@ check('catalog kits: the places stay where they are when the lists come, so a cl
     const waits = new Promise<void>((done) => { come = done; }), list = api.toolsList;
     api.toolsList = async () => { await waits; return list(); };
     await view.enter();
-    const left = () => view.root.querySelector('[data-catalog-view=installed]')!.getBoundingClientRect().left;
+    const left = () => view.root.querySelector('[data-catalog-view="all"]')!.getBoundingClientRect().left;
     const before = left();
     come(); await tick(); await tick();
-    ok(view.root.querySelector('[data-kit]'), 'the kits came');
-    equal(left(), before, 'their own shelf did not move');
+    ok(view.root.querySelector('[data-kit]') ?? view.root.querySelector('.kit-lead'), 'the kits came');
+    equal(left(), before, 'All extras did not move');
   } finally { view.close(); }
 });
 
@@ -1539,18 +1517,14 @@ check('catalog kits: removing one asks first and keeps what another whole kit ne
   const rows = shelf().map((row) => ({ ...row, installed: true, enabled: true }));
   const view = await panel({ ...kitsOf, rows });
   try {
-    // A whole kit waits folded under what is done, and is removed from its page.
-    await openKit(view.root, 'web');
-    const remove = () => tap(view.root.querySelector<HTMLButtonElement>('[data-kit-detail=web] [data-kit-remove]')!);
-    await remove();
+    await tap(kitButton(view.root, 'web', 'remove')!);
     deepEqual(view.calls.remove, [], 'nothing leaves before the answer');
     ok(view.root.querySelector('.catalog-batch')?.textContent?.includes(t('catalog.kit.confirmRemove', { name: t('catalog.kit.web'), n: 1 })), 'the question names the kit');
     await tap(view.root.querySelector<HTMLButtonElement>('.catalog-batch-actions button')!);
     equal(view.root.querySelector('.catalog-batch'), null, 'Cancel leaves nothing picked');
-    await remove();
+    await tap(kitButton(view.root, 'web', 'remove')!);
     await tap([...view.root.querySelectorAll<HTMLButtonElement>('.catalog-batch button')].find((el) => el.classList.contains('danger'))!); await tick();
     deepEqual(view.calls.remove, ['animate']);
-    if (view.root.querySelector('[data-kit-detail]')) await goBack(view.root);
     ok(kitCard(view.root, 'essential').hasAttribute('data-whole'));
   } finally { view.close(); }
 });
@@ -1558,18 +1532,18 @@ check('catalog kits: removing one asks first and keeps what another whole kit ne
 check('catalog kits: an item opened from a kit goes back to the kit, and the kit to all of them', async () => {
   const view = await panel(kitsOf);
   try {
-    await openKit(view.root, 'web');
+    await tap(kitCard(view.root, 'web').querySelector<HTMLButtonElement>('[data-catalog-kit]')!);
     ok(view.root.querySelector('[data-kit-detail=web]'));
-    await tap(byId(view.root, 'animate')); ok(view.root.querySelector('.catalog-page'));
-    await goBack(view.root); ok(view.root.querySelector('[data-kit-detail=web]'), 'back to where it was opened');
-    await goBack(view.root); equal(view.root.querySelectorAll('[data-kit]').length, 2);
+    await tap(byId(view.root, 'animate')); ok(view.root.querySelector('.catalog-detail'));
+    await tap(button(view.root, 'catalog.back')); ok(view.root.querySelector('[data-kit-detail=web]'), 'back to where it was opened');
+    await tap(button(view.root, 'catalog.back')); equal(view.root.querySelectorAll('[data-kit]').length, 2);
   } finally { view.close(); }
 });
 
 check('catalog kits: Escape on a kit page answers its question before leaving the page', async () => {
   const view = await panel({ ...kitsOf, rows: shelf().map((row) => ({ ...row, installed: true, enabled: true })) });
   try {
-    await openKit(view.root, 'web');
+    await tap(kitCard(view.root, 'web').querySelector<HTMLButtonElement>('[data-catalog-kit]')!);
     await tap(view.root.querySelector<HTMLButtonElement>('[data-kit-detail] [data-kit-remove]')!);
     ok(view.root.querySelector('.catalog-batch'));
     keyboard('Escape'); await tick();
@@ -1582,9 +1556,9 @@ check('catalog kits: Escape on a kit page answers its question before leaving th
 check('catalog kits: what left the catalog is offered to nobody and leaves in one go for who has it', async () => {
   const view = await panel(kitsOf);
   try {
-    await everything(view.root);
+    await place(view.root, 'all');
     equal(byId(view.root, 'pricing'), undefined);
-    search(view.root, ''); await place(view.root, 'installed');
+    await place(view.root, 'installed');
     ok(byId(view.root, 'pricing'), 'still there to use or remove');
     await place(view.root, 'kits');
     await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-left] button')!);

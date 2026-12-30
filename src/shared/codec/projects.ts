@@ -561,7 +561,6 @@ export const toolItem: Codec<ToolItem> = struct<ToolItem>({
   server: opt(toolServer),
   chatSafe: def(bool, () => false),
   runtime: opt(toolRuntime),
-  own: opt(str),
 });
 
 export const pluginPartKind: Codec<PluginPartKind> = oneOf<PluginPartKind>('skill', 'command', 'agent', 'server');

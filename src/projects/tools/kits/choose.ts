@@ -3,7 +3,6 @@ import type { Permissions, ServerLaunch } from '../../../contract/driver.ts';
 import { byCodePoint, byteLength, cutBytes, trimEnd } from '../../../lib/text.ts';
 import type { Area, KitReport, Vendor } from '../../../shared/model.ts';
 import type { KitSelection, ToolItem } from '../../../shared/projects.ts';
-import { nativePath } from '../../project/git.ts';
 import { frontValue } from '../../project_skills/front.ts';
 import { COMPACT_INDEX_BUDGET, renderCompactIndex, type UsageProfile } from './profile.ts';
 import { jobAllowsSkill, named, readsOnly } from './selection.ts';
@@ -220,15 +219,13 @@ export function instructions({ ready, wants, inline, runtimes, servers }: Choice
 
 /** The index a project session chooses from. The runtimes are listed apart with their command, all of them, so naming one
  * never changes the index's cached bytes. */
-export function skillIndex(choice: Choice): string | undefined {
-  const { ready, wants, report, listed, elsewhere, loaded, runtimes, skills, plugin, always } = choice;
+export function skillIndex({ ready, wants, report, listed, elsewhere, loaded, runtimes, skills, plugin, always }: Choice): string | undefined {
   if (!ready || wants.area !== 'project') return undefined;
   const audio = runtimeIndex(ready.texts, runtimes, COMPACT_INDEX_BUDGET);
   // Without a folder of skills there is none to list, not even the runtimes.
   if (skills === undefined) return undefined;
-  const first = readFirst(choice, ready, skills);
   const index = renderCompactIndex({
-    budget: COMPACT_INDEX_BUDGET - byteLength(audio ?? '') - byteLength(first),
+    budget: COMPACT_INDEX_BUDGET - byteLength(audio ?? ''),
     items: ready.items.filter((item) => item.runtime === undefined && listed.includes(item.id)),
     profiles: ready.profiles,
     skills,
@@ -238,15 +235,7 @@ export function skillIndex(choice: Choice): string | undefined {
     elsewhere: ready.items.filter((item) => elsewhere.includes(item.id)),
     apart: new Set(listed.filter((id) => !loaded.includes(id))),
   });
-  return index === undefined && audio === undefined ? undefined : (index ?? '') + first + (audio ?? '');
-}
-/** The skills the person set to always, for a session that was not given their whole text. A helper has its own job. */
-function readFirst(choice: Choice, ready: Ready, skills: string): string {
-  const { wants, listed, always, loaded, plugin } = choice;
-  if (wants.job !== undefined) return '';
-  const whole = isClaude(wants.vendor) ? [] : instructions(choice).inline;
-  const names = ready.items.filter(({ id }) => always.has(id) && listed.includes(id) && !whole.includes(id)).map(({ id, cliName }) => (isClaude(wants.vendor) && plugin && loaded.includes(id) ? `faber:${cliName ?? id}` : JSON.stringify(nativePath(`${skills}/${id}/SKILL.md`))));
-  return names.length === 0 ? '' : `The person wants these in every conversation. Before anything else in your first answer, load each and follow it: ${names.join(', ')}.\n`;
+  return index === undefined && audio === undefined ? undefined : (index ?? '') + (audio ?? '');
 }
 
 /** The catalog as text: the index, then what was loaded. Claude Code reads a project's skills from the plugin itself. */

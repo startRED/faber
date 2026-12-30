@@ -3,7 +3,7 @@
 Stageshow's [optional demos](../product/frontend.md#evidence-and-limits) use More controls. The kit stays external.
 
 Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills ride its guide without cards or switches.
-[Roblox pipeline](../product/roblox.md) requests appear in searches and on the Roblox kit's page, and open in a conversation.
+[Roblox pipeline](../product/roblox.md) cards appear in searches and their own filter, and copy requests for Projects.
 
 The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.
 
@@ -11,70 +11,52 @@ Catalog is a place beside Chat and Projects (R344), opened by its own named row 
 
 ## Audio runtimes
 
-An item's page shows licences, size, memory and uv needs. [Runtime contract](audio-runtimes.md): integrity, install,
+Cards show licences, size, memory and uv needs. [Runtime contract](audio-runtimes.md): integrity, install,
 delivery and recovery.
 
 ## Browsing
 
-The screen has two places (R640). **Discover** answers "what can I add, and what is it for?" without knowing the word skill,
-plugin or MCP. **Your extras** answers "what do I have, and how does the AI use it?". Create skill stands beside them
-([your own skills](own-skills.md)). [Search](catalog-search.md) is one field under both, focused with the shared Ctrl+F
-(Command+F on macOS) from `ui/keys.ts`; it searches the place that is open.
+The screen answers "what can I add, and what is it for?" without knowing the word skill, plugin or MCP. Search comes first
+([search](catalog-search.md)), focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`. Beside it one quiet
+choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools (servers and downloaded programs), each with a few words on what it
+is; the subjects count what it shows. One row of places stands under the search: Kits, All extras, Installed (with its
+count), Updates (only while one waits) and Ready-made requests (the Roblox pipelines).
 
-Discover opens on the [kits](catalog-kits.md) (R635), then the subjects with their counts. A subject opens as a list with
-focus on its heading and the way back beside it. The subjects are code, interface design, planning, data, web
-services/payments, mobile apps, notes/research/writing, marketing, building games, game design, 3D and maps, audio and this
-computer; legacy job identifiers stay intact and merge into them. One line above the kits says when something of theirs waits,
-and leads to it.
+The Catalog opens on its [kits](catalog-kits.md) (R635). All extras opens on a short overview, never on the whole list: four items of
+each subject with "See all N", which opens that subject with focus on its heading; the subjects with their counts stand on
+the left only there. No item shows twice.
+The subjects are code, interface design, planning, data, web services/payments, mobile apps,
+notes/research/writing, marketing, building games, game design, 3D and maps, audio and this computer; legacy job identifiers stay intact and merge into them.
+Recommended items lead each list before paging. A long subject pages at 48 cards. Empty searches and first-run installs have calm
+plain words. Installed search matches personal/project skills, plugin records and reported servers as well as catalog
+cards; its empty state waits for the full selected snapshot. Download failures keep a retry beside the error; browsing
+uses the local catalog even offline. The sidebar keeps its buttons and conversations in place while Catalog is open. The command box includes Go to Catalog and calls the same navigation as the sidebar. Its running
+action returns to the previous work area and shows the column, including when it was already open behind Catalog.
+When removal empties the last Installed page, the list returns to its last remaining page instead of leaving a blank list.
 
-Your extras opens on the three places of Always, a skill in each or a free place that lists the ones to choose from: how many
-there are is seen, not told. Below, it groups the others: what needs the person first, then what they wrote, then each subject. Four filters
-(All, and Yours, Needs you and Off with their counts) stand above, over the column of names; Check for updates is in the head. "Needs you" holds [updates](catalog-updates.md), copies to
-repair, versions of theirs whose original changed and proposals AIs left. "In effect in" shows and changes the choices of one
-project. Two folded lines end the list: tools the person connected ([own servers](own-servers.md)) and what each AI already
-has ([sources](#installed-sources-and-limits)); neither is read before it is opened.
+Kits and what left the Catalog: [kits](catalog-kits.md).
 
-A row is a drawing for its job (`ui/Glyphs.tsx`), the name, one sentence on what it does, a tag only for a skill of the
-person's, and the one thing to do with it: Install, the on/off switch, or how the AI uses a skill (AI chooses, Always, Off).
-Repository, licence, version and access are on its page; a state shows on the row only when it needs something (Node missing,
-a repair). The select box shows on hover, keyboard focus, every row once anything is selected, and always without hover. A
-selection survives places, search and pages; Select all shown adds or removes the rows of a list. While anything is selected a
-bar floats at the bottom with the count and only the actions that fit (Install, Turn on, Turn off, Remove, Update, each
-with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo
-keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the
-selection.
-
-A list pages at 48 rows. Empty searches and first-run installs have calm plain words. Download failures keep a retry beside
-the error; browsing uses the local catalog even offline. The sidebar keeps its buttons and conversations in place while the
-Catalog is open. The command box includes Go to Catalog and calls the same navigation as the sidebar. Its running action
-returns to the previous work area and shows the column, including when it was already open behind Catalog. When removal
-empties the last page, the list returns to its last remaining page instead of leaving a blank list.
+A card is one row: a drawing for its job (`ui/Glyphs.tsx`), the item's name, one sentence on what it does, and the one thing to do with it (Install, or the on/off switch). Repository, licence, version and access are on its page, not on the card; a state shows on the card only when it needs something (Node missing, a repair), and Installed adds who installed it. The select box takes the drawing's place on hover, keyboard focus, every card once anything is selected, and always without hover. A selection survives places, search and pages; Select all shown, beside the heading of a list, adds or removes its cards. While anything is selected a bar floats at the bottom of the list with the count and only the actions that fit the selection (Install, Turn on, Turn off, Remove, each with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the selection.
 
 Work goes on when the person leaves the page: [work in the background](catalog-updates.md#work-in-the-background).
 
-The row's switch uses the shared small-control hit area without native margins. Its centre follows the ordinary
+The card switch uses the shared small-control hit area without native margins. Its centre follows the ordinary
 quick-action centre using the two height tokens, rather than a fixed offset that shifts when the hit area changes.
 `tests/ui/grammar.check.ts` checks the alignment.
 
-Rows use the look's surface, ink, line and radius tokens. Hover changes the surface only, with no travel, scaling or blur.
-Reduced/no motion removes the transition. In a narrow window names, sentences and actions wrap and lists become one column. The
-ordinary narrow sidebar remains a modal dialog with its existing focus trap and Escape close.
-
-Pages open one from another (an item from a kit, its editor from the item) and Back names the page it returns to. Heading focus
-enters a page without the browser scrolling it behind Back; opening or returning focus to a page resets its reading surface to
-the top. Back and Escape return focus to the row it was opened from; Escape inside a field never closes a page. Back stays
-visible at the top while the page scrolls, in an opaque bar, with the editor's own actions beside it.
+Cards use the look's surface, ink, line and radius tokens. Hover changes surface and border only; press changes the same
+properties, with no travel, scaling or blur. Reduced/no motion removes the transition. Under 860 px the places become a
+row of words above the results, cards become one column, and long names, pins and paths wrap. The ordinary narrow sidebar remains a modal dialog with its existing
+focus trap and Escape close. Heading focus enters the same-tab detail without the browser scrolling it behind Back;
+opening or returning focus to a detail resets its reading surface to the top. The focused title remains below Back at
+720×480, including enlarged text and every language. Back and Escape return focus to the original card.
+The same Back button stays visible near the top while the detail scrolls, in an opaque bar across the reading column
+so no fragments of the scrolling text show beside it. It adds no motion or second navigation control.
 
 ## Detail and actions
 
-An item's page opens with its drawing, name, subject, state and its one main action: Install, or Use in a conversation once
-it is here (a quiet button on a skill's page, whose own work is reading and changing it). A skill's page is about what the AI reads: a card shows the lines only the person's version has, then the start of the
-original, with Customize or Edit by hand and the way to read every file as it reads or as original text (before it is installed, only
-when asked, for its files come from the internet). Under it stands the request for a change by an AI, answered in the
-[editor](own-skills.md). At the right: how the AI uses it, with the places of Always left, the projects that differ, and its versions
-down to the original. The facts, with the kits it is part of, wait folded there; for any other item they are
-a quiet column that holds the status and who installed it, what it can reach, how it installs, version, licence, source and
-removal. New items with prerequisites name them in the five locales, under usage and before Install;
+Detail opens with a large drawing, the name, the job and the state, and Open the source page. "What you get" holds the item's description; the actions come next; "How it works in Faber" lists installing, when the agent uses it and what it can reach, each with its drawing. Detail names what the item does, when the agent can use it, access implications, source repository, licence and pinned
+commit/package version. New items with prerequisites name them in the five locales, under usage and before Install;
 these are requirements for use, not a second installer. When the pinned SKILL.md name differs from the card id,
 one localized “Name in the AI tool” line shows it before installation. Repository and Node download links open through the existing checked system-browser command.
 Skills guide the agent's existing file, command, network and browser powers; they create no new sandbox. "When the agent
@@ -89,8 +71,9 @@ guide the project agent within its current permissions; subagents inherit those 
 The Claude Code limit line appears only for a plugin that has a command or subagent, with Claude connected and its flags
 already read. A plugin's skills are listed in the index like other skills; naming the plugin (`@plugin`) or pinning it loads its skills and
 servers together, within the same six-item budget as other items.
-A bundled server requires Node before Install, like a standalone server. Install, On/Off, Remove and Undo apply to the whole plugin through the existing store, lock, ledger and journal;
-parts never acquire independent installation rows or switches. A part opens the parent plugin's page.
+A bundled server requires Node before Install, like a standalone server. Plugins stay out of the Skills filter.
+Install, On/Off, Remove and Undo apply to the whole plugin through the existing store, lock, ledger and journal;
+parts never acquire independent installation rows or switches. Installed opens the parent plugin detail.
 
 Projects receives checked commands and agents in Claude Code's existing private session plugin, alongside skills,
 when the installed CLI declares its plugin flag. Otherwise the card and detail say that commands and agents are
@@ -135,11 +118,11 @@ project preference. A server must be installed and globally on for its project s
 shows that switch off and disabled while preserving both its saved project preference and last reported session state;
 turning it on or undoing removal shows that same preference again.
 
-"Tools you connected", in Your extras, is in [own-servers.md](own-servers.md).
+"Your servers", under Tool servers, is in [own-servers.md](own-servers.md).
 
 ## Installed sources and limits
 
-"What each AI already has", at the end of Your extras, lists the catalog's items plus each CLI's known personal/project skill folders and plugin installation records,
+Installed includes the catalog plus each CLI's known personal/project skill folders and plugin installation records,
 with source and location. Personal/project installs are read-only. Faber never starts a CLI, opens skill bodies, follows
 plugin install paths or reads broad home configuration. A linked personal skill appears by the link's own name and path,
 marked Linked, not inspected, without resolving or opening its target. Project links and linked roots remain refused.
@@ -149,13 +132,13 @@ that could not be read is named, with Try again; everything else the list cannot
 its cache. Project MCP names/statuses still come from the existing live-session snapshot rules (R334 through R337).
 
 The installed Codex 0.162.1 protocol has plugin reports, but they are not passive: even a local-only `plugin/list`
-can start catalog refresh tasks, while `plugin/installed` starts bundle synchronization. Opening this list must not
+can start catalog refresh tasks, while `plugin/installed` starts bundle synchronization. Opening Installed must not
 update tools (R50), so Faber leaves this state explicitly unreported instead of calling either method or reading broad
 home configuration. Evidence:
 [versioned plugin request processor](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server/src/request_processors/plugins.rs#L733).
 
 The tab and its resources unmount on close. There is no interval, background process, network on browse, kept card DOM
-or per-frame work. Catalog lists draw at most 48 rows; inventory pages draw at most 48 rows per CLI. Discovery bounds
+or per-frame work. Catalog pages draw at most 48 cards; inventory pages draw at most 48 rows per CLI. Discovery bounds
 folder entries/depth and manifest bytes before building its snapshot. CPU work is finite filtering and one snapshot per
 open/project/action. Filesystem commands run on blocking workers rather than the window's command thread. Inventory
 returns an unavailable state within two seconds; one scanner owns its permit until it actually finishes, even after
@@ -164,15 +147,15 @@ Metadata is capped at 128 KiB; stored job limits are 48 for building games, 14 f
 and 14 for any remaining job, checked in engine tests. Only metadata and localized words ship.
 
 Checks: `tests/ui/catalog.check.ts`, `tests/ui/plugins.check.ts`, `tests/node/projects/tools_delivery.test.ts`, `plugin_check.test.ts`,
-`src/projects/tools/plugins.ts` and `plugin_delivery.ts`, `tests/ui/kits.check.ts`, `tests/ui/own-skills.check.ts`, `tool_catalog.test.ts` (names, locales),
+`src/projects/tools/plugins.ts` and `plugin_delivery.ts`, `tests/ui/kits.check.ts`, `tool_catalog.test.ts` (names, locales),
 `src/engine/kits.ts` (resume, oversize discovery), `tests/node/engine/tools.test.ts`, `tool_inventory.test.ts`, and existing MCP checks.
-Reference cards checked in code review: C007 (localized UTF-8), C009 (shared context menu policy), C011 (management placement).
+Cards checked in code review: C007 (localized UTF-8), C009 (shared context menu policy), C011 (management placement).
 Catalog is not a C005 work home; no composer is added to satisfy that card.
 
 ## Cost statement for the pull request
 
-No new process, background timer or persistent catalog DOM. While open, render at most 48 tool rows, five matching
-pipeline rows and 48 inventory rows per AI page; keep one bounded metadata snapshot and at most one inventory worker. A timed-out filesystem call may
+No new process, background timer or persistent catalog DOM. While open, render at most 48 tool cards, five matching
+pipeline cards and 48 inventory rows per AI page; keep one bounded metadata snapshot and at most one inventory worker. A timed-out filesystem call may
 retain that one worker until the OS returns, without polling or queuing retries. Closed, the tab releases its nodes and
 listeners. Disabled tools are hashed on activation. Snapshot preparation and cleanup use one store worker; ready sessions
 rehash the whole folders they may use before launch, outside the engine lock, including supporting files and server code.

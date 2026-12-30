@@ -64,7 +64,7 @@ export function catalog(query: string, { entries, kits, native, open, words }: S
   const found = entries.map((entry) => {
     const { id, job, repo } = entry.item;
     const group = words(`catalog.job.${job}`) ?? job;
-    const [name, what] = [words(`catalog.name.${id}`) ?? id, entry.item.own ?? words(`tools.${id}`) ?? group];
+    const [name, what] = [words(`catalog.name.${id}`) ?? id, words(`tools.${id}`) ?? group];
     const text = `${id} ${name} ${what} ${group} ${job} ${repo}`.toLowerCase();
     // A short word counts only as a whole word of the id or job, never inside another word.
     const tokens = [...id.split('-'), ...job.split(/[-_]/)];

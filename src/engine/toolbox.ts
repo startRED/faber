@@ -10,14 +10,12 @@ import { nativeInventory, type patientReader } from '../projects/tool_inventory.
 import * as box from '../projects/toolbox.ts';
 import { type Installer, InstallRefused, isComputer, type Kits, type Refused, serves } from '../projects/tools/kits.ts';
 import type { FindNode } from '../projects/tools/node.ts';
-import type { OwnSkills } from '../projects/tools/own.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
 import { stale } from './approvals/cards.ts';
 import type { decisionLog } from './approvals/decision_log.ts';
 import { type ComputerUse, serverLost } from './kits.ts';
-import type { Peek } from './tools/skills.ts';
 import { replacement } from './toolbox_replace.ts';
 
 /** What becomes of it in the conversations that are open (`serverLost`), otherwise than in 2.0, where they kept it. */
@@ -28,10 +26,6 @@ export type How = 'trust' | 'always' | 'full_access' | 'once';
 /** The installed catalog and what changes it. */
 export interface Shop {
   readonly kits: Kits;
-  /** The person's own skills, which are in the kits' store. */
-  readonly own?: OwnSkills;
-  /** The files of a skill that is not installed. */
-  readonly peek?: Peek;
   readonly installer: Installer;
   /** Where Node is, when it is installed. */
   readonly node: FindNode;
@@ -114,7 +108,7 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
 }
 
 export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
-  const { kits, own, installer, computer, log, reader, search, outside } = parts;
+  const { kits, installer, computer, log, reader, search, outside } = parts;
   const { store } = kits;
   let running = 0;
   let restarting = false;
@@ -135,7 +129,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       const message = c.messages.find((m) => m.id === reply && m.status === 'streaming');
       if (!message || !s.turns.stands({ conversation, reply, sid })) return ENDED;
       if (message.permissions?.some((card) => box.isSelfChange(card.tool))) return box.WAITING;
-      return (own?.base ?? store).items.find((item) => item.id === id) ?? box.UNKNOWN;
+      return store.items.find((item) => item.id === id) ?? box.UNKNOWN;
     },
     standing: (conversation, tool) => (faberTrust(s.store.settings.now()) ? 'trust' : s.approvals.granted(conversation, tool) ? 'always' : undefined),
     ask(turn, { call, tool, item, input }, answer, decided) {
@@ -176,9 +170,6 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
   /** Asked before the card and again after it: the store may have changed while it waited. */
   const refusedBy = async ({ kind, item }: Wanted): Promise<Refused | undefined> => {
     const said = (text: string | undefined): Refused | undefined => (text === undefined ? undefined : { ok: false, text });
-    // An instruction the person wrote is in force, or not, by their hand alone (R640).
-    const theirs = kind === 'install' ? undefined : (await own?.records())?.get(item.id);
-    if (theirs && theirs.removedAt === undefined) return said(box.PERSONS_SKILL);
     if (kind === 'remove') return said(await installer.whyNotRemove(item.id));
     if (kind === 'switch') return said(await installer.whyNotSwitch(item.id));
     return (await installer.held(item)) ?? said((await installer.lacksNode(item)) ? box.NO_NODE : undefined);
@@ -197,7 +188,6 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       const { id } = item;
       try {
         await installer.setEnabled(id, enabled, 'agent');
-        if (enabled) await kits.seat(id).catch(() => {});
         return [true, `${enabled ? 'Enabled' : 'Disabled'} ${id}. ${!enabled && serves(item) ? SERVER_OFF : 'The change applies to new conversations; this conversation keeps its existing tools.'}`, enabled ? 'enabled' : 'disabled'];
       } catch {
         return [false, 'Could not change the catalog switch. Check its state in Catalog.', 'failed'];
@@ -206,7 +196,6 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     async install({ item }) {
       try {
         await installer.install(item, 'agent');
-        await kits.seat(item.id).catch(() => {});
         return [true, box.installed(item, desk.pluginOf(item) !== undefined), 'installed'];
       } catch (e) {
         if (e instanceof InstallRefused && e.why === 'node') return [false, box.NO_NODE, 'failed'];

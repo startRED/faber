@@ -3,7 +3,6 @@ import type { Services, ToolRuntime } from '../../contract/ports.ts';
 import { choiceOf } from '../../host/storage_choice.ts';
 import { availableVramMb } from '../../native/index.ts';
 import { kits } from '../../projects/tools/kits.ts';
-import { ownSkills } from '../../projects/tools/own.ts';
 import { nodeOnPath } from '../../projects/tools/node.ts';
 import { type StoreOptions, tools, type Tools } from '../../projects/tools.ts';
 import type { Shop } from '../toolbox.ts';
@@ -69,19 +68,15 @@ export function ownShop(s: Services, options: Partial<StoreOptions> = {}, place 
   const node = options.node ?? nodeOnPath;
   const vram = options.runtimes?.vram ?? availableVramMb;
   const store = onChosenDrive(s, { ...options, node }, place);
-  const skills = ownSkills(store, s.clock);
-  const own = kits(skills.store, { clock: s.clock, node, vram, onChange: () => s.tell({ type: 'catalog' }) });
+  const own = kits(store, { clock: s.clock, node, vram, onChange: () => s.tell({ type: 'catalog' }) });
   store.listen(own);
   return {
     kits: own,
-    own: skills,
-    peek: (id) => store.peek(id),
     installer: store,
     node,
     vram,
     async open() {
       await store.clearRemoved().catch(() => s.log('the catalog: Undo recovery or cleanup failed'));
-      await skills.tidy().catch(() => s.log('the catalog: removed skills could not be tidied'));
       await own.prepare();
     },
   };

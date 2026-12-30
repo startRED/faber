@@ -158,7 +158,7 @@ check('grammar: compact help and switch controls keep a full small-control hit a
 });
 
 check('grammar: the catalog switch stays centred on the quick action after its hit area grows', () => {
-  onPage('<div class="catalog-act"><button class="btn secondary">Install</button><input type="checkbox" class="sw2" aria-label="Enable"></div>', (root) => {
+  onPage('<div class="catalog-tile" style="position:relative;width:320px;height:160px"><button class="btn catalog-quick">Install</button><input type="checkbox" class="sw2 catalog-quick" aria-label="Enable"></div>', (root) => {
     const button = root.querySelector('button')!.getBoundingClientRect();
     const toggle = root.querySelector('input')!.getBoundingClientRect();
     equal(toggle.top + toggle.height / 2, button.top + button.height / 2, 'quick actions share a centre at every hit-area size');

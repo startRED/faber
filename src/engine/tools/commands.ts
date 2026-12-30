@@ -10,7 +10,6 @@ import { inventory, type patientReader, plainFile } from '../../projects/tool_in
 import { changeLine, homeOf, requiresNode } from '../../projects/toolbox.ts';
 import { goalKits } from '../../projects/tools/catalog.ts';
 import { COMPUTER, InstallRefused, serves } from '../../projects/tools/kits.ts';
-import type { OwnRecord } from '../../projects/tools/own.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { InstallOrigin, OpenHit, ToolRow } from '../../shared/host.ts';
 import type { PluginDefinition, ToolInventoryRow, ToolItem } from '../../shared/projects.ts';
@@ -20,9 +19,8 @@ import { projectOf } from '../project_settings.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
 import { saysPlugins } from './plugins.ts';
-import { modeRows, ownRow, skillCommands } from './skills.ts';
 
-type CatalogCommands = ReturnType<typeof skillCommands> & Pick<HandlersOf<'tools'>, 'tools_list' | 'tools_kits' | 'tools_install' | 'tools_prepare_replacement' | 'tools_replace' | 'tools_remove' | 'tools_set_enabled' | 'tools_restore' | 'tools_clear_removed'>;
+type CatalogCommands = Pick<HandlersOf<'tools'>, 'tools_list' | 'tools_kits' | 'tools_install' | 'tools_prepare_replacement' | 'tools_replace' | 'tools_remove' | 'tools_set_enabled' | 'tools_restore' | 'tools_clear_removed'>;
 
 /** Refusals of a checked package that the screen has words for; any other detail stays in the log. */
 const SAID = new Set(['error.storage.unreachable', ...['integrity', 'scripts', 'native', 'host', 'size', 'tree', 'digest', 'uvMissing', 'python', 'space', 'vram'].map((what) => `error.tools.${what}`)]);
@@ -103,12 +101,10 @@ export function toolLists(s: Services, shop: Shop | undefined, reader: ReturnTyp
 const LET_GO = 10_000;
 const TRY_EVERY = 200;
 
-export function catalogCommands(s: Services, { kits, own, peek, installer, vram, node }: Shop, log: ReturnType<typeof decisionLog>, computer?: ComputerUse): CatalogCommands {
+export function catalogCommands(s: Services, { kits, installer, vram, node }: Shop, log: ReturnType<typeof decisionLog>, computer?: ComputerUse): CatalogCommands {
   const { store } = kits;
-  /** What installs, updates and leaves is the catalog's own, also under a version of the person's. */
-  const shipped = own?.base ?? store;
   const known = (id: string): ToolItem => {
-    const item = shipped.items.find((one) => one.id === id);
+    const item = store.items.find((one) => one.id === id);
     if (!item) throw new Fail('error.tools.unknown');
     return item;
   };
@@ -126,21 +122,17 @@ export function catalogCommands(s: Services, { kits, own, peek, installer, vram,
     log(changeLine({ at: s.clock.now(), kind, item, how: 'catalog', result: kind === 'install' ? 'installed' : 'removed', conversation: '' }));
   const pause = (ms: number): Promise<void> => new Promise((done) => void s.clock.after(ms, done));
 
-  const row = async (item: ToolItem, all: { modeOf: Awaited<ReturnType<typeof modeRows>>; records: ReadonlyMap<string, OwnRecord>; there: ReadonlyMap<string, string>;  statuses: Map<string, string>; copies: ReadonlySet<string> | undefined; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; claudePlugins: boolean | undefined; memory: number | null }): Promise<ToolRow> => {
+  const row = async (item: ToolItem, all: { statuses: Map<string, string>; copies: ReadonlySet<string> | undefined; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; claudePlugins: boolean | undefined; memory: number | null }): Promise<ToolRow> => {
     const { id, runtime } = item;
     const plugin = partOf(store.plugins, id);
     const installed = all.installed.has(id);
-    const mine = all.records.get(id);
-    const written = mine && mine.removedAt === undefined ? mine : undefined;
-    const removedEnabled = written ? undefined : await installer.removedEnabled(id);
+    const removedEnabled = await installer.removedEnabled(id);
     const installedBy = installed ? all.by.get(id) : undefined;
     return {
-      id, cliName: item.cliName ?? null, job: item.job, tier: item.tier, license: item.license, repo: item.repo, home: written && !shipped.items.some((one) => one.id === id) ? '' : homeOf(shipped.items.find((one) => one.id === id) ?? item),
+      id, cliName: item.cliName ?? null, job: item.job, tier: item.tier, license: item.license, repo: item.repo, home: homeOf(item),
       installed,
-      ...all.modeOf(item),
-      ...(written && own ? { own: ownRow(own, id, written, all.there) } : {}),
       // Unknown counts as there: the screen then offers a repair, never a second copy.
-      hasCopy: written !== undefined || (all.copies?.has(id) ?? true),
+      hasCopy: all.copies?.has(id) ?? true,
       ...(removedEnabled === undefined ? {} : { removedEnabled }),
       ...(installed && kits.older(id) ? { status: 'error.tools.update', older: true } : { status: all.statuses.get(id) ?? null }),
       enabled: installed && !all.disabled.includes(id),
@@ -159,41 +151,28 @@ export function catalogCommands(s: Services, { kits, own, peek, installer, vram,
     };
   };
 
-  /** New sessions get it; the ones that run keep what they have. */
-  const install = (id: string, checkRevoked: () => void): Promise<void> =>
-    whileInstalling(s, async () => {
-      const item = known(id);
-      checkRevoked();
-      await installer.install(item, 'person').catch((e: unknown) => {
-        s.log(`the install of ${id} failed`);
-        throw installError(e);
-      });
-      await note(item, 'install');
-      await kits.seat(id);
-    });
-  /** The original of a version the person saves: brought first when it is not here, from the copy kept for Undo when there is one. */
-  const original = async (id: string, checkRevoked: () => void): Promise<void> => {
-    if (!shipped.items.some((item) => item.id === id) || (await shipped.installed()).has(id)) return;
-    checkRevoked();
-    await installer.restore(id).catch(() => {});
-    if (!(await shipped.installed()).has(id)) return install(id, checkRevoked);
-    await kits.seat(id);
-  };
-
   return {
-    ...(own ? skillCommands(s, { kits, own, peek, original, enable: (id) => or('error.tools.toggle', () => installer.setEnabled(id, true, 'person')).then(() => kits.seat(id)), disable: (id) => or('error.tools.toggle', () => installer.setEnabled(id, false, 'person')) }) : {}),
     tools_list: () =>
       or('error.tools.read', async () => {
         const needsMemory = store.items.some(({ runtime }) => runtime?.min_vram_mb !== undefined);
         const [statuses, copies, installed, { disabled }, by, uvAvailable, program, memory] = await Promise.all([kits.statuses(), installer.hasCopies().catch(() => undefined), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), node(), needsMemory ? vram() : null]);
-        const [modeOf, records, there] = await Promise.all([modeRows(kits), own ? own.records().catch(() => new Map<string, OwnRecord>()) : new Map<string, OwnRecord>(), shipped.installed()]);
-        const all = { modeOf, records, there, statuses, copies, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
+        const all = { statuses, copies, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
         return Promise.all(store.items.map((item) => row(item, all)));
       }),
     async tools_kits() {
       return goalKits().map(({ id, items }) => ({ id, items: [...items] }));
     },
-    tools_install: ({ id }, { checkRevoked }) => install(id, checkRevoked),
+    /** New sessions get it; the ones that run keep what they have. */
+    tools_install: ({ id }, { checkRevoked }) =>
+      whileInstalling(s, async () => {
+        const item = known(id);
+        checkRevoked();
+        await installer.install(item, 'person').catch((e: unknown) => {
+          s.log(`the install of ${id} failed`);
+          throw installError(e);
+        });
+        await note(item, 'install');
+      }),
     /** The exact copy that is there, for the person to confirm its replacement. */
     async tools_prepare_replacement({ id }) {
       known(id);
@@ -234,7 +213,6 @@ export function catalogCommands(s: Services, { kits, own, peek, installer, vram,
       known(id);
       checkRevoked();
       await or('error.tools.toggle', () => installer.setEnabled(id, enabled, 'person'));
-      if (enabled) await kits.seat(id);
       computer?.revoke();
       if (!enabled) serverLost(s, known(id));
     },
@@ -242,7 +220,6 @@ export function catalogCommands(s: Services, { kits, own, peek, installer, vram,
       known(id);
       checkRevoked();
       await or('error.tools.restore', () => installer.restore(id));
-      await kits.seat(id);
     },
     /** On entering Catalog, before a removal in this visit can offer Undo. */
     tools_clear_removed: () => or('error.tools.remove', () => installer.clearRemovedForCatalog()),

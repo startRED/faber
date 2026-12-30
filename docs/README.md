@@ -82,8 +82,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/catalog.md](design/catalog.md) | Catalog browsing, installation, on/off, Undo and per-source inventory |
 | [design/catalog-kits.md](design/catalog-kits.md) | Catalog kits, what left the catalog, and how the AI chooses among installed skills |
 | [design/catalog-updates.md](design/catalog-updates.md) | Catalog updates: moved pins, Check for updates, Update all, the repair card and installs that go on in the background |
-| [design/catalog-search.md](design/catalog-search.md) | Catalog's search in its two places, public sites and who installed each item |
-| [design/own-skills.md](design/own-skills.md) | The person's own skills: writing, versions, how the AI uses each skill, and what an AI may propose |
+| [design/catalog-search.md](design/catalog-search.md) | Catalog's search-first question, its three shelves (yours, Faber Kit, open world), seals and who installed each item |
 | [design/audio-runtimes.md](design/audio-runtimes.md) | Pinned audio downloads, offline Python environments, GPU matching, licences and runtime recovery |
 | [design/settings.md](design/settings.md) | The Settings screen |
 | [design/local-models.md](design/local-models.md) | A model file on the person's PC: what runs, its settings, what it may hand to another AI, its costs and limits |

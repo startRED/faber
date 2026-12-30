@@ -1,40 +1,116 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { Dynamic } from 'solid-js/web';
-import { api, failureOf, type OpenHit, type Project, type RemovedSkill, type SkillDraft, type SkillMode, type ToolKit, type ToolRow, type Vendor } from './api.ts';
+import { api, type OpenHit, type Project, type ToolKit, type ToolRow, type Vendor } from './api.ts';
 import { Toggle } from './controls.tsx';
 import { Icon, type GlyphName } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
-import { catalogName, failureText, fromEngine, lang, nameOwnSkills, t } from './i18n.ts';
-import { about, computer, ComputerCard, glyph, glyphs, hasCopy, isSkill, job, lineOf, shortOf, megabytes, mine, MODES, modeOf, ModeSelect, needsChrome, needsNode, needsPerson, needsUv, NODE, outdated, plugin, PluginLimits, removedCopy, retired, RuntimeInfo, stuck, subjectName, SUBJECTS, unavailable, words, written } from './catalog-rows.tsx';
+import { catalogLicenseNotices, catalogName, failureText, fromEngine, t } from './i18n.ts';
+import { en, type Key } from './locales/en.ts';
 import { CatalogInventory } from './CatalogInventory.tsx';
-import { catalogPipeline, CatalogPipelineDetail, CatalogPipelineRows, matchingPipelines } from './CatalogPipelines.tsx';
-import { type Kit, type KitActions, kitAbout, KitDetail, kitName, KitRows, KitShelf, leaving } from './CatalogKits.tsx';
+import { CatalogPipelineCards, CatalogPipelineDetail, catalogPipeline, matchingPipelines } from './CatalogPipelines.tsx';
+import { type Kit, type KitActions, KitCards, KitDetail, leaving, KitGrid, kitAbout, kitName } from './CatalogKits.tsx';
 import { McpServers, OwnServers } from './McpServers.tsx';
 import { findWords } from './find-words.ts';
 import { keysOf, pressed } from './keys.ts';
 import { Peek } from './Mark.tsx';
 import { animateList } from './motion.ts';
-import { askAi, asks, CREATE, dropAsk, forgetAsks, keepRequest, keepSkill, keptSkill, NEW, stopAsking } from './skill-draft.ts';
-import { AskPanel, SkillCompare, SkillCreate, SkillEditor } from './SkillEditor.tsx';
-import { SkillGlance, SkillReader } from './SkillReader.tsx';
 
 const PAGE = 48;
-/** Where the person is: the first screen, what they have, or one subject. */
-type View = 'kits' | 'installed' | (string & {});
-/** What of their own shelf the person looks at. */
-const FILTERS = ['all', 'own', 'needs', 'off'] as const;
-type Filter = typeof FILTERS[number];
+// Preserve the legacy catalog's jobs while presenting a few broad groups.
+const jobs: Record<string, string> = {
+  debugging: 'code', testing: 'code', lean: 'code', architecture: 'code', mcp: 'code', skills: 'code', performance: 'code',
+  payments: 'services', platform: 'services', auth: 'services', measure: 'services',
+};
+const job = (row: ToolRow) => jobs[row.job] ?? row.job;
+// One drawing per job, so a card shows at a glance what kind of help it is; the words beside it carry the meaning.
+const glyphs: Record<string, GlyphName> = {
+  debugging: 'bug', testing: 'flask', lean: 'feather', architecture: 'layers', mcp: 'plug', skills: 'wand', performance: 'gauge',
+  design: 'palette', plan: 'list', database: 'database', payments: 'card', platform: 'cloud', auth: 'lock', measure: 'gauge',
+  audio: 'speaker', computer: 'terminal', mobile: 'phone', documents: 'sheet', marketing: 'megaphone', games: 'gamepad', 'game-design': 'dice', '3d': 'box', code: 'terminal', services: 'cloud',
+};
+// The work each subject helps with, in the order the list beside the results shows them; one with no item is not listed.
+const SUBJECTS = ['code', 'design', 'plan', 'documents', 'marketing', 'database', 'services', 'mobile', 'games', 'game-design', '3d', 'audio', 'computer'];
+/** Where the person is: the kits, the whole catalog, what they have, or one subject. */
+type View = 'kits' | 'all' | 'installed' | 'updates' | 'pipelines' | (string & {});
+/** What an item is, for the person who knows the word they want. */
+const KINDS = ['all', 'skills', 'plugins', 'servers'] as const;
+type Kind = typeof KINDS[number];
+/** Items the whole catalog shows of each subject before "See all". */
+const TASTE = 4;
+const words = (key: string, fallback: string) => key in en ? t(key as Key) : fallback;
+const plugin = (row: ToolRow) => !!row.pluginParts?.length;
+/** What an item is, to the filter: a program Faber downloads is a tool like a server, never instructions. */
+const isKind = (row: ToolRow, kind: Kind) => kind === 'all' || (kind === 'plugins' ? plugin(row) : kind === 'servers' ? row.server || !!row.runtime : !plugin(row) && !row.server && !row.runtime);
+/** The runtime that sees the screen and operates apps: it is a tool server, and the person reads one card before it is on. */
+const computer = (row: ToolRow) => row.runtime?.capability === 'computer';
+const needsNode = (row: ToolRow) => ((row.server && !row.runtime) || row.requiresNode) && row.nodeAvailable === false;
+/** The oldest Node.js a server runs on, where its package asks for more than the others (R552). */
+const NODE: Record<string, string> = { context7: '24', 'sequential-thinking': '24' };
+const needsChrome = (row: ToolRow) => row.id === 'chrome-devtools' || row.id === 'playwright-mcp';
+/** When the agent uses an item, or what it can reach: the item's own words, else those of its kind. */
+const about = (row: ToolRow, part: 'when' | 'access') => words(`tools.${row.id}.${part}`, t(computer(row) ? `catalog.computer.${part}` : row.server ? `catalog.${part}Server`
+  : row.runtime ? row.runtime.kind === 'python' || row.runtime.command.endsWith('.exe') ? `catalog.${part}Program` : `catalog.${part}Files` : `catalog.${part}Skill`));
+const megabytes = (row: ToolRow) => row.runtime ? Math.ceil((row.runtimeDownloadSize ?? row.runtime.size) / 1024 / 1024) : 0;
+const needsUv = (row: ToolRow) => row.runtime?.kind === 'python' && row.uvAvailable === false;
+const unavailable = (row: ToolRow) => needsNode(row) || needsUv(row) || row.runtimeAvailable === false || row.runtimeFits === false;
+/** What the person reads before computer control is switched on, put back or replaced. It works only with "Let the AI
+ * see other windows", which the person switches here or in Settings; nothing switches it for them. */
+function ComputerCard() {
+  const [seeing, setSeeing] = createSignal<boolean>();
+  const [failed, setFailed] = createSignal<string>();
+  let gone = false;
+  onCleanup(() => (gone = true));
+  void api.state().then((state) => { if (!gone) setSeeing(!!state.settings.seeOtherWindows); }).catch((error) => { if (!gone) setFailed(failureText(error)); });
+  const allow = () => void api.saveSettings({ seeOtherWindows: true }).then(() => { if (!gone) setSeeing(true); }).catch((error) => { if (!gone) setFailed(failureText(error)); });
+  return (
+    <div data-computer-card>
+      <h2>{t('catalog.computer.title')}</h2>
+      <For each={['can', 'provider', 'where', 'takeover'] as const}>{(part) => <p>{t(`catalog.computer.${part}`)}</p>}</For>
+      <Show when={seeing() === false}><p data-computer-windows>{t('catalog.computer.windows')}</p><button type="button" class="btn" data-computer-allow onClick={allow}>{t('set.otherWindows')}</button></Show>
+      <Show when={failed()}><p class="hint" role="alert">{failed()}</p></Show>
+    </div>
+  );
+}
+function RuntimeInfo(props: { row: ToolRow }) {
+  return <>
+    <Show when={props.row.runtime}>{(runtime) => <span class="catalog-description catalog-runtime-line" data-runtime-info>{t('catalog.runtimeSize', { n: megabytes(props.row) })}<Show when={runtime().min_vram_mb}>{(memory) => <> · {t('catalog.runtimeMemory', { n: memory() })}</>}</Show><Show when={runtime().weights_license}> · {runtime().weights_license}</Show></span>}</Show>
+    <For each={catalogLicenseNotices(props.row.license, props.row.runtime?.weights_license)}>{(key) => <span class="catalog-description catalog-runtime-line" data-license-notice={key}>{t(key)}</span>}</For>
+    <Show when={needsUv(props.row)}><span class="catalog-description catalog-runtime-line">{t('catalog.uvHelp')}</span></Show>
+    <Show when={props.row.runtimeAvailable === false}><span class="catalog-description catalog-runtime-line">{t('catalog.runtimeUnavailable')}</span></Show>
+    <Show when={props.row.runtimeFits === false}><span class="catalog-description catalog-runtime-line" data-runtime-memory-unavailable>{t('catalog.runtimeMemoryUnavailable')}</span></Show>
+  </>;
+}
+const glyph = (row: ToolRow): GlyphName => plugin(row) ? 'puzzle' : row.server && !computer(row) ? 'globe' : glyphs[row.job] ?? 'wand';
+// Why its copy cannot be used as it is. An earlier copy Faber checked works: its status only offers the newer one.
+const stuck = (row: ToolRow) => row.older ? undefined : row.status ?? undefined;
+const tone = (row: ToolRow) => stuck(row) || unavailable(row) ? 'warn' : !row.installed ? 'none' : row.enabled === false ? 'off' : 'on';
+// The person's own shelf: what Faber holds a copy of, healthy or waiting for a repair.
+const mine = (row: ToolRow) => row.installed || !!row.status;
+const hasCopy = (row: ToolRow) => row.hasCopy ?? !!(row.installed || row.status);
+const removedCopy = (row: ToolRow) => typeof row.removedEnabled === 'boolean';
+/** It left the catalog: only a copy still installed is shown, and only among what the person has. */
+const retired = (row: ToolRow) => row.tier === 'retired';
+// An installed copy whose checked pin moved: only versions Faber checked are ever offered (R33).
+const outdated = (row: ToolRow) => !retired(row) && hasCopy(row) && row.status === 'error.tools.update' && !removedCopy(row);
 type Batch = 'install' | 'on' | 'off' | 'remove' | 'update';
 // The actions that replace or delete files ask once for the whole selection.
 type Asked = 'remove' | 'update';
 const fits = (row: ToolRow, action: Batch) => computer(row) && (action === 'install' || action === 'on' || action === 'update') ? false
   : action === 'install' ? !unavailable(row) && (!hasCopy(row) || removedCopy(row)) && !row.installed
   : action === 'update' ? outdated(row)
-  : action === 'remove' ? row.installed && !row.own : row.installed && !stuck(row) && (row.enabled === false) === (action === 'on');
+  : action === 'remove' ? row.installed : row.installed && !stuck(row) && (row.enabled === false) === (action === 'on');
+
+function PluginLimits(props: { row: ToolRow; claude: boolean }) {
+  const limits = () => [
+    props.row.pluginParts?.some((part) => part.kind === 'command') && t('catalog.pluginCodexCommands'),
+    props.row.pluginParts?.some((part) => part.kind === 'command' || part.kind === 'agent') && t('catalog.pluginProjectsOnly'),
+    props.claude && props.row.claudePluginsAvailable === false && props.row.pluginParts?.some((part) => part.kind === 'command' || part.kind === 'agent') && t('catalog.pluginClaudeUnavailable'),
+  ].filter(Boolean).join(' ');
+  return <Show when={plugin(props.row) && limits()}>{(text) => <span class="catalog-description">{text()}</span>}</Show>;
+}
 
 // What was filtered, searched, paged and selected, held while Faber runs: leaving the Catalog and coming back finds it as it was.
-const held: { query: string; view: View; filter: Filter; page: number; trail: string[] } = { query: '', view: 'kits', filter: 'all', page: 0, trail: [] };
+const held: { query: string; view: View; kind: Kind; page: number; selected?: string } = { query: '', view: 'kits', kind: 'all', page: 0 };
 
 // The work itself, held the same way: a download of minutes goes on when the person leaves, and the Catalog that opens
 // next shows it, its queue and what failed. A quick change (a switch, a removal, a question) holds the others off with
@@ -61,31 +137,26 @@ let reread: (() => void) | undefined;
 
 /** Back to an unfiltered list with no work, for the screen checks that each start from a fresh Catalog. */
 export const forgetCatalogView = (): void => {
-  Object.assign(held, { query: '', view: 'kits', filter: 'all', page: 0, trail: [] });
-  forgetAsks();
+  Object.assign(held, { query: '', view: 'kits', kind: 'all', page: 0, selected: undefined });
   setBusy(false); setDownloading([]); setFailures([]); setPicked([]); setBatch(undefined); setBatchError(undefined); setStopping(false);
 };
 
 /** The next Catalog opens on this item's detail: the context meter's list of the tools a conversation has links here. */
-export const showInCatalog = (id: string): void => { held.trail = [id]; };
+export const showInCatalog = (id: string): void => { held.selected = id; };
 
-/** Browse only while open: no CLI launch, polling or hidden list. `onUse` starts a conversation with these words. */
-export function Catalog(props: { projects: Project[]; projectId?: string; vendors: Vendor[]; conversations?: readonly { id: string; title: string }[]; onUse?: (text: string) => void }) {
+/** Browse only while open: no CLI launch, polling or hidden card tree. */
+export function Catalog(props: { projects: Project[]; projectId?: string; vendors: Vendor[]; conversations?: readonly { id: string; title: string }[] }) {
   const [rows, setRows] = createStore<ToolRow[]>([]);
-  const [drafts, setDrafts] = createSignal<SkillDraft[]>([]);
-  const [deleted, setDeleted] = createSignal<RemovedSkill[]>([]);
   const [error, setError] = createSignal<string>();
   const [retry, setRetry] = createSignal<() => void>();
   const [loading, setLoading] = createSignal(true);
   const [query, setQuery] = createSignal(held.query);
   const [kitList, setKitList] = createSignal<ToolKit[]>([]);
-  const [view, setView] = createSignal<View>(held.view);
-  const [filter, setFilter] = createSignal<Filter>(held.filter);
+  const [spot, setView] = createSignal<View>(held.view);
+  const [kind, setKind] = createSignal<Kind>(held.kind);
   const [page, setPage] = createSignal(held.page);
-  /** The pages opened one from another, the one on screen last: an item from a kit, its editor from the item. */
-  const [trail, setTrail] = createSignal<string[]>(held.trail);
-  const selected = () => trail().at(-1);
-  createEffect(() => { Object.assign(held, { query: query(), view: view(), filter: filter(), page: page(), trail: trail() }); });
+  const [selected, setSelected] = createSignal<string | undefined>(held.selected);
+  createEffect(() => { held.query = query(); held.view = spot(); held.kind = kind(); held.page = page(); held.selected = selected(); });
   const [confirming, setConfirming] = createSignal(false);
   // What the person was about to do with computer control, while its card waits for their answer.
   const [asking, setAsking] = createSignal<'install' | 'toggle' | 'restore'>();
@@ -94,18 +165,12 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   const [staying, setStaying] = createSignal<{ name?: string; n: number }>();
   let preparation = 0;
   let cancelReplacement: HTMLButtonElement | undefined;
-  const [removed, setRemoved] = createSignal<{ id: string; enabled: boolean; own?: 'copy' | 'whole'; name?: string }>();
-  /** Said on the page of a skill just saved. */
-  const [saved, setSaved] = createSignal<string>();
-  createEffect(() => { if (saved() === t('skill.savedNow') || saved() === t('skill.savedOff')) { const timer = setTimeout(() => setSaved(undefined), 6000); onCleanup(() => clearTimeout(timer)); } });
-  const [tab, setTab] = createSignal<'about' | 'read'>('about');
-  const [version, setVersion] = createSignal<string>();
+  const [removed, setRemoved] = createSignal<{ id: string; enabled: boolean }>();
   const [revision, setRevision] = createSignal(0);
   const [confirmingBatch, setConfirmingBatch] = createSignal<Asked>();
   // "Check for updates": what the one look found, shown until the next press or the next batch.
   const [looked, setLooked] = createSignal<{ busy?: boolean; updates?: number; app?: boolean; error?: string }>();
-  /** Whose rules the list shows: every project's, or one project's. */
-  const [projectChoice, setProjectChoice] = createSignal('');
+  const [projectChoice, setProjectChoice] = createSignal(props.projectId ?? '');
   // The open shelf: public directories, asked only when the person submits the search, never on open or while typing.
   const [found, setFound] = createSignal<{ query: string; hits?: OpenHit[]; error?: string }>();
   let asked = 0;
@@ -119,20 +184,11 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   let search: HTMLInputElement | undefined;
   let surface: HTMLElement | undefined;
   let results: HTMLElement | undefined;
+  let title: HTMLHeadingElement | undefined;
   let detail: HTMLHeadingElement | undefined;
   let undo: HTMLButtonElement | undefined;
   let cancelBatch: HTMLButtonElement | undefined;
   let returnCard: HTMLElement | undefined;
-  const take = (list: ToolRow[]) => {
-    nameOwnSkills(Object.fromEntries(list.filter(written).map((row) => [row.id, row.own!.name])));
-    setRows(reconcile(list));
-    rememberRemoved(list);
-  };
-  /** What waits for the person or can still come back, beside the rows. */
-  const readDrafts = () => Promise.all([
-    api.skillDrafts().then((list) => { if (!gone) setDrafts(list); }, () => {}),
-    api.skillRemoved().then((list) => { if (!gone) setDeleted(list); }, (e) => { if (!gone) setError(failureText(e)); }),
-  ]);
   const load = async () => {
     setLoading(true);
     setError(undefined);
@@ -142,14 +198,13 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       const current = ++read;
       const [list, found] = await Promise.all([api.toolsList(), api.toolsKits().catch(() => [])]);
       if (!gone) setKitList(found);
-      if (!gone && current === read) take(list);
-      void readDrafts();
+      if (!gone && current === read) { setRows(reconcile(list)); rememberRemoved(list); }
     } catch (err) {
       if (!gone) { setError(failureText(err)); setRetry(() => () => void load()); }
     } finally { if (!gone) setLoading(false); }
   };
   // The screen's optimistic rows and the engine's replies differ in shape (absent or null status, the flag of a removed item): compare what the screen shows.
-  const same = (list: readonly ToolRow[]) => JSON.stringify(list.map((r) => [r.id, r.installed, r.installed ? r.enabled !== false : true, r.status ?? null, !!r.older, hasCopy(r), r.removedEnabled ?? null, r.version ?? null, r.nodeAvailable ?? null, r.uvAvailable ?? null, r.runtimeAvailable ?? null, r.runtimeFits ?? null, r.mode ?? null, r.modes ?? null, r.own ?? null]));
+  const same = (list: readonly ToolRow[]) => JSON.stringify(list.map((r) => [r.id, r.installed, r.installed ? r.enabled !== false : true, r.status ?? null, !!r.older, hasCopy(r), r.removedEnabled ?? null, r.version ?? null, r.nodeAvailable ?? null, r.uvAvailable ?? null, r.runtimeAvailable ?? null, r.runtimeFits ?? null]));
   const rememberRemoved = (list: readonly ToolRow[]) => {
     const row = list.find((row) => !row.installed && typeof row.removedEnabled === 'boolean');
     if (row) setRemoved({ id: row.id, enabled: row.removedEnabled! });
@@ -164,10 +219,10 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       if (!gone && current === read) {
         // Rereading the inventory remounts the server switches: only when the catalog really changed, never for an identical catch-up read.
         const changed = same(list) !== same(rows);
-        take(list);
+        setRows(reconcile(list));
+        rememberRemoved(list);
         if (changed) setRevision((v) => v + 1);
       }
-      void readDrafts();
     } catch (err) {
       if (!gone && current === read) { setError(failureText(err)); setRetry(() => () => void refresh()); }
     } finally { reading--; }
@@ -186,7 +241,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     else if (refreshAfterAction && !busy()) { refreshAfterAction = false; void refresh(); }
   };
   // The end of a download moves the focus only when its own button held it, never from someone reading or typing.
-  const unheld = () => { const at = document.activeElement; return !at || at === document.body || !!at.closest('.catalog-hero-actions, .catalog-act, .catalog-batch, [data-catalog-replacement]'); };
+  const unheld = () => { const at = document.activeElement; return !at || at === document.body || !!at.closest('.catalog-actions, .catalog-quick, .catalog-batch, [data-catalog-replacement]'); };
   const onReread = () => void refresh();
   reread = onReread;
   onMount(() => {
@@ -200,22 +255,12 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     if (surface?.closest('[inert]') || document.querySelector('.pal-scrim, .keys-sheet, .cmenu')) return;
     if (pressed(event, 'find')) {
       event.preventDefault();
-      setTrail([]);
+      setSelected(undefined);
       queueMicrotask(() => search?.focus());
     }
-    if (event.defaultPrevented || event.key !== 'Escape') return;
-    // A field keeps its own Escape: the search clears what was typed, and one being written never closes its page.
-    const typing = event.target instanceof HTMLElement && event.target.matches('textarea, input:not([type=checkbox], [type=radio]), select');
-    if (selected()) {
-      if (typing) return;
-      event.preventDefault();
-      if (confirmingBatch()) unask();
-      else if (replacement()) { setReplacement(undefined); ++preparation; queueMicrotask(focusDetail); }
-      else if (asking()) setAsking(undefined);
-      else if (confirming()) setConfirming(false);
-      else back();
-    } else if (event.target !== search && chosen().length && !busy() && !batch()) { event.preventDefault(); if (confirmingBatch()) unask(); else setPicked([]); }
-    else if (!typing && inSubject()) { event.preventDefault(); go('kits'); queueMicrotask(() => search?.focus()); }
+    if (!event.defaultPrevented && event.key === 'Escape' && selected()) { event.preventDefault(); if (confirmingBatch()) unask(); else if (replacement()) { setReplacement(undefined); ++preparation; queueMicrotask(focusDetail); } else if (asking()) setAsking(undefined); else if (confirming()) setConfirming(false); else back(); }
+    // The search field keeps its own Escape, which clears what was typed.
+    else if (!event.defaultPrevented && event.key === 'Escape' && event.target !== search && chosen().length && !busy() && !batch()) { event.preventDefault(); if (confirmingBatch()) unask(); else setPicked([]); }
   };
   window.addEventListener('keydown', key);
   onCleanup(() => { gone = true; if (reread === onReread) reread = undefined; stop?.(); window.removeEventListener('keydown', key); });
@@ -223,63 +268,45 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     const byId = new Map(rows.map((row) => [row.id, row]));
     return kitList().map(({ id, items }) => ({ id, rows: items.flatMap((one) => byId.get(one) ?? []) })).filter((kit) => kit.rows.length);
   });
+  /** Without a kit to show, the whole catalog is the first place. */
+  const view = (): View => spot() === 'kits' && !loading() && !kits().length ? 'all' : spot();
   const left = createMemo(() => rows.filter((row) => retired(row) && row.installed));
-  const inSubject = () => view() !== 'kits' && view() !== 'installed';
   const subjects = createMemo(() => {
     const count = new Map<string, number>();
-    for (const row of rows) if (!retired(row) && !written(row)) count.set(job(row), (count.get(job(row)) ?? 0) + 1);
+    // The place the person is in stays, even with nothing of the chosen kind.
+    for (const row of rows) if (!retired(row) && (isKind(row, kind()) || job(row) === view())) count.set(job(row), (count.get(job(row)) ?? 0) + (isKind(row, kind()) ? 1 : 0));
     const known = [...SUBJECTS.filter((id) => count.has(id)), ...[...count.keys()].filter((id) => !SUBJECTS.includes(id))];
-    return known.map((id) => ({ id, name: subjectName(id), n: count.get(id)! }));
+    return known.map((id) => ({ id, name: words(`catalog.job.${id}`, t('catalog.other')), n: count.get(id)! }));
   });
   const text = () => query().trim().toLocaleLowerCase();
-  const project = () => props.projects.find((one) => one.id === projectId());
-  /** How the AI uses a skill where the person is looking. */
-  const modeHere = (row: ToolRow): SkillMode => (projectId() ? row.modes?.[projectId()!] : undefined) ?? modeOf(row);
-  const isOff = (row: ToolRow) => row.installed && (isSkill(row) ? modeHere(row) === 'off' : row.enabled === false);
-  const holds = (row: ToolRow, one: Filter) => mine(row) && (one === 'all' || (one === 'own' ? !!row.own : one === 'needs' ? needsPerson(row) : isOff(row)));
+  // The first screen: a few of each subject. Anything typed, chosen or filtered is one list instead.
+  const overview = () => view() === 'all' && kind() === 'all' && !text();
   const matching = createMemo(() => {
-    if (view() === 'kits' && !text()) return [];
-    const here = rows.filter((row) => view() === 'installed' ? holds(row, filter()) : !retired(row) && (text() || job(row) === view()) && !(inSubject() && !text() && written(row)));
-    return findWords(here, query(), (row) => `${row.id} ${catalogName(row.id)} ${row.repo} ${lineOf(row)} ${subjectName(row.job)} ${subjectName(job(row))} ${row.server ? t('catalog.kind.server') : plugin(row) ? t('catalog.kind.plugin') : ''}`);
+    if (view() === 'pipelines' || view() === 'kits') return [];
+    const here = rows.filter((row) => (view() === 'installed' || !retired(row)) && (view() === 'all' || (view() === 'installed' ? mine(row) : view() === 'updates' ? outdated(row) : job(row) === view()))
+      && isKind(row, kind()));
+    return findWords(here, query(), (row) => `${row.id} ${catalogName(row.id)} ${row.repo} ${words(`tools.${row.id}`, row.id)} ${words(`catalog.job.${row.job}`, row.job)} ${words(`catalog.job.${job(row)}`, job(row))}`);
   });
-  const workflows = createMemo(() => view() !== 'installed' && text() && page() === 0 ? matchingPipelines(text()) : []);
+  const workflows = createMemo(() => view() === 'pipelines' || (view() === 'all' && text() && page() === 0) ? matchingPipelines(text()) : []);
   /** A search answers with the kit of that work before its items. */
   const foundKits = createMemo(() => {
-    if (view() === 'installed' || !text() || page() !== 0) return [];
+    if (view() !== 'all' || kind() !== 'all' || !text() || page() !== 0) return [];
     const named = findWords(kits(), query(), ({ id }) => kitName(id));
     return (named.length ? named : findWords(kits(), query(), ({ id }) => kitAbout(id))).slice(0, 2);
   });
   createEffect(() => {
     if (loading()) return;
-    const last = Math.max(0, Math.ceil(ordered().length / PAGE) - 1);
+    const last = Math.max(0, Math.ceil(matching().length / PAGE) - 1);
     if (page() > last) setPage(last);
   });
-  /** Their own shelf in the order it is read: what waits for them, what they wrote, then each subject. A search keeps its own order. */
-  const groupOf = (row: ToolRow) => needsPerson(row) ? 'needs' : written(row) ? 'own' : job(row);
-  const inGroups = (list: readonly ToolRow[]) => {
-    const order = ['needs', 'own', ...subjects().map((subject) => subject.id)];
-    const at = (row: ToolRow) => { const i = order.indexOf(groupOf(row)); return i < 0 ? order.length : i; };
-    return [...list].sort((a, b) => at(a) - at(b));
-  };
-  /** The skills read before every task have places of their own above the rest, unless one asks for the person. */
-  const always = createMemo(() => rows.filter((row) => mine(row) && isSkill(row) && !stuck(row) && modeHere(row) === 'always'));
-  const placed = () => view() === 'installed' && !text() && filter() === 'all' && rows.some((row) => mine(row) && isSkill(row));
-  const ordered = createMemo(() => {
-    if (placed()) { const above = new Set(always().filter((row) => !needsPerson(row)).map((row) => row.id)); return inGroups(matching().filter((row) => !above.has(row.id))); }
-    return view() !== 'installed' || text() ? matching() : inGroups(matching());
-  });
-  const visible = () => ordered().slice(page() * PAGE, (page() + 1) * PAGE);
-  const groups = createMemo(() => {
-    if (view() !== 'installed' || text()) return [];
-    const ids = [...new Set(visible().map(groupOf))];
-    return ids.map((id) => ({ id, rows: visible().filter((row) => groupOf(row) === id), n: ordered().filter((row) => groupOf(row) === id).length, name: id === 'needs' ? t('catalog.filter.needs') : id === 'own' ? t('catalog.group.own') : subjectName(id) }));
-  });
-  /** Everything that waits for the person: skills AIs wrote, versions to look at and copies to repair. */
-  const waiting = createMemo(() => rows.filter(needsPerson).length + drafts().length);
+  const tastes = createMemo(() => overview() ? [
+    ...subjects().map((subject) => ({ ...subject, rows: rows.filter((row) => !retired(row) && job(row) === subject.id).sort((a, b) => Number(b.tier === 'recommended') - Number(a.tier === 'recommended')).slice(0, TASTE) })).filter((group) => group.rows.length),
+  ] : []);
+  const visible = () => overview() ? tastes().flatMap((group) => group.rows) : matching().slice(page() * PAGE, (page() + 1) * PAGE);
   // A new place starts at its top, without moving a person who has not scrolled past it.
-  const go = (to: View, look: Filter = 'all') => {
-    setView(to); setFilter(look); setPage(0);
-    if (surface && results && surface.scrollTop > results.offsetTop) surface.scrollTop = 0;
+  const go = (to: View) => {
+    setView(to); setPage(0);
+    if (surface && results && surface.scrollTop > results.offsetTop) surface.scrollTop = results.offsetTop - 16;
   };
   let openTitle: HTMLElement | undefined;
   const reaching = () => !!shelf() && !shelf()!.hits && !shelf()!.error;
@@ -305,12 +332,9 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     const title = props.conversations?.find((c) => c.id === by.conv)?.title.trim();
     return title ? t(by.fullAccess ? 'catalog.by.aiFull' : 'catalog.by.ai', { title }) : t('catalog.by.aiSomewhere');
   };
-  /** `id`, `kit:id`, `pipeline:id`, `edit:id` (or `edit:` for a new skill), `join:id`, `compare:id`, `draft:id` or `create`. */
-  const opened = (kind: string) => { const at = selected(); return at?.startsWith(`${kind}:`) ? at.slice(kind.length + 1) : undefined; };
   const item = () => rows.find((r) => r.id === selected());
   const pipeline = () => catalogPipeline(selected());
-  const kit = () => kits().find(({ id }) => id === opened('kit'));
-  const rowOf = (id: string | undefined) => id ? rows.find((row) => row.id === id) : undefined;
+  const kit = () => kits().find(({ id }) => `kit:${id}` === selected());
   const status = (id: string) => { const row = rows.find((one) => one.id === id); return row && stuck(row); };
   const hasServer = (row: ToolRow, name: string) => (row.server && `faber-${row.id}` === name) || row.pluginParts?.some((part) => part.kind === 'server' && `faber-${row.id}--${part.id}` === name);
   const serverStatus = (name: string) => rows.find((row) => hasServer(row, name))?.status ?? undefined;
@@ -342,10 +366,10 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   const kitActions: KitActions = {
     able: (kit, action) => kit.rows.filter((row) => fits(row, action) && !taken(row.id)),
     held: () => busy() || !!batch(),
-    working: (kit) => !!batch() && batchKit() === kit.id,
-    run(kit, action, only) {
+    progress: (kit) => batch() && batchKit() === kit.id ? { n: batch()!.total - batch()!.left.length + 1, total: batch()!.total } : undefined,
+    run(kit, action) {
       if (busy() || batch()) return;
-      setPicked(kitActions.able(kit, action).map((row) => row.id).filter((id) => !only || only.includes(id)));
+      setPicked(kitActions.able(kit, action).map((row) => row.id));
       setBatchKit(kit.id);
       void runBatch(action).finally(() => setBatchKit(undefined));
     },
@@ -393,11 +417,10 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
         // The last one removed is still here for Undo: bringing it back is the install, with its own on/off choice.
         if (action === 'install') await (removedCopy(rows.find((row) => row.id === id)!) ? api.toolsRestore(id) : api.toolsInstall(id));
         else if (action === 'remove') await api.toolsRemove(id);
-        else if (isSkill(rows.find((row) => row.id === id)!)) await api.skillMode(id, action === 'on' ? 'auto' : 'off');
         else await api.toolsSetEnabled(id, action === 'on');
         done.push(id);
         // An install from this screen is logged as the person's; a removal clears the origin with the copy.
-        settle(id, (row) => ({ installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: undefined, enabled: action === 'install' ? row.enabled !== false : action !== 'off', ...(action === 'on' || action === 'off' ? { mode: action === 'on' ? 'auto' as const : 'off' as const } : {}), ...((action === 'on' || action === 'off') && row.older ? {} : { status: undefined, older: undefined }), installedBy: action === 'install' ? { fullAccess: false } : action === 'remove' ? undefined : row.installedBy }));
+        settle(id, (row) => ({ installed: action !== 'remove', hasCopy: action !== 'remove', removedEnabled: undefined, enabled: action === 'install' ? row.enabled !== false : action !== 'off', ...((action === 'on' || action === 'off') && row.older ? {} : { status: undefined, older: undefined }), installedBy: action === 'install' ? { fullAccess: false } : action === 'remove' ? undefined : row.installedBy }));
       } catch (err) { reason = failureText(err); }
     }
     const failed = ids.length - done.length - stopped;
@@ -405,7 +428,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     setPicked((list) => list.filter((id) => !done.includes(id)));
     if (failed) setBatchError({ text: `${t('catalog.batchFailed', { n: failed })} ${reason}`, action });
     else if (stopped) setBatchError({ text: t('catalog.batchStopped', { n: stopped }), action });
-    else if (action === 'update' && !selected()) queueMicrotask(() => { if (!gone && unheld()) search?.focus(); });
+    else if (action === 'update' && view() === 'updates') queueMicrotask(() => { if (!gone && unheld()) search?.focus(); });
     else focusCard(ids[0]);
     setRevision((v) => v + 1);
     if (!downloads(action)) setBusy(false);
@@ -424,11 +447,11 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       const ready = await app;
       // A batch that started meanwhile changes what this look found: its answer is dropped, never shown stale.
       if (gone || busy() || batch()) { if (!gone) setLooked(undefined); return; }
-      if (current === read) { take(list); setRevision((v) => v + 1); }
+      if (current === read) { setRows(reconcile(list)); rememberRemoved(list); setRevision((v) => v + 1); }
       const updates = list.filter(outdated).length;
       setLooked({ updates, app: ready });
       // Every update is listed: words or a kind still chosen would hide some.
-      if (updates) { setQuery(''); go('installed', 'needs'); }
+      if (updates) { setQuery(''); setKind('all'); go('updates'); }
     } catch (err) { if (!gone) setLooked({ error: failureText(err) }); } finally { reading--; }
   };
   const updateAll = () => {
@@ -439,30 +462,30 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     queueMicrotask(() => cancelBatch?.focus());
   };
   const focusDetail = () => {
-    if (gone) return;
     detail?.focus({ preventScroll: true });
     detail?.closest('[data-catalog]')?.scrollTo(0, 0);
   };
-  /** Leaves every question of the page that closes. */
-  const quiet = () => { ++preparation; setReplacement(undefined); setRetry(undefined); setConfirming(false); setAsking(undefined); setError(undefined); setSaved(undefined); setTab('about'); setVersion(undefined); };
-  const show = (id: string, instead = false) => { quiet(); setTrail((all) => [...(instead ? all.slice(0, -1) : all).filter((one) => one !== id), id]); queueMicrotask(focusDetail); };
-  const open = (id: string, button: HTMLElement) => { if (!selected()) returnCard = button; show(id); };
+  // The kit an item was opened from: Back returns to it.
+  let parent: string | undefined;
+  const open = (id: string, button: HTMLElement) => {
+    parent = selected()?.startsWith('kit:') ? selected() : undefined;
+    ++preparation; setReplacement(undefined); setRetry(undefined);
+    returnCard = button;
+    setSelected(id);
+    setConfirming(false);
+    setAsking(undefined);
+    setError(undefined);
+    queueMicrotask(focusDetail);
+  };
   const back = () => {
     const id = selected();
-    quiet(); forgive(id);
-    setTrail((all) => all.slice(0, -1));
+    ++preparation; setReplacement(undefined); setRetry(undefined); forgive(id);
+    setSelected(parent); parent = undefined; setConfirming(false); setAsking(undefined); setError(undefined);
     queueMicrotask(() => {
       const card = [...(surface?.querySelectorAll<HTMLElement>('[data-catalog-card], [data-catalog-pipeline], [data-catalog-kit]') ?? [])]
         .find((el) => el.dataset.catalogCard === id || `pipeline:${el.dataset.catalogPipeline}` === id || `kit:${el.dataset.catalogKit}` === id);
-      (card ?? (selected() ? detail : returnCard?.isConnected ? returnCard : search))?.focus();
+      (card ?? (returnCard?.isConnected ? returnCard : search))?.focus();
     });
-  };
-  /** The words of the way back: the page it returns to. */
-  const backTo = () => {
-    const before = trail().at(-2);
-    if (before?.startsWith('kit:')) return kitName(before.slice(4));
-    if (before === 'create') return t('skill.create.title');
-    return before && rowOf(before) ? catalogName(before) : view() === 'installed' ? t('catalog.installed') : view() === 'kits' ? t('catalog.discover') : subjectName(view());
   };
   // One item's files on their way, from its own button. Its failure waits in a notice that names it, for whoever comes back.
   const download = async (id: string, action: 'install' | 'replace', bring: () => Promise<void>, after: (row: ToolRow) => Partial<ToolRow>): Promise<boolean> => {
@@ -538,98 +561,6 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     // A failed or stale plan is never submitted again: Try again prepares a new question.
     await download(id, 'replace', () => api.toolsReplace(prepared.plan), () => ({ installed: true, hasCopy: true, enabled: prepared.enabled, status: undefined, older: undefined, version: prepared.to }));
   };
-  // ---- The person's own skills ----
-  /** One quick change of a skill; the list is read again after it, so versions and what waits are true. */
-  const own = async (work: () => Promise<unknown>, again: () => void): Promise<boolean> => {
-    if (busy()) return false;
-    ++read; setBusy(true); setError(undefined); setRetry(undefined);
-    try { await work(); return true; }
-    catch (err) { if (!gone) { setError(failureText(err)); setRetry(() => again); } return false; }
-    finally { setBusy(false); if (gone) reread?.(); else await refresh(); }
-  };
-  /** The choice shows at once and goes back when it could not be saved. */
-  const setMode = async (row: ToolRow, mode: SkillMode | null, where = projectId()): Promise<boolean> => {
-    if (busy()) return false;
-    const { id } = row, at = rows.findIndex((one) => one.id === id), before = { mode: row.mode, modes: row.modes, enabled: row.enabled };
-    ++read; setBusy(true); setError(undefined); setRetry(undefined);
-    setRows(at, where ? { modes: { ...before.modes, [where]: mode ?? undefined! } } : { mode: mode!, enabled: mode !== 'off' });
-    try { await api.skillMode(id, mode ?? undefined, where || undefined); forgive(id); return true; }
-    catch (err) {
-      if (!gone) { const now = rows.findIndex((one) => one.id === id); if (now >= 0) setRows(now, { ...before, ...(where ? { modes: { ...before.modes, [where]: before.modes?.[where] ?? undefined! } } : {}) }); setError(failureText(err)); if (failureOf(err).key !== 'error.tools.own.always') setRetry(() => () => void setMode(row, mode, where)); }
-      return false;
-    } finally { setBusy(false); finish(); }
-  };
-  const aside = (id: string) => `deleted:${id}`;
-  /** Never over what was typed since: those words stay, and the older ones go on waiting. */
-  const wordsBack = (id: string) => { const kept = keptSkill(aside(id)); if (kept && !keptSkill(id) && keepSkill(id, kept)) keepSkill(aside(id), undefined); };
-  const removeOwn = async (row: ToolRow) => {
-    const { id } = row, gone_ = { id, enabled: row.enabled !== false, own: row.own!.copy ? 'copy' as const : 'whole' as const, name: catalogName(id) };
-    if (!await own(() => api.skillRemove(id), () => void removeOwn(row)) || gone) return;
-    // What was typed and not saved goes with the skill, and comes back with it, today or in a month.
-    if (keepSkill(aside(id), keptSkill(id))) keepSkill(id, undefined);
-    setRemoved(gone_);
-    if (gone_.own === 'whole') setTrail((all) => all.filter((one) => one !== id && !one.endsWith(`:${id}`)));
-    else setTrail((all) => all.filter((one) => !one.endsWith(`:${id}`)));
-    queueMicrotask(() => undo?.focus());
-  };
-  const undoRemoval = async () => {
-    const last = removed()!;
-    if (!last.own) return void change(last.id, 'restore');
-    if (await own(() => api.skillRestore(last.id), () => void undoRemoval()) && !gone) { wordsBack(last.id); setRemoved(undefined); if (selected() !== last.id) show(last.id); }
-  };
-  const bringBack = async (one: RemovedSkill) => {
-    const { id } = one;
-    if (await own(() => api.skillRestore(id), () => void bringBack(one)) && !gone) { wordsBack(id); if (removed()?.id === id) setRemoved(undefined); show(id); }
-  };
-  /** The checked original that waits comes first; then the person sees what is different. */
-  const lookAtOriginal = async (row: ToolRow, button: HTMLElement) => {
-    const { id } = row;
-    if (row.own?.original === 'waiting') {
-      if (!await download(id, 'replace', async () => { const plan = await api.toolsPrepareReplacement(id); if (plan.from !== plan.to) await api.toolsReplace(plan.plan); }, () => ({})) || gone) return;
-      await refresh();
-    }
-    if (!gone) open(`compare:${id}`, button);
-  };
-  /** Asked on the skill's page, answered on the page that writes it. */
-  const askChange = async (row: ToolRow, request: string) => {
-    const { id } = row;
-    try {
-      const { use = '', body = '' } = keptSkill(id) ?? await api.skillRead(id);
-      void askAi(id, { id, name: catalogName(id), use, body }, request);
-      if (!gone && selected() === id) show(`edit:${id}`);
-    } catch (e) { if (!gone) setError(failureText(e)); }
-  };
-  const keepTheirs = async (row: ToolRow) => { if (await own(() => api.skillKeep(row.id), () => void keepTheirs(row)) && !gone) back(); };
-  const bring = async () => {
-    if (busy()) return;
-    let id: string | null = null;
-    if (await own(async () => { id = await api.skillBring(); }, () => void bring()) && !gone && id) { show(id, true); setSaved(t('skill.brought')); }
-  };
-  const create = (words?: string) => { if (words) keepRequest(words); returnCard = search; show('create'); };
-  const afterSave = async (id: string) => {
-    ++read; await refresh();
-    if (gone) return;
-    // A version saved after "back to the original" is the answer to that notice.
-    if (removed()?.id === id) setRemoved(undefined);
-    setTrail((all) => all.filter((one) => one !== id && one !== 'create' && one !== `compare:${id}`));
-    if (trail().length) show(id, true); else show(id);
-    const row = rowOf(id);
-    setSaved(t(row && modeOf(row) === 'off' ? 'skill.savedOff' : 'skill.savedNow'));
-  };
-  const dropDraft = async (draft: SkillDraft) => {
-    setDrafts((list) => list.filter((one) => one.id !== draft.id));
-    if (selected() === `draft:${draft.id}`) back();
-    await api.skillDraftDrop(draft.id).catch((err) => { if (!gone) setError(failureText(err)); void readDrafts(); });
-  };
-  // What an AI wrote on the page that creates one becomes the text of a new skill: at once with that page open, else when it is.
-  createEffect(on(() => [asks[CREATE]?.state === 'ready', selected() === 'create'] as const, ([ready, here]) => {
-    const made = ready ? asks[CREATE]!.proposal : undefined;
-    if (!made || keptSkill(NEW)) return;
-    keepSkill(NEW, { name: made.name, use: made.use, body: made.body, files: {}, base: null });
-    keepRequest('');
-    if (here) { dropAsk(CREATE); show('edit:'); setSaved(made.note); }
-  }));
-  const use = (row: ToolRow) => props.onUse?.(`@${row.id} `);
   const again = (failure: { id: string; action: 'install' | 'replace' }, button: HTMLElement) => {
     if (failure.action === 'install') return void change(failure.id, 'install', true, true);
     if (selected() !== failure.id) open(failure.id, button);
@@ -642,44 +573,38 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   </>;
   const count = (action: Batch) => able(action).length;
   const fetchingText = (row: ToolRow) => megabytes(row) ? t('catalog.downloadingSize', { n: megabytes(row) }) : t('catalog.downloading');
-  const uvHelp = () => <button type="button" class="link" onClick={() => void api.openLink('https://docs.astral.sh/uv/getting-started/installation/').catch((e) => setError(failureText(e)))}>{t('catalog.getUv')}</button>;
-  const nodeHelp = () => <button type="button" class="link" onClick={() => void api.openLink('https://nodejs.org/en/download').catch((e) => setError(failureText(e)))}>{t('catalog.getNode')}</button>;
-  const tag = (row: ToolRow) => <Show when={row.own}><span class="catalog-tag">{t(row.own!.copy ? 'skill.tag.copy' : 'skill.tag.own')}</span></Show>;
-  /** The one thing to do with an item now: get it, repair it, look at what changed, or say how the AI uses it. */
-  const act = (row: ToolRow) => {
-    const name = () => catalogName(row.id);
-    return <div class="catalog-act">
-      <Show when={fits(row, 'install')}><button type="button" class="btn secondary" data-catalog-install disabled={taken(row.id)} aria-label={taken(row.id) ? undefined : t('catalog.installName', { name: name() })} onClick={() => void change(row.id, 'install').then((done) => done && focusCard(row.id))}>{t(fetching(row.id) ? 'catalog.downloading' : taken(row.id) ? 'catalog.queued' : 'catalog.install')}</button></Show>
-      <Show when={needsUv(row) && !row.installed}>{uvHelp()}</Show>
-      <Show when={needsNode(row) && !row.installed}>{nodeHelp()}</Show>
-      <Show when={hasCopy(row) && !removedCopy(row) && (outdated(row) || stuck(row))}><button type="button" class="btn secondary" data-catalog-fix aria-label={`${t(outdated(row) ? 'catalog.update' : 'catalog.replace')}: ${name()}`} disabled={busy() || taken(row.id)} onClick={(e) => open(row.id, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : taken(row.id) ? 'catalog.queued' : outdated(row) ? 'catalog.update' : 'catalog.replace')}</button></Show>
-      <Show when={row.own?.original}><button type="button" class="btn secondary" data-catalog-compare aria-label={`${t('skill.compare')}: ${name()}`} disabled={busy() || taken(row.id)} onClick={(e) => void lookAtOriginal(row, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : 'skill.compare')}</button></Show>
-      <Show when={row.installed && !stuck(row) && !retired(row)}><Show when={isSkill(row)} fallback={
-        <Show when={!projectId() || view() !== 'installed' || selected()} fallback={<span class="hint">{t(row.enabled === false ? 'catalog.offEverywhere' : 'catalog.onEverywhere')}</span>}><input type="checkbox" role="switch" class="sw2" aria-label={t('catalog.switchName', { name: name() })} title={t(row.enabled === false ? 'catalog.off' : 'catalog.on')} checked={row.enabled !== false} aria-disabled={busy() || taken(row.id)} aria-busy={busy()} onClick={(e) => { if (busy() || taken(row.id)) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>}>
-        <ModeSelect label={t('skill.mode.of', { name: name() })} mode={modeOf(row)} project={view() === 'installed' && !selected() && projectId() ? { own: row.modes?.[projectId()!] } : undefined} disabled={busy() || taken(row.id)} onPick={(mode) => setMode(row, mode, view() === 'installed' && !selected() ? projectId() : undefined)} />
-      </Show></Show>
-    </div>;
-  };
-  // A row says what the item does and offers the one thing to do with it. Where it comes from, its licence and what it can
+  // A card says what the item does and offers the one thing to do with it. Where it comes from, its licence and what it can
   // reach are on its page; a state shows only when it asks for something.
-  const line = (row: ToolRow) => <li class="catalog-row" classList={{ picked: picked().includes(row.id), off: isOff(row) }}>
-    <button type="button" class="catalog-card" data-catalog-card={row.id} onClick={(e) => open(row.id, e.currentTarget)}>
-      <span class="catalog-icon"><Icon name={glyph(row)} small /></span>
-      <span class="catalog-name"><span>{catalogName(row.id)}</span>{tag(row)}</span>
-      <span class="catalog-description"><Show when={row.own?.original} fallback={shortOf(row)}>{t(row.own!.original === 'waiting' ? 'skill.original.waiting' : 'skill.original.changed')}</Show>
-        <Show when={!row.installed}><RuntimeInfo row={row} /></Show>
-        <Show when={row.status || (needsNode(row) && !row.installed)}><span class="catalog-line warn">{state(row)}</span></Show></span>
-    </button>
-    <input type="checkbox" class="catalog-pick" disabled={!!batch()} aria-label={t('catalog.pick', { name: catalogName(row.id) })} title={t('catalog.pick', { name: catalogName(row.id) })} checked={picked().includes(row.id)} onChange={(e) => pick(row.id, e.currentTarget.checked)} />
-    {act(row)}
-  </li>;
-  const list = (rows: readonly ToolRow[]) => <ul class="catalog-rows"><For each={rows}>{line}</For></ul>;
-  const pager = () => <Show when={ordered().length > PAGE}><nav class="catalog-pages" aria-label={t('catalog.pages')}><button class="btn" disabled={!page()} onClick={() => setPage(page() - 1)}>{t('catalog.previous')}</button><span aria-live="polite">{t('catalog.page', { n: page() + 1, total: Math.ceil(ordered().length / PAGE) })}</span><button class="btn" disabled={(page() + 1) * PAGE >= ordered().length} onClick={() => setPage(page() + 1)}>{t('catalog.next')}</button></nav></Show>;
-  const pickAll = () => <Show when={visible().length > 1}><button type="button" class="btn ghost" data-catalog-pick-shown disabled={!!batch()} onClick={pickShown}>{t(allShown() ? 'catalog.unpickShown' : 'catalog.pickShown')}</button></Show>;
-  const place = (id: View, name: string, n?: number) => <button type="button" class="catalog-tab" data-catalog-view={id} aria-pressed={id === 'installed' ? view() === id : view() !== 'installed'} onClick={() => go(id)}>{name}<Show when={n}><span>{n}</span></Show></button>;
+  const tile = (row: ToolRow) => <div class="catalog-tile" data-tone={tone(row)} classList={{ picked: picked().includes(row.id) }}>
+            <button class="catalog-card" data-catalog-card={row.id} onClick={(e) => open(row.id, e.currentTarget)}>
+              <span class="catalog-icon"><Icon name={glyph(row)} /></span>
+              <span class="catalog-text">
+                <span class="catalog-name">{catalogName(row.id)}</span><span class="catalog-description">{words(`tools.${row.id}`, row.id)}</span>
+                <Show when={view() === 'installed' && row.installed && row.installedBy}><span class="catalog-by" data-installed-by={row.installedBy?.conv ? 'ai' : 'you'}>{origin(row)}</span></Show>
+                <RuntimeInfo row={row} />
+                <Show when={row.status || (tone(row) === 'warn' && needsNode(row))}><span class="catalog-state">{state(row)}</span></Show>
+              </span>
+            </button>
+            <input type="checkbox" class="catalog-pick" disabled={!!batch()} aria-label={t('catalog.pick', { name: catalogName(row.id) })} title={t('catalog.pick', { name: catalogName(row.id) })} checked={picked().includes(row.id)} onChange={(e) => pick(row.id, e.currentTarget.checked)} />
+            <Show when={fits(row, 'install')}><button class="btn secondary catalog-quick" disabled={taken(row.id)} aria-label={taken(row.id) ? undefined : t('catalog.installName', { name: catalogName(row.id) })} onClick={() => void change(row.id, 'install').then((done) => done && focusCard(row.id))}>{t(fetching(row.id) ? 'catalog.downloading' : taken(row.id) ? 'catalog.queued' : 'catalog.install')}</button></Show>
+            <Show when={needsUv(row)}><button class="link catalog-quick" onClick={() => void api.openLink('https://docs.astral.sh/uv/getting-started/installation/').catch((e) => setError(failureText(e)))}>{t('catalog.getUv')}</button></Show>
+            <Show when={hasCopy(row) && (view() === 'updates' ? !!row.status : !!stuck(row)) && !removedCopy(row)}><button class="btn secondary catalog-quick" disabled={busy() || taken(row.id)} onClick={(e) => open(row.id, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : 'catalog.replace')}</button></Show>
+            <Show when={row.installed && (view() === 'updates' ? !row.status : !stuck(row))}><input type="checkbox" role="switch" class="sw2 catalog-quick" aria-label={t('catalog.switchName', { name: catalogName(row.id) })} title={t(row.enabled === false ? 'catalog.off' : 'catalog.on')} checked={row.enabled !== false} aria-disabled={busy() || taken(row.id)} aria-busy={busy()} onClick={(e) => { if (busy() || taken(row.id)) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>
+          </div>;
+  const place = (id: View, name: string, icon: GlyphName, n?: number) => <button type="button" class="catalog-place" data-catalog-view={id} data-pipeline-filter={id === 'pipelines' ? '' : undefined} data-updates-filter={id === 'updates' ? '' : undefined} data-n={n || undefined} aria-pressed={view() === id || (id === 'all' && browsing())} onClick={() => go(id)}><Icon name={icon} small /><span>{name}</span></button>;
+  const heading = () => {
+    if (text()) return t('catalog.results', { n: matching().length + workflows().length });
+    if (view() === 'installed' || view() === 'pipelines') return t(`catalog.${view() as 'installed' | 'pipelines'}`);
+    if (view() === 'kits') return t('catalog.kits');
+    if (view() === 'updates') return t('catalog.updates', { n: rows.filter(outdated).length });
+    return subjects().find((subject) => subject.id === view())?.name ?? t(`catalog.${kind()}`);
+  };
+  /** Among the items by subject: the only place their list helps. */
+  const browsing = () => !['kits', 'installed', 'updates', 'pipelines'].includes(view());
+  const searching = () => !!text() && view() !== 'installed' && view() !== 'updates' && view() !== 'pipelines';
   // What the selection offers and how its work goes, floating over whichever list or kit is open.
   const bar = () => (
-    <Show when={chosen().length || batch()}><div class="catalog-batch" role="region" aria-label={t('catalog.selection')} data-catalog-batch>
+    <Show when={(chosen().length || batch()) && (view() !== 'pipelines' || kit())}><div class="catalog-batch" role="region" aria-label={t('catalog.selection')} data-catalog-batch>
       <Show when={batchError()}>{(failure) => <span class="catalog-batch-error" role="alert">{failure().text}<button class="btn" onClick={() => void runBatch(failure().action)}>{t('catalog.retry')}</button></span>}</Show>
       <span class="catalog-batch-count" aria-live="polite">{staying()?.name && !batch() ? '' : batch() ? t('catalog.batchWorking', { n: batch()!.total - batch()!.left.length + 1, total: batch()!.total }) : t('catalog.picked', { n: chosen().length })}</span>
       <Show when={batch()}><button class="btn" data-batch="stop" disabled={stopping()} onClick={() => setStopping(true)}>{t('catalog.batchStop')}</button></Show>
@@ -693,265 +618,151 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       </Show></Show>
     </div></Show>
   );
-  const notices = () => <>
-    <Show when={props.vendors.length === 0}><p class="hint">{t('catalog.noAi')}</p></Show>
-    <Show when={downloading().length && !selected()}><div class="catalog-notice" role="status">{t('catalog.keepsDownloading', { names: downloading().map(catalogName).join(', ') })}</div></Show>
-    <For each={failures()}>{(failure) => <div class="catalog-notice" role="alert"><span>{catalogName(failure.id)}: {failure.text}</span><button class="btn secondary" disabled={busy() || taken(failure.id)} onClick={(e) => again(failure, e.currentTarget)}>{t('catalog.retry')}</button></div>}</For>
-    <Show when={error()}><div class="catalog-notice" role="alert"><span>{error()}</span><Show when={retry()}><button class="btn secondary" disabled={busy()} onClick={() => retry()?.()}>{t('catalog.retry')}</button></Show></div></Show>
-    <Show when={removed()}>{(last) => <div class="catalog-notice" role="status"><span>{t(last().own === 'copy' ? 'skill.removed.copy' : 'catalog.removed', { name: last().name ?? catalogName(last().id) })}</span><button class="btn secondary" ref={(el) => (undo = el)} disabled={busy()} onClick={() => void undoRemoval()}>{t('catalog.undo')}</button></div>}</Show>
-    <Show when={saved()}><div class="catalog-notice" role="status" data-skill-saved><span>{saved()}</span></div></Show>
-    <Show when={asks[CREATE]?.state === 'ready' && selected() !== 'create' && opened('edit') !== ''}><div class="catalog-notice" role="status" data-skill-ready><span>{t('skill.create.ready')}</span><button class="btn secondary" onClick={() => { dropAsk(CREATE); show('edit:'); }}>{t('skill.create.read')}</button></div></Show>
-  </>;
-
-  /** The first screen: what the person makes, then every subject. */
-  const [kitShown, setKitShown] = createSignal<string>();
-  const discover = () => <>
-    <Show when={waiting()}><div class="catalog-strip" data-catalog-waiting><Icon name={rows.some(outdated) ? 'retry' : 'sparkle'} small />
-      <p>{rows.filter(outdated).length === waiting() ? t('catalog.strip.updates', { n: waiting() }) : t('catalog.strip.waiting', { n: waiting() })}</p>
-      <button type="button" class="btn secondary" onClick={() => go('installed', 'needs')}>{t('catalog.strip.see')}</button></div></Show>
-    <Show when={kits().length}><KitShelf kits={kits()} act={kitActions} open={open} use={props.onUse} chosen={kitShown()} choose={setKitShown} /></Show>
-    <Show when={subjects().length}><section class="catalog-section"><h2>{t('catalog.bySubject')}</h2>
-      <ul class="catalog-subjects"><For each={subjects()}>{(subject) => <li><button type="button" data-catalog-view={subject.id} onClick={() => { go(subject.id); queueMicrotask(() => heading?.focus({ preventScroll: true })); }}><Icon name={glyphs[subject.id] ?? 'wand'} small /><span>{subject.name}</span><small>{subject.n}</small></button></li>}</For></ul></section></Show>
-  </>;
-  let heading: HTMLHeadingElement | undefined;
-  const nothing = () => <div class="catalog-empty" role="status" data-catalog-none>
-    <Peek scene={text() ? 'noResults' : 'catalogEmpty'} /><p>{text() ? t('catalog.noMatchFor', { words: query().trim() }) : t('catalog.empty')}</p>
-    <Show when={text()}><p class="hint">{t('catalog.noMatchCreate')}</p><div class="catalog-actions"><button type="button" class="btn secondary" data-catalog-create-from onClick={() => create(query().trim())}><Icon name="plus" small />{t('catalog.createFor')}</button><button type="button" class="btn ghost" onClick={() => { setQuery(''); search?.focus(); }}>{t('catalog.clear')}</button></div></Show>
-  </div>;
-  /** What a search found, or all of one subject. */
-  const catalogList = () => <>
-    <div class="catalog-bar"><Show when={!text()}><button type="button" class="btn ghost" data-catalog-up onClick={() => { go('kits'); queueMicrotask(() => search?.focus()); }}><Icon name="left" small />{t('catalog.discover')}</button></Show>
-      <h2 ref={(el) => (heading = el)} tabindex="-1">{text() ? t('catalog.results', { n: matching().length + workflows().length + foundKits().length }) : subjectName(view())}</h2>{pickAll()}</div>
-    <Show when={foundKits().length}><div class="kit-found"><KitRows kits={foundKits()} act={kitActions} open={open} /></div></Show>
-    <Show when={visible().length}>{list(visible())}</Show>
-    {pager()}
-    <Show when={workflows().length}><CatalogPipelineRows visible={workflows()} open={open} /></Show>
-    <Show when={!matching().length && !workflows().length && !foundKits().length && !error() && !shelf()?.hits?.length}>{nothing()}</Show>
-    {/* Beyond what Faber checked: asked only by this button, never while the person types. */}
-    <Show when={text() && !shelf()?.hits}><div class="catalog-wider" aria-busy={reaching()}>
-      <p role="status">{reaching() ? t('catalog.searching') : shelf()?.error ?? t('catalog.wider')}</p>
-      <Show when={visible().length}><button type="button" class="btn ghost" data-catalog-create-from onClick={() => create(query().trim())}><Icon name="plus" small />{t('catalog.createFor')}</button></Show>
-      <button type="button" class="btn secondary" data-catalog-ask aria-disabled={reaching()} onClick={() => { if (!reaching()) void ask(); }}><Show when={reaching()} fallback={<Icon name={shelf()?.error ? 'retry' : 'globe'} small />}><StateGlyph state="working" small /></Show>{t(shelf()?.error ? 'catalog.retry' : 'catalog.searchOpen')}</button>
-    </div></Show>
-    <Show when={text() ? shelf()?.hits : undefined}>{(hits) => <section class="catalog-section" data-shelf="open">
-      <h2 ref={(el) => (openTitle = el)} tabindex="-1">{t('catalog.shelf.open')}</h2><p class="hint">{t('catalog.shelf.openNote')}</p>
-      <Show when={hits().length} fallback={<p role="status">{t('catalog.openNone')}</p>}>
-        <ul class="catalog-open-list"><For each={hits()}>{(hit) => <li class="catalog-open" data-open-hit={hit.id}>
-          <span class="catalog-name">{hit.id}</span>
-          <span class="catalog-description">{t(hit.server ? 'catalog.kind.server' : 'catalog.kind.skill')}<Show when={hit.source && !hit.id.startsWith(hit.source)}> · github.com/{hit.source}</Show></span>
-          <span class="catalog-tag" data-seal="unchecked">{t('catalog.seal.unchecked')}</span>
-        </li>}</For></ul>
-      </Show>
-    </section>}</Show>
-  </>;
-  /** What the person has: how the AI uses each one, for every project or for one. */
-  const shelfOf = (one: Filter) => rows.filter((row) => holds(row, one)).length;
-  const [outside, setOutside] = createSignal<'servers' | 'found'>();
-  // Someone who looks for a skill by name may have deleted it: a search finds it in any filter.
-  const deletedName = (one: RemovedSkill) => one.name || t('skill.yoursOf', { name: catalogName(one.id) });
-  const deletedHere = () => text() ? findWords(deleted(), query(), deletedName) : filter() === 'own' ? deleted() : [];
-  const waitingDrafts = () => filter() === 'needs' || filter() === 'all' ? drafts().filter((draft) => !text() || findWords([draft], query(), (one) => `${one.name} ${one.use}`).length) : [];
-  const draftRow = (draft: SkillDraft) => <li class="catalog-row" data-skill-draft={draft.id}>
-    <button type="button" class="catalog-card" onClick={(e) => open(`draft:${draft.id}`, e.currentTarget)}><span class="catalog-icon"><Icon name="sparkle" small /></span>
-      <span class="catalog-name"><span>{draft.skill ? catalogName(draft.skill) : draft.name}</span></span>
-      <span class="catalog-description">{draftFrom(draft)}{draft.note ? ` ${draft.note}` : ''}</span></button>
-    <div class="catalog-act"><button type="button" class="btn ghost" disabled={busy()} aria-label={`${t('skill.offer.no')}: ${draft.name}`} onClick={() => void dropDraft(draft)}>{t('skill.offer.no')}</button><button type="button" class="btn secondary" aria-label={`${t('skill.offer.read')}: ${draft.name}`} onClick={(e) => open(`draft:${draft.id}`, e.currentTarget)}>{t('skill.offer.read')}</button></div>
-  </li>;
-  const draftFrom = (draft: SkillDraft) => {
-    const title = props.conversations?.find((one) => one.id === draft.conversation)?.title.trim();
-    return title ? t('skill.draft.from', { title }) : t('skill.draft.left');
-  };
-  /** Three places and no more: each is read before every task, so a fourth would crowd out the task itself. */
-  let bench: HTMLElement | undefined;
-  const place3 = async (row: ToolRow, mode: SkillMode, then: string) => {
-    await setMode(row, mode, projectId());
-    queueMicrotask(() => bench?.querySelector<HTMLElement>(then)?.focus());
-  };
-  const places = () => <section class="always-places" aria-labelledby="catalog-always" data-always ref={(el) => (bench = el)}>
-    <div><h2 id="catalog-always">{t('skill.mode.always')}</h2><p>{t('catalog.always.note')}</p></div>
-    <ul><For each={always()}>{(row) => <li data-always-place={row.id}>
-      <button type="button" onClick={(e) => open(row.id, e.currentTarget)}><Icon name={glyph(row)} small /><span><b>{catalogName(row.id)}</b><small>{shortOf(row)}</small></span></button>
-      <button type="button" class="iconbtn" disabled={busy() || taken(row.id)} aria-label={t('catalog.always.free', { name: catalogName(row.id) })} title={t('catalog.always.free', { name: catalogName(row.id) })} onClick={() => void place3(row, 'auto', '[data-always-add]')}><Icon name="close" small /></button></li>}</For>
-      <For each={Array.from({ length: Math.max(0, 3 - always().length) }, (_, i) => i)}>{() => <li class="free"><label><Icon name="plus" small /><span><b>{t('catalog.always.place')}</b><small>{t('catalog.always.pick')}</small></span>
-        <select data-always-add aria-label={t('catalog.always.pick')} disabled={busy()} onChange={(e) => { const row = rowOf(e.currentTarget.value); e.currentTarget.value = ''; if (row) void place3(row, 'always', `[data-always-place="${CSS.escape(row.id)}"] > button`); }}>
-          <option value="">{t('catalog.always.pick')}</option>
-          <For each={rows.filter((row) => mine(row) && isSkill(row) && !stuck(row) && modeHere(row) !== 'always')}>{(row) => <option value={row.id}>{catalogName(row.id)}</option>}</For></select></label></li>}</For></ul>
-  </section>;
-  const checkButton = () => <button type="button" class="btn ghost" data-catalog-check disabled={busy() || !!batch() || !!looked()?.busy || loading()} onClick={() => void lookForUpdates()}><Show when={looked()?.busy} fallback={<Icon name="retry" small />}><StateGlyph state="working" small /></Show>{t(looked()?.busy ? 'catalog.checking' : 'catalog.checkUpdates')}</button>;
-  const library = () => <>
-    <Show when={placed()}>{places()}</Show>
-    <div class="catalog-chips"><Show when={placed()}><h2>{t('catalog.others')} <span>{shelfOf('all') - always().filter((row) => !needsPerson(row)).length}</span></h2></Show><div role="group" aria-label={t('catalog.filter')}>
-      <For each={FILTERS}>{(one) => <button type="button" class="chip" data-catalog-filter={one} aria-pressed={filter() === one} onClick={() => { setFilter(one); setPage(0); }}>{t(`catalog.filter.${one}`)}<Show when={one !== 'all'}> <span>{shelfOf(one) + (one === 'needs' ? drafts().length : 0)}</span></Show></button>}</For></div>
-      <Show when={ordered().some(isSkill)}><span class="catalog-how" aria-hidden="true">{t('skill.mode.title')}</span></Show></div>
-    <Show when={looked() && !looked()!.busy ? looked() : undefined}>{(seen) => <p class="hint" role="status" data-catalog-looked>
-      {seen().error ?? (seen().updates ? t('catalog.updatesFound', { n: seen().updates! }) : t('catalog.upToDate'))}
-      <Show when={seen().app}> {t('catalog.appUpdateReady')}</Show>
-    </p>}</Show>
-    <Show when={project()}>{(one) => <p class="hint" data-catalog-scope-note>{t('catalog.scope.note', { name: one().name })}</p>}</Show>
-    <Show when={waitingDrafts().length && !groups().some((group) => group.id === 'needs')}><section class="catalog-group"><h2>{t('catalog.filter.needs')}<span>{waitingDrafts().length}</span></h2><ul class="catalog-rows"><For each={waitingDrafts()}>{draftRow}</For></ul></section></Show>
-    <Show when={text()} fallback={<For each={groups()}>{(group) => <section class="catalog-group" data-subject={group.id}>
-      <div class="catalog-group-head"><h2>{group.name}<span>{group.n + (group.id === 'needs' ? waitingDrafts().length : 0)}</span></h2>
-        <Show when={group.id === 'needs' && rows.some(outdated)}><button type="button" class="btn secondary" data-catalog-update-all title={t('catalog.onlyChecked')} disabled={busy() || !!batch()} onClick={updateAll}>{t('catalog.updateAll', { n: rows.filter(outdated).length })}</button></Show></div>
-      <ul class="catalog-rows"><Show when={group.id === 'needs'}><For each={waitingDrafts()}>{draftRow}</For></Show><For each={group.rows}>{line}</For></ul>
-    </section>}</For>}><Show when={visible().length}><div class="catalog-bar"><h2>{t('catalog.results', { n: matching().length })}</h2>{pickAll()}</div>{list(visible())}</Show></Show>
-    {pager()}
-    <Show when={!matching().length && !waitingDrafts().length && !error()}><div class="catalog-empty" role="status" data-catalog-none><Peek scene={text() ? 'noResults' : 'catalogEmpty'} />
-      <p>{text() ? t('catalog.noMatchMine', { words: query().trim() }) : t(filter() === 'all' ? 'catalog.emptyInstalled' : `catalog.none.${filter() as 'own' | 'needs' | 'off'}`)}</p>
-      <Show when={!text() && filter() === 'all'}><button type="button" class="btn primary" onClick={() => go('kits')}>{t('catalog.browse')}</button></Show>
-      <Show when={!text() && filter() === 'own'}><button type="button" class="btn secondary" onClick={() => create()}><Icon name="plus" small />{t('skill.create')}</button></Show>
-      <Show when={text()}><button type="button" class="btn secondary" onClick={() => { go('kits'); search?.focus(); }}>{t('catalog.searchAll')}</button></Show></div></Show>
-    <Show when={deletedHere().length}><details class="catalog-fold" data-skill-deleted><summary><Icon name="right" small /><span>{t('skill.deleted')}</span><span class="hint">{t('skill.deleted.note')}</span></summary>
-      <ul class="catalog-rows"><For each={deletedHere()}>{(one) => <li class="catalog-row plain"><Icon name="retry" small /><span><b>{deletedName(one)}</b> <span class="hint">{day(one.at)}</span></span>
-        <button type="button" class="btn secondary" data-skill-bring-back={one.id} disabled={busy()} aria-label={`${t('skill.deleted.back')}: ${one.name || catalogName(one.id)}`} onClick={() => void bringBack(one)}>{t('skill.deleted.back')}</button></li>}</For></ul></details></Show>
-    <Show when={filter() === 'all' && !loading()}>
-      <details class="catalog-fold" data-catalog-servers open={outside() === 'servers'} onToggle={(e) => { if (e.currentTarget.open) setOutside('servers'); else if (outside() === 'servers') setOutside(undefined); }}><summary><Icon name="right" small /><span>{t('catalog.ownServers')}</span><span class="hint">{t('catalog.ownServersNote')}</span></summary>
-        <Show when={outside() === 'servers'}><OwnServers projects={props.projects ?? []} projectId={projectId() ?? props.projectId} query={query()} /></Show></details>
-      <details class="catalog-fold" data-catalog-outside open={outside() === 'found'} onToggle={(e) => { if (e.currentTarget.open) setOutside('found'); else if (outside() === 'found') setOutside(undefined); }}><summary><Icon name="right" small /><span>{t('catalog.cliSees')}</span><span class="hint">{t('catalog.cliSeesNote')}</span></summary>
-        <Show when={outside() === 'found'}><CatalogInventory query={query()} status={status} serverStatus={serverStatus} available={available} revision={revision()} projectId={projectId()} projects={props.projects} onOpen={(id) => { if (rowOf(id)) open(id, search!); }} /></Show></details>
-    </Show>
-  </>;
-
-  // ---- One item's page ----
-  const when = (row: ToolRow) => row.own?.use ?? (plugin(row) ? t('catalog.whenPlugin') : about(row, 'when'));
-  /** Nothing to say beyond what the choice of how it is used already says. */
-  const usual = (row: ToolRow) => isSkill(row) && when(row) === t('catalog.whenSkill') && !words(`tools.${row.id}.needs`, '');
-  const day = (at: number) => new Intl.DateTimeFormat(lang(), { dateStyle: 'medium', timeStyle: 'short' }).format(at);
-  const sheet = (row: () => ToolRow) => {
-    const { id } = row();
-    const ready = () => row().installed && !stuck(row());
-    const working = () => <Show when={busy() || fetching(id)}><StateGlyph state="working" small /></Show>;
-    const getButton = () => <button type="button" class="btn primary" data-catalog-get disabled={busy() || taken(id) || unavailable(row())} onClick={() => hasCopy(row()) ? void prepareReplacement(id) : void change(id, 'install')}>{working()}{fetching(id) ? fetchingText(row()) : t(busy() ? 'catalog.working' : taken(id) ? 'catalog.queued' : outdated(row()) ? 'catalog.update' : hasCopy(row()) ? 'catalog.replace' : 'catalog.install')}</button>;
-    const differs = () => props.projects.filter((one) => row().modes?.[one.id]);
-    let projects: HTMLElement | undefined;
-    const free = () => Math.max(0, 3 - rows.filter((one) => mine(one) && isSkill(one) && modeOf(one) === 'always').length);
-    const addProject = async (where: string) => { if (where && await setMode(row(), modeOf(row()), where)) queueMicrotask(() => projects?.querySelector<HTMLElement>(`[data-mode-project="${CSS.escape(where)}"] select`)?.focus()); };
-    return <article class="catalog-page" data-catalog-detail={id} aria-busy={busy() || fetching(id)}>
-      <div class="catalog-return"><button type="button" class="btn ghost" onClick={back}><Icon name="left" small />{backTo()}</button></div>
-      <header class="catalog-hero">
-        <Icon name={glyph(row())} />
-        <div class="catalog-hero-text"><h1 class="display" ref={(el) => (detail = el)} tabindex="-1">{catalogName(id)}</h1>
-          <p class="catalog-meta"><Show when={!written(row())}><span>{subjectName(row().job)}</span></Show>{tag(row())}<span class="catalog-state" data-tone={stuck(row()) || unavailable(row()) ? 'warn' : undefined}>{state(row())}</span></p></div>
-        <div class="catalog-hero-actions">
-          <Show when={ready() && !outdated(row())} fallback={<Show when={!removedCopy(row()) && !replacement() && !retired(row())}>{getButton()}</Show>}>
-            <Show when={props.onUse && !isOff(row())}><button type="button" class={`btn ${isSkill(row()) ? 'secondary' : 'primary'}`} data-catalog-use onClick={() => use(row())}><Icon name="chat" small />{t('catalog.use')}</button></Show></Show>
-        </div>
-      </header>
-      <Show when={replacement()}>{(prepared) => <div class="catalog-card-notice" data-catalog-replacement>
-        <Show when={computer(row())}><ComputerCard /></Show>
-        <p>{t('catalog.confirmReplace')}</p><dl><dt>{t('catalog.replaceFrom')}</dt><dd class="catalog-version">{prepared().from}</dd><dt>{t('catalog.replaceTo')}</dt><dd class="catalog-version">{prepared().to}</dd></dl><p class="hint">{t('catalog.replaceKeeps')}</p>
-        <div class="catalog-actions"><button class="btn secondary" ref={(el) => (cancelReplacement = el)} disabled={busy()} onClick={() => { ++preparation; setReplacement(undefined); queueMicrotask(focusDetail); }}>{t('catalog.cancel')}</button>
-          <button class="btn primary" disabled={busy()} onClick={() => void replace(id)}>{t('catalog.confirmReplaceAction')}</button></div>
-      </div>}</Show>
-      <Show when={asking()}>{(action) => <div class="catalog-card-notice" data-catalog-computer>
-        <ComputerCard />
-        <div class="catalog-actions"><button class="btn secondary" ref={(el) => queueMicrotask(() => el.focus())} disabled={busy()} onClick={() => setAsking(undefined)}>{t('catalog.cancel')}</button>
-          <button class="btn primary" data-computer-on disabled={busy()} onClick={() => void change(id, action(), true, true)}>{t('catalog.computer.on')}</button></div>
-      </div>}</Show>
-      <Show when={row().own?.original}><div class="catalog-strip"><Icon name="retry" small /><p>{t(row().own!.original === 'waiting' ? 'skill.original.waiting' : 'skill.original.changed')}</p><button type="button" class="btn secondary" disabled={busy() || taken(id)} onClick={(e) => void lookAtOriginal(row(), e.currentTarget)}>{t(fetching(id) ? 'catalog.downloading' : 'skill.compare')}</button></div></Show>
-      <Show when={tab() === 'about'} fallback={<><div class="catalog-bar"><button type="button" class="btn ghost" data-sheet="about" onClick={() => { setTab('about'); queueMicrotask(() => surface?.querySelector<HTMLElement>('[data-sheet=read]')?.focus()); }}><Icon name="left" small />{t('skill.about')}</button></div><Show when={version()}>{(old) => <div class="catalog-strip"><Icon name="read" small /><p>{t('skill.version.reading', { when: day(row().own?.versions.find((one) => one.digest === old())?.at ?? 0) })}</p><button type="button" class="btn secondary" disabled={busy()} onClick={() => { const digest = old(); void own(() => api.skillRestore(id, digest), () => {}).then((done) => { if (done && !gone) { setVersion(undefined); setSaved(t('skill.savedNow')); } }); }}>{t('skill.version.use')}</button></div>}</Show>
-        <SkillReader id={id} version={version()} /></>}>
-        <div class="catalog-sheet" classList={{ skill: isSkill(row()) }}><div class="catalog-main">
-          <Show when={!isSkill(row())}><p class="catalog-lead">{words(`tools.${id}`, id)}</p></Show>
-          <Show when={row().cliName && row().cliName !== id && !row().own}><p class="hint">{t('catalog.cliName', { name: row().cliName! })}</p></Show>
-          <Show when={isSkill(row())}><section class="skill-card"><header><h2>{t('skill.reads')}</h2>
-            <Show when={!stuck(row()) && !retired(row())}><button type="button" class="btn secondary" data-skill-edit disabled={busy() || taken(id)} onClick={() => show(`edit:${id}`)}><Icon name="edit" small />{t(keptSkill(id) ? 'skill.goOn' : row().own ? 'skill.edit' : 'skill.customize')}</button></Show></header>
-            <Show when={row().own && ready()}><SkillGlance id={id} copy={!!row().own?.copy} version={row().own?.versions[0]?.digest} /></Show>
-            <Show when={!written(row())}><div class="skill-start"><p>{t('skill.original')}<Show when={lang() !== 'en'}><small>{t('skill.glance.english')}</small></Show></p><p class="catalog-lead">{words(`tools.${id}`, id)}</p></div></Show>
-            <button type="button" class="skill-all" data-sheet="read" onClick={() => { setVersion(undefined); setTab('read'); queueMicrotask(() => surface?.querySelector<HTMLElement>('[data-sheet=about]')?.focus()); }}>{t('skill.glance.all')}<Icon name="right" small /></button></section></Show>
-          <Show when={ready() && isSkill(row()) && !retired(row())}>
-            <Show when={asks[id]?.state === 'ready'} fallback={<AskPanel working={asks[id]?.state === 'working'} error={asks[id]?.error} ask={(request) => void askChange(row(), request)} stop={() => stopAsking(id)} />}>
-              <div class="catalog-strip" data-skill-answered><Icon name="sparkle" small /><p>{t('skill.ask.ready')}</p><button type="button" class="btn secondary" onClick={() => show(`edit:${id}`)}>{t('catalog.strip.see')}</button></div></Show></Show>
-          <Show when={!usual(row()) || !ready()}><section><h2>{t('catalog.when')}</h2><p>{when(row())}</p><PluginLimits row={row()} claude={props.vendors.includes('claude')} />
-            <Show when={words(`tools.${id}.needs`, '')}>{(needs) => <p>{needs()}</p>}</Show></section></Show>
-          <Show when={row().installed && !isSkill(row()) && !retired(row())}><Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!stuck(row()) && row().enabled !== false} disabled={busy() || taken(id) || !!replacement() || !!stuck(row())} onChange={(next) => change(id, 'toggle', next)} /></Show>
-          <Show when={plugin(row())}><section><h2>{t('catalog.pluginParts')}</h2>
-            <ul class="catalog-source-list"><For each={row().pluginParts}>{(part) => <li data-plugin-part={part.id}><div><span>{part.id} · {t(`catalog.part.${part.kind}`)}</span><p class="hint">{t(part.kind === 'skill' ? 'catalog.accessSkill' : part.kind === 'server' ? 'catalog.accessPluginServer' : part.kind === 'command' ? 'catalog.accessCommand' : 'catalog.accessAgent')}</p></div></li>}</For></ul></section></Show>
-          <Show when={row().server && row().installed}>{projectServers(row(), { serverName: `faber-${id}` })}</Show>
-          <Show when={plugin(row()) && row().installed && row().pluginParts?.some((part) => part.kind === 'server')}>{projectServers(row(), { serverNames: row().pluginParts?.filter((part) => part.kind === 'server').map((part) => `faber-${id}--${part.id}`) })}</Show>
-        </div>
-        <div class="catalog-rail">
-          <Show when={ready() && isSkill(row()) && !retired(row())}><div class="skill-use"><fieldset class="skill-modes" disabled={busy()}><legend>{t('skill.mode.title')}</legend>
-            <For each={MODES}>{(mode) => <label><input type="radio" name={`mode-${id}`} value={mode} checked={modeOf(row()) === mode} onChange={(e) => { const box = e.currentTarget; void setMode(row(), mode, '').then((done) => { if (!done && box.isConnected) box.form ?? box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input').forEach((one) => { one.checked = one.value === modeOf(row()); }); }); }} />
-              <b>{t(`skill.mode.${mode}`)}</b><span>{mode === 'always' && modeOf(row()) !== 'always' ? free() ? t('skill.mode.always.left', { n: free() }) : t('skill.mode.always.full') : t(`skill.mode.${mode}.note`)}</span></label>}</For></fieldset>
-            <Show when={props.projects.length}><section data-skill-projects ref={(el) => (projects = el)}><div class="catalog-group-head"><h2>{t('skill.projects')}</h2>
-              <Show when={differs().length < props.projects.length}><select class="mode-pick add" data-mode-add aria-label={t('skill.projects.add')} disabled={busy()} value="" onChange={(e) => { const where = e.currentTarget.value; e.currentTarget.value = ''; void addProject(where); }}><option value="">{t('skill.projects.add')}</option><For each={props.projects.filter((one) => !row().modes?.[one.id])}>{(one) => <option value={one.id}>{one.name}</option>}</For></select></Show></div>
-              <Show when={differs().length} fallback={<p class="hint">{t('skill.projects.none')}</p>}><ul class="catalog-rows"><For each={differs()}>{(one) => <li class="catalog-row plain" data-mode-project={one.id}><Icon name="folder" small /><b>{one.name}</b>
-                <ModeSelect label={t('skill.mode.in', { name: one.name })} mode={row().modes?.[one.id] ?? modeOf(row())} disabled={busy()} onPick={(mode) => setMode(row(), mode, one.id)} />
-                <button type="button" class="iconbtn" aria-label={t('skill.projects.drop', { name: one.name })} title={t('skill.projects.drop', { name: one.name })} disabled={busy()} onClick={() => void setMode(row(), null, one.id).then(() => projects?.querySelector<HTMLElement>('select')?.focus())}><Icon name="close" small /></button></li>}</For></ul></Show></section></Show>
-          </div></Show>
-          <Show when={row().own}>{(theirs) => <section class="skill-versions" data-skill-versions><h2>{t('skill.versions')}</h2><ol>
-            <li data-now><b>{t('skill.compare.mine')}</b><span>{day(theirs().versions[0]?.at ?? 0)}</span><small><Icon name="check" small />{t('skill.version.now')}</small></li>
-            <For each={theirs().versions.slice(1)}>{(one) => <li data-skill-version><span>{day(one.at)}</span><button type="button" class="link" onClick={() => { setVersion(one.digest); setTab('read'); }}>{t('skill.version.read')}</button></li>}</For>
-            <Show when={theirs().copy}><li data-skill-first><b>{t('skill.original')}</b><p>{t('skill.version.keeps')}</p><button type="button" class="btn secondary" data-skill-compare-open disabled={busy()} onClick={(e) => void lookAtOriginal(row(), e.currentTarget)}>{t('skill.compare')}</button><button type="button" class="btn secondary" data-skill-original disabled={busy()} onClick={() => void removeOwn(row())}>{t('skill.original.back')}</button></li></Show></ol></section>}</Show>
-        <Dynamic component={ready() && isSkill(row()) ? 'details' : 'div'} class="catalog-about"><Show when={ready() && isSkill(row())}><summary><Icon name="right" small /><span>{t('skill.details')}</span></summary></Show>
-        <dl class="catalog-facts">
-          <Show when={row().installed}><div><dt>{t('catalog.fact.state')}</dt><dd><Show when={row().own} fallback={<span data-installed-by={row().installedBy ? row().installedBy?.conv ? 'ai' : 'you' : undefined}>{row().installedBy ? origin(row()) : t('catalog.onPc')}</span>}>{(theirs) => <>{t(theirs().copy ? 'skill.fact.copy' : 'skill.fact.own', { when: day(theirs().versions[0]?.at ?? 0) })}</>}</Show></dd></div></Show>
-          <Show when={kits().some((one) => one.rows.some((held) => held.id === id))}><div><dt>{t('catalog.inKits')}</dt><dd><div class="skill-chips"><For each={kits().filter((one) => one.rows.some((held) => held.id === id))}>{(one) => <button type="button" class="chip" onClick={() => show(`kit:${one.id}`)}>{kitName(one.id)}</button>}</For></div></dd></div></Show>
-          <div><dt>{t('catalog.access')}</dt><dd>{plugin(row()) ? t('catalog.accessPlugin') : about(row(), 'access')}</dd></div>
-          <Show when={!written(row())}>
-            <Show when={!row().installed || row().runtime}><div><dt>{t('catalog.howInstall')}</dt><dd><RuntimeInfo row={row()} /><Show when={!row().installed}><span class="catalog-line">{t('catalog.safeInstall')}</span></Show>
-              <Show when={needsUv(row())}>{uvHelp()}</Show></dd></div></Show>
-            <Show when={row().installed && !row().runtime}><RuntimeInfo row={row()} /></Show>
-            <Show when={needsNode(row())}><div><dt>{t('catalog.needsNode')}</dt><dd>{plugin(row()) ? t('catalog.pluginNodeHelp') : t('catalog.nodeHelp', { version: NODE[id] ?? '20.19' })}<Show when={needsChrome(row())}> {t('catalog.chromeHelp')}</Show> {nodeHelp()}</dd></div></Show>
-            <Show when={!row().own}><div><dt>{t('catalog.version')}</dt><dd><span class="catalog-version" title={row().version}>{/^[0-9a-f]{40}$/.test(row().version ?? '') ? row().version!.slice(0, 7) : row().version}</span><span class="catalog-line">{t('catalog.licensed', { license: row().license })}</span></dd></div></Show>
-            <div><dt>{t('catalog.source')}</dt><dd><button class="link" onClick={() => site(row())}>{row().repo}<Icon name="external" small /></button><Show when={row().own}><span class="catalog-line">{t('catalog.licensed', { license: row().license })}</span></Show></dd></div>
-          </Show>
-          <Show when={written(row())}><div><dt>{t('catalog.remove')}</dt><dd><button type="button" class="link danger" data-skill-remove disabled={busy()} onClick={() => void removeOwn(row())}>{t('skill.remove')}</button></dd></div></Show>
-          <Show when={row().installed && !row().own}><div><dt>{t('catalog.remove')}</dt><dd><Show when={confirming()} fallback={<button type="button" class="link danger" data-catalog-remove disabled={busy() || taken(id) || !!replacement()} onClick={() => setConfirming(true)}>{t('catalog.removeHere')}</button>}>
-            <span class="catalog-line">{t('catalog.confirmRemove', { name: catalogName(id) })}</span><span class="catalog-actions"><button class="btn secondary" disabled={busy()} ref={(el) => queueMicrotask(() => el.focus())} onClick={() => setConfirming(false)}>{t('catalog.cancel')}</button><button class="btn danger" data-catalog-confirm disabled={busy()} onClick={() => void change(id, 'remove')}>{t('catalog.remove')}</button></span></Show></dd></div></Show>
-        </dl></Dynamic></div></div>
-      </Show>
-    </article>;
-  };
-  const editing = () => { const id = opened('edit') ?? opened('join'); return id === undefined ? undefined : { id, row: rowOf(id), join: opened('join') !== undefined }; };
-  const drafted = () => drafts().find((one) => one.id === opened('draft'));
-  const page_ = () => {
-    const at = selected();
-    if (at === undefined) return undefined;
-    if (at === 'create' || at === 'edit:') return at;
-    return item() || pipeline() || kit() || drafted() || editing()?.row || rowOf(opened('compare'))?.own ? at : undefined;
-  };
-  const talk = props.onUse && ((words: string) => props.onUse!(words));
-  const setHeading = (el: HTMLHeadingElement) => { detail = el; };
   return (
     <section class="catalog" ref={(el) => (surface = el)} data-catalog data-picking={chosen().length ? '' : undefined} aria-label={t('area.catalog')}>
-      {/* The list and a page cross-fade: the one that leaves is an inert copy (animateList). */}
+      {/* The list and a tool's page cross-fade: the one that leaves is an inert copy (animateList). */}
       <div class="catalog-content" ref={animateList}>
-        <Show when={page_()} keyed fallback={<div class="catalog-list">
-          <header class="catalog-head">
+        <Show when={props.vendors.length === 0}><p class="hint">{t('catalog.noAi')}</p></Show>
+        <Show when={busy() && !selected()}><div class="catalog-notice" role="status">{t('catalog.working')}</div></Show>
+        <Show when={downloading().length && !selected()}><div class="catalog-notice" role="status">{t('catalog.keepsDownloading', { names: downloading().map(catalogName).join(', ') })}</div></Show>
+        <For each={failures()}>{(failure) => <div class="catalog-notice" role="alert"><span>{catalogName(failure.id)}: {failure.text}</span><button class="btn" disabled={busy() || taken(failure.id)} onClick={(e) => again(failure, e.currentTarget)}>{t('catalog.retry')}</button></div>}</For>
+        <Show when={error() && view() !== 'pipelines' && !pipeline()}><div class="catalog-notice" role="alert"><span>{error()}</span><Show when={retry()}><button class="btn" disabled={busy()} onClick={() => retry()?.()}>{t('catalog.retry')}</button></Show></div></Show>
+        <Show when={removed()}><div class="catalog-notice" role="status"><span>{t('catalog.removed', { name: catalogName(removed()!.id) })}</span><button class="btn" ref={(el) => (undo = el)} disabled={busy()} onClick={() => void change(removed()!.id, 'restore')}>{t('catalog.undo')}</button></div></Show>
+        <Show when={item()} fallback={<Show when={pipeline()} fallback={<Show when={kit()} fallback={<div class="catalog-list">
+          <header class="catalog-top">
             <h1 class="display">{t('area.catalog')}</h1>
-            <div class="catalog-tabs" role="group" aria-label={t('catalog.places')}>{place('kits', t('catalog.discover'))}{place('installed', t('catalog.installed'), rows.filter(mine).length)}</div>
-            <Show when={view() === 'installed'}>{checkButton()}</Show>
-            <button type="button" class="btn secondary" data-catalog-create onClick={() => create()}><Icon name="plus" small />{t('skill.create')}</button>
+            <p class="catalog-intro">{t('catalog.intro')}</p>
+            <form class="catalog-ask" role="search" onSubmit={(e) => { e.preventDefault(); surface?.querySelector<HTMLElement>('.catalog-results .catalog-card')?.focus(); }}>
+              <label class="sr-only" for="catalog-search">{t('catalog.ask')}</label>
+              <div class="field catalog-search"><Icon name="search" /><input id="catalog-search" ref={(el) => (search = el)} type="search" placeholder={t('catalog.askExample')} value={query()} onInput={(e) => {
+                // Words look in the whole catalog; only what the person has stays its own place.
+                setQuery(e.currentTarget.value); setPage(0);
+                if (text() && view() !== 'installed' && view() !== 'updates' && view() !== 'pipelines') setView('all');
+              }} /><kbd>{keysOf('find')}</kbd></div>
+              <select class="pill catalog-kind" data-catalog-kind aria-label={t('catalog.filter')} value={kind()} onChange={(e) => { setKind(e.currentTarget.value as Kind); setPage(0); if (view() === 'pipelines' || view() === 'kits') setView('all'); }}>
+                <For each={KINDS.filter((id) => id !== 'plugins' || kind() === id || rows.some(plugin))}>{(id) => <option value={id}>{t(id === 'all' ? 'catalog.anyKind' : `catalog.${id}`)}</option>}</For>
+              </select>
+            </form>
           </header>
-          <form class="catalog-ask" role="search" onSubmit={(e) => { e.preventDefault(); surface?.querySelector<HTMLElement>('.catalog-results .catalog-card')?.focus(); }}>
-            <label class="sr-only" for="catalog-search">{t(view() === 'installed' ? 'catalog.askMine' : 'catalog.ask')}</label>
-            <div class="field catalog-search"><Icon name="search" /><input id="catalog-search" ref={(el) => (search = el)} type="search" placeholder={t(view() === 'installed' ? 'catalog.askMine' : 'catalog.askExample')} value={query()} onInput={(e) => { setQuery(e.currentTarget.value); setPage(0); }} /><kbd>{keysOf('find')}</kbd></div>
-            <Show when={view() === 'installed' && props.projects.length}><label class="field catalog-scope"><span>{t('catalog.scope')}</span><select data-catalog-scope value={projectId() ?? ''} onChange={(e) => { setProjectChoice(e.currentTarget.value); setPage(0); }}>
-              <option value="">{t('catalog.scope.all')}</option><For each={props.projects}>{(one) => <option value={one.id}>{one.name}</option>}</For></select></label></Show>
-          </form>
-          {notices()}
-          <Show when={left().length && !batch() && !inSubject() && !text()}><div class="catalog-strip" data-catalog-left><Icon name="end" small />
+          <div class="catalog-tabs" role="group" aria-label={t('catalog.places')}>
+            <Show when={loading() || kits().length}>{place('kits', t('catalog.kits'), 'box')}</Show>
+            {place('all', t('catalog.all'), 'layers')}
+            {place('installed', t('catalog.installed'), 'check', rows.filter(mine).length)}
+            <Show when={rows.some(outdated) || view() === 'updates'}>{place('updates', t('catalog.updatesPlace'), 'retry', rows.filter(outdated).length)}</Show>
+            {place('pipelines', t('catalog.pipelines'), 'list')}
+          </div>
+          <Show when={left().length && !batch() && (view() === 'kits' || view() === 'installed')}><div class="catalog-left" data-catalog-left>
             <p>{t('catalog.left', { n: left().length })}</p>
             <button type="button" class="btn secondary" disabled={busy()} onClick={() => askRemove(left(), { n: 0 })}>{t('catalog.leftRemove', { n: left().length })}</button>
           </div></Show>
+          <div class="catalog-body" classList={{ wide: !browsing() }}>
+          <Show when={browsing()}><div class="catalog-filters" role="group" aria-label={t('catalog.bySubject')}>
+            <For each={subjects()}>{(subject) => place(subject.id, subject.name, glyphs[subject.id] ?? 'wand', subject.n)}</For>
+          </div></Show>
           <div class="catalog-results" ref={(el) => (results = el)}>
-            <Show when={!loading()} fallback={<div class="catalog-empty" role="status"><Peek /><p>{t('catalog.loading')}</p></div>}>
-              <Show when={view() === 'installed'} fallback={<Show when={text() || inSubject()} fallback={discover()}>{catalogList()}</Show>}>{library()}</Show>
+          <Show when={view() === 'kits' && !loading()}><KitCards kits={kits()} act={kitActions} open={open} /></Show>
+          <Show when={foundKits().length && !loading()}><div class="kit-found"><KitGrid kits={foundKits()} act={kitActions} open={open} /></div></Show>
+          <Show when={!overview() && view() !== 'kits'}><div class="catalog-bar">
+            <h2 ref={(el) => (title = el)} tabindex="-1">{heading()}</h2>
+            <Show when={view() !== 'installed' && view() !== 'pipelines' && visible().length > 1}><button class="btn ghost" data-catalog-pick-shown disabled={!!batch()} onClick={pickShown}>{t(allShown() ? 'catalog.unpickShown' : 'catalog.pickShown')}</button></Show>
+            <Show when={view() === 'installed' || view() === 'updates'}><button class="btn" data-catalog-check disabled={busy() || !!batch() || !!looked()?.busy || loading()} onClick={() => void lookForUpdates()}><Show when={looked()?.busy} fallback={<Icon name="retry" small />}><StateGlyph state="working" small /></Show>{t(looked()?.busy ? 'catalog.checking' : 'catalog.checkUpdates')}</button></Show>
+          </div></Show>
+          <Show when={view() === 'pipelines' && !text()}><p class="hint catalog-note">{t('catalog.pipelinesNote')}</p></Show>
+          <Show when={looked() && !looked()!.busy ? looked() : undefined}>{(seen) => <p class="catalog-check-state" role="status" data-catalog-looked>
+            {seen().error ?? (seen().updates ? t('catalog.updatesFound', { n: seen().updates! }) : t('catalog.upToDate'))}
+            <Show when={seen().app}> {t('catalog.appUpdateReady')}</Show>
+          </p>}</Show>
+          <Show when={view() === 'updates' && !loading()}><div class="catalog-updates" data-catalog-updates>
+            <p class="hint">{t('catalog.onlyChecked')}</p>
+            <Show when={rows.some(outdated)} fallback={<div class="catalog-empty" role="status"><Peek scene="catalogEmpty" /><p>{t('catalog.upToDate')}</p></div>}>
+              <button class="btn primary" data-catalog-update-all disabled={busy() || !!batch()} onClick={updateAll}>{t('catalog.updateAll', { n: rows.filter(outdated).length })}</button>
             </Show>
-          </div>
+          </div></Show>
+          <Show when={loading() && view() !== 'pipelines'}><div class="catalog-empty" role="status"><Peek /><p>{t('catalog.loading')}</p></div></Show>
+          <Show when={!workflows().length && (view() === 'pipelines' || (view() !== 'installed' && view() !== 'updates' && view() !== 'kits' && !loading() && !matching().length && !error() && !shelf()?.hits?.length))}><div class="catalog-empty" role="status"><Peek scene={text() ? 'noResults' : 'catalogEmpty'} /><p>{t(text() ? 'catalog.noMatch' : 'catalog.empty')}</p></div></Show>
+          <For each={tastes()}>{(group) => <section class="catalog-group" data-shelf="kit" data-subject={group.id}>
+            <div class="catalog-group-head"><h2>{group.name}</h2><Show when={group.id && group.n > group.rows.length}><button type="button" class="btn ghost" data-see-all={group.id} aria-label={`${t('catalog.seeAll', { n: group.n })}: ${group.name}`} onClick={() => { go(group.id); queueMicrotask(() => title?.focus({ preventScroll: true })); }}>{t('catalog.seeAll', { n: group.n })}</button></Show></div>
+            <div class="catalog-grid"><For each={group.rows}>{tile}</For></div>
+          </section>}</For>
+          <Show when={!overview() && visible().length}><section class="catalog-shelf" data-shelf={view() === 'installed' ? 'mine' : 'kit'}><div class="catalog-grid"><For each={visible()}>{tile}</For></div></section></Show>
+          <Show when={!overview() && matching().length > PAGE}><nav class="catalog-pages" aria-label={t('catalog.pages')}><button class="btn" disabled={!page()} onClick={() => setPage(page() - 1)}>{t('catalog.previous')}</button><span aria-live="polite">{t('catalog.page', { n: page() + 1, total: Math.ceil(matching().length / PAGE) })}</span><button class="btn" disabled={(page() + 1) * PAGE >= matching().length} onClick={() => setPage(page() + 1)}>{t('catalog.next')}</button></nav></Show>
+          <Show when={workflows().length}><CatalogPipelineCards visible={workflows()} titled={view() !== 'pipelines'} open={open} /></Show>
+          {/* Beyond what Faber checked: asked only by this button, never while the person types. */}
+          <Show when={searching() && !shelf()?.hits}><div class="catalog-wider" aria-busy={reaching()}>
+            <p role="status">{reaching() ? t('catalog.searching') : shelf()?.error ?? t('catalog.wider')}</p>
+            <button type="button" class="btn" data-catalog-ask aria-disabled={reaching()} onClick={() => { if (!reaching()) void ask(); }}><Show when={reaching()} fallback={<Icon name={shelf()?.error ? 'retry' : 'globe'} small />}><StateGlyph state="working" small /></Show>{t(shelf()?.error ? 'catalog.retry' : 'catalog.searchOpen')}</button>
+          </div></Show>
+          <Show when={searching() && shelf()?.hits}>{(hits) => <section class="catalog-shelf" data-shelf="open">
+            <h2 ref={(el) => (openTitle = el)} tabindex="-1">{t('catalog.shelf.open')}</h2><p class="hint">{t('catalog.shelf.openNote')}</p>
+              <Show when={hits().length} fallback={<p class="catalog-open-state" role="status">{t('catalog.openNone')}</p>}>
+                <ul class="catalog-open-list"><For each={hits()}>{(hit) => <li class="catalog-open" data-open-hit={hit.id}>
+                  <span class="catalog-name">{hit.id}</span>
+                  <span class="catalog-description">{t(hit.server ? 'catalog.kind.server' : 'catalog.kind.skill')}<Show when={hit.source && !hit.id.startsWith(hit.source)}> · github.com/{hit.source}</Show></span>
+                  <span class="catalog-seal" data-seal="unchecked">{t('catalog.seal.unchecked')}</span>
+                </li>}</For></ul>
+              </Show>
+          </section>}</Show>
+          <Show when={kind() === 'servers' && view() !== 'pipelines'}><OwnServers projects={props.projects ?? []} projectId={projectId()} query={query()} /></Show>
+          <Show when={view() === 'installed'}><CatalogInventory query={query()} catalogMatches={matching().length} status={status} serverStatus={serverStatus} available={available} revision={revision()} projectId={projectId()} projects={props.projects} onProject={setProjectChoice} onBrowse={() => go('all')} onOpen={(id) => { if (rows.some((row) => row.id === id)) open(id, search!); }} /></Show>
+          </div></div>
           {bar()}
-        </div>}>{(at) => <div class="catalog-open-page" data-catalog-page={at}>
-          {notices()}
-          <Show when={at === 'create'}><SkillCreate rows={rows} back={back} backTo={backTo()} heading={setHeading} busy={busy()} write={() => show('edit:')} from={(id) => show(`edit:${id}`)} bring={() => void bring()} /></Show>
-          <Show when={editing() && (at === 'edit:' || editing()!.row)}><SkillEditor row={editing()!.row} join={editing()!.join} back={back} backTo={backTo()} heading={setHeading} saved={(id) => void afterSave(id)} dropped={() => {}} talk={talk} /></Show>
-          <Show when={at.startsWith('draft:') && drafted()} keyed>{(draft) => <SkillEditor row={rowOf(draft.skill)} draft={draft} back={back} backTo={backTo()} heading={setHeading} saved={(id) => void afterSave(id)} dropped={(one) => void dropDraft(one)} talk={talk} />}</Show>
-          <Show when={at.startsWith('compare:') && rowOf(at.slice(8))}>{(row) => <SkillCompare row={row()} back={back} backTo={backTo()} heading={setHeading} busy={busy()} keep={() => void keepTheirs(row())} original={() => void removeOwn(row())} join={() => show(`join:${row().id}`, true)} />}</Show>
-          <Show when={kit()}>{(one) => <><KitDetail kit={one()} act={kitActions} back={back} backTo={backTo()} heading={setHeading} row={line} use={props.onUse}>
-            <Show when={one().id === 'roblox'}><CatalogPipelineRows visible={matchingPipelines('')} open={open} /></Show></KitDetail>{bar()}</>}</Show>
-          <Show when={pipeline()}>{(entry) => <CatalogPipelineDetail pipeline={entry()} back={back} backTo={backTo()} heading={setHeading} use={props.onUse} />}</Show>
-          <Show when={item()}>{(row) => sheet(row)}</Show>
-        </div>}</Show>
+        </div>}>{(one) => <div><KitDetail kit={one()} act={kitActions} back={back} heading={(el) => (detail = el)} tile={tile} />{bar()}</div>}</Show>}>{(entry) => <CatalogPipelineDetail pipeline={entry()} back={back} heading={(el) => (detail = el)} />}</Show>}>
+          {(row) => <article class="catalog-detail" aria-busy={busy() || fetching(row().id)} data-tone={tone(row())}>
+            <div class="catalog-return"><button class="btn" onClick={back}><Icon name="left" small />{t('catalog.back')}</button></div>
+            <header class="catalog-hero">
+              <span class="catalog-icon"><Icon name={glyph(row())} /></span>
+              <div class="catalog-hero-text">
+                <h1 class="display" ref={(el) => (detail = el)} tabindex="-1">{catalogName(row().id)}</h1>
+                <p class="catalog-meta"><span>{words(`catalog.job.${row().job}`, words(`catalog.job.${job(row())}`, t('catalog.other')))}</span><span class="catalog-state">{state(row())}</span><span class="catalog-seal" data-seal="checked">{t('catalog.seal.checked')}</span></p>
+                <Show when={row().installed && row().installedBy}><p class="catalog-by" data-installed-by={row().installedBy?.conv ? 'ai' : 'you'}>{origin(row())}</p></Show>
+              </div>
+              <button class="btn secondary" onClick={() => site(row())}><Icon name="external" small />{t('catalog.openSource')}</button>
+            </header>
+            <Show when={row().cliName && row().cliName !== row().id}><p>{t('catalog.cliName', { name: row().cliName! })}</p></Show>
+            <section class="catalog-gain"><h2>{t('catalog.gain')}</h2><p class="catalog-description">{words(`tools.${row().id}`, row().id)}</p></section>
+            <RuntimeInfo row={row()} />
+            <Show when={needsUv(row())}><button class="link" onClick={() => void api.openLink('https://docs.astral.sh/uv/getting-started/installation/').catch((e) => setError(failureText(e)))}>{t('catalog.getUv')}</button></Show>
+            <Show when={needsNode(row())}><p>{plugin(row()) ? t('catalog.pluginNodeHelp') : t('catalog.nodeHelp', { version: NODE[row().id] ?? '20.19' })}<Show when={needsChrome(row())}> {t('catalog.chromeHelp')}</Show></p><button class="link" onClick={() => void api.openLink('https://nodejs.org/en/download').catch((e) => setError(failureText(e)))}>{t('catalog.getNode')}</button></Show>
+            <div class="catalog-actions">
+              <Show when={!removedCopy(row())}>
+                <Show when={replacement()} fallback={<button class="btn primary big" disabled={busy() || taken(row().id) || !!unavailable(row())} onClick={() => hasCopy(row()) ? void prepareReplacement(row().id) : void change(row().id, 'install')}><Show when={busy() || fetching(row().id)}><StateGlyph state="working" small /></Show>{fetching(row().id) ? fetchingText(row()) : t(busy() ? 'catalog.working' : taken(row().id) ? 'catalog.queued' : hasCopy(row()) ? 'catalog.replace' : 'catalog.install')}</button>}>
+                  {(prepared) => <div class="catalog-notice" data-catalog-replacement>
+                    <Show when={computer(row())}><ComputerCard /></Show>
+                    <div><p>{t('catalog.confirmReplace')}</p><dl><dt>{t('catalog.replaceFrom')}</dt><dd class="catalog-version">{prepared().from}</dd><dt>{t('catalog.replaceTo')}</dt><dd class="catalog-version">{prepared().to}</dd></dl><p>{t('catalog.replaceKeeps')}</p></div>
+                    <button class="btn" ref={(el) => (cancelReplacement = el)} disabled={busy()} onClick={() => { ++preparation; setReplacement(undefined); queueMicrotask(focusDetail); }}>{t('catalog.cancel')}</button>
+                    <button class="btn primary" disabled={busy()} onClick={() => void replace(row().id)}>{t('catalog.confirmReplaceAction')}</button>
+                  </div>}
+                </Show>
+              </Show>
+              <Show when={row().installed}>
+                <Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!stuck(row()) && row().enabled !== false} disabled={busy() || taken(row().id) || !!replacement() || !!stuck(row())} onChange={(next) => change(row().id, 'toggle', next)} />
+                <Show when={confirming()} fallback={<button class="btn danger" disabled={busy() || taken(row().id) || !!replacement()} onClick={() => setConfirming(true)}>{t('catalog.remove')}</button>}>
+                  <div class="catalog-notice"><span>{t('catalog.confirmRemove', { name: catalogName(row().id) })}</span><button class="btn" disabled={busy()} onClick={() => setConfirming(false)}>{t('catalog.cancel')}</button><button class="btn danger" disabled={busy()} onClick={() => void change(row().id, 'remove')}>{t('catalog.remove')}</button></div>
+                </Show>
+              </Show>
+            </div>
+            <Show when={asking()}>{(action) => <div class="catalog-notice" data-catalog-computer>
+              <ComputerCard />
+              <button class="btn" ref={(el) => queueMicrotask(() => el.focus())} disabled={busy()} onClick={() => setAsking(undefined)}>{t('catalog.cancel')}</button>
+              <button class="btn primary" data-computer-on disabled={busy()} onClick={() => void change(row().id, action(), true, true)}>{t('catalog.computer.on')}</button>
+            </div>}</Show>
+            <h2>{t('catalog.how')}</h2>
+            <ul class="catalog-how">
+              <li><span class="catalog-icon"><Icon name="download" small /></span><div><h3>{t('catalog.howInstall')}</h3><p>{t('catalog.safeInstall')}</p></div></li>
+              <li><span class="catalog-icon"><Icon name="chat" small /></span><div><h3>{t('catalog.when')}</h3><p>{plugin(row()) ? t('catalog.whenPlugin') : about(row(), 'when')}</p>
+                <PluginLimits row={row()} claude={props.vendors.includes('claude')} />
+                <Show when={words(`tools.${row().id}.needs`, '')}>{(needs) => <p>{needs()}</p>}</Show></div></li>
+              <li><span class="catalog-icon"><Icon name="shield" small /></span><div><h3>{t('catalog.access')}</h3>
+                <Show when={plugin(row())} fallback={<p>{about(row(), 'access')}</p>}>
+                  <p>{t('catalog.pluginParts')}</p>
+                  <ul class="catalog-source-list"><For each={row().pluginParts}>{(part) => <li data-plugin-part={part.id}><div><span>{part.id} · {t(`catalog.part.${part.kind}`)}</span><p class="hint">{t(part.kind === 'skill' ? 'catalog.accessSkill' : part.kind === 'server' ? 'catalog.accessPluginServer' : part.kind === 'command' ? 'catalog.accessCommand' : 'catalog.accessAgent')}</p></div></li>}</For></ul>
+                </Show></div></li>
+            </ul>
+            <dl><dt>{t('catalog.source')}</dt><dd><button class="link" onClick={() => site(row())}>{row().repo}<Icon name="external" small /></button></dd><dt>{t('catalog.license')}</dt><dd>{row().license}</dd><dt>{t('catalog.version')}</dt><dd class="catalog-version">{row().version}</dd></dl>
+            <Show when={row().server && row().installed}>{projectServers(row(), { serverName: `faber-${row().id}` })}</Show>
+            <Show when={plugin(row()) && row().installed && row().pluginParts?.some((part) => part.kind === 'server')}>{projectServers(row(), { serverNames: row().pluginParts?.filter((part) => part.kind === 'server').map((part) => `faber-${row().id}--${part.id}`) })}</Show>
+          </article>}
+        </Show>
       </div>
     </section>
   );

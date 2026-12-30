@@ -176,11 +176,10 @@ The implementation is `src/projects/tools/plugins.ts` and `src/projects/tools/pl
 - **Voice, music and sound.** Narration comes from a local voice model in the catalog, music from MIDI with a
   SoundFont and effects from recorded CC0 sounds.
   - Planned, not built yet: local models that generate music or footage.
-- **Adding your own.** You can add your own tool server, by command or address, in the Catalog, under Your extras > Tools you connected; it
-  reaches Projects in Full access. Faber does not check or scan it, so add only one you trust. You can write skills, change the
-  catalog's, or bring a folder with one ([own skills](../design/own-skills.md)). A project can
+- **Adding your own.** You can add your own tool server, by command or address, under Catalog > Tool servers; it
+  reaches Projects in Full access. Faber does not check or scan it, so add only one you trust. A project can
   also hold [its own skills](../design/project-skills.md): one that came with the folder stays off until you turn it on.
-  - Planned, not built yet: adding a GitHub link, a package or a plugin marketplace, pointing Faber at other
+  - Planned, not built yet: adding a GitHub link, a folder, a package or a plugin marketplace, pointing Faber at other
     catalogs (a team's or a friend's), and a security scan that warns about what you add.
 - Catalog items never update on their own.
   - Planned, not built yet: showing the difference and holding a new version in quarantine before it replaces the old.

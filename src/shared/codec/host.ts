@@ -1,6 +1,6 @@
 // How the shapes of ../host.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, orNull, pathSet, req, some, str, struct, u64, word } from './codec.ts';
-import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, OwnSkillRow, OwnSkillVersion, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, RemovedSkill, SavedSettings, SetupProgressEvent, ShellTexts, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
+import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, pathSet, req, some, str, struct, u64, word } from './codec.ts';
+import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
 import { area, backgroundList, choice, modelProfile, project, quotaReading, role, runningList, settings, status, summary, toolBreak, vendor, vendorUsage } from './model.ts';
 import { chatGroup } from './store.ts';
 import { pluginPartKind, replacementPlan, storageMoveOutcome, toolRuntime, toolTier, uncleanExit } from './projects.ts';
@@ -213,7 +213,6 @@ export const installOrigin: Codec<InstallOrigin> = struct<InstallOrigin>({
   fullAccess: req(bool),
 });
 
-export const skillMode: Codec<SkillMode> = oneOf<SkillMode>('auto', 'always', 'off');
 export const toolRow: Codec<ToolRow> = struct<ToolRow>({
   id: req(str),
   cliName: nullable(str),
@@ -239,46 +238,9 @@ export const toolRow: Codec<ToolRow> = struct<ToolRow>({
   runtimeAvailable: loose(req(bool)),
   runtimeFits: opt(bool),
   runtimeDownloadSize: loose(req(u64)),
-  mode: opt(skillMode),
-  modes: opt(map(skillMode)) as never,
-  own: opt(struct<OwnSkillRow>({
-    name: req(str),
-    use: opt(str),
-    copy: req(bool),
-    original: opt(oneOf<'changed' | 'waiting'>('changed', 'waiting')),
-    versions: req(list(struct<OwnSkillVersion>({ digest: req(str), at: req(u64) }))),
-  })),
   installedBy: opt(installOrigin),
 });
-export const skillReading: Codec<SkillReading> = struct<SkillReading>({
-  files: req(list(struct<{ path: string; size: number }>({ path: req(str), size: req(u64) }))),
-  path: req(str),
-  text: opt(str),
-  use: opt(str),
-  body: opt(str),
-});
-export const skillEdit: Codec<SkillEdit> = struct<SkillEdit>({
-  id: opt(str),
-  base: opt(orNull(str)),
-  name: req(str),
-  use: req(str),
-  body: req(str),
-  files: opt(map(orNull(str))) as never,
-});
-export const skillProposal: Codec<SkillProposal> = struct<SkillProposal>({ name: req(str), use: req(str), body: req(str), note: req(str) });
-export const skillDraft: Codec<SkillDraft> = struct<SkillDraft>({
-  id: req(str),
-  skill: opt(str),
-  base: opt(str),
-  name: req(str),
-  use: req(str),
-  body: req(str),
-  note: req(str),
-  at: req(u64),
-  conversation: opt(str),
-});
 
-export const removedSkill: Codec<RemovedSkill> = struct<RemovedSkill>({ id: req(str), name: req(str), at: req(u64) });
 export const toolKit: Codec<ToolKit> = struct<ToolKit>({ id: req(str), items: req(list(str)) });
 export const openHit: Codec<OpenHit> = struct<OpenHit>({
   id: req(str),

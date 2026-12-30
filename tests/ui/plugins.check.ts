@@ -14,8 +14,7 @@ function button(root: Element, key: Key) {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === t(key));
   ok(found, `button ${key}`); return found;
 }
-const find = async (root: Element, words = 'fixture') => { const input = root.querySelector<HTMLInputElement>('input[type=search]')!; input.value = words; input.dispatchEvent(new Event('input', { bubbles: true })); await tick(); };
-const card = (root: Element, id: string) => cards(root).find((one) => one.dataset.catalogCard === id)!;
+const kind = async (root: Element, id: string) => { const choice = root.querySelector<HTMLSelectElement>('[data-catalog-kind]')!; choice.value = id; choice.dispatchEvent(new Event('change', { bubbles: true })); await tick(); };
 const fixture = (): ToolRow => ({
   id: 'fixture-plugin', job: 'code', repo: 'fixture/plugin', home: 'https://github.com/fixture/plugin',
   license: 'MIT', version: 'fixture-pin', installed: false, server: false, requiresNode: true,
@@ -25,17 +24,17 @@ const fixture = (): ToolRow => ({
     { id: 'reviewer', kind: 'agent' }, { id: 'reader', kind: 'server' },
   ],
 });
-async function panel(row = fixture(), options: { vendors?: Vendor[] } = {}) {
+async function panel(row = fixture(), options: { plugin?: boolean; vendors?: Vendor[]; keepView?: boolean } = {}) {
   const before = { ...api }, language = lang();
   const skill = { ...row, id: 'fixture-skill', pluginParts: undefined, requiresNode: false };
-  const rows = [row, skill];
+  const rows = options.plugin === false ? [skill] : [row, skill];
   let removed: ToolRow | undefined;
   let failInstall = false;
   const calls: string[] = [];
   api.on = async () => () => {};
   api.toolsClearRemoved = async () => {};
   api.toolsList = async () => structuredClone(rows);
-  api.toolsKits = async () => []; api.skillDrafts = async () => [];
+  api.toolsKits = async () => [];
   api.toolsInventory = async () => [{ vendor: 'claude', issues: [], rows: row.installed ? [{
     name: row.id, kind: 'plugin', source: 'catalog', location: row.home, catalogId: row.id, enabled: row.enabled,
   }] : [] }];
@@ -52,9 +51,9 @@ async function panel(row = fixture(), options: { vendors?: Vendor[] } = {}) {
   root.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:600px;overflow:auto';
   root.dataset.motion = 'reduced';
   document.body.append(root);
-  forgetCatalogView();
+  if (!options.keepView) forgetCatalogView();
   const dispose = render(() => createComponent(Catalog, { projects: [{ id: 'fixture-project', name: 'Fixture project', path: 'C:/fixture/project' }], vendors: options.vendors ?? ['claude', 'codex'] }), root);
-  await tick(); await find(root);
+  await tick();
   return { root, row, calls, fail: (next: boolean) => { failInstall = next; }, close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
 }
 
@@ -62,15 +61,18 @@ check('plugins: one catalog entry owns its parts, install, off, remove and Undo'
   const view = await panel();
   try {
     equal(cards(view.root).length, 2);
-    await find(view.root, t('catalog.kind.plugin')); ok(card(view.root, view.row.id), 'the word for it finds it');
-    await find(view.root); await tap(card(view.root, view.row.id));
+    await kind(view.root, 'skills');
+    equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, 'fixture-skill');
+    await kind(view.root, 'plugins');
+    equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, view.row.id);
+    equal(view.root.querySelector<HTMLSelectElement>('[data-catalog-kind]')?.value, 'plugins');
+    await tap(cards(view.root)[0]);
     deepEqual([...view.root.querySelectorAll<HTMLElement>('[data-plugin-part]')].map((part) => part.dataset.pluginPart), ['review', 'inspect', 'reviewer', 'reader']);
     for (const key of ['catalog.accessSkill', 'catalog.accessCommand', 'catalog.accessAgent', 'catalog.accessPluginServer', 'catalog.pluginProjectsOnly', 'catalog.pluginCodexCommands', 'catalog.pluginClaudeUnavailable'] as const) ok(view.root.textContent?.includes(t(key)), key);
     await tap(button(view.root, 'catalog.install'));
     equal(view.row.installed, true);
-    await tap(view.root.querySelector<HTMLButtonElement>('.catalog-return .btn')!);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-view=installed]')!);
-    view.root.querySelector<HTMLDetailsElement>('[data-catalog-outside]')!.open = true; await tick(); await tick();
+    await tap(button(view.root, 'catalog.back'));
+    await tap(button(view.root, 'catalog.installed'));
     equal(cards(view.root).length, 1);
     equal(view.root.querySelectorAll('[data-inventory-source=catalog]').length, 1, 'parts do not become extra installed rows');
     await tap(view.root.querySelector<HTMLButtonElement>('[data-inventory-source=catalog] button')!);
@@ -79,8 +81,8 @@ check('plugins: one catalog entry owns its parts, install, off, remove and Undo'
     equal(view.row.enabled, false);
     equal(view.root.querySelector('[role=switch]'), toggle, 'the whole-plugin switch keeps its native input');
     equal(document.activeElement, toggle);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-remove]')!);
-    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-confirm]')!);
+    await tap(button(view.root, 'catalog.remove'));
+    await tap(button(view.root, 'catalog.remove'));
     equal(view.row.installed, false);
     await tap(button(view.root, 'catalog.undo'));
     equal(view.row.installed, true); equal(view.row.enabled, false);
@@ -101,7 +103,7 @@ check('plugins: bundled servers share one project picker and keep namespaced cho
   ] }];
   api.setMcpServer = async (projectId, name, enabled) => { chosen.push([projectId, name, enabled]); };
   try {
-    await tap(card(view.root, 'fixture-plugin'));
+    await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
     equal(view.root.querySelectorAll('#set-mcp-project-select').length, 1);
     equal(view.root.querySelectorAll('[data-mcp-row]').length, 2);
     equal(view.root.querySelector('[data-mcp-row=faber-another-server]'), null);
@@ -119,13 +121,14 @@ check('plugins: a bundled server needs Node and install failures retain Retry', 
   const row = fixture(); row.nodeAvailable = false;
   const view = await panel(row);
   try {
-    await tap(card(view.root, 'fixture-plugin'));
+    await kind(view.root, 'plugins');
+    await tap(cards(view.root)[0]);
     equal(button(view.root, 'catalog.install').disabled, true);
     ok(view.root.textContent?.includes(t('catalog.pluginNodeHelp')));
   } finally { view.close(); }
   const retry = await panel();
   try {
-    await tap(card(retry.root, 'fixture-plugin'));
+    await kind(retry.root, 'plugins'); await tap(cards(retry.root)[0]);
     retry.fail(true); await tap(button(retry.root, 'catalog.install'));
     ok(retry.root.querySelector('[role=alert]'));
     equal(retry.row.installed, false);
@@ -141,7 +144,7 @@ check('plugins: parts and delivery limits are localized in all five languages', 
       useLanguage(locale.code);
       const view = await panel();
       try {
-        await tap(card(view.root, 'fixture-plugin'));
+        await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
         for (const kind of ['skill', 'command', 'agent', 'server'] as const) ok(view.root.textContent?.includes(t(`catalog.part.${kind}`)), `${locale.code}: ${kind}`);
         ok(view.root.textContent?.includes(t('catalog.pluginCodexCommands')));
         ok(view.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')));
@@ -150,23 +153,34 @@ check('plugins: parts and delivery limits are localized in all five languages', 
   } finally { useLanguage(language); }
 });
 
+check('plugins: the Plugins filter appears only when the catalog lists a plugin', async () => {
+  const none = await panel(fixture(), { plugin: false });
+  try {
+    deepEqual([...none.root.querySelectorAll<HTMLOptionElement>('[data-catalog-kind] option')].map((option) => option.value), ['all', 'skills', 'servers'], 'no kind that would list nothing');
+  } finally { none.close(); }
+  const some = await panel();
+  try { ok(some.root.querySelector('[data-catalog-kind] option[value=plugins]')); await kind(some.root, 'plugins'); } finally { some.close(); }
+  const again = await panel(fixture(), { keepView: true });
+  try { equal(again.root.querySelector<HTMLSelectElement>('[data-catalog-kind]')?.value, 'plugins', 'the kind chosen before is the one the control shows'); } finally { again.close(); }
+});
+
 check('plugins: the Claude Code limit shows only for commands or subagents and only with Claude connected', async () => {
   const skills = fixture(); skills.pluginParts = [{ id: 'review', kind: 'skill' }];
   const view = await panel(skills);
   try {
-    await tap(card(view.root, 'fixture-plugin'));
+    await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
     ok(!view.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a skills-only plugin has nothing to lose');
   } finally { view.close(); }
   const codexOnly = await panel(fixture(), { vendors: ['codex'] });
   try {
-    await tap(card(codexOnly.root, 'fixture-plugin'));
+    await kind(codexOnly.root, 'plugins'); await tap(cards(codexOnly.root)[0]);
     ok(!codexOnly.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'no Claude Code, no Claude Code limit');
     ok(codexOnly.root.textContent?.includes(t('catalog.pluginCodexCommands')));
   } finally { codexOnly.close(); }
   const unread = fixture(); unread.claudePluginsAvailable = undefined;
   const probing = await panel(unread);
   try {
-    await tap(card(probing.root, 'fixture-plugin'));
+    await kind(probing.root, 'plugins'); await tap(cards(probing.root)[0]);
     ok(!probing.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a CLI not read yet says nothing');
   } finally { probing.close(); }
 });
@@ -191,7 +205,7 @@ check('plugins: every shipped catalog plugin shows its own name, description, pa
       pluginParts: entry.parts.map((part) => ({ id: part.id, kind: part.kind as 'skill' })),
     });
     try {
-      await find(view.root, entry.id);
+      await kind(view.root, 'plugins');
       const card = cards(view.root)[0];
       equal(card.dataset.catalogCard, entry.id);
       ok(card.textContent?.includes(catalogName(entry.id)), `${entry.id}: its hand-written name`);

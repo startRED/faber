@@ -63,8 +63,6 @@ export const COMPUTER = 'computer-control';
 export const isComputer = (item: ToolItem): boolean => item.runtime?.capability === 'computer';
 /** Whether the CLIs start it as a tool server: an npm server, or the one that controls the computer. */
 export const serves = (item: ToolItem): boolean => item.server !== undefined || isComputer(item);
-/** Whether the person says how the AI uses it (a skill), and not only on or off. */
-export const hasMode = (store: Pick<ToolStore, 'plugins'>, item: ToolItem): boolean => !serves(item) && !item.runtime && !store.plugins.some((plugin) => plugin.id === item.id);
 export const launchName = (item: Pick<ToolItem, 'id'>): string => `faber-${item.id}`;
 /** What installs a resource: itself, or the plugin it is a part of. */
 export const ownerOf = (store: Pick<ToolStore, 'plugins'>, id: string): string => store.plugins.find((plugin) => id.startsWith(`${plugin.id}--`))?.id ?? id;
