@@ -694,7 +694,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     </div></Show>
   );
   const notices = () => <>
-    <Show when={props.vendors.length === 0}><p class="hint catalog-no-ai">{t('catalog.noAi')}</p></Show>
+    <Show when={props.vendors.length === 0}><p class="hint">{t('catalog.noAi')}</p></Show>
     <Show when={downloading().length && !selected()}><div class="catalog-notice" role="status">{t('catalog.keepsDownloading', { names: downloading().map(catalogName).join(', ') })}</div></Show>
     <For each={failures()}>{(failure) => <div class="catalog-notice" role="alert"><span>{catalogName(failure.id)}: {failure.text}</span><button class="btn secondary" disabled={busy() || taken(failure.id)} onClick={(e) => again(failure, e.currentTarget)}>{t('catalog.retry')}</button></div>}</For>
     <Show when={error()}><div class="catalog-notice" role="alert"><span>{error()}</span><Show when={retry()}><button class="btn secondary" disabled={busy()} onClick={() => retry()?.()}>{t('catalog.retry')}</button></Show></div></Show>
