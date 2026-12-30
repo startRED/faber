@@ -726,7 +726,7 @@ export const en = {
   "skill.reading": "Opening the instructions…",
   "skill.main": "Main instructions",
   "skill.files": "Files of this skill",
-  "skill.files.note": "{n}, for those who want to go deeper",
+  "skill.files.note": "For those who want to go deeper",
   "skill.filesTotal": { one: "{n} file, {size}", other: "{n} files, {size}" },
   "skill.notText": "This file is not text, or is too large to show here.",
   "skill.look": "How to show it",

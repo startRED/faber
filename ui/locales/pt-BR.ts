@@ -726,7 +726,7 @@ export const ptBR: Messages = {
   "skill.reading": "Abrindo as instruções…",
   "skill.main": "Instruções principais",
   "skill.files": "Arquivos desta skill",
-  "skill.files.note": "{n}, pra quem quiser ir mais fundo",
+  "skill.files.note": "Pra quem quiser ir mais fundo",
   "skill.filesTotal": { one: "{n} arquivo, {size}", other: "{n} arquivos, {size}" },
   "skill.notText": "Este arquivo não é texto, ou é grande demais pra mostrar aqui.",
   "skill.look": "Como mostrar",

@@ -726,7 +726,7 @@ export const es: Messages = {
   "skill.reading": "Abriendo las instrucciones…",
   "skill.main": "Instrucciones principales",
   "skill.files": "Archivos de esta skill",
-  "skill.files.note": "{n}, para quien quiera ir más a fondo",
+  "skill.files.note": "Para quien quiera ir más a fondo",
   "skill.filesTotal": { one: "{n} archivo, {size}", other: "{n} archivos, {size}" },
   "skill.notText": "Este archivo no es texto o es demasiado grande para mostrarlo aquí.",
   "skill.look": "Cómo mostrarlo",

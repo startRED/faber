@@ -554,7 +554,7 @@ export const fr: Messages = {
   "skill.reading": "Ouverture des instructions…",
   "skill.main": "Instructions principales",
   "skill.files": "Fichiers de ce skill",
-  "skill.files.note": "{n}, pour aller plus loin",
+  "skill.files.note": "Pour aller plus loin",
   "skill.filesTotal": { one: "{n} fichier, {size}", other: "{n} fichiers, {size}" },
   "skill.notText": "Ce fichier n’est pas du texte, ou il est trop grand pour être affiché ici.",
   "skill.look": "Affichage",

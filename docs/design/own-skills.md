@@ -15,7 +15,7 @@ Saving one of a skill that is not here yet installs its original first. The edit
 120 characters an AI has in view while choosing; past them, the field says it can be saved and shows the beginning the AI sees), the instructions, and the other text files. Over a catalog skill it opens on an empty field for the person's own lines, which the
 AI reads first; the original, often in English, stays folded under it, as does when to use it behind the Catalog's own line.
 "See and edit" opens the whole text, and it opens by itself when something changed inside the original. Six files or more stay
-folded too. It shows the instructions as
+folded too. Opened whole, it shows the instructions as
 they are written, as they read, or as what changed since the last save. Text not saved yet stays with the composer's unsent
 text, so leaving the Catalog or closing Faber loses none. Save, Discard and Accept stay in the bar at the top. Nothing is
 used before Save; conversations started after it get the new version.

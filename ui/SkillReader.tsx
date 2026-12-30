@@ -95,12 +95,14 @@ export function SkillFacing(props: { mine: string; original: string; used: boole
     }
     return all;
   });
-  const side = (same: boolean, text: string | undefined) => <td data-side={same ? 'same' : text === undefined ? 'none' : 'differs'}>{text === undefined ? t('skill.compare.nothing') : <Markdown text={text} />}</td>;
+  /** A side alone in having a passage says so: colour is never the only sign. */
+  const side = (row: { same: boolean }, text: string | undefined, other: string | undefined, mine: boolean) => <td data-side={row.same ? 'same' : text === undefined ? 'none' : 'differs'}>
+    <Show when={text !== undefined} fallback={t('skill.compare.nothing')}><Show when={mine && !row.same && other === undefined}><p class="skill-only">{t('skill.glance.yours')}</p></Show><Markdown text={text!} /></Show></td>;
   return <Show when={both().places} fallback={<p class="hint skill-same">{t('skill.compare.same')}</p>}>
     <p class="skill-places"><b data-skill-places>{t(both().places === 1 ? 'skill.compare.place' : 'skill.compare.places', { n: both().places })}</b></p>
     <table class="skill-facing">
       <thead><tr><th scope="col">{t('skill.compare.mine')}<Show when={props.used}><span class="skill-used"><Icon name="check" small />{t('skill.version.now')}</span></Show></th><th scope="col">{t('skill.original')}</th></tr></thead>
-      <tbody><For each={passages()}>{(row) => <Show when={row.gap} fallback={<tr>{side(row.same, row.left)}{side(row.same, row.right)}</tr>}>
+      <tbody><For each={passages()}>{(row) => <Show when={row.gap} fallback={<tr>{side(row, row.left, row.right, true)}{side(row, row.right, row.left, false)}</tr>}>
         <tr><td colSpan={2} data-side="gap"><button type="button" class="link" data-compare-whole onClick={() => setWhole(true)}>{t('skill.compare.equal')}</button></td></tr></Show>}</For></tbody>
     </table>
   </Show>;

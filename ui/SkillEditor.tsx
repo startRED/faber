@@ -205,7 +205,8 @@ export function SkillEditor(props: {
             <Show when={now.use.length > SEEN}><p class="hint">{t('skill.when.long')}</p><p class="skill-seen" data-skill-seen>{now.use.slice(0, SEEN)}…</p></Show></Show>{wrong('use')}</div>
           <div class="skill-field grow"><div><label for={ids.body}>{path() !== MAIN ? fileName(path()) : t(look() === 'write' && above() !== undefined ? 'skill.mine' : 'skill.body')}</label>
             <Show when={path() === MAIN} fallback={<button type="button" class="btn ghost" data-skill-file-drop onClick={dropFile}>{t('skill.file.drop')}</button>}>
-              <Segmented<Look> id="skill-editor-look" bare label={t('skill.look')} value={look()} options={[['write', t('skill.look.write')], ['read', t('skill.look.read')], ...(id ? [['changed', t('skill.changed')] as [Look, string]] : [])]} onPick={setLook} />
+              {/* Over a folded original the field holds only the person's own lines: there is nothing else to look at yet. */}
+              <Show when={look() !== 'write' || above() === undefined}><Segmented<Look> id="skill-editor-look" bare label={t('skill.look')} value={look()} options={[['write', t('skill.look.write')], ['read', t('skill.look.read')], ...(id ? [['changed', t('skill.changed')] as [Look, string]] : [])]} onPick={setLook} /></Show>
             </Show></div>
             <Show when={path() === MAIN} fallback={<Show when={fileText() !== undefined} fallback={<p class="hint">{other()?.failed ?? (other() ? t('skill.notText') : t('skill.reading'))}</p>}>
               <textarea id={ids.body} class="field" data-skill-field="file" spellcheck={false} value={fileText()} onInput={(e) => setNow('files', path(), e.currentTarget.value)} /></Show>}>
@@ -220,7 +221,7 @@ export function SkillEditor(props: {
               {wrong('body')}
             </Show></div>
           {/* A catalog skill can bring dozens of files, and hardly anyone changes them: a long list stays folded. */}
-          <details class="catalog-fold" data-skill-files open={shown().length < 6}><summary><Icon name="right" small /><span>{t('skill.files')}</span><span class="hint">{t('skill.files.note', { n: shown().length + 1 })}</span></summary>
+          <details class="catalog-fold" data-skill-files open={shown().length < 6}><summary><Icon name="right" small /><span>{t('skill.files')}</span><span class="hint">{t('skill.files.note')}</span></summary>
           <div class="skill-chips" role="group" aria-label={t('skill.files')}>
             <For each={[MAIN, ...shown()]}>{(file) => <button type="button" class="chip" aria-pressed={path() === file} data-skill-chip={file} title={file} onClick={() => void openFile(file)}>{fileName(file)}</button>}</For>
             <Show when={adding() !== undefined} fallback={<button type="button" class="chip" data-skill-file-add onClick={() => setAdding('')}><Icon name="plus" small />{t('skill.file.add')}</button>}>
@@ -298,8 +299,8 @@ export function SkillCreate(props: { rows: readonly ToolRow[]; back: () => void;
       <label for={id}>{t('skill.create.ask')}</label>
       <textarea id={id} ref={(el) => (field = el)} class="field" rows={5} placeholder={t('skill.create.example')} value={request()} readOnly={asked()?.state === 'working'} onInput={(e) => { setRequest(e.currentTarget.value); keepRequest(e.currentTarget.value); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
       <Show when={asked()?.state === 'failed'}><p class="skill-bad" role="alert">{asked()!.error}</p></Show>
-      <div><p class="hint">{t(started() ? 'skill.started.first' : asked()?.state === 'working' ? 'skill.create.leave' : 'skill.create.how')}</p>
-        <Show when={asked()?.state === 'working'} fallback={<button type="submit" class="btn" classList={{ primary: !!request().trim(), secondary: !request().trim() }} data-skill-write disabled={!!started()}>{t('skill.create.go')}</button>}>
+      <div><p class="hint">{t(started() ? 'skill.started.first' : asked()?.state === 'working' ? 'skill.create.leave' : 'skill.create.how')} <Show when={!started() && asked()?.state !== 'working'}>{t('skill.ask.cost')}</Show></p>
+        <Show when={asked()?.state === 'working'} fallback={<button type="submit" class="btn primary" data-skill-write disabled={!!started()}>{t('skill.create.go')}</button>}>
           <p class="skill-working" role="status"><StateGlyph state="working" small />{t('skill.create.working')}<button type="button" class="btn ghost" onClick={() => stopAsking(CREATE)}>{t('catalog.batchStop')}</button></p></Show></div>
     </form>
     <h2>{t('skill.ways')}</h2>
