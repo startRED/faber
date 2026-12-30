@@ -309,7 +309,7 @@ test('a server that dies ends the reply that waited, and says what it said', pla
 test('an engine whose log says it another way is asked whether the model is loaded', async () => {
   let said = '';
   const lowered: number[] = [];
-  await withDesk({ parts: { lower: (pid) => void lowered.push(pid), ask: async ({ path: at }) => (at === '/health' ? { status: said === '' ? 503 : 200, text: said } : { status: 503, text: '' }) } }, async (desk) => {
+  await withDesk({ parts: { lower: (pid) => { lowered.push(pid); throw new Error('the list of processes is closed'); }, ask: async ({ path: at }) => (at === '/health' ? { status: said === '' ? 503 : 200, text: said } : { status: 503, text: '' }) } }, async (desk) => {
     await desk.port.serve('a', desk.model('first').id);
     const look = async (): Promise<string | undefined> => {
       desk.clock.tick(500);

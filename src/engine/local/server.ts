@@ -177,7 +177,11 @@ export const localServer = (s: Services, parts: ServerParts) => {
       served.settle(true);
       served.waiting.splice(0).forEach(release);
       // Basalt 0.12.0 starts the process that does the work at normal priority, whatever its own is.
-      for (const { pid } of served.child?.tree.members() ?? []) parts.lower(pid);
+      try {
+        for (const { pid } of served.child?.tree.members() ?? []) parts.lower(pid);
+      } catch (error) {
+        s.log(`the model's processes keep their priority: ${String(error)}`);
+      }
     }
     const already = served.asleep;
     served.asleep = state === 'off';
