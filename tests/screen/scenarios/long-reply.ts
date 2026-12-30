@@ -10,8 +10,11 @@ export const scenarios: Scenario[] = [
     name: "a long answer streaming hundreds of steps keeps the screen's memory flat",
     async run(ctx) {
       const STEPS = 600;
-      /** What the app may grow by while the reply streams: the steps themselves take a few MB on screen. */
-      const GROWTH_MB = 100;
+      /** What the app may grow by once the reply streams at full pace: the steps themselves take a few MB on screen. */
+      const GROWTH_MB = 40;
+      /** Readings of 3 s before it does: the engine opens its worker thread (src/lib/workers.ts) in the first ones, 40 to 60 MB
+       * that a longer reply does not add to. Three quarters of the steps come after it. */
+      const SETTLED = 4;
       startSettings(ctx, 'en');
       const app = await ctx.launch({ ...claudeChat(), recording: longRecording(ctx, STEPS, 2500) });
       const { page } = app;
@@ -21,11 +24,13 @@ export const scenarios: Scenario[] = [
       const started = Date.now();
       const samples: string[] = [];
       let peak = before;
+      let settled = 0;
       for (;;) {
         await pause(3);
         const mb = await ctx.memoryMb(app);
         peak = Math.max(peak, mb);
         samples.push(mb.toFixed(0));
+        if (samples.length === SETTLED) settled = mb;
         if (await page.eval<boolean>("!!document.querySelector('article.ai .actions')")) break;
         ensure(Date.now() - started < 150_000, `the reply did not end in 150 s; MB: ${samples.join(' ')}`);
       }
@@ -36,7 +41,8 @@ export const scenarios: Scenario[] = [
       equal(shown.n, STEPS, 'steps on screen');
       ensure(shown.first?.includes('src/part_0.rs'), `the first step: ${JSON.stringify(shown)}`);
       ensure(shown.last?.includes(`src/part_${STEPS - 1}.rs`), `the last step: ${JSON.stringify(shown)}`);
-      ensure(peak - before <= GROWTH_MB, `the app grew ${(peak - before).toFixed(0)} MB while the reply streamed (from ${before.toFixed(0)} to ${peak.toFixed(0)} MB)`);
+      ensure(samples.length > SETTLED * 2, `the reply ended too soon to tell growth; MB: ${samples.join(' ')}`);
+      ensure(peak - settled <= GROWTH_MB, `the app grew ${(peak - settled).toFixed(0)} MB while the reply streamed (from ${settled.toFixed(0)} to ${peak.toFixed(0)} MB)`);
       ensure(peak <= BUDGET_MB, `${peak.toFixed(0)} MB is over the ${BUDGET_MB} MB budget`);
     },
   },
