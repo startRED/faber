@@ -989,7 +989,7 @@ export const es: Messages = {
   "tools.minecraft-plugin-dev.short": "Comandos y eventos para servidores",
   "tools.minecraft-datapack.short": "Recetas, objetos y reglas sin mod",
   "tools.minecraft-resource-pack.short": "Texturas, modelos, sonidos y fuentes",
-  "tools.minecraft-server-admin.short": "Mantiene el servidor rápido y a salvo",
+  "tools.minecraft-server-admin.short": "Mantiene el servidor rápido y recuperable",
   "catalog.kit.page": "Ver la página del kit",
   "catalog.kit.safe": "Solo instrucciones para la IA, ningún programa.",
   "catalog.kit.essential.short": "La base de cualquier proyecto",
