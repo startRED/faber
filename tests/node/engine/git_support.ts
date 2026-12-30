@@ -5,6 +5,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { Conversations, Git, Services, SideQuestion } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
 import type { Snap } from '../../../src/core/budget.ts';
+import { followedIn, watched } from '../../../src/core/follow.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { type TestClock, testClock } from '../../../src/lib/clock.ts';
 import type { Executor } from '../../../src/projects/project/git.ts';
@@ -90,6 +91,7 @@ export const world = (dataDir: string, git: Executor): World => {
     tell: (event: AppEvent) => void w.told.push(event),
     store: { projects: { now: () => [...projects.values()] }, settings: { now: () => w.state.settings }, conversations: {
       list: () => [...asleep.values(), ...records.values()].map((c) => ({ id: c.id, area: c.area, updatedAt: c.updatedAt })),
+      followsPr: async (id: string) => { const f = followedIn(asleep.get(id))?.follow; return f !== undefined && watched(f.state); },
       read: async (id: string) => (asleep.has(id) ? { conversation: asleep.get(id), version: {} } : null),
     } },
     turns: {

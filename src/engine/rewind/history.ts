@@ -1,5 +1,6 @@
 // The engine's side of the history's thread, and how a conversation crosses to it.
 import { Worker } from 'node:worker_threads';
+import { threadOptions } from '../../lib/compiled.ts';
 import { asFail } from '../../projects/rewind/budget.ts';
 import type { Names } from '../../projects/rewind/names.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -30,7 +31,7 @@ const broken = (): Fail => new Fail('error.rewind.storage');
 
 /** Throws when the history cannot be read. */
 export const openHistory: OpenHistory = async ({ data, at, names, lost }) => {
-  const worker = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { data, at } satisfies Opening });
+  const worker = new Worker(new URL('./thread.ts', import.meta.url), { ...threadOptions(), workerData: { data, at } satisfies Opening });
   const ask = (message: ToHistory, moved: ArrayBuffer[] = []): void => worker.postMessage(message, moved);
   const waiting = new Map<number, PromiseWithResolvers<never>>();
   const opened = Promise.withResolvers<void>();

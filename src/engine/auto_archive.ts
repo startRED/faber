@@ -5,6 +5,7 @@
 // read as merged or closed.
 import { join } from 'node:path';
 import { resultKind } from '../core/conversation_state.ts';
+import { watched } from '../core/follow.ts';
 import { unsaved, hasWork } from '../projects/project/copy.ts';
 import { ghOver, look } from '../projects/project/remote.ts';
 import type { Services } from '../contract/ports.ts';
@@ -12,7 +13,6 @@ import type { Read } from '../contract/state.ts';
 import type { Conversation, WorkCopy } from '../shared/model.ts';
 import { setArchived } from './archive.ts';
 import { afterReading } from './conversations/load.ts';
-import { watched } from './pr_watch.ts';
 
 const IDLE_MS = 7 * 24 * 3600 * 1000;
 const EVERY_MS = 24 * 3600 * 1000;

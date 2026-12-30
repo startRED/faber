@@ -1,5 +1,6 @@
 // The sidebar row of a conversation and the few extra facts an agent's list needs, all taken from the saved record.
 import { childLine, childState, replyStateOf, runState, savedState } from '../core/conversation_state.ts';
+import { followedIn, watched } from '../core/follow.ts';
 import { planCount } from '../core/model.ts';
 import { tally } from '../core/results.ts';
 import type { Conversation, Message, Summary } from '../shared/model.ts';
@@ -68,7 +69,8 @@ export const childOnStartOf = (c: Conversation): ChildOnStart | undefined => {
 /** The row as it is at this moment: nothing in it is shared with the conversation, which goes on changing. */
 export const indexOf = (c: Conversation, temporary = c.temporary ?? false): Indexed => {
   const child = childOnStartOf(c);
-  const index: IndexedSummary = { row: summary(c), agent: agentSummary(c), ...(child ? { child_on_start: child } : {}), message_count: c.messages.length };
+  const follow = followedIn(c)?.follow;
+  const index: IndexedSummary = { row: summary(c), agent: agentSummary(c), ...(child ? { child_on_start: child } : {}), message_count: c.messages.length, follows_pr: follow !== undefined && watched(follow.state) };
   return { temporary, index: toWire(indexedSummary, index) as IndexedSummary };
 };
 export interface Indexed {

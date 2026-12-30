@@ -1,10 +1,12 @@
 // A bounded index of the person's words and the final answers, in memory alone. It says which conversations may hold what was
-// asked; the words around a match are read from the file. No tool, thinking or attachment text is kept.
-import { readdir } from 'node:fs/promises';
+// asked; the words around a match are read from the file. No tool, thinking or attachment text is kept. The words of each
+// conversation are also kept in a small file beside them (`wordsOf` in jobs.ts) and go with it.
+import { lstat, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Area, Summary } from '../shared/model.ts';
 import { byteLength } from '../lib/text.ts';
 import { fault, plainId } from './fault.ts';
-import type { Asked, Hit, StoreJobs, Words } from './jobs.ts';
+import { type Asked, type Hit, type StoreJobs, type Words, wordsFile, wordsFolder } from './jobs.ts';
 import { promptHistoryOf, recentFiles } from './prompt_history.ts';
 import { hasPrefix, queryWords, stemsOf, sum, worthOf } from './search_text.ts';
 
@@ -87,7 +89,14 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
   };
 
   const build = async (): Promise<void> => {
-    for (const file of (await readdir(directory)).filter((f) => f.endsWith('.json'))) {
+    const files = (await readdir(directory)).filter((f) => f.endsWith('.json'));
+    // The words of a conversation deleted while Faber was being cut.
+    const there = new Set(files.map((file) => `${file.slice(0, -5)}.txt`));
+    const kept = wordsFolder(directory);
+    // A link leads to a folder that is not Faber's to clean.
+    const own = (await lstat(kept).catch(() => undefined))?.isDirectory();
+    for (const name of own ? await readdir(kept).catch(() => []) : []) if (!there.has(name)) await rm(join(kept, name), { force: true }).catch(() => {});
+    for (const file of files) {
       if (stopped) return;
       const id = file.slice(0, -5);
       if (!plainId(id)) continue;
@@ -129,6 +138,7 @@ export const searchOf = (directory: string, jobs: StoreJobs, quiet = QUIET): Sea
     touched?.add(id);
     pending.delete(id);
     drop(id);
+    if (plainId(id)) void rm(wordsFile(directory, id), { force: true }).catch(() => {});
   };
 
   const query = async (text: string, { area, project }: Omit<Asked, 'words'>, limit: number, signal?: AbortSignal, asking?: string): Promise<Results> => {

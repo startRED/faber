@@ -1,5 +1,7 @@
 // The engine's own process: started once, spoken to over its link, stopped before the app ends. The screen gets a port of its
 // own to it, so nothing the screen says or hears passes through here.
+import { getCompileCacheDir } from 'node:module';
+import { dirname } from 'node:path';
 import { type MessagePortMain, utilityProcess, type UtilityProcess } from 'electron';
 import { endWithThis } from '../native/index.ts';
 import { goneWithin, runs } from './hold.ts';
@@ -37,7 +39,9 @@ export function exitWords(code: number): string {
 export function startEngine({ entry, start, handlers, ended }: EngineOptions): EngineProcess {
   // A Faber that an AI starts from here for a test is not the live one.
   const { FABER_LIVE: _live, ...env } = process.env;
-  const child: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: 'Faber engine', stdio: 'inherit', env });
+  // Node's own folder for this version is inside the one it was given.
+  const compiled = getCompileCacheDir();
+  const child: UtilityProcess = utilityProcess.fork(entry, [], { serviceName: 'Faber engine', stdio: 'inherit', env: { ...env, ...(compiled && { NODE_COMPILE_CACHE: dirname(compiled) }) } });
   const link = createLink<EngineCalls>((frame) => child.postMessage(frame), handlers);
   let stopping = false;
   let told = false;

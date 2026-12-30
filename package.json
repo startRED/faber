@@ -6,7 +6,7 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "main": "src/desktop/main.ts",
+  "main": "src/desktop/start.ts",
   "author": {
     "name": "startRED",
     "email": "pzza.net@gmail.com"

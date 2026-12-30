@@ -1,6 +1,8 @@
 // Finding words in saved conversations, and the person's own prompts of the past.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { decode, toWire } from '../../../src/shared/codec/json.ts';
@@ -8,7 +10,7 @@ import { conversation as codec } from '../../../src/shared/codec/model.ts';
 import { messageSearch } from '../../../src/shared/codec/store.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { isFault } from '../../../src/store/fault.ts';
-import { STORE_JOBS, type StoreJobs } from '../../../src/store/jobs.ts';
+import { type Hit, STORE_JOBS, type StoreJobs } from '../../../src/store/jobs.ts';
 import { promptHistoryOf, recentFiles } from '../../../src/store/prompt_history.ts';
 import { type Results, matches, searchOf } from '../../../src/store/search.ts';
 import { type SearchMessage, WORD_LIMIT, hasPrefix, normalize, snippet, visible, vocabulary } from '../../../src/store/search_text.ts';
@@ -224,6 +226,63 @@ describe('the index', () => {
     await search.settled();
     assert.deepEqual(ids(await search.query('new', 'chat')), ['updated']);
     assert.deepEqual(ids(await search.query('old', 'chat')), []);
+  });
+
+  test('keeps the words between starts, reads again only what changed, and forgets a deleted conversation', async () => {
+    const { root, directory, store } = fresh();
+    for (const id of ['same', 'changed', 'gone', 'broken']) await store.saveChecked(chat(id, [`${id}word`]));
+    await store.saveChecked(chat('private', ['privateword'], { temporary: true }));
+    const same = join(directory, 'same.json');
+    utimesSync(same, 1000, 1000);
+    await searchOf(directory, STORE_JOBS).start();
+    const folder = join(root, 'search-words');
+    assert.deepEqual(readdirSync(folder).sort(), ['broken.txt', 'changed.txt', 'gone.txt', 'same.txt'], 'nothing of a temporary one');
+
+    // `same` cannot be read any more, under the length and time it had: only its kept words can answer.
+    await store.saveChecked(chat('changed', ['another subject altogether']));
+    writeFileSync(join(folder, 'broken.txt'), readFileSync(join(folder, 'broken.txt'), 'utf8').slice(0, -3));
+    writeFileSync(same, ' '.repeat(statSync(same).size));
+    utimesSync(same, 1000, 1000);
+    rmSync(join(directory, 'gone.json'));
+    const next = searchOf(directory, { ...STORE_JOBS, hitIn: async (_folder, id) => ({ conversationId: id, updatedAt: 0 }) as Hit });
+    await next.start();
+    assert.deepEqual(ids(await next.query('sameword', 'chat')), ['same'], 'read from the kept words');
+    assert.deepEqual(ids(await next.query('changedword', 'chat')), []);
+    assert.deepEqual(ids(await next.query('altogether', 'chat')), ['changed']);
+    assert.deepEqual(ids(await next.query('brokenword', 'chat')), ['broken'], 'a file cut short is made again');
+    assert.deepEqual(readdirSync(folder).sort(), ['broken.txt', 'changed.txt', 'same.txt']);
+    next.removed('same');
+    for (let i = 0; i < 200 && existsSync(join(folder, 'same.txt')); i++) await new Promise((done) => setTimeout(done, 5));
+    assert.equal(existsSync(join(folder, 'same.txt')), false);
+  });
+
+  test('the words of a conversation deleted while they are kept do not come back', async (t) => {
+    const { root, directory, store } = fresh();
+    await store.saveChecked(chat('gone', ['goneword']));
+    const { rename } = fsp;
+    t.mock.method(fsp, 'rename', async (from: string, to: string) => {
+      rmSync(join(directory, 'gone.json'));
+      await rename(from, to);
+    });
+    syncBuiltinESMExports();
+    try {
+      await STORE_JOBS.wordsOf(directory, 'gone');
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.equal(existsSync(join(directory, 'gone.json')), false, 'it was deleted in between');
+    assert.deepEqual(readdirSync(join(root, 'search-words')), []);
+  });
+
+  test('a link in the place of the kept words is not cleaned', async () => {
+    const { root, directory } = fresh();
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'notes.txt'), 'mine');
+    symlinkSync(elsewhere, join(root, 'search-words'), 'junction');
+    await searchOf(directory, STORE_JOBS).start();
+    assert.deepEqual(readdirSync(elsewhere), ['notes.txt']);
   });
 
   test('reads the words of a conversation once it is quiet, and searches its file until then', async () => {

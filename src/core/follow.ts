@@ -6,9 +6,18 @@
 //
 // This file is the part with no process and no clock of its own: what a command's output names, what a reading means, and
 // when to look again. `engine/pr_watch.ts` runs it. Times are in milliseconds.
-import type { Follow } from '../shared/model.ts';
+import type { Follow, FollowState, Message } from '../shared/model.ts';
 import { program, segments, successfulSegments } from './nudge.ts';
 import { asciiLower, charCount as count, lines, trim, trimStart } from '../lib/text.ts';
+
+export type Followed = Readonly<Message> & { readonly follow: Follow };
+export const isOpen = (state: FollowState): boolean => state === 'pending' || state === 'failing' || state === 'conflict';
+/** Whether a timer still reads it: an open one, and a green one until it is merged or closed, since a queue run may still turn
+ * it red. */
+export const watched = (state: FollowState): boolean => isOpen(state) || state === 'passing';
+/** The reply holding the conversation's latest follow, open or not. */
+export const followedIn = (c: { readonly messages: readonly Readonly<Message>[] } | undefined): Followed | undefined =>
+  c?.messages.findLast((m): m is Followed => m.follow !== undefined);
 
 /** The first look after a pull request is bound or changes: CI takes minutes, so sooner would only find it pending. */
 export const FIRST = 90_000;

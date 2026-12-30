@@ -2,6 +2,7 @@
 import { statSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { IDENTITY_VARS, setCli } from '../core/proc.ts';
+import { takeCompiled } from '../lib/compiled.ts';
 import { Fail } from '../shared/failure.ts';
 import { leftOfAgent } from '../store/local_models.ts';
 import { parentPort, serveDesktop } from './electron.ts';
@@ -21,6 +22,7 @@ export const serve = async (parts: HostParts): Promise<void> => {
   // Before anything reads the environment or starts a program with it. Who the session that opened Faber was is nobody's here:
   // gh, and the git it starts, get this environment as it is.
   for (const name of [...leftOfAgent(process.env), ...IDENTITY_VARS]) delete process.env[name];
+  takeCompiled();
   const cli = shippedCli(process.execPath);
   if (cli !== undefined) setCli(cli);
   if (parentPort) return serveDesktop(parentPort, parts);

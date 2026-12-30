@@ -101,8 +101,10 @@ function scripts(from, to, take = () => true) {
 
 /** The addon, in `resources` once: the app and the command line both look there first (src/native/index.ts). */
 const ADDON = 'native/prebuilt';
+/** Made by a run from the sources, never by the packed app (src/desktop/start.ts). */
+const COMPILED = 'out/compiled';
 /** What runs by itself: the window's process, the engine's, its worker threads and the command line. */
-export const APP = ['src/desktop/main.js', 'src/host/main.js', 'src/worker/entry.js'];
+export const APP = ['src/desktop/start.js', 'src/host/main.js', 'src/worker/entry.js'];
 export const CLI = 'src/cli/main.js';
 /** What the test edition's uninstaller runs. */
 export const EDITION_REMOVE = 'src/edition_remove.js';
@@ -117,7 +119,7 @@ const PACKAGES = {
 /** The files `entries` need, or an error that names what the package lacks. */
 export const packedFor = (entries, staged) => followed(entries, staged).needed;
 function followed(entries, staged) {
-  const { needed, started, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON], bundled: ['dist/'] });
+  const { needed, started, missing } = needsOf(entries, { staged, source: root, elsewhere: [ADDON, COMPILED], bundled: ['dist/'] });
   if (missing.length) throw new Error(`The package lacks what the app opens:\n  ${missing.join('\n  ')}`);
   return { needed, started };
 }
@@ -149,7 +151,7 @@ export function stageApp(to, version, screen = path.join(root, 'dist'), edition)
     for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(to, 'node_modules', name, file));
   }
   const { description, author, license } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: edition ?? 'Faber', ...(edition && { edition: { name: edition, id: bundleOf(edition) } }), version, type: 'module', main: 'src/desktop/main.js', commit: commit(), description, author, license }, null, 2));
+  writeFileSync(path.join(to, 'package.json'), JSON.stringify({ name: 'faber', productName: edition ?? 'Faber', ...(edition && { edition: { name: edition, id: bundleOf(edition) } }), version, type: 'module', main: 'src/desktop/start.js', commit: commit(), description, author, license }, null, 2));
 }
 
 /** Gives a program Faber's icon and names instead of Electron's: Windows shows them in the taskbar and Task Manager. */

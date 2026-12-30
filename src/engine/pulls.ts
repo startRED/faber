@@ -3,7 +3,8 @@ import type { ModuleFactory, Pulls, Services } from '../contract/ports.ts';
 import { type Gh, ghOver, look } from '../projects/project/remote.ts';
 import { join } from '../store/permissions/path.ts';
 import { autoArchive } from './auto_archive.ts';
-import { followedIn, spendBlocker, watched, watcher } from './pr_watch.ts';
+import { followedIn, watched } from '../core/follow.ts';
+import { spendBlocker, watcher } from './pr_watch.ts';
 import { prTab } from './pr_view.ts';
 
 /** `Pulls` with what only the tests of the watcher ask. */

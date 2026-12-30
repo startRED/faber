@@ -10,6 +10,7 @@ import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { backgroundWork } from '../../../../src/engine/waits/background.ts';
 import { gate, snap, type Snap } from '../../../../src/core/budget.ts';
+import { followedIn, watched } from '../../../../src/core/follow.ts';
 import type { BackgroundWork, LiveSession, Local, ModuleFactory, PortName, Services } from '../../../../src/contract/ports.ts';
 import type { TurnRef } from '../../../../src/contract/state.ts';
 import type { EngineNews } from '../../../../src/contract/news.ts';
@@ -128,6 +129,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       },
       remove: async (id: string) => void disk.delete(id),
       temporaryIds: async () => [],
+      followsPr: async (id: string) => { const f = followedIn(disk.get(id))?.follow; return f !== undefined && watched(f.state); },
       branches: () => [...disk.values()].flatMap((c): [string, string][] => (c.branchOf ? [[c.id, c.branchOf.conversationId]] : [])),
     },
     readJson: async (name: string) => structuredClone(files.get(name)),

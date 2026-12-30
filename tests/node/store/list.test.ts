@@ -66,7 +66,7 @@ describe('the list', () => {
       }),
     }), '');
     assert.equal([ROW_VERSION, ...fields].join(' '),
-      '2 file len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count');
+      '2 file len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count follows_pr');
   });
 
   test('unchanged row rules survive a new package', async () => {
@@ -114,6 +114,37 @@ describe('the list', () => {
     assert.deepEqual((await titles(last)).sort(), ['Changed file', 'Saved', 'Saved']);
     assert.deepEqual(read, ['a', 'b', 'c', 'a']);
     assert.deepEqual(await last.startScan(), { startedBy: [], waitingOn: [], keepGoing: [] });
+  });
+
+  test('a row tells who follows a pull request, and one an older Faber wrote is read once', async () => {
+    const root = temporaryFolder('row-follows');
+    const told = (state: string): unknown => ({ role: 'assistant', id: 'r', text: '', at: 1, status: 'done', follow: { repo: 'acme/app', number: 9, url: 'https://github.com/acme/app/pull/9', state, since: 1 } });
+    const first = openArchive(root);
+    for (const [id, state] of [['open', 'pending'], ['green', 'passing'], ['over', 'merged']] as const) await first.saveChecked(from({ id, messages: [told(state)] }));
+    await first.saveChecked(from({ id: 'none' }));
+    await first.list();
+    await first.keepList(true);
+    const read: string[] = [];
+    const jobs = { ...STORE_JOBS, rowOf: (dir: string, id: string) => (read.push(id), STORE_JOBS.rowOf(dir, id)) };
+    const ask = async (store: Archive): Promise<boolean[]> => Promise.all(['open', 'green', 'over', 'none', 'gone'].map((id) => store.followsPr(id)));
+    const next = openArchive(root, { jobs });
+    await next.list();
+    assert.deepEqual(await ask(next), [true, true, false, false, false]);
+    assert.deepEqual(read, [], 'the rows say it');
+
+    const file = join(root, 'conversation-list.json');
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    for (const { index } of saved.rows) delete index.follows_pr;
+    writeFileSync(file, JSON.stringify(saved));
+    const older = openArchive(root, { jobs });
+    await older.list();
+    assert.deepEqual(await ask(older), [true, true, false, false, false]);
+    assert.deepEqual(read.splice(0).sort(), ['green', 'none', 'open', 'over']);
+    await older.keepList(true);
+    const last = openArchive(root, { jobs });
+    await last.list();
+    assert.deepEqual(await ask(last), [true, true, false, false, false]);
+    assert.deepEqual(read, [], 'what was read is kept');
   });
 
   test('two readers take the largest files first without waiting for a batch', { timeout: 10_000 }, async () => {

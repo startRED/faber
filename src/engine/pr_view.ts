@@ -5,7 +5,8 @@ import type { Services } from '../contract/ports.ts';
 import { type Gh, merge, read } from '../projects/project/remote.ts';
 import { Fail } from '../shared/failure.ts';
 import type { PrView } from '../shared/projects.ts';
-import { type Watcher, followedIn } from './pr_watch.ts';
+import { followedIn } from '../core/follow.ts';
+import type { Watcher } from './pr_watch.ts';
 
 /** The last views read. */
 const KEPT = 32;

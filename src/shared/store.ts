@@ -563,6 +563,8 @@ export interface IndexedSummary {
   agent: AgentSummary | null;
   child_on_start?: ChildOnStart;
   message_count?: number;
+  /** Whether it follows a pull request that is still read. Missing in a row an older Faber wrote. */
+  follows_pr?: boolean;
 }
 
 export interface AgentSummary {

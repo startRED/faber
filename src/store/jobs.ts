@@ -1,7 +1,8 @@
 // What reads whole conversations for search and for the prompts of the past: hundreds of megabytes at a start, so it can run
-// in a worker. Each takes and answers plain values and keeps nothing.
-import { open } from 'node:fs/promises';
-import { join } from 'node:path';
+// in a worker. Each takes and answers plain values and keeps nothing in memory.
+import { open, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { temporaryBeside } from '../lib/files.ts';
 import { byteLength, isBlank } from '../lib/text.ts';
 import { type Codec, bool, def, json, opt, req, str, struct, u64 } from '../shared/codec/codec.ts';
 import { fromWire } from '../shared/codec/json.ts';
@@ -9,7 +10,9 @@ import { area as areaCodec, role as roleCodec } from '../shared/codec/model.ts';
 import type { Area, Role } from '../shared/model.ts';
 import type { MessageHit } from '../shared/store.ts';
 import { fault } from './fault.ts';
+import { stampOf } from './list.ts';
 import { paced } from './pace.ts';
+import { ensureFolder, readPlain } from './plain.ts';
 import { type Opened, type Run, load, withRecord } from './records.ts';
 import { type Indexed, indexOf } from './row.ts';
 import { firstFields } from './scan.ts';
@@ -68,7 +71,7 @@ const readable = async <T>(directory: string, id: string, use: (record: Opened) 
 
 const messagesOf = async (run: Run): Promise<SearchMessage[]> => (await run.read()).map((m) => fromWire(searchMessage, m));
 
-const wordsOf: StoreJobs['wordsOf'] = (directory, id) =>
+const takeWords: StoreJobs['wordsOf'] = (directory, id) =>
   readable(directory, id, async ({ fields, runs }) => {
     const head = fromWire(searchHead, fields);
     if (head.temporary || head.id !== id) return undefined;
@@ -76,6 +79,55 @@ const wordsOf: StoreJobs['wordsOf'] = (directory, id) =>
     for (const run of runs) for (const m of await messagesOf(run)) found.add(visible(m));
     return { area: head.area, ...(head.projectId === undefined ? {} : { projectId: head.projectId }), updated: head.updatedAt, ...found.done() };
   });
+
+// ---- The words, kept beside the conversations ----
+
+/** One small file for each conversation, so a start reads a megabyte of words and not every conversation again. */
+export const wordsFolder = (directory: string): string => join(dirname(directory), 'search-words');
+export const wordsFile = (directory: string, id: string): string => join(wordsFolder(directory), `${id}.txt`);
+/** Raise it when what `visible` or `vocabulary` takes of a message changes: words kept under other rules are taken again. */
+const WORDS_VERSION = 1;
+
+const keptHead = struct<Omit<Words, 'words'> & { version: number; stamp: string; bytes: number }>({
+  version: req(u64), stamp: req(str), bytes: req(u64), area: req(areaCodec), projectId: opt(str), updated: req(u64), complete: req(bool),
+});
+/** What was kept of the file with this stamp; undefined when there is none, or it is not whole. */
+const keptWords = async (file: string, stamp: string): Promise<Words | undefined> => {
+  try {
+    const text = (await readPlain(file))?.bytes.toString() ?? '';
+    const end = text.indexOf('\n');
+    const { version, stamp: of, bytes, ...rest } = fromWire(keptHead, JSON.parse(text.slice(0, end)));
+    const words = text.slice(end + 1);
+    return version === WORDS_VERSION && of === stamp && byteLength(words) === bytes ? { ...rest, words } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+/** Only a help for the next start: one that cannot be written leaves that start to read the conversation. */
+const keepWords = async (file: string, stamp: string, { words, ...rest }: Words): Promise<void> => {
+  const temporary = temporaryBeside(file);
+  try {
+    await ensureFolder(dirname(file));
+    await writeFile(temporary, `${JSON.stringify({ version: WORDS_VERSION, stamp, bytes: byteLength(words), ...rest })}\n${words}`);
+    await rename(temporary, file);
+  } catch {
+    await rm(temporary, { force: true }).catch(() => {});
+  }
+};
+const wordsOf: StoreJobs['wordsOf'] = async (directory, id) => {
+  const [main, file] = [join(directory, `${id}.json`), wordsFile(directory, id)];
+  const stamp = await stampOf(main);
+  const kept = stamp && (await keptWords(file, stamp));
+  if (kept) return kept;
+  const words = await takeWords(directory, id);
+  // Saved or deleted meanwhile: these are not the words of what is there now.
+  if (words && stamp && (await stampOf(main)) === stamp) {
+    await keepWords(file, stamp, words);
+    // Deleted while they were written: what the deletion took away must not come back.
+    if (!(await stampOf(main))) await rm(file, { force: true }).catch(() => {});
+  }
+  return words;
+};
 
 const latestVendor = async (runs: readonly Run[]): Promise<string | undefined> => {
   for (const run of runs.toReversed()) {

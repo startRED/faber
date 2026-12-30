@@ -84,6 +84,8 @@ export interface ConversationFiles {
   damaged(id: string): Promise<string>;
   removeDamaged(id: string): Promise<void>;
   temporaryIds(): Promise<readonly string[]>;
+  /** Whether it follows a pull request that is still read, without opening it. */
+  followsPr(id: string): Promise<boolean>;
 }
 
 /** What a saved conversation can be asked beyond `ConversationFiles`, on the same files. */

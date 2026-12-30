@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { threadOptions } from './compiled.ts';
 import { Fail } from '../shared/failure.ts';
 import type { JobName, Jobs } from '../worker/jobs.ts';
 
@@ -30,7 +31,7 @@ export const workers = (entry: URL = new URL('../worker/entry.ts', import.meta.u
     for (const { fail } of all) fail(error);
   };
   const start = (): Worker => {
-    const started = new Worker(entry);
+    const started = new Worker(entry, threadOptions());
     started.unref();
     started.on('message', (m: { id: number; ok?: unknown; error?: Broken }) => {
       const job = waiting.get(m.id);

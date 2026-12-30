@@ -63,6 +63,8 @@ export interface Rows {
   /** The row as last known, whatever happened to the file since. */
   known(id: string): Row | undefined;
   set(id: string, row: Row): void;
+  /** Makes the row again from its file, for one an older Faber wrote without a field. */
+  again(id: string): Promise<Row | undefined>;
   /** Whether a scan or read needs another look. */
   unsure(): boolean;
   /** The file is gone. */
@@ -265,6 +267,13 @@ export const rowsOf = ({ directory, file, clock, build = `rows-${ROW_VERSION}`, 
     },
     known: (id) => rows.get(id),
     set,
+    async again(id) {
+      const stamp = await stampOf(path(id));
+      const indexed = stamp === undefined ? undefined : await read(id, new AbortController().signal);
+      // A save meanwhile made a newer one.
+      if (indexed && stamp !== undefined && (await stampOf(path(id))) === stamp) set(id, { stamp, ...indexed });
+      return rows.get(id);
+    },
     readable: (id) => void unreadable.delete(id),
     ready,
     keep: (now) =>

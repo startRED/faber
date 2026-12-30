@@ -110,7 +110,9 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     keepOn: (id) => keep.set(id, true),
     resumeLeaders(teams) {
       t.later(LEADER_WAIT, async () => {
-        for (const [id, members] of teams) await closed.leader(id, members, saved.resumeQueued).catch(t.lost);
+        // Only one that was cut goes on, and its row tells: opening the others kept every team of the past in memory.
+        const ended = new Set(s.conversations.listed().filter((row) => row.replyState !== undefined && row.replyState !== 'interrupted').map((row) => row.id));
+        for (const [id, members] of teams) if (!ended.has(id)) await closed.leader(id, members, saved.resumeQueued).catch(t.lost);
       });
     },
     resumeCut: resumeCut(s, t, closed, saved.resumeQueued),

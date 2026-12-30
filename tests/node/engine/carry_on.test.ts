@@ -189,6 +189,20 @@ test('a leader the close cut goes on by itself once nothing else will wake it', 
   assert.deepEqual(await wake(again.d, again.id), [], 'a Faber that keeps crashing sends none');
 });
 
+test('a leader whose last reply ended is not even opened', async () => {
+  const d = await desk();
+  const c = await d.working('project');
+  d.done(c.id);
+  await settled();
+  const opened: string[] = [];
+  const { open } = d.s.conversations;
+  Object.assign(d.s.conversations, { open: (id: string) => (opened.push(id), open(id)) });
+  d.waits.resumeLeaders(new Map([[c.id, []]]));
+  d.clock.tick(LEADER_WAIT * 1000);
+  await settled();
+  assert.deepEqual(opened, []);
+});
+
 // ---- Reports held for a moment ----
 
 const team = async (count: number) => {

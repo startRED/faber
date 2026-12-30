@@ -420,6 +420,7 @@ export const indexedSummary: Codec<IndexedSummary> = struct<IndexedSummary>({
   agent: nullable(agentSummary),
   child_on_start: opt(childOnStart),
   message_count: opt(u64),
+  follows_pr: opt(bool),
 });
 
 export const listRow: Codec<ListRow> = struct<ListRow>({

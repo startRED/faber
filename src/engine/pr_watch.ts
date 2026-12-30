@@ -6,7 +6,7 @@
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { familyOf, vendorWide } from '../core/budget.ts';
-import { FIRST, type Found, type Look, MAX_FAILS, delay, found, kind, start as startFollow, step, urls } from '../core/follow.ts';
+import { FIRST, type Followed, type Found, type Look, MAX_FAILS, delay, followedIn, found, isOpen, kind, start as startFollow, step, urls, watched } from '../core/follow.ts';
 import { queueWaits } from '../core/model.ts';
 import { command } from '../core/nudge.ts';
 import { pickModel } from '../core/router.ts';
@@ -31,17 +31,9 @@ interface Watch {
   /** Its conversation stays in memory while it is followed. */
   release(): void;
 }
-type Followed = Readonly<Message> & { readonly follow: Follow };
-
-const isOpen = (state: FollowState): boolean => state === 'pending' || state === 'failing' || state === 'conflict';
-/** Whether a timer still reads it: an open one, and a green one until it is merged or closed, since a queue run may still turn
- * it red. */
-export const watched = (state: FollowState): boolean => isOpen(state) || state === 'passing';
 const over = (state: FollowState): boolean => state === 'merged' || state === 'closed';
 /** As the first engine wrote it in the keys kept on disk and in what it tells the agent. */
 const named = (state: string): string => state.charAt(0).toUpperCase() + state.slice(1);
-/** The reply holding the conversation's latest follow, open or not. */
-export const followedIn = (c: Read | undefined): Followed | undefined => c?.messages.findLast((m): m is Followed => m.follow !== undefined);
 
 /** Whether a reading answers a declared wait: an end always does, a green result only when newer than the wait's baseline. A
  * wait on conversations returns on their reports instead. */
@@ -294,10 +286,10 @@ export function watcher(s: Services, reader: PrReader, archiveFinished: (convers
   };
 
   const resumeOne = async (id: string): Promise<void> => {
-    const kept = get(id) ?? (await s.store.conversations.read(id))?.conversation;
-    const at = followedIn(kept);
+    // Its saved row tells: opening every conversation of a week read hundreds of megabytes at each start.
+    if (!get(id) && !(await s.store.conversations.followsPr(id))) return;
+    const at = followedIn(await s.conversations.open(id));
     if (!at || !watched(at.follow.state)) return;
-    await s.conversations.open(id);
     if (!follows.has(id)) lookLater(id, FIRST);
   };
   return {

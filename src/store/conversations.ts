@@ -100,6 +100,8 @@ export interface Conversations {
   /** The candidates for recovery at a start. Only files without a current row are read. */
   startScan(): Promise<StartScan>;
   childOnStart(id: string): Promise<[parent: string, state: ChildOnStart] | undefined>;
+  /** Whether it follows a pull request that is still read, from its row when that says. */
+  followsPr(id: string): Promise<boolean>;
   cachedConversationProject(id: string): string | undefined;
   /** The state and work copy of a row of this project just listed; undefined when it is no longer that one. */
   listedProjectDetail(row: Summary, project: string): Promise<{ state: RunStateName; copyPath: string | null } | undefined>;
@@ -514,6 +516,10 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
       return scan;
     },
     childOnStart,
+    async followsPr(id) {
+      const told = (await rows.current(id))?.index.follows_pr;
+      return told ?? (await rows.again(id))?.index.follows_pr ?? false;
+    },
     cachedConversationProject(id) {
       const row = rows.known(id)?.index.row;
       return row?.id === id ? row.projectId : undefined;

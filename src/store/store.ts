@@ -175,6 +175,7 @@ const conversationFiles = ({ rows, search, transcripts, ...saved }: Archive): Co
   damaged: saved.damaged,
   removeDamaged: saved.removeDamaged,
   temporaryIds: saved.temporaryIds,
+  followsPr: saved.followsPr,
 });
 
 /** Opens the data folder. Damaged files never stop it: each says by itself what it means. */
