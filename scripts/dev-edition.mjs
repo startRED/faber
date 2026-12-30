@@ -2,8 +2,9 @@
 //
 //   node scripts/dev-edition.mjs install          first time: builds Faber Dev, the hub page and the desktop shortcuts
 //   node scripts/dev-edition.mjs start [--keep]   opens Faber Dev as a new person (--keep: reopens the last session)
-//   node scripts/dev-edition.mjs live             opens it on the person's own data, in place of the installed Faber
-//   node scripts/dev-edition.mjs show [folder]    shows in it the screen of a checkout, again at each change, until --base
+//   node scripts/dev-edition.mjs live             opens the everyday one, on the person's own data, in place of the installed Faber
+//   node scripts/dev-edition.mjs merge [folder]   puts the branch checked out there (default: here) in that one, before GitHub
+//   node scripts/dev-edition.mjs drop <branch>    takes it out again (--all: every branch that waits)
 //   node scripts/dev-edition.mjs update [--force] builds the newest green `dev` and refreshes the hub page
 //   node scripts/dev-edition.mjs hub              refreshes and opens the hub page (changes by day and every screen)
 //   node scripts/dev-edition.mjs package          builds one installer of this checkout, as it is, under the name FaberTest
@@ -20,7 +21,7 @@
 //
 // No shell anywhere: every program starts with an argument list. Builds run at idle priority so a game keeps the processor.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ const DATA = join(HOME, 'data');
 const ELECTRON = join(SRC, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const HUB = join(HOME, 'hub');
 const LIVE = join(HOME, 'live');
+const VERSIONS = join(HOME, 'v');
 const STATE = join(HOME, 'state.json');
 const LOCK = join(HOME, 'update.lock');
 const LOG = join(HOME, 'update.log');
@@ -55,8 +57,7 @@ function run(program, args, options = {}) {
 }
 const git = (...args) => run('git', ['-C', SRC, ...args]).stdout.trim();
 
-/** Brings the private clone to the newest `dev`; returns its commit. */
-function syncSource() {
+function clone() {
   mkdirSync(HOME, { recursive: true });
   if (!existsSync(join(SRC, '.git'))) {
     say('first copy of the code (one time)...');
@@ -64,6 +65,11 @@ function syncSource() {
     const reference = existsSync(join(local, '.git')) ? ['--reference-if-able', local, '--dissociate'] : [];
     run('git', ['clone', '--branch', BRANCH, ...reference, `https://github.com/${REPO}.git`, SRC], { stdio: 'inherit' });
   }
+}
+
+/** Brings the private clone to the newest `dev`; returns its commit. */
+function syncSource() {
+  clone();
   git('fetch', '--quiet', 'origin', BRANCH);
   const sha = git('rev-parse', 'FETCH_HEAD');
   git('checkout', '--quiet', '--force', '--detach', sha);
@@ -98,15 +104,12 @@ function npmCli() {
 
 function update({ force = false, quiet = false } = {}) {
   mkdirSync(HOME, { recursive: true });
-  if (liveOpen()) {
-    say('Faber Dev live is open and runs from these files: the update waits until it closes');
-    return false;
-  }
-  if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 60 * 60 * 1000) {
+  if (running(LOCK)) {
     say('another update is running');
     return false;
   }
-  writeFileSync(LOCK, String(process.pid));
+  rmSync(LOCK, { force: true });
+  writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
   try {
     try {
       setPriority(constants.priority.PRIORITY_LOW);
@@ -184,13 +187,14 @@ function start({ keep = false } = {}) {
 }
 
 // --------------------------------------------------------------------------------------------------------------- live
+//
+// A small GitHub of this PC: `merge` puts a finished branch on top of what landed, together with the others that wait, and the
+// person's own Faber takes the result in (src/desktop/live.ts). Each version has a folder of its own and never changes, so the
+// open app keeps its files whole. A piece leaves by itself once it is on `dev`.
 
-/** Whether the app `live` started is open: it writes its process id there and takes it away (src/desktop/live.ts). */
-function liveOpen() {
-  const pid = running(join(LIVE, 'app.pid'));
-  // After a crash the number may be another program's by now.
-  return pid > 0 && /electron/i.test(run('tasklist.exe', ['/FI', `PID eq ${pid}`, '/NH']).stdout);
-}
+const read = (name) => (existsSync(join(LIVE, name)) ? readFileSync(join(LIVE, name), 'utf8').trim() : '');
+const note = (name, text) => writeFileSync(join(LIVE, name), text);
+const pieces = () => readState().pieces ?? [];
 
 /** The process whose id `file` holds, or 0 when it is over. */
 function running(file) {
@@ -202,6 +206,13 @@ function running(file) {
   }
 }
 
+/** Whether the app `live` started is open: it writes its process id there and takes it away. */
+function liveOpen() {
+  const pid = running(join(LIVE, 'app.pid'));
+  // After a crash the number may be another program's by now.
+  return pid > 0 && /electron/i.test(run('tasklist.exe', ['/FI', `PID eq ${pid}`, '/NH']).stdout);
+}
+
 /** The shortcut's own window is minimized and closes: what the person must know comes in a message. */
 const tell = (text) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show('${text.replaceAll("'", "''")}','Faber ao vivo')`]);
 
@@ -209,99 +220,220 @@ async function until(done, late) {
   for (const end = Date.now() + 10 * 60_000; !done(); await sleep(1000)) if (Date.now() > end) throw new Error(late);
 }
 
-/** The screen that landed, again. A `show` still running sees that its turn ended. */
-function base() {
-  for (const name of ['builder', 'screen']) rmSync(join(LIVE, name), { force: true });
+/** One at a time changes the clone and the versions. */
+async function alone(work) {
+  mkdirSync(LIVE, { recursive: true });
+  await until(() => {
+    if (existsSync(LOCK) && !running(LOCK)) rmSync(LOCK, { force: true });
+    try {
+      writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'another update did not end');
+  try {
+    return await work();
+  } finally {
+    rmSync(LOCK, { force: true });
+  }
 }
+
+/** Runs one step beside others; its output is told only when it fails. */
+function step(name, folder, args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(FABER_|ELECTRON_)/i.test(key)));
+  return new Promise((done, fail) => {
+    const child = spawn(process.execPath, args, { cwd: folder, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 5 * 60_000 });
+    let out = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (out = (out + text).slice(-3000)));
+    child.once('error', fail);
+    child.once('exit', (code) => (code === 0 ? done() : fail(new Error(`${name} failed:\n${out}`))));
+  });
+}
+
+/** The packages of one lock file, shared by the versions that have it. */
+function modules(folder) {
+  const home = join(HOME, 'modules', hashOf(join(folder, 'package-lock.json')).slice(0, 16));
+  if (!existsSync(home)) {
+    say('installing the packages...');
+    const part = `${home}.part`;
+    rmSync(part, { recursive: true, force: true });
+    mkdirSync(part, { recursive: true });
+    for (const name of ['package.json', 'package-lock.json']) copyFileSync(join(folder, name), join(part, name));
+    run(process.execPath, [npmCli(), 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: part });
+    run(process.execPath, [join(part, 'node_modules', 'electron', 'install.js')], { cwd: part });
+    renameSync(part, home);
+  }
+  return join(home, 'node_modules');
+}
+
+/** Takes a version away. Its link to the packages goes first, so nothing follows it. */
+function removeVersion(folder) {
+  try {
+    if (existsSync(join(folder, 'node_modules'))) unlinkSync(join(folder, 'node_modules'));
+    run('git', ['-C', SRC, 'worktree', 'remove', '--force', folder], { allowFail: true });
+    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // Somebody has it open: the next version tries again.
+  }
+}
+
+/** Keeps the last versions and whatever the app may have open, and the packages they use. */
+function tidy() {
+  const names = ['next', 'good', 'tried', 'shown'].map((name) => basename(read(name)));
+  const old = readdirSync(VERSIONS).map((name) => ({ name, at: statSync(join(VERSIONS, name)).mtimeMs })).sort((a, b) => b.at - a.at).slice(8);
+  for (const { name } of old) if (!names.includes(name)) removeVersion(join(VERSIONS, name));
+  const used = readdirSync(VERSIONS).map((name) => join(VERSIONS, name, 'package-lock.json')).filter(existsSync).map((file) => hashOf(file).slice(0, 16));
+  for (const name of readdirSync(join(HOME, 'modules'))) if (!used.includes(name)) rmSync(join(HOME, 'modules', name), { recursive: true, force: true });
+}
+
+const patchId = (diff) => run('git', ['-C', SRC, 'patch-id', '--stable'], { input: diff }).stdout;
+
+/** Whether the piece landed as one commit, though the lines changed again since. */
+function landed(sha) {
+  const from = git('merge-base', sha, `origin/${BRANCH}`);
+  const [mine] = patchId(git('diff', from, sha) + '\n').split(' ');
+  return !!mine && patchId(git('log', '-p', '--no-merges', `${from}..origin/${BRANCH}`) + '\n').includes(mine);
+}
+
+/** What landed with every piece on top, in a new folder. Answers it with the pieces that still wait and those that did not fit. */
+function compose(wanted) {
+  const folder = join(VERSIONS, `new-${process.pid}`);
+  mkdirSync(VERSIONS, { recursive: true });
+  git('worktree', 'prune');
+  git('worktree', 'add', '--quiet', '--force', '--detach', folder, `origin/${BRANCH}`);
+  const at = (...args) => run('git', ['-C', folder, '-c', 'user.name=Faber Dev', '-c', 'user.email=dev@localhost', '-c', 'core.hooksPath=', ...args], { allowFail: true });
+  const waiting = [];
+  const unfit = [];
+  for (const piece of wanted) {
+    const merged = at('merge', '--squash', piece.sha);
+    if (merged.status !== 0) {
+      const files = at('diff', '--name-only', '--diff-filter=U').stdout.trim().split('\n').join(', ');
+      at('reset', '--hard', '--quiet');
+      if (landed(piece.sha)) continue;
+      waiting.push(piece);
+      unfit.push({ ...piece, files });
+    } else if (at('diff', '--cached', '--quiet').status !== 0) {
+      if (at('commit', '--quiet', '-m', piece.branch).status !== 0) throw new Error(`could not commit ${piece.branch}`);
+      waiting.push(piece);
+    }
+  }
+  return { folder, waiting, unfit };
+}
+
+/** Opens the version hidden, on made-up data with stand-in AIs, and waits for its screen. */
+const TRY = "const { launch } = await import('./scripts/app.mjs'); const app = await launch({ seed: 'work' }); await app.stop(); process.exit(0);";
+
+/** Makes a composed folder a version the app can open: named by its content, with its packages, its screen and its proofs. */
+async function finish(fresh) {
+  const at = (...args) => run('git', ['-C', fresh, ...args]).stdout.trim();
+  const folder = join(VERSIONS, at('rev-parse', 'HEAD^{tree}').slice(0, 12));
+  if (existsSync(join(folder, 'proved')) && existsSync(join(folder, 'node_modules'))) {
+    removeVersion(fresh);
+    return folder;
+  }
+  try {
+    if (existsSync(folder)) removeVersion(folder);
+    symlinkSync(modules(fresh), join(fresh, 'node_modules'), 'junction');
+    const file = join(fresh, 'package.json');
+    const about = JSON.parse(readFileSync(file, 'utf8'));
+    const tag = run('git', ['-C', fresh, 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', `origin/${BRANCH}`], { allowFail: true }).stdout.trim();
+    // Two versions with one `engine` differ in the page alone, which the app then changes without a restart.
+    const engine = createHash('sha256').update(at('rev-parse', 'HEAD:src', 'HEAD:native', 'HEAD:assets', 'HEAD:package-lock.json')).digest('hex');
+    writeFileSync(file, `${JSON.stringify({ ...about, version: tag.slice(1) || about.version, commit: at('rev-parse', 'HEAD'), engine }, null, 2)}\n`);
+    say('checking the types, building the screen and opening it hidden...');
+    const steps = await Promise.allSettled([
+      step('the type check', fresh, [npmCli(), 'run', '--silent', 'typecheck']),
+      step('the build', fresh, [join('node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'error']).then(() => step('opening it', fresh, ['--input-type=module', '-e', TRY])),
+    ]);
+    const wrong = steps.filter((one) => one.status === 'rejected');
+    if (wrong.length) throw new Error(wrong.map((one) => one.reason.message).join('\n'));
+    writeFileSync(join(fresh, 'proved'), '');
+    // Git keeps where a worktree is; the link to the packages goes with the folder.
+    git('worktree', 'move', '--force', fresh, folder);
+    return folder;
+  } catch (error) {
+    removeVersion(fresh);
+    throw error;
+  }
+}
+
+/** Builds what landed with `wanted` on top and offers it to the app. `asked` is the branch that must be in it. */
+async function deliver(wanted, asked) {
+  if (run('git', ['-C', SRC, 'fetch', '--quiet', 'origin', BRANCH], { allowFail: true }).status !== 0) say('GitHub does not answer: using what landed as of the last time');
+  const { folder: fresh, waiting, unfit } = compose(wanted);
+  const mine = unfit.find((piece) => piece.branch === asked);
+  if (mine) {
+    removeVersion(fresh);
+    throw new Error(`${asked} conflicts in ${mine.files}. Bring it onto the newest origin/${BRANCH}; if the conflict is with another waiting piece (${wanted.map((p) => p.branch).filter((b) => b !== asked).join(', ') || 'none'}), land that one first.`);
+  }
+  for (const piece of unfit) say(`left out, it conflicts in ${piece.files}: ${piece.branch}`);
+  const folder = await finish(fresh).catch((error) => {
+    const others = waiting.map((piece) => piece.branch).filter((branch) => branch !== asked);
+    throw new Error(`${error.message}${others.length ? `\nAlso waiting here, so it may be one of these: ${others.join(', ')} (\`drop <branch>\` takes one out)` : ''}`);
+  });
+  if (folder === read('bad')) throw new Error('this very version did not open last time: change it and merge again');
+  writeState({ pieces: waiting });
+  note('next', folder);
+  // The shortcuts run this file: only what landed takes its place.
+  writeFileSync(SELF, run('git', ['-C', SRC, 'show', `origin/${BRANCH}:scripts/dev-edition.mjs`]).stdout);
+  tidy();
+  say(`ready: ${waiting.length ? `what landed with ${waiting.map((piece) => piece.branch).join(', ')}` : 'what landed'}`);
+}
+
+/** Puts the last commit of a checkout's branch in the person's own Faber. */
+async function merge(folder) {
+  const at = (...args) => run('git', ['-C', folder, ...args]).stdout.trim();
+  if (at('status', '--porcelain')) throw new Error('commit your work first: only what is saved in the branch goes in');
+  const sha = at('rev-parse', 'HEAD');
+  const branch = at('branch', '--show-current') || sha.slice(0, 12);
+  await alone(async () => {
+    clone();
+    git('fetch', '--quiet', at('rev-parse', '--show-toplevel'), '+HEAD:refs/faber/new');
+    await deliver([...pieces().filter((piece) => piece.branch !== branch), { branch, sha }], branch);
+    // Only now: what this branch had here stays reachable while the new state is refused.
+    git('update-ref', `refs/faber/pieces/${branch}`, sha);
+  });
+}
+
+/** Takes a piece out again, or all of them. */
+const drop = (branch) => alone(async () => {
+  const left = pieces().filter((piece) => branch !== '--all' && piece.branch !== branch);
+  if (branch !== '--all' && left.length === pieces().length) throw new Error(`${branch} is not waiting here (${pieces().map((piece) => piece.branch).join(', ') || 'nothing is'})`);
+  await deliver(left);
+});
 
 const installedOpen = () => /faber\.exe/i.test(run('tasklist.exe', ['/FI', 'IMAGENAME eq faber.exe', '/NH']).stdout);
 
 /**
- * The real thing: the newest landed Faber on the person's own conversations, projects and settings. Two cannot have that data
- * open, so it waits until the person closes the installed one. Opened again while open, it goes back to the landed screen,
- * which is the way out of a broken one.
+ * The person's everyday Faber: the newest version on their own conversations, projects and settings. Two cannot have that data
+ * open, so it waits until the person closes the installed one. A version that never got its screen up is not tried twice.
  */
 async function live() {
-  base();
   if (!liveOpen()) {
-    // A process of its own: it lowers its priority, and the app would inherit that. With no network the last build opens.
-    run(process.execPath, [fileURLToPath(import.meta.url), 'update', '--quiet'], { stdio: 'inherit', allowFail: true });
+    await alone(async () => {
+      clone();
+      await deliver(pieces());
+    }).catch((error) => {
+      say(error.message);
+      if (existsSync(join(read('next') || LIVE, 'dist', 'index.html'))) tell(`A versão mais nova não ficou pronta, então abro a última que funcionou. Mande isto para a IA:\n\n${error.message.slice(-900)}`);
+    });
+    const [next, good] = [read('next'), read('good')];
+    if (next && next === read('tried') && good && good !== next && existsSync(good)) {
+      note('bad', next);
+      note('next', good);
+      tell('A última versão não abriu. Voltei para a anterior, que funcionava.');
+    }
+    if (!existsSync(join(read('next') || LIVE, 'dist', 'index.html'))) throw new Error('O Faber ao vivo ainda não foi montado: a primeira montagem precisa de internet e falhou.');
     if (installedOpen()) {
       tell('O Faber ao vivo usa as suas conversas de verdade, e só um Faber pode abrir elas por vez. Feche o Faber normal pela bandeja (Sair). O ao vivo abre sozinho em seguida.');
       await until(() => !installedOpen(), 'O Faber normal continuou aberto por 10 minutos. Feche ele pela bandeja (Sair) e abra o Faber ao vivo de novo.');
     }
-    // One that `start` began goes on in these same files.
-    await until(() => !running(LOCK), 'A atualização do Faber Dev não terminou. Tente de novo daqui a pouco.');
-    if (!existsSync(join(SRC, 'dist', 'index.html')) || !existsSync(ELECTRON)) throw new Error('O Faber ao vivo ainda não foi montado: a primeira montagem precisa de internet e falhou.');
-    // What a `show` that was ended left behind.
-    if (existsSync(LIVE)) for (const name of readdirSync(LIVE)) if (/^(tree|slot)-/.test(name)) rmSync(join(LIVE, name), { recursive: true, force: true });
   }
+  const folder = read('next');
   // Nothing of a Faber or an AI this was started from: the app would take it for its own.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(FABER_|ELECTRON_)/i.test(name)));
-  // The folder, not the file: Electron then reads the version from its package.json.
-  spawn(ELECTRON, [SRC], { cwd: SRC, env: { ...env, FABER_LIVE: LIVE, FABER_COMMIT: readState().current ?? '' }, detached: true, stdio: 'ignore' }).unref();
-}
-
-/** What a build of the screen reads. */
-const SCREEN_PARTS = ['ui', 'assets', 'src', join('tests', 'ui'), 'scripts', 'package.json', 'tsconfig.json', 'vite.config.ts'];
-
-/**
- * Builds the screen of a checkout and shows it in the open live app, again after each change, until `--base`, another `show`
- * or the app's end. The files are copied beside the clone's packages, so the checkout needs none of its own and gets nothing
- * written. The two slots take turns: the one on screen stays whole, and a build that fails changes nothing.
- */
-async function show(folder) {
-  if (!existsSync(join(folder, 'ui', 'index.html'))) throw new Error(`${folder} is no checkout of Faber`);
-  if (!liveOpen()) throw new Error('Faber Dev live is not open: the person opens it with the "Faber ao vivo" shortcut');
-  const me = String(process.pid);
-  const builder = join(LIVE, 'builder');
-  const mine = () => running(join(LIVE, 'app.pid')) > 0 && existsSync(join(folder, 'ui')) && existsSync(builder) && readFileSync(builder, 'utf8') === me;
-  writeFileSync(builder, me);
-  const tree = join(LIVE, `tree-${me}`);
-  mkdirSync(join(tree, 'tests'), { recursive: true });
-  if (!existsSync(join(LIVE, 'node_modules'))) symlinkSync(join(SRC, 'node_modules'), join(LIVE, 'node_modules'), 'junction');
-  const changed = new Set(SCREEN_PARTS);
-  let [dirty, last] = [true, 0];
-  // A checkout removed under the watch ends it at the next look, in `mine`.
-  const watchers = SCREEN_PARTS.map((part) =>
-    watch(join(folder, part), { recursive: true }, (_event, name) => {
-      [dirty, last] = [true, Date.now()];
-      changed.add(statSync(join(folder, part), { throwIfNoEntry: false })?.isDirectory() && name ? join(part, name) : part);
-    }).on('error', () => {}));
-  try {
-    let shown = false;
-    for (; mine(); await sleep(200)) {
-      if (!dirty || Date.now() - last < 300) continue;
-      dirty = false;
-      const parts = [...changed];
-      try {
-        for (const part of parts) {
-          rmSync(join(tree, part), { recursive: true, force: true });
-          if (existsSync(join(folder, part))) cpSync(join(folder, part), join(tree, part), { recursive: true });
-        }
-        // A copy that failed halfway is made again with the next change.
-        for (const part of parts) changed.delete(part);
-        const now = existsSync(join(LIVE, 'screen')) ? readFileSync(join(LIVE, 'screen'), 'utf8') : '';
-        const slot = join(LIVE, `slot-${me}-${now.endsWith('-a') ? 'b' : 'a'}`);
-        run(process.execPath, [join(SRC, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--logLevel', 'error', '--outDir', slot], { cwd: tree });
-        // Another `show` may have taken the turn while this one built.
-        if (!mine()) break;
-        writeFileSync(join(LIVE, 'screen'), slot);
-        shown = true;
-        say(`showing the screen of ${folder}`);
-      } catch (error) {
-        say(`this state does not build, the last screen stays: ${error.message}`);
-        if (!shown) {
-          rmSync(builder, { force: true });
-          process.exitCode = 1;
-        }
-      }
-    }
-    say('no longer showing it');
-  } finally {
-    for (const watcher of watchers) watcher.close();
-    rmSync(tree, { recursive: true, force: true });
-  }
+  spawn(join(folder, 'node_modules', 'electron', 'dist', basename(ELECTRON)), [folder], { cwd: folder, env: { ...env, FABER_LIVE: LIVE }, detached: true, stdio: 'ignore' }).unref();
 }
 
 // ---------------------------------------------------------------------------------------------------------------- hub
@@ -511,10 +643,9 @@ try {
       throw error;
     });
   }
-  else if (command === 'show') {
-    if (flags.includes('--base')) base();
-    else await show(resolve(flags[0] ?? join(HERE, '..')));
-  } else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
+  else if (command === 'merge') await merge(resolve(flags[0] ?? '.'));
+  else if (command === 'drop') await drop(flags[0] ?? '');
+  else if (command === 'update') update({ force: flags.includes('--force'), quiet: flags.includes('--quiet') });
   else if (command === 'hub') hub();
   else if (command === 'package') await pack();
   else if (command === 'shortcuts') shortcuts();

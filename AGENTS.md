@@ -30,6 +30,8 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   day; a big change lands as a row of such pieces. Work that is ready never waits for a slow hosted proof or for the pieces after
   it ([how](docs/dev/workflow.md#land-early)). Then check it in the app built from the base and go on. Never wait idle on a helper,
   another session or a run: hand out only pieces your next step does not need and read each result when its notice comes (R181).
+- On the owner's PC (`F:\Apps\FaberDev` is there) each finished piece goes into his everyday Faber before the long proofs: commit, run
+  `node scripts/dev-edition.mjs merge`, tell him what to look at, then prove and ship as always (R639, [how](docs/dev/dev-edition.md#live-on-the-real-data)).
 - Review by risk: engine state, stored data, permissions, processes and security changes get a fresh session that did not
   write them, from the other vendor when available (else a new read-only session; two for security, R146); the rest ships on proofs.
 - Done means a check fails without the change, and the product map and the design page of what changed follow in the same commit.

@@ -6,7 +6,7 @@
 // - `FABER_SOFTWARE_RENDERING=1`: no GPU, for the motion benchmark.
 // - `FABER_TEST_DIST`: the folder to serve in place of `dist/` (the Vite build in test mode).
 // - `FABER_CHECKS_OUT` (and `FABER_CHECKS_FILTER`): open the page that runs the screen's checks, and write its report there.
-// - `FABER_LIVE`: the folder that names the screen to show in place of `dist/`, for a person's own run (live.ts).
+// - `FABER_LIVE`: the folder where new versions of a person's own run from the sources are named (live.ts).
 // - `FABER_ENGINE_ENTRY`: another engine to start (a stub, for a test of the window alone).
 import { app, type BrowserWindow, type WebContents } from 'electron';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';

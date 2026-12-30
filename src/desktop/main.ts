@@ -30,7 +30,7 @@ import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profile
 import { BLANK, installScreen, registerSchemes, serveScreen } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
 import { keepSpellingHere } from './spelling.ts';
-import { liveScreen } from './live.ts';
+import { openLive } from './live.ts';
 import { log } from './startup.ts';
 import * as testmode from './testmode.ts';
 import { createTray, type FaberTray } from './tray.ts';
@@ -170,6 +170,10 @@ const window = createFaberWindow({
   later: () => comeForward(),
 });
 
+const live = testmode.liveHome ? openLive(testmode.liveHome, root, (dist) => {
+  serveScreen(session.defaultSession, dist);
+  window.current()?.webContents.reloadIgnoringCache();
+}) : null;
 const updates = desktopUpdates({
   version: app.getVersion(),
   exe: process.execPath,
@@ -188,14 +192,13 @@ const updates = desktopUpdates({
   exit: () => endNow(),
   wanted: () => wanted,
   relaunch: (inTray) => {
-    app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
+    app.relaunch(again(inTray ? [AUTOSTART_FLAG] : []));
     endNow();
   },
   announce: (shown) => window.current()?.webContents.send('faber:update', shown),
-});
+}, live?.updater);
 
 const screenFolder = testmode.screenFolder(path.join(root, 'dist'));
-const live = testmode.liveHome ? liveScreen(testmode.liveHome, screenFolder) : null;
 const lot = createLot();
 const appView = createAppView({
   lot,
@@ -316,9 +319,16 @@ async function alone(): Promise<refusal.Refusal | null> {
 /** How this Faber was started, without the flag of a start with the system. */
 const startArgs = (): string[] => process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG);
 
+/** How it opens again: as it was started, or the newest version of a live run, with that version's own Electron. */
+const again = (more: string[] = []): Electron.RelaunchOptions => {
+  if (!live) return { args: [...startArgs(), ...more] };
+  const folder = live.newest();
+  return { execPath: path.join(folder, 'node_modules', 'electron', 'dist', path.basename(process.execPath)), args: [folder, ...more] };
+};
+
 /** Closes Faber the usual way and opens it again. A start with the system becomes a start with a window. */
 function relaunch(): void {
-  app.relaunch({ args: startArgs() });
+  app.relaunch(again());
   app.quit();
 }
 
@@ -458,6 +468,7 @@ type Given = Record<string, unknown>;
 const windowCommands: testmode.WindowCommands = new Map<string, (given: Given) => unknown>([
   ...testmode.commands(() => window.current()),
   ['screen_ready', () => {
+    live?.opened();
     window.reveal('paint');
     const id = pendingConversation;
     pendingConversation = null;
@@ -525,7 +536,7 @@ app.on('before-quit', (event) => {
     tray?.destroy();
     window.current()?.destroy();
     // Opened again while it was closing: that start ended for this one, so this one does it.
-    if (wanted) app.relaunch({ args: startArgs() });
+    if (wanted) app.relaunch(again());
     app.quit();
   });
 });
@@ -550,6 +561,7 @@ void ready.then(async () => {
     if (!go) return app.exit(0);
     settings = storedSettings();
   }
+  await live?.backup(dataDir).catch((error: unknown) => log(dataDir, 'backup', String(error)));
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.
     entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
@@ -571,12 +583,8 @@ void ready.then(async () => {
       void refused.catch(() => app.exit(1));
     },
   });
-  installScreen(live?.folder() ?? screenFolder, pages, (token, range) =>
+  installScreen(screenFolder, pages, (token, range) =>
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
-  live?.watch((folder) => {
-    serveScreen(session.defaultSession, folder);
-    window.current()?.webContents.reloadIgnoringCache();
-  });
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
   // Before the screen loads for the first time, and once: what it never sent, and its layout.
@@ -596,6 +604,8 @@ void ready.then(async () => {
   opened = true;
   const asked = wanted;
   wanted = false;
+  // In the tray no screen paints: the engine is what tells that this version works.
+  if (live && !createsWindow(args) && await engineUp.promise) live.opened();
   if (createsWindow(args) || asked) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();

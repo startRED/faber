@@ -14,12 +14,6 @@ Before implementing an interaction, read Faber's original
 [frontend-proof](../../../src/projects/guide/skills/frontend-proof/SKILL.md). Load the parts relevant to the change.
 Those skills complement this one; they do not replace Faber's tokens, taste cards or visual critique rubric.
 
-## Let the owner watch
-
-When the owner asked for a change to the screen and `F:\Apps\FaberDev\live\app.pid` exists, run
-`node scripts/dev-edition.mjs show` in the background once the first piece is there: their open Faber shows this checkout's
-screen after each change ([how](../../../docs/dev/dev-edition.md#live-on-the-real-data)). Run it with `--base` when done.
-
 ## Interaction before polish
 
 - Extend the product map's existing flow. Confirm the primary task, what signals completion and what must survive

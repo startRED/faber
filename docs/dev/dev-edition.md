@@ -1,6 +1,6 @@
 # Faber Dev
 
-The owner's own copy of Faber for trying what landed, next to the installed Faber, and, live, what an AI is still working on
+The owner's own copy of Faber for trying what landed, next to the installed Faber, and, live, what is finished and has not landed yet
 (`scripts/dev-edition.mjs`).
 
 ## What it is
@@ -18,7 +18,8 @@ The owner's own copy of Faber for trying what landed, next to the installed Fabe
 
 ## Commands
 
-All in `FABER_DEV_HOME` (default `F:\Apps\FaberDev`): `src` (the clone and its build), `data`, `hub`, `live`.
+All in `FABER_DEV_HOME` (default `F:\Apps\FaberDev`): `src` (the clone and its build), `data`, `hub`,
+`live`, `v` (one folder per live version) and `modules` (their packages).
 
 ```bash
 node scripts/dev-edition.mjs install
@@ -37,27 +38,29 @@ update replaces with the one from the clone.
 
 ## Live, on the real data
 
+The owner's everyday Faber while Faber is made in it (R639): what landed plus every finished piece that has not reached GitHub
+yet, on their own conversations, projects and settings.
+
 ```bash
-node scripts/dev-edition.mjs live            # shortcut "Faber ao vivo"
-node scripts/dev-edition.mjs show [folder]   # the AI's part: this checkout by default
-node scripts/dev-edition.mjs show --base     # back to the landed screen
+node scripts/dev-edition.mjs merge [folder]   # an AI's finished branch goes in (default: this checkout)
+node scripts/dev-edition.mjs drop <branch>    # takes it out again; --all takes out every one
+node scripts/dev-edition.mjs live             # the shortcut "Faber ao vivo"
 ```
 
-`live` opens the newest landed Faber on the person's own data folder: their conversations, projects and settings, for daily
-use in place of the installed one. Both may not have that data open, so it builds first, asks the person to quit the installed
-Faber and opens once they did. Going back is quitting it and opening the installed one. It never updates itself while open
-(each start does) and leaves the start with Windows as it is.
-
-`show` builds the screen of a checkout nobody landed and puts it in that open window, again after each change, while answers
-keep running: only the page reloads. A state that does not build leaves the last screen up. It runs until `--base`, another
-`show` or the app's end, so an AI starts it in the background. Opening the shortcut again also goes back to the landed
-screen, the way out of one that is broken.
-
-- **Only the screen is live.** The engine and the window stay the landed ones, so a change in `src/` that the screen does not
-  import is not in it, and a screen that needs a new command fails there. Unlanded engine code never opens the person's data:
-  try it in the [mirror](mirror.md) or the test edition.
-- **The screen shown can do what the person can**, so show only work the person asked to see.
-- A packaged Faber does not hear `FABER_LIVE` ([src/desktop/live.ts](../../src/desktop/live.ts)).
+- **`merge`** takes the last commit of the branch, puts it on the newest `dev` with the other pieces that wait, checks the types,
+  builds the screen and opens the result hidden on made-up data. Only then is it offered; it takes about 15 seconds. A piece that
+  conflicts or fails changes nothing. Merging a branch again replaces what it had there. It does not run the tests: those
+  belong to `ship.mjs`, which comes after.
+- **A piece leaves by itself** once it is on `dev`. One that no longer fits stays out, and every `merge` says so.
+- **The open app takes it in** ([src/desktop/live.ts](../../src/desktop/live.ts)). When only the page differs it loads again,
+  once no unsent words wait. When `src/`, `native/`, `assets/` or the packages differ, "Update ready, restart" shows, as in an
+  installed Faber: running answers go on after it, and with the window in the tray and nothing running it happens by itself.
+- **Only one Faber has the data open.** `live` asks the person to quit the installed one, and going back is the other way round.
+  It leaves the start with Windows as it is, and a packaged Faber does not hear `FABER_LIVE`.
+- **When a version is bad.** One whose screen never came up is not tried twice: the shortcut goes back to the last that did.
+  The first start of each day copies the conversations, missions and settings to `live/backup` and keeps three days. It does
+  not hold attachments, undo copies or work copies. Data written by a piece can be newer than the installed Faber reads, so
+  a piece that changes how data is stored lands before it is merged here.
 
 ## The test edition
 
