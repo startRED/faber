@@ -2676,6 +2676,9 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-open { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr) max-content; align-items: center; gap: 2px 14px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .catalog-open .catalog-name { user-select: text; overflow-wrap: anywhere; }
 
+/* Room under the line, so the title never touches it and the back bar never covers it. */
+.catalog .catalog-no-ai { margin: 0 0 20px; }
+
 /* A page over the list: an item, a kit, a request or a skill being written. */
 .catalog-return { position: sticky; top: 0; z-index: 1; margin: -12px 0 0 -10px; padding: 6px 0; background: var(--bg); }
 .catalog-return > .btn { padding: 0 10px; }

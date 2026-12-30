@@ -101,7 +101,7 @@ export function Welcome(props: {
         </Show>
         <div class="new-task">
           <Show when={props.project}>
-            <h2 class="home-section">{t('projects.newTask')}</h2>
+            <h2 class="home-section">{t('side.new')}</h2>
             <Show when={presentProject()}>{(p) =>
               <p class="lead">{t(copies(p()) ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
             }</Show>

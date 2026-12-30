@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { build, launch } from './app.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const EXE = process.platform === 'win32' ? '.exe' : '';
 /** Where each review's screenshots go. */
 const EVIDENCE = join(ROOT, '.faber', 'verify');
 
