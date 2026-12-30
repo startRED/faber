@@ -12,7 +12,7 @@ When an MCP server's tool carries an app (`_meta.ui.resourceUri`, the `io.modelc
     CLI updates, with `mcp_status`, `mcp_read_resource` and `mcp_call`.
   - Codex: `capabilities.extensions` at `initialize`. It holds for the whole app-server process of Full access
     projects, so the helpers that share it hear it too; their calls draw nothing.
-- A switch above "Your servers" (Catalog, Tool servers) turns apps off; on by default. Off, nothing is advertised or kept,
+- A switch under "Tools you connected" (Catalog, Your extras) turns apps off; on by default. Off, nothing is advertised or kept,
   and drawn apps come down. Only the person changes it.
 
 ## What is kept

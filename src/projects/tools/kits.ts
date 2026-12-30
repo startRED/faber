@@ -9,6 +9,7 @@ import { byteOrder } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { kitSelection, toolItem } from '../../shared/codec/projects.ts';
 import { Fail } from '../../shared/failure.ts';
+import type { SkillMode } from '../../shared/host.ts';
 import type { KitReport } from '../../shared/model.ts';
 import type { KitSelection, PluginDefinition, ToolItem } from '../../shared/projects.ts';
 import { keyedMutex } from '../../lib/mutex.ts';
@@ -20,13 +21,14 @@ import { keep, smallFile } from './kits/files.ts';
 import { profileForItem, type UsageProfile } from './kits/profile.ts';
 import { projectStacks } from './kits/selection.ts';
 import { itemAt } from './stock.ts';
+import { inProject, type Modes, readModes, wantedSomewhere, writeModes } from './kits/modes.ts';
 import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
 import type { FindNode } from './node.ts';
-import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
+import { hasMode, isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
 
 export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
 export { jobAllowsSkill } from './kits/selection.ts';
-export { COMPUTER, isComputer, launchName, serves } from './kits/store.ts';
+export { COMPUTER, hasMode, isComputer, launchName, serves } from './kits/store.ts';
 export type { AgentPart, PluginParts, Runtimes, ToolStore } from './kits/store.ts';
 export { type Downloaded, type Installer, InstallRefused, type Refused } from './kits/installer.ts';
 
@@ -67,6 +69,8 @@ const serverKey = (items: readonly ToolItem[]): string => {
 };
 
 export interface KitAsk extends Omit<Wants, 'stacks'> {
+  /** Whose own rules for the skills hold. */
+  readonly project?: string | undefined;
   readonly folder: string | undefined;
   /** The stacks of the project's manifests. */
   readonly stacks: readonly string[];
@@ -107,6 +111,14 @@ export interface Kits {
   /** `editSelection` on this store. */
   edit(change: (selection: KitSelection) => KitSelection): Promise<void>;
   setAlways(id: string, always: boolean): Promise<void>;
+  /** What differs in each project. */
+  /** Nothing when the file is there and cannot be read: every skill is then off. */
+  modes(): Promise<Modes | undefined>;
+  /** How the AI uses a skill, in every project or in one; null there goes back to the rule for every project. The files of
+   * one that is switched on stand in the store. */
+  setMode(id: string, mode: SkillMode | null, project?: string): Promise<void>;
+  /** One that came back after its place of Always was taken is left to the AI to choose there. */
+  seat(id: string): Promise<void>;
   /** Installed items and plugin parts. */
   installed(): Promise<ReadonlyMap<string, string>>;
   /** Today's key of these servers, to know whether a saved thread's ones were taken back. */
@@ -128,7 +140,11 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   let installed: ReadonlyMap<string, string> = new Map();
   /** The catalog as this PC has it: an installed skill whose pin moved on is the one Faber checked at its old pin. */
   let onDisk: readonly ToolItem[] = store.resources;
+  /** The switches as the shared copy follows them: what some project wants is in it, whatever the rule for the others. */
   let selection: KitSelection = { disabled: [], always: [] };
+  /** The rule for every project, and what differs in some. */
+  let rule: KitSelection = selection;
+  let modes: Modes = {};
   let failed = new Set<string>();
   /** The tools whose cut replacement could not be undone. */
   let stuck: ReadonlySet<string> = new Set();
@@ -147,10 +163,15 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     for (const item of store.resources) if (isPart(item) && own.has(ownerOf(store, item.id))) own.set(item.id, item.commit);
     return own;
   };
-  /** The switches with each plugin's own for its parts. */
-  const switches = async (): Promise<KitSelection> => {
-    const saved = await readSelection(store);
-    if (!saved) return { disabled: [...store.items, ...store.resources].map((item) => item.id), always: [] };
+  /** The switches with each plugin's own for its parts, and what differs in a project: each file is read once, so both say the same. */
+  const switches = async (): Promise<{ readonly chosen: KitSelection; readonly differs: Modes }> => {
+    const [saved, differs] = [await readSelection(store), await readModes(store.root)];
+    // Neither file says less than it knows: with one unreadable, nothing the person may have turned off there is offered.
+    if (!saved) return { chosen: { disabled: [...store.items, ...store.resources].map((item) => item.id), always: [] }, differs: {} };
+    if (!differs) return { chosen: withParts({ disabled: [...saved.disabled, ...store.items.filter((item) => hasMode(store, item) && !saved.disabled.includes(item.id)).map((item) => item.id)], always: [] }), differs: {} };
+    return { chosen: withParts(saved), differs };
+  };
+  const withParts = (saved: KitSelection): KitSelection => {
     const parts = (ids: readonly string[]): string[] => [...ids, ...store.resources.filter((item) => isPart(item) && ids.includes(ownerOf(store, item.id))).map((item) => item.id)];
     return { disabled: parts(saved.disabled), always: parts(saved.always) };
   };
@@ -162,9 +183,9 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
   let reading: Promise<unknown> = Promise.resolve();
   const refresh = (force = false): Promise<void> => {
     const mine = reading.then(async () => {
-      const [items, chosen] = [await installedNow(), await switches()];
-      const said = (map: ReadonlyMap<string, string>, { disabled, always }: KitSelection): string => JSON.stringify([[...map].sort(([a], [b]) => byteOrder(a, b)), [...disabled].sort(byteOrder), [...always].sort(byteOrder)]);
-      if (force || said(items, chosen) !== said(installed, selection)) {
+      const [items, { chosen, differs: own }] = [await installedNow(), await switches()];
+      const said = (map: ReadonlyMap<string, string>, { disabled, always }: KitSelection, different: Modes): string => JSON.stringify([[...map].sort(([a], [b]) => byteOrder(a, b)), [...disabled].sort(byteOrder), [...always].sort(byteOrder), different]);
+      if (force || said(items, chosen, own) !== said(installed, rule, modes)) {
         generation += 1;
         drop();
         error = attempted = retryAt = undefined;
@@ -172,7 +193,11 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
         retryDelay = 0;
       }
       installed = items;
-      selection = chosen;
+      rule = chosen;
+      modes = own;
+      const away = new Set<string>();
+      for (const id of chosen.disabled) if (!wantedSomewhere(own, id) || (await store.switchedOff(id))) away.add(id);
+      selection = { ...chosen, disabled: chosen.disabled.filter((id) => away.has(id)) };
       onDisk = store.resources.map((item) => itemAt(item, items.get(item.id)));
     });
     reading = mine.catch(() => {});
@@ -327,7 +352,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     // One at a time: conversations opened together want the same folder, and the second finds the one the first made.
     return views.run('view', () => snapshot(store, wanted, { node, current: async () => generation === from.generation })).catch(() => undefined);
   };
-  const shelf = (): Shelf => ({ resources: onDisk, installed, selection, failed, error, ready: ready?.generation === generation ? ready : undefined });
+  const shelf = (project?: string): Shelf => ({ resources: onDisk, installed, selection: { ...selection, always: inProject(rule, modes, project).always }, failed, error, ready: ready?.generation === generation ? ready : undefined });
   const note = (damaged: readonly string[], unread: boolean): void =>
     telling(() => {
       for (const id of damaged) [id, ...partsOf(id)].forEach((one) => failed.add(one));
@@ -350,12 +375,12 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
       await refresh(files);
       void prepare();
     },
-    async kit({ folder, wait, previous = [], ...ask }) {
+    async kit({ folder, wait, previous = [], project, ...ask }) {
       const stacks = await projectStacks(folder, ask.stacks);
       if (wait) await prepare();
       else await refresh().catch(() => {});
-      const wants: Wants = { ...ask, stacks };
-      const choice = choose(shelf(), wants);
+      const wants: Wants = { ...ask, disabled: [...ask.disabled, ...inProject(rule, modes, project).disabled], stacks };
+      const choice = choose(shelf(project), wants);
       // Kept from here on: nothing below may sweep what is being checked.
       const releaseShared = choice.ready?.snapshot ? keep(choice.ready.snapshot.root) : () => {};
       let view: Snapshot | undefined;
@@ -367,7 +392,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
         let { choice: now, damaged, unread } = await checkForLaunch(store, choice);
         note(damaged, unread);
         if (previous.length > 0 && choice.servers.length === 0) {
-          const kept = await retained(store, shelf(), now, previous);
+          const kept = await retained(store, shelf(project), now, previous);
           if (kept) {
             note(kept.damaged, kept.unread);
             now = kept.choice;
@@ -406,7 +431,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     older,
     version: () => generation,
     selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
-    on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),
+    on: async (id) => (await installedNow()).has(id) && !(await switches()).chosen.disabled.includes(id),
     edit: (change) => editSelection(store, change),
     async setAlways(id, always) {
       if (!store.items.some((item) => item.id === id)) throw new Fail('error.tools.unknown');
@@ -416,6 +441,39 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
         return { ...saved, always: always ? [...rest, id].sort(byteOrder) : rest };
       }));
       await self.changed();
+    },
+    modes: () => readModes(store.root),
+    async setMode(id, mode, project) {
+      if (!store.items.some((item) => item.id === id && hasMode(store, item))) throw new Fail('error.tools.unknown');
+      await store.locked(async () => {
+        const [saved, own] = [await readSelection(store), await readModes(store.root)];
+        if (!saved || !own) throw new Fail('error.tools.toggle');
+        const next = { selection: saved, modes: own };
+        if (project === undefined) {
+          const others = (ids: readonly string[]): string[] => ids.filter((one) => one !== id);
+          next.selection = { disabled: mode === 'off' ? [...others(saved.disabled), id].sort(byteOrder) : others(saved.disabled), always: mode === 'always' ? [...others(saved.always), id].sort(byteOrder) : others(saved.always) };
+        } else {
+          const { [id]: _, ...rest } = own[project] ?? {};
+          next.modes = { ...own, [project]: mode === null ? rest : { ...rest, [id]: mode } };
+        }
+        const has = await installedNow();
+        const over = (where?: string): boolean => inProject(next.selection, next.modes, where).always.filter((one) => has.has(one)).length > MAX_ALWAYS;
+        // A project that goes back to the rule for every project may take in an Always of that rule.
+        if ((mode === 'always' || mode === null) && (project === undefined ? [undefined, ...Object.keys(next.modes)].some(over) : over(project))) throw new Fail('error.tools.own.always');
+        if (project === undefined) await self.edit(() => next.selection);
+        else await writeModes(store.root, next.modes);
+      });
+      await self.changed();
+    },
+    async seat(id) {
+      const has = await installedNow();
+      // A project that is full gives it up alone; the rule for every project goes first, for the others follow it.
+      for (const where of [undefined, ...Object.keys((await readModes(store.root)) ?? {})]) {
+        const [saved, own] = [await readSelection(store), await readModes(store.root)];
+        if (!saved || !own) return;
+        const { always } = inProject(saved, own, where);
+        if (always.includes(id) && always.filter((one) => has.has(one)).length > MAX_ALWAYS) await self.setMode(id, 'auto', where);
+      }
     },
     installed: installedNow,
     serverIdentity: (ids, where) => serverKey(store.resources.filter((item) => serves(item) && ids.includes(item.id) && usable(shelf(), item, where) && eligible(item, where))),

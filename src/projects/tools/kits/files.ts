@@ -14,9 +14,9 @@ const TOOL_LIMIT = 64 * 1024 * 1024;
 const SMALL_FILE = 1024 * 1024;
 
 /** The bytes of a plain file of Faber's own (never a link) small enough to be a ledger, a manifest or a skill. */
-export async function smallFile(path: string): Promise<Buffer | undefined> {
+export async function smallFile(path: string, most = SMALL_FILE): Promise<Buffer | undefined> {
   const own = await plain(path);
-  return own?.isFile() && own.size <= SMALL_FILE ? readFile(path).catch(() => undefined) : undefined;
+  return own?.isFile() && own.size <= most ? readFile(path).catch(() => undefined) : undefined;
 }
 /** The names in a folder; none when it is not there, and nothing when it cannot be read. */
 export const namesOf = (folder: string): Promise<Set<string> | undefined> =>
@@ -38,7 +38,7 @@ export async function plainWay(root: string, path: string): Promise<boolean> {
 
 /** The files of a folder, with `/` between the parts of each name. A link planted after an install would be read by the CLIs
  * without being hashed, so one anywhere throws. */
-async function filesOf(root: string): Promise<string[]> {
+export async function filesUnder(root: string): Promise<string[]> {
   const files: string[] = [];
   const pending = [''];
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
@@ -74,7 +74,7 @@ async function hashFile(hash: Hash, path: string): Promise<void> {
  * `path NUL length NUL bytes`. The same tool gives the same digest on every system.
  */
 export async function folderDigest(folder: string): Promise<string> {
-  const files = await filesOf(folder);
+  const files = await filesUnder(folder);
   let total = 0;
   for (const rel of files) if ((total += (await stat(join(folder, rel))).size) > TOOL_LIMIT) throw new Error('Larger than any tool may be');
   const hash = createHash('sha256');

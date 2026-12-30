@@ -61,7 +61,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   const drawn = mcpApps(s, identityOf);
   const reader = patientReader(s.clock);
   let words: ReadonlyMap<string, string> = new Map();
-  const directories = openSearch({ net: s.net, clock: s.clock, checked: () => ({ items: shop?.kits.store.resources ?? resources(), nameOf: (id) => words.get(`catalog.name.${id}`) }) });
+  const directories = openSearch({ net: s.net, clock: s.clock, checked: () => ({ items: (shop?.own?.base ?? shop?.kits.store)?.resources ?? resources(), nameOf: (id) => words.get(`catalog.name.${id}`) }) });
   const search = async (query: string): Promise<OpenHit[]> => {
     words = await english();
     return directories.search(query);

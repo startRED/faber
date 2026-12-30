@@ -22,7 +22,7 @@ import type {
 } from '../src/shared/engine.ts';
 import type {
   AgentAsk, AppState, Appearance, CheckResult, DictationStatus, Look, OpenHit, PageError, SavedSettings, ShellTexts,
-  StorageChoice, StorageMove, ThemeFile, ToolKit, ToolRow,
+  RemovedSkill, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageMove, ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 import type {
   PieceValue,
@@ -61,7 +61,7 @@ export type {
 export type {
   AgentAsk, AppState, Appearance, LookCheck as Check, CheckResult, DictationStatus, Effects, Look, Motion, OpenHit,
   PageError, Plural, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageMove, StorageMoveProgress,
-  ThemeFile, ToolKit, ToolRow,
+  RemovedSkill, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 export type {
   PieceValue,
@@ -371,6 +371,26 @@ export const api = {
   toolsPrepareReplacement: (id: string) => invoke<{ plan: unknown; from: string; to: string; enabled: boolean }>('tools_prepare_replacement', { id }),
   toolsReplace: (plan: unknown) => invoke<void>('tools_replace', { plan }),
   toolsClearRemoved: () => invoke<void>('tools_clear_removed'),
+  /** One file of a skill, as the AI reads it: what is installed, a version of the person's, or the original behind it. */
+  skillRead: (id: string, path?: string, version?: string) => invoke<SkillReading>('skill_read', { id, path, version }),
+  /** Saves a skill of the person's, or their version of a catalog one; answers its id. */
+  skillSave: (edit: SkillEdit) => invoke<string>('skill_save', { edit }),
+  /** Opens the system's folder window and brings the skill in it; nothing when it was closed. */
+  skillBring: () => invoke<string | null>('skill_bring', {}),
+  skillRemove: (id: string) => invoke<void>('skill_remove', { id }),
+  /** Puts back one that was removed, or an earlier version of it. */
+  skillRestore: (id: string, version?: string) => invoke<void>('skill_restore', { id, version }),
+  /** The original changed and the person keeps theirs. */
+  skillKeep: (id: string) => invoke<void>('skill_keep', { id }),
+  /** How the AI uses a skill, in every project or in one; without a mode the project follows the others again. */
+  skillMode: (id: string, mode?: SkillMode, projectId?: string) => invoke<void>('skill_mode', { id, mode, projectId }),
+  /** An AI writes or changes a skill: words to read, never saved by itself. Nothing when it was stopped. */
+  skillAsk: (ask: { id?: string; name: string; use: string; body: string; request: string; original?: boolean }) => invoke<SkillProposal | null>('skill_ask', ask),
+  skillAskStop: () => invoke<void>('skill_ask_stop', {}),
+  /** What agents left for the person to read. */
+  skillRemoved: () => invoke<RemovedSkill[]>('skill_removed'),
+  skillDrafts: () => invoke<SkillDraft[]>('skill_drafts'),
+  skillDraftDrop: (id: string) => invoke<void>('skill_draft_drop', { id }),
   /** The catalog tools the conversation's agent has now, each with its job group; read once when the context panel opens. */
   /** Each tool the AI used here (its name, the skill, how often, how many failed, why), then the makers' own tools that are on. */
   toolsUsed: (id: string) => invoke<[[name: string, detail: string, times: number, failed: number, reasons: string[]][], string[]]>('tools_used', { id }),

@@ -795,6 +795,8 @@ export interface ToolItem {
   /** Only reviewed servers that touch no PC files and need no setup may opt into Chat. */
   chatSafe: boolean;
   runtime?: ToolRuntime;
+  /** For a skill the person wrote or changed: when to use it, in their words. */
+  own?: string;
 }
 
 /**

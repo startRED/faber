@@ -42,7 +42,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-"Install kit" on a kit adds all its extras. Or search for what you want to do, or pick "All extras", "Installed" or "Ready-made requests". On a card, use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent opens what fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
+"Install kit" adds all a kit's extras; or search, or pick a subject or "Ready-made requests", then "Install". "Your extras": "Remove" (with "Undo") and how each skill is used, also per project. "Create skill" and "Customize" write one by hand or with an AI, keeping the original. Agents use `skill_read` and leave changes with `skill_draft`; only the person saves. Nothing updates itself. Tool servers need Node.js and "Full access"; "Add server" adds your own.
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
@@ -148,11 +148,11 @@ Full access | Acesso total | Acceso total | Accès total | Vollzugriff
 Off | Desligada | Desactivada | Désactivée | Aus
 Live | Ao vivo | En vivo | En direct | Live
 Install kit | Instalar kit | Instalar kit | Installer le kit | Kit installieren
-All extras | Todos os extras | Todos los extras | Tous les extras | Alle Extras
+Your extras | Seus extras | Tus extras | Vos extras | Deine Extras
+Create skill | Criar skill | Crear skill | Créer un skill | Skill erstellen
+Customize | Personalizar | Personalizar | Personnaliser | Anpassen
 Ready-made requests | Pedidos prontos | Pedidos listos | Demandes prêtes | Fertige Aufträge
 Add server | Adicionar servidor | Añadir servidor | Ajouter un serveur | Server hinzufügen
-Installed | Instalados | Instalados | Installés | Installiert
 Install | Instalar | Instalar | Installer | Installieren
 Remove | Remover | Quitar | Supprimer | Entfernen
 Undo | Desfazer | Deshacer | Rétablir | Rückgängig
-Available to agents | Disponível pros agentes | Disponible para los agentes | Disponible pour les agents | Für Agenten verfügbar

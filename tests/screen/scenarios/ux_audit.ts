@@ -53,15 +53,15 @@ export const scenarios: Scenario[] = [
       const app = await ctx.launch(noCli());
       const { page } = app;
       await page.click(css('[data-catalog-tab]'));
-      await page.click(css('[data-catalog-view="all"]'));
+      await page.click(css('.catalog-subjects [data-catalog-view="code"]'));
       for (const [width, height] of [[1920, 1080], [1280, 800], [720, 480]] as const) {
         await setSize(page, width, height);
         await page.waitFor('the catalog cards', "!!document.querySelector('[data-catalog-card]')");
         const card = await page.eval<string>("document.querySelector('[data-catalog-card]')?.dataset.catalogCard");
         await page.click(css(`[data-catalog-card=${JSON.stringify(card)}]`));
-        await page.waitVisible(css('.catalog-detail h1'));
+        await page.waitVisible(css('.catalog-page h1'));
         await ctx.shot(app, `catalog-focused-heading-${width}x${height}`);
-        ensure(await page.eval("(() => { const h = document.querySelector('.catalog-detail h1'), b = document.querySelector('.catalog-return'); const r = h.getBoundingClientRect(); return document.activeElement === h && r.top >= b.getBoundingClientRect().bottom && r.bottom <= innerHeight; })()"),
+        ensure(await page.eval("(() => { const h = document.querySelector('.catalog-page h1'), b = document.querySelector('.catalog-return'); const r = h.getBoundingClientRect(); return document.activeElement === h && r.top >= b.getBoundingClientRect().bottom && r.bottom <= innerHeight; })()"),
           'the focused heading is obscured by Back or outside the compact viewport');
         await page.press('Escape');
         equal(await page.eval('document.activeElement?.dataset.catalogCard'), card, 'Escape returns focus to the original card');
@@ -76,17 +76,17 @@ export const scenarios: Scenario[] = [
       const app = await ctx.launch(noCli());
       const { page } = app;
       await page.click(css('[data-catalog-tab]'));
-      await page.click(css('[data-catalog-view="all"]'));
-      const card = css('.catalog-tile').last().css('[data-catalog-card]');
+      await page.click(css('.catalog-subjects [data-catalog-view="code"]'));
+      const card = css('.catalog-row').last().css('[data-catalog-card]');
       await page.waitVisible(card);
       const id = await page.attr(card, 'data-catalog-card');
       ensure(id, 'catalog card had no identity');
       await page.pressOn(card, 'Enter');
-      await page.waitVisible(css('.catalog-detail'));
-      await page.waitFor('detail heading has focus', "document.activeElement?.matches('.catalog-detail h1')");
+      await page.waitVisible(css('.catalog-page'));
+      await page.waitFor('detail heading has focus', "document.activeElement?.matches('.catalog-page h1')");
       await page.press('Escape');
       await page.waitFor('the original catalog card regains focus', `document.activeElement?.dataset.catalogCard === ${JSON.stringify(id)}`);
-      await page.pressOn(css('.catalog-tile').last().css('.catalog-pick'), 'Space');
+      await page.pressOn(css('.catalog-row').last().css('.catalog-pick'), 'Space');
       await page.waitVisible(css('[data-catalog-batch]'));
       await page.press('Escape');
       await page.waitFor('Escape clears the selected cards', "!document.querySelector('[data-catalog-batch]') && !document.querySelector('.catalog-pick:checked')");

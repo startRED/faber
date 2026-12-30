@@ -249,6 +249,74 @@ export interface SavedSettings {
   look: Look;
 }
 
+/** How the AI uses a skill: it chooses when, it reads it in every conversation, or never. */
+export type SkillMode = 'auto' | 'always' | 'off';
+/** What a row says of a skill the person wrote, or of their version of a catalog one. */
+export interface OwnSkillRow {
+  /** What the person called it; empty for a version of a catalog skill. */
+  name: string;
+  /** Missing while it is what the original says. */
+  use?: string;
+  /** A version of a catalog skill; otherwise the person wrote it whole. */
+  copy: boolean;
+  /** The original is another than the one theirs came from: here already, or waiting to be downloaded. */
+  original?: 'changed' | 'waiting';
+  versions: OwnSkillVersion[];
+}
+export interface OwnSkillVersion {
+  digest: string;
+  at: number;
+}
+
+/** The files of a skill, and one of them as text. */
+export interface SkillReading {
+  files: { path: string; size: number }[];
+  path: string;
+  /** None for what is not text or is too large to show. */
+  text?: string;
+  /** Of its instructions (`SKILL.md`): when to use it, and what follows the front matter. */
+  use?: string;
+  body?: string;
+}
+/** A skill as an AI wrote or changed it: words the person reads, and nothing any session is given until they accept it. */
+export interface SkillProposal {
+  name: string;
+  use: string;
+  body: string;
+  /** What it did, in a sentence or two for the person. */
+  note: string;
+}
+/** What the person saves of a skill of theirs. */
+export interface SkillEdit {
+  /** Missing for a new one. */
+  id?: string;
+  /** The version it was opened at (a digest; null for the original), so two windows never undo each other. */
+  base?: string | null;
+  name: string;
+  use: string;
+  body: string;
+  /** Other files, by path: their text, or null for one to take out. */
+  files?: Record<string, string | null>;
+}
+/** One an agent left for the person from a conversation. */
+export interface SkillDraft extends SkillProposal {
+  id: string;
+  /** The skill it changes; missing for a new one. */
+  skill?: string;
+  /** The version it was written from: what the person changed meanwhile is never lost to it. */
+  base?: string;
+  at: number;
+  conversation?: string;
+}
+
+/** One the person took out of use, while it can still come back. */
+export interface RemovedSkill {
+  id: string;
+  /** Empty for a version of a catalog skill. */
+  name: string;
+  at: number;
+}
+
 /** One row of the list: the catalog's entry and whether this computer has it. */
 export interface ToolRow {
   id: string;
@@ -278,6 +346,10 @@ export interface ToolRow {
   runtimeAvailable?: boolean;
   runtimeFits?: boolean;
   runtimeDownloadSize?: number;
+  /** For a skill: how the AI uses it, and the projects where that differs. */
+  mode?: SkillMode;
+  modes?: Record<string, SkillMode>;
+  own?: OwnSkillRow;
   /** Who installed the copy Faber holds, when the install log still says so; none means unknown and shows nothing. */
   installedBy?: InstallOrigin;
 }

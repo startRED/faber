@@ -5,7 +5,7 @@ import type { Reach } from '../store/install.ts';
 import { availableVramMb, spawn } from '../native/index.ts';
 import type { PluginDefinition, ReplacementPlan, ToolItem } from '../shared/projects.ts';
 import { catalog, find, goalKits, pluginCatalog } from './tools/catalog.ts';
-import { type Depot, enabled, type Hooks, lacksNode, locked, type Step } from './tools/depot.ts';
+import { type Depot, enabled, fetchItem, type Hooks, lacksNode, locked, type Step } from './tools/depot.ts';
 import { downloadReplacement, held, install, installFrom } from './tools/installing.ts';
 import type { Sources } from './tools/download.ts';
 import { type Installer, InstallRefused } from './tools/kits/installer.ts';
@@ -19,6 +19,7 @@ import { clearRemoved, clearRemovedForCatalog, remove, removedEnabled, restore, 
 import { capture, check, recoverAll, replaceFrom } from './tools/replacement.ts';
 import { available, downloadSize, findUv, interpreterOf, launchOf, lineOf, type RuntimePorts, spaceAt, verify, verifyCached } from './tools/runtime.ts';
 import { sameItem } from './tools/same.ts';
+import { stage } from './tools/stage.ts';
 import { disabledCopy, folderOf, hasFiles, installed, itemOf, present, type Stock } from './tools/stock.ts';
 import { setEnabled, whyNotSwitchNow } from './tools/switching.ts';
 
@@ -59,6 +60,8 @@ export interface Tools extends ToolStore, Installer {
   clearRemovedForCatalog(): Promise<void>;
   /** An installed Python runtime's folder and its checked interpreter, for Faber's own use of it (dictation). */
   runtimeInterpreter(id: string): Promise<{ folder: string; command: string } | undefined>;
+  /** The checked files of a skill that is not installed, in a folder that goes with `done`. */
+  peek(id: string): Promise<{ readonly folder: string; done(): Promise<void> }>;
   /** Checks every file and throws out what is not the catalog's. The checked ids, or nothing when that could not be done whole. */
   prune(): Promise<ReadonlySet<string> | undefined>;
 }
@@ -164,6 +167,17 @@ export function tools(options: StoreOptions): Tools {
       const own = await folder(item);
       const command = await interpreterOf(own, item);
       return command === undefined ? undefined : { folder: own, command };
+    },
+    async peek(id) {
+      const item = itemOf(depot, id);
+      if (!item || item.server || item.runtime || plugins.some((plugin) => plugin.id === id)) throw new Error('Not a skill');
+      const sources = await fetchItem(depot, item);
+      try {
+        const made = await stage(depot, root, item, sources);
+        return { folder: made.path, done: () => made.done() };
+      } finally {
+        await sources.done();
+      }
     },
     prune: () => locked(depot, () => prune(depot)),
   };

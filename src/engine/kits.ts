@@ -272,7 +272,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
       const previous = vendor === 'codex' && record && resumable(record as Conversation, vendor) !== null ? saved.filter((id) => skills?.includes(id) ?? true) : [];
       // A Chat takes bounded instructions as text; it never discovers files through a plugin.
       const reader = isClaude(vendor) && !project ? 'codex' : vendor;
-      const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, ...(skills ? { skills } : {}), wait: project, previous });
+      const got = await kits.kit({ ...asked, vendor: reader, folder: project ? folder : undefined, project: project ? record?.projectId : undefined, ...(skills ? { skills } : {}), wait: project, previous });
       try {
         // An older Claude Code takes no plugin folder: its index then says where each skill's file is.
         const choice = asked.asText ? { ...got.choice, plugin: false } : got.choice;
@@ -298,7 +298,7 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
         throw e;
       }
     },
-    standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection()]),
+    standing: async () => JSON.stringify([[...(await kits.installed())].sort(([a], [b]) => (a < b ? -1 : 1)), await kits.selection(), await kits.modes()]),
     version: () => kits.version(),
     async installed() {
       const installed = await kits.installed();

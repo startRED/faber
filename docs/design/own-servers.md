@@ -1,6 +1,6 @@
 # Your own servers
 
-The Tool servers filter ends with "Your servers": "Add server" opens a small form in place, with a name and either a
+Your extras, in the Catalog, ends with "Tools you connected": "Add server" opens a small form in place, with a name and either a
 program (arguments one per line, `NAME=value` variables) or a web address (`Name: value` headers). A row says "Yours", has a
 switch for the project picked above, "Edit" and "Remove" (which asks once, in place).
 
