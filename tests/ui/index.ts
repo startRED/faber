@@ -114,6 +114,7 @@ import './browse-bench.check.ts';
 import './skills.check.ts';
 import './kits.check.ts';
 import './mcp-servers.check.ts';
+import './own-skills.check.ts';
 import './catalog.check.ts';
 import './plugins.check.ts';
 import './worklog.check.ts';

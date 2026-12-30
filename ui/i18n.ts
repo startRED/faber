@@ -47,10 +47,16 @@ export function t(key: Key, vars: Record<string, string | number> = {}): string 
   return fill(one(Number(vars.n ?? 0)) ? entry.one : entry.other, vars);
 }
 
-/** Catalog cards, inventory and session reports share the same hand-written names. */
+/** What the person called the skills they wrote, by id, as the Catalog last read them. */
+const [ownNames, setOwnNames] = createSignal<Readonly<Record<string, string>>>({});
+export const nameOwnSkills = (names: Readonly<Record<string, string>>): void => { setOwnNames(names); };
+
+/** Catalog rows, inventory and session reports share the same hand-written names. */
 export function catalogName(id: string): string {
   const key = `catalog.name.${id}`;
   if (key in en) return t(key as Key);
+  // The person's own: before the Catalog was read, its id says it well enough (`my-shop-voice`).
+  if (id.startsWith('my-')) return ownNames()[id] ?? id.slice(3).replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
   // A plugin's skill or server is named by its own id: the plugin's name, then the part.
   const [plugin, part] = id.split('--');
   return part ? `${catalogName(plugin)} · ${part.replaceAll('-', ' ')}` : id.replaceAll('-', ' ');

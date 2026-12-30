@@ -62,13 +62,16 @@ check('kits: Chat and Projects show session choices and their reason inside the 
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const catalog = () => (forgetCatalogView(), createComponent(Catalog, { projects: [], vendors: ['claude'] }));
+/** Opens the shelf of what is installed. */
+const shelf = async (root: Element) => { root.querySelector<HTMLButtonElement>('[data-catalog-view=installed]')!.click(); await tick(); };
+const mode = (root: Element) => root.querySelector<HTMLInputElement>('.skill-modes input:checked')?.value;
 
 check('kits: expanded catalog cards, details and work log use the same localized item name', async () => {
   const before = { ...api }, language = lang();
   try {
     api.on = async () => () => {};
     api.toolsClearRemoved = async () => {};
-    api.toolsKits = async () => [];
+    api.toolsKits = async () => []; api.skillDrafts = async () => [];
     api.toolsList = async () => [{ id: 'pm-summarize-meeting', job: 'documents', license: 'MIT', repo: '', home: '', installed: true, server: false }];
     for (const locale of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(locale);
@@ -79,13 +82,13 @@ check('kits: expanded catalog cards, details and work log use the same localized
         from: 0, conversationId: 'named-kit', options: [], onBranch: () => {},
       })], root);
       try {
-        await tick();
+        await tick(); await shelf(root);
         const name = catalogName('pm-summarize-meeting');
-        equal(root.querySelector('.catalog-name')?.textContent, name);
+        equal(root.querySelector('.catalog-name > span')?.textContent, name);
         equal(root.querySelector('p.kit')?.textContent, t('kit.line', { tools: name, reason: t('kit.code') }));
         root.querySelector<HTMLButtonElement>('[data-catalog-card]')!.click();
         await tick();
-        equal(root.querySelector('.catalog-detail h1')?.textContent, name);
+        equal(root.querySelector('.catalog-page h1')?.textContent, name);
       } finally { stop(); root.remove(); }
     }
   } finally { Object.assign(api, before); useLanguage(language); }
@@ -96,7 +99,7 @@ check('kits: damaged Catalog items explain reinstalling in every language and pr
   try {
     api.on = async () => () => {};
     api.toolsClearRemoved = async () => {};
-    api.toolsKits = async () => [];
+    api.toolsKits = async () => []; api.skillDrafts = async () => [];
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(language);
       let row: ToolRow = { id: 'systematic-debugging', job: 'debugging', license: 'MIT', repo: '', home: '', installed: true, enabled: true, server: false, status: 'error.tools.reinstall' };
@@ -117,15 +120,13 @@ check('kits: damaged Catalog items explain reinstalling in every language and pr
       document.body.append(root);
       const dispose = render(catalog, root);
       try {
-        await tick();
+        await tick(); await shelf(root);
         ok(root.querySelector('[data-catalog-card]')?.textContent?.includes(t('error.tools.reinstall')), 'cards expose the localized repair status');
         root.querySelector<HTMLButtonElement>('[data-catalog-card]')!.click();
         await tick();
-        ok(root.querySelector('.catalog-detail')?.textContent?.includes(t('error.tools.reinstall')));
-        const toggle = root.querySelector<HTMLInputElement>('[role=switch]')!;
-        equal(toggle.checked, false);
-        equal(toggle.disabled, true, 'a damaged copy cannot be enabled');
-        ok([...root.querySelectorAll('button')].some((button) => button.textContent === t('catalog.remove')), 'the physical copy remains removable');
+        ok(root.querySelector('.catalog-page')?.textContent?.includes(t('error.tools.reinstall')));
+        equal(mode(root), undefined, 'a damaged copy cannot be enabled');
+        ok(root.querySelector('[data-catalog-remove]'), 'the physical copy remains removable');
         equal(installs, 0, 'nothing installs by itself');
         [...root.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('catalog.replace'))!.click();
         await tick();
@@ -137,8 +138,7 @@ check('kits: damaged Catalog items explain reinstalling in every language and pr
         await tick();
         equal(replacements, 1, 'one explicit confirmation replaces the damaged copy');
         equal(installs, 0, 'repair never installs alongside the damaged copy');
-        equal(root.querySelector<HTMLInputElement>('[role=switch]')!.disabled, false);
-        equal(root.querySelector<HTMLInputElement>('[role=switch]')!.checked, true, 'repair restores the saved enabled choice');
+        equal(mode(root), 'auto', 'repair restores the saved enabled choice');
         ok(!root.textContent?.includes(t('error.tools.reinstall')));
       } finally { dispose(); root.remove(); }
     }
@@ -155,28 +155,27 @@ check('kits: Catalog rows stay visible during preparation and publication refres
   let reads = 0;
   let current: ToolRow[] = [{ id: 'systematic-debugging', job: 'debugging', license: 'MIT', repo: '', home: '', installed: true, server: false }];
   api.toolsClearRemoved = async () => {};
-  api.toolsKits = async () => [];
+  api.toolsKits = async () => []; api.skillDrafts = async () => [];
   api.toolsList = async () => { reads++; return current; };
   api.on = (receive) => { listener = receive; return new Promise((resolve) => { registered = resolve; }); };
   const dispose = render(catalog, root);
   try {
-    await tick();
+    await tick(); await shelf(root);
     const card = root.querySelector<HTMLButtonElement>('[data-catalog-card]')!;
     ok(card, 'cached inventory renders while preparation and listener registration are pending');
     card.click();
     await tick();
-    const toggle = root.querySelector<HTMLInputElement>('[role=switch]')!;
-    toggle.focus();
+    equal(mode(root), 'auto');
     current = [{ ...current[0], status: 'error.tools.reinstall' }];
     registered(() => { removed++; });
     await tick();
     ok(root.textContent?.includes(t('error.tools.reinstall')), 'registration closes a publication missed after the initial read');
-    equal(root.querySelector<HTMLInputElement>('[role=switch]')!.checked, false);
+    equal(mode(root), undefined);
     equal(root.querySelector('.catalog-empty'), null, 'a refresh never hides the current detail behind loading');
     current = [{ ...current[0], status: undefined }];
     listener!({ type: 'catalog' });
     await tick();
-    equal(root.querySelector<HTMLInputElement>('[role=switch]')!.checked, true);
+    equal(mode(root), 'auto');
     ok(!root.textContent?.includes(t('error.tools.reinstall')));
     const afterPublish = reads;
     await tick(); equal(reads, afterPublish, 'the mounted Catalog does not poll');
@@ -193,7 +192,7 @@ check('kits: closing before Catalog listener registration releases the late subs
   let removed = 0;
   let reads = 0;
   api.toolsClearRemoved = async () => {};
-  api.toolsKits = async () => [];
+  api.toolsKits = async () => []; api.skillDrafts = async () => [];
   api.toolsList = async () => { reads++; return []; };
   api.on = () => new Promise((resolve) => { registered = resolve; });
   const dispose = render(catalog, root);

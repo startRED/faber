@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { archiveUrl, catalog, find, findResource, goalKits, home, parseCatalog, pluginCatalog } from '../../../src/projects/tools/catalog.ts';
 import { USES } from '../../../src/projects/tools/kits/uses.ts';
+import { en } from '../../../ui/locales/en.ts';
 import { knownStack } from '../../../src/store/project_rules.ts';
 import { validateUrl } from '../../../src/store/install.ts';
 
@@ -12,6 +13,14 @@ const source = readFileSync(join(repo, 'src/projects/tools/tools.json'), 'utf8')
 interface Entry { id: string; job: string; tier?: string; chatSafe?: boolean }
 const file = JSON.parse(source) as Record<'skills' | 'servers' | 'plugins' | 'runtimes', Entry[]> & { kits: object[] };
 const entries = [...file.skills, ...file.servers, ...file.plugins, ...file.runtimes];
+
+test('every item of a kit says what it does in one line beside its folder', () => {
+  const words = en as Readonly<Record<string, unknown>>;
+  for (const id of new Set(goalKits().flatMap(({ items }) => items))) {
+    const line = words[`tools.${id}.short`] ?? words[`tools.${id}`];
+    assert.ok(typeof line === 'string' && line.length <= 52, `${id}: ${String(line)}`);
+  }
+});
 
 test('the goals name items of the catalog', () => {
   assert.deepEqual(goalKits().map(({ id }) => id), ['essential', 'web', 'roblox', '3d', 'web-games', 'mobile', 'documents', 'launch', 'video', 'audio', 'godot', 'unity', 'unreal', 'minecraft']);

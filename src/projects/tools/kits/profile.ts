@@ -1,5 +1,5 @@
 // The line of each installed skill in the index a session chooses from, and the index itself within its budget.
-import { byteLength, byCodePoint, isBlank, isSpace, takeChars, trimEnd, words } from '../../../lib/text.ts';
+import { byteLength, byCodePoint, isSpace, takeChars, trimEnd, words } from '../../../lib/text.ts';
 import type { ToolItem } from '../../../shared/projects.ts';
 import { nativePath } from '../../project/git.ts';
 import { itemStacks, useOf } from './uses.ts';
@@ -54,17 +54,23 @@ export function sanitizeProfileText(raw: string): string | undefined {
   const clean = Array.from(raw).filter((c) => !HIDDEN.test(c) && (!/\p{Cc}/u.test(c) || isSpace(c))).join('');
   const text = words(clean).filter((word) => !/http:\/\/|https:\/\/|file:\/\//i.test(word) && !/^[#~=-]*$/.test(word)).join(' ');
   if (commands(text)) return undefined;
+  const short = shortLine(text);
+  return short === '' ? undefined : short;
+}
+/** What fits in a line of the index. One that stops mid-word reads as damage; one long word has nowhere else to stop. */
+function shortLine(text: string): string {
   let short = takeChars(text, 120);
-  // A line that stops mid-word reads as damage; one long word has nowhere else to stop.
   if (short.length < text.length && text[short.length] !== ' ') {
     const end = short.lastIndexOf(' ');
     if (end >= 0) short = short.slice(0, end);
   }
-  return isBlank(short) ? undefined : trimEnd(short);
+  return trimEnd(short);
 }
 
 /** The hand-written words of a catalog item, or its own description when Faber wrote none. */
-export function profileForItem(item: Pick<ToolItem, 'id'>, description: string): UsageProfile {
+export function profileForItem(item: Pick<ToolItem, 'id' | 'own'>, description: string): UsageProfile {
+  // The person's own words are not a stranger's: they are only kept to one line's length.
+  if (item.own !== undefined) return { stacks: itemStacks(item.id), useWhen: shortLine(words(item.own).join(' ')), notWhen: undefined };
   const own = useOf(item.id);
   return { stacks: itemStacks(item.id), useWhen: own?.use ?? sanitizeProfileText(description) ?? GENERIC_USE, notWhen: own?.not };
 }

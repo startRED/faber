@@ -1270,6 +1270,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     setCatalogOpen(false); // A folder window closed without a choice leaves the home, not the page over it
     return addProject();
   };
+  // "Use in a conversation" from the Catalog: a new one in the project last used, where the extras work, with the words ready to finish.
+  const useFromCatalog = async (text: string) => {
+    const projectId = place().projectId ?? lastProject();
+    setCatalogOpen(false);
+    await (projectId ? fresh({ area: 'project', projectId }) : fresh(place()));
+    requestAnimationFrame(() => startMessage(text));
+  };
   let temporaryStart = 0;
   const temporaryChat = async () => {
     const start = ++temporaryStart;
@@ -3167,7 +3174,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               {/* Catalog is a layer over the stage: the thread stays mounted beneath it, so its scroll and draft survive. */}
               <Show when={catalogShown()}>
                 <div class="layer" classList={{ leaving: !catalogOpen() }} inert={!catalogOpen()}>
-                  <Catalog projects={state().projects} projectId={projectId()} vendors={state().vendors} conversations={state().conversations} />
+                  <Catalog projects={state().projects} projectId={projectId()} vendors={state().vendors} conversations={state().conversations} onUse={(text) => void useFromCatalog(text)} />
                 </div>
               </Show>
             </main>

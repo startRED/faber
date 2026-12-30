@@ -23,7 +23,7 @@ import {
 } from '../shared/codec/engine.ts';
 import {
   appState, checkResult, conversationRead, conversationRow, dictationPiece, dictationStarted, dictationStatus, look,
-  openHit, preparedReplacement, problemReport, savedSettings, storageChoice, storageChoiceSaved, storageMove, themeFile,
+  openHit, preparedReplacement, problemReport, removedSkill, savedSettings, skillDraft, skillEdit, skillMode, skillProposal, skillReading, storageChoice, storageChoiceSaved, storageMove, themeFile,
   toolKit, toolRow,
 } from '../shared/codec/host.ts';
 import type { AnswerPage } from '../shared/engine.ts';
@@ -1280,6 +1280,82 @@ export const COMMANDS = {
     module: 'tools', kind: 'read', reach: 'free',
     args: {},
     result: list(toolRow),
+  },
+  skill_read: {
+    module: 'tools', kind: 'read', reach: 'free',
+    about: 'The files of a skill of the Catalog and one of them as text (its instructions without `path`). `version` is an earlier one of the person\'s own, or `original` for the catalog\'s.',
+    args: { id: text, path: optional(text), version: optional(text) },
+    result: skillReading,
+  },
+  skill_save: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: "Saves a skill of the person's: a new one, another version of one, or their version of a catalog skill. The person's alone: a skill is instructions for every AI.",
+    args: { edit: typed(skillEdit, 'SkillEdit') },
+    result: str,
+  },
+  skill_bring: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: 'Brings in a folder with a SKILL.md as a skill of the person\'s; without `path`, the one they pick. None when they picked none.',
+    args: { path: optional(text) },
+    result: orNull(str),
+  },
+  skill_remove: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: "Takes a skill of the person's out of use; for a version of a catalog skill the original counts again. It can be brought back for 30 days.",
+    args: { id: text },
+    result: nothing,
+  },
+  skill_restore: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: "Brings back a removed skill of the person's, or puts an earlier version of it in use.",
+    args: { id: text, version: optional(text) },
+    result: nothing,
+  },
+  skill_removed: {
+    module: 'tools', kind: 'read', reach: 'free',
+    about: "The person's skills that were taken out of use and can still be brought back, the newest first.",
+    args: {},
+    result: list(removedSkill),
+  },
+  skill_keep: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: 'The person saw what changed in the original and stays with their version.',
+    args: { id: text },
+    result: nothing,
+  },
+  skill_mode: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: "How the AI uses a skill: it chooses (`auto`), `always` or `off`, in every project or in one. In a project, no mode goes back to the rule for every project. The person's alone.",
+    args: { id: text, mode: optional(typed(skillMode, 'SkillMode')), projectId: optional(text) },
+    result: nothing,
+  },
+  skill_ask: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: "Asks an AI to write or change a skill and answers its words, saved nowhere. Person reach: it spends the person's quota. None when it was stopped.",
+    args: { id: optional(text), name: text, use: text, body: text, request: text, original: optional(flag) },
+    result: orNull(skillProposal),
+  },
+  skill_ask_stop: {
+    module: 'tools', kind: 'write', reach: 'person',
+    args: {},
+    result: nothing,
+  },
+  skill_drafts: {
+    module: 'tools', kind: 'read', reach: 'free',
+    about: 'The skills AIs wrote in conversations that wait for the person in the Catalog.',
+    args: {},
+    result: list(skillDraft),
+  },
+  skill_draft: {
+    module: 'tools', kind: 'write', reach: 'free',
+    about: "Leaves a skill you wrote, or a change of an existing one (`skill` is its id, read with skill_read), in the Catalog for the person to read and accept. Nothing uses it before that. `use`: the moment to use it, one line of at most 120 characters. `body`: the whole instructions in Markdown, without front matter. `note`: what you did, in a sentence for a person who does not program.",
+    args: { skill: optional(text), name: text, use: text, body: text, note: text, by: optional(text) },
+    result: str,
+  },
+  skill_draft_drop: {
+    module: 'tools', kind: 'write', reach: 'person',
+    args: { id: text },
+    result: nothing,
   },
   tools_kits: {
     module: 'tools', kind: 'read', reach: 'free',

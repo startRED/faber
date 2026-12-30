@@ -8,6 +8,7 @@ export const changeTool = (kind: ChangeKind): string => `faber.tools.${kind}`;
 const SELF_CHANGES: ReadonlySet<string> = new Set([...(['install', 'switch', 'remove', 'update', 'repair'] as const).map(changeTool), 'faber.settings.web_search']);
 export const isSelfChange = (tool: string): boolean => SELF_CHANGES.has(tool);
 
+export const PERSONS_SKILL = 'This skill is the person\'s own version: only they switch or remove it, in Catalog. You may leave a changed version there with skill_draft. Do not retry.';
 export const PERSON_ONLY = 'Only the person turns computer control on, in Catalog. Do not retry.';
 export const NOT_ALLOWED = 'The person said no. Do not retry; they can install it from Catalog.';
 export const ALREADY = 'Already installed.';

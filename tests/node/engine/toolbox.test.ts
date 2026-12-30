@@ -6,6 +6,7 @@ import type { Permissions } from '../../../src/contract/driver.ts';
 import type { TurnRef } from '../../../src/contract/state.ts';
 import { buildTools } from '../../../src/engine/tools.ts';
 import * as box from '../../../src/projects/toolbox.ts';
+import { ownSkills } from '../../../src/projects/tools/own.ts';
 import { InstallRefused, launchName } from '../../../src/projects/tools/kits.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
 import { item, NODE, server, shop } from '../projects/support/tool_store.ts';
@@ -28,12 +29,13 @@ const stock = () =>
 const agent = async (permissions: Permissions = 'ask', { settings, area = 'project', more = {} }: { settings?: Settings; area?: 'project' | 'chat'; more?: Partial<Conversation> } = {}) => {
   const store = await stock();
   const bench = fakeInstaller(store);
+  const own = ownSkills(store.store, store.clock);
   const revoked: string[] = [];
   const computer = { withheld: async () => true, why: async () => undefined, launch: () => undefined, revoke: () => void revoked.push('revoke'), endAll: () => {} };
   const desk = await openDesk({
     folder: temporaryFolder('toolbox'),
     settings: { webSearch: 'off', ...settings },
-    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, installer: bench.installer, node: () => NODE, vram: async () => null }), computer }) },
+    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, own, installer: bench.installer, node: () => NODE, vram: async () => null }), computer }) },
   });
   desk.mode.now = permissions;
   const { id, turn } = await desk.working(area, more);
@@ -50,7 +52,7 @@ const agent = async (permissions: Permissions = 'ask', { settings, area = 'proje
   };
   const log = join(desk.dataDir, 'self-changes.jsonl');
   return {
-    ...desk, ...bench, store, id, turn, heardOf: answers, revoked, heard, say, logFile: log,
+    ...desk, ...bench, store, own, id, turn, heardOf: answers, revoked, heard, say, logFile: log,
     /** Calls and waits for the answer. */
     ask: (input: unknown, tool?: string) => heard(say(input, tool)),
     /** Calls and waits for the card. */
@@ -244,6 +246,15 @@ test('an update of Faber waits for a change under way, and once it is about to r
   assert.match((await a.ask({ remove: 'careful' }))[1], /nothing was removed/);
   assert.deepEqual(await a.ask({ repair: 'careful' }), [false, box.UPDATING]);
   assert.equal(a.did.length, 1);
+});
+
+test('a skill the person customised is switched and removed by them alone, whatever trust an agent has', async () => {
+  const a = await agent('ask', { settings: { faberTrust: true } });
+  await a.own.save({ id: 'careful', name: 'Careful', use: 'always', body: 'Mine.' });
+  for (const input of [{ set_enabled: { id: 'careful', enabled: true } }, { remove: 'careful' }]) assert.deepEqual(await a.ask(input), [false, box.PERSONS_SKILL]);
+  assert.deepEqual([a.did, a.lines()], [[], []]);
+  await a.own.remove('careful');
+  assert.equal((await a.ask({ set_enabled: { id: 'careful', enabled: false } }))[0], true, 'the original again: like any extra');
 });
 
 test('a switch says so on its card and reaches the store', async () => {
