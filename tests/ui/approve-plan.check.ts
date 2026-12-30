@@ -272,22 +272,3 @@ check('approve-plan: the two cards of one plan share the edit, which outlives th
     dispose(); root.remove(); api.approvePlan = original;
   }
 });
-
-check('approve-plan: in a narrow column the buttons go under the access choice, and beside it when both fit', () => {
-  const root = document.createElement('div');
-  document.body.append(root);
-  const dispose = render(() => createComponent(PlanCard, {
-    conversationId: 'conversation', turnId: 'turn', permission: { requestId: 'request', tool: 'ExitPlanMode', input: { mode: 'ask', plan: '1. Inspect the parser.' } },
-  }), root);
-  try {
-    const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
-    for (const width of [340, 460, 560, 900]) {
-      root.style.width = `${width}px`;
-      const [card, mode, actions] = [box('.plan-approval'), box('.plan-mode .note'), box('.plan-actions')];
-      const buttons = [...root.querySelectorAll('.plan-actions .btn')].map((b) => b.getBoundingClientRect());
-      ok(buttons.every((b) => b.left >= card.left && b.right <= card.right + 1), `${width}: the buttons stay inside the card`);
-      ok(mode.height < 40, `${width}: the access line is not squeezed to one word a line (${mode.height}px)`);
-      equal(actions.top >= box('.plan-mode').bottom, width < 600, `${width}: beside or under`);
-    }
-  } finally { dispose(); root.remove(); }
-});

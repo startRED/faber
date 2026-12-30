@@ -316,8 +316,7 @@ export function Running(props: {
                                   </p>
                                 )}
                               </Show>
-                              {/* A question to the person is no stall: its own card right below says it all. */}
-                              <Show when={item().permissions?.length ? undefined : item().stallDiagnosis}>
+                              <Show when={item().stallDiagnosis}>
                                 {(diagnosis) => (
                                   <details class="run-diagnosis">
                                     <summary>{t('run.whyStalled')}</summary>
