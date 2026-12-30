@@ -4351,7 +4351,7 @@ export const ptBR: Messages = {
   'notes.556.better': 'Você diz como a IA usa cada skill, em todos os projetos ou só em um: ela escolhe, sempre (três no máximo) ou desligada.',
   'notes.557.fixed': 'As conversas da barra lateral e outras listas não tremem mais enquanto uma IA trabalha.',
   'notes.558.fixed': 'Um plano que espera sua resposta aparece inteiro ao lado de um painel aberto, e as setas que mudam a ordem das mensagens na fila parecem setas.',
-  'notes.559.better': 'O Faber abre mais rápido: com 300 conversas, sua lista aparece em 1,2 segundo, e antes levava 1,5. Abrir também gasta um terço do processador de antes.',
+  'notes.559.better': 'O Faber lê muito menos do disco ao abrir: com 300 conversas, sua lista aparece em cerca de 1,2 segundo.',
   'notes.560.better': 'Enquanto uma IA escreve numa conversa longa, o Faber redesenha só a resposta que está chegando. As prontas, acima dela, ficam quietas, e o processador trabalha menos.',
   'update.checking': 'Procurando atualização…',
   'set.updateCheck': "Atualizações",

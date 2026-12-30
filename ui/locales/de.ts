@@ -4364,7 +4364,7 @@ export const de: Messages = {
   'notes.556.better': 'Du bestimmst, wie die KI jeden Skill nutzt, in allen Projekten oder nur in einem: Sie wählt, immer (höchstens drei) oder aus.',
   'notes.557.fixed': 'Die Unterhaltungen in der Seitenleiste und andere Listen zittern nicht mehr, während eine KI arbeitet.',
   'notes.558.fixed': 'Ein Plan, der auf deine Antwort wartet, ist neben einem offenen Bereich ganz lesbar, und die Pfeile zum Ordnen wartender Nachrichten sehen wie Pfeile aus.',
-  'notes.559.better': 'Faber öffnet schneller: Mit 300 Unterhaltungen steht deine Liste nach 1,2 Sekunden da, vorher waren es 1,5. Beim Start braucht es außerdem nur ein Drittel der bisherigen Prozessorzeit.',
+  'notes.559.better': 'Faber liest beim Start viel weniger von deiner Festplatte: Mit 300 Unterhaltungen steht deine Liste nach etwa 1,2 Sekunden da.',
   'notes.560.better': 'Während eine KI in einer langen Unterhaltung schreibt, zeichnet Faber nur die Antwort neu, die gerade entsteht. Die fertigen bleiben in Ruhe, und der Prozessor hat weniger zu tun.',
   'update.checking': 'Suche nach einem Update…',
   'set.updateCheck': "Updates",

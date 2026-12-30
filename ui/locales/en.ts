@@ -4244,7 +4244,7 @@ export const en = {
   'notes.556.better': 'You say how the AI uses each skill, for every project or just one: it chooses, always (three at most), or off.',
   'notes.557.fixed': 'The conversations in the sidebar and other lists no longer tremble while an AI works.',
   'notes.558.fixed': 'A plan waiting for your answer reads whole beside an open panel, and the arrows that reorder waiting messages look like arrows.',
-  'notes.559.better': 'Faber opens faster: with 300 conversations, your list shows in 1.2 seconds, where it took 1.5. Starting also uses a third of the processor time.',
+  'notes.559.better': 'Faber reads far less of your disk when it starts: with 300 conversations, your list shows in about 1.2 seconds.',
   'notes.560.better': 'While an AI writes in a long conversation, Faber redraws only the answer being written. The finished ones above it are left alone, so your processor works less.',
   'update.checking': 'Looking for an update…',
   'set.updateCheck': "Updates",

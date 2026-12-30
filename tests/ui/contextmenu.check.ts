@@ -7,7 +7,7 @@ import { corrections, installContextMenu, menu, openField, openMenu } from '../.
 import { pickUp } from '../../ui/running.ts';
 import { type FoldItem, foldHelpers, nest } from '../../ui/sidebar.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
-import { LANGUAGES, t, useLanguage } from '../../ui/i18n.ts';
+import { LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
@@ -949,6 +949,13 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     deepEqual(calls, ['remove c1']);
     equal(x.textContent, t('side.confirmDiscard'), 'refused: the row now says what would be lost');
     equal(x.getAttribute('aria-label'), t('side.unsavedCopy'));
+    const spoken = lang();
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      const room = parseFloat(getComputedStyle(root.querySelector('.crow .item')!).paddingRight);
+      ok(room >= x.offsetWidth + 2, `${code}: the title ends before "${x.textContent}" (${room} of ${x.offsetWidth + 2}px)`);
+    }
+    useLanguage(spoken);
     x.click();
     await settle();
     deepEqual(calls, ['remove c1'], 'a click that follows at once does not answer the new question');

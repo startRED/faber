@@ -486,7 +486,12 @@ test('undoing, turning off or removing a lesson takes the approval of its skill 
   let free = (): void => {};
   const held = w.lessons.skillTurn(PROJECT, () => new Promise<void>((done) => (free = done)));
   const undone = w.lessons.answer(id, line.id, false);
-  while ((await w.store.lessons.checked(PROJECT))[0]?.state !== 'gone') await new Promise(setImmediate);
+  // A turn that never ends outlives the test's own limit and holds its whole job (2026-12-30, run 52768583076).
+  const late = Date.now() + 20_000;
+  while ((await w.store.lessons.checked(PROJECT))[0]?.state !== 'gone') {
+    assert.ok(Date.now() < late, 'the undone lesson is written as gone');
+    await new Promise(setImmediate);
+  }
   assert.equal(await approved(), 0, 'undone, with its folder still there');
   free();
   await Promise.all([held, undone]);

@@ -713,7 +713,8 @@ export function stepsSummary(tools: ToolUse[]): string {
   const byKind = new Map<SummaryKind, ToolUse[]>();
   let others = 0;
   for (const tool of ended) {
-    const group = GROUPED[tool.name];
+    // What the person denied changed, read or ran nothing.
+    const group = tool.declined ? undefined : GROUPED[tool.name];
     if (!group) {
       others++;
       continue;
