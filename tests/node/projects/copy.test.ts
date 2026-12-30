@@ -142,6 +142,7 @@ test('a copy is a work tree of its own branch from the head the person has, and 
   const path = join(home(data), ID);
   assert.deepEqual(copy, { path, branch: 'faber/work-1111', root, base: 'refs/heads/main' });
   assert.deepEqual(git.said().slice(-4), ['worktree list --porcelain -z', 'rev-parse --verify --quiet refs/heads/faber/work-1111', 'for-each-ref --format=%(upstream) refs/heads/main', `worktree add -b faber/work-1111 -- ${path} ${HEAD}`]);
+  assert.ok(git.calls.at(-1)!.whole.args.join(' ').includes('-c checkout.workers=8 worktree add'), 'its files are written by several at once');
   const again = () => make(git, { folder: root, data, id: ID, branch: copy.branch });
   assert.deepEqual(await again(), copy);
   assert.equal(git.said().filter((line) => line.startsWith('worktree add')).length, 1, 'the one in place is used');
