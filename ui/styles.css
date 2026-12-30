@@ -1167,12 +1167,12 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .actions button { appearance: none; color: var(--ink-3); background: none; border: 0; padding: 0; font: inherit; }
 .actions button:hover { color: var(--ink); }
 /* Under an answer: three icon buttons, a small text button when a step up is offered, then the cost in the faint data style.
-   Nothing here wraps: the cost gives way first. */
-.ai .actions { flex-wrap: nowrap; gap: 2px; min-width: 0; }
+   A narrow column wraps the row, so the time and the cost are read whole. */
+.ai .actions { flex-wrap: wrap; gap: 2px; min-width: 0; }
 .ai .actions .iconbtn { padding: 0; }
 .ai .actions .nudge { flex: none; margin-left: 8px; white-space: nowrap; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
-.ai .actions .cost { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs) var(--font-data); color: var(--ink-3); }
-.ai .actions .when { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+.ai .actions .cost { flex: none; max-width: 100%; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs) var(--font-data); color: var(--ink-3); }
+.ai .actions .when { flex: none; margin-left: auto; }
 .ai .actions .when + .cost { margin-left: 0; }
 
 /* The bar under a message (Thread.tsx): copy, read aloud, retry, open in terminal, the time and how long it took. It is there for
@@ -1360,7 +1360,7 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .mentions li .mention-vendor { flex-shrink: 0; margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
 .mentions li:is(.on, :hover) { background: var(--s3); }
 .mentions li kbd { margin-inline-start: auto; flex: none; }
-.mentions li.cmd > span:first-child { flex: 0 0 102px; font-size: var(--fs-body); font-weight: 500; }
+.mentions li.cmd > span:first-child { flex: 0 1 auto; min-width: 102px; font-size: var(--fs-body); font-weight: 500; }
 .welcome-grid .mentions { top: calc(100% + 8px); bottom: auto; }
 .mentions li .mention-insert { flex: none; color: var(--ink-2); font-size: var(--fs-xs); }
 .mentions li kbd + .mention-insert { margin-inline-start: -2px; }
@@ -2680,6 +2680,9 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-open { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr) max-content; align-items: center; gap: 2px 14px; min-height: 44px; border-bottom: 1px solid var(--line); }
 .catalog-open .catalog-name { user-select: text; overflow-wrap: anywhere; }
 
+/* Room under the line, so the title never touches it and the back bar never covers it. */
+.catalog .catalog-no-ai { margin: 0 0 20px; }
+
 /* A page over the list: an item, a kit, a request or a skill being written. */
 .catalog-return { position: sticky; top: 0; z-index: 1; margin: -12px 0 0 -10px; padding: 6px 0; background: var(--bg); }
 .catalog-return > .btn { padding: 0 10px; }
@@ -3677,6 +3680,11 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .col > .mine .you .thumb-text small { display: none; }
 /* The time, copy and edit of the message wait beside its bubble, so the reply starts one gap under it. */
 .col > .mine > .mine-bar { position: absolute; inset-inline-end: calc(min(520px, 88%) + 8px); bottom: 0; margin: 0; }
+/* A project's message also offers its files in words, too wide for the room beside: the bubble gives way, and in a narrow column the bar goes under it. */
+.col > .mine:has(> .mine-bar > .btn) { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; column-gap: 8px; }
+.col > .mine:has(> .mine-bar > .btn) > .you { flex: 1 1 300px; max-width: 520px; }
+.col > .mine:has(> .mine-bar > .btn) > .mine-bar { position: static; order: -1; margin: 0; }
+.col > .mine:has(> .mine-bar > .btn) > .rewind-coverage { order: -2; flex: 0 0 100%; text-align: end; }
 .col .ai .model { gap: 8px; min-height: var(--h-sm); font-size: var(--fs-body); }
 .col .ai .model b { font-weight: 580; }
 .col .ai .model .vm .mk { width: 10px; height: 10px; }

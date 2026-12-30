@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { constants, setPriority } from 'node:os';
 import path from 'node:path';
 import { finished } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -38,6 +39,8 @@ export interface ServerParts {
   readonly freePort: () => Promise<number>;
   /** The processes that listen on a port of this PC. */
   readonly holders: (port: number) => Promise<readonly number[]>;
+  /** Puts a process below normal priority. One that has ended is no error. */
+  readonly lower: (pid: number) => void;
   readonly env: (name: string) => string | undefined;
   /** The names set in Faber's own environment, which both programs inherit. */
   readonly names: () => readonly string[];
@@ -53,6 +56,13 @@ export const serverParts: Omit<ServerParts, 'holders'> = {
         listener.close(() => (at !== null && typeof at === 'object' ? resolve(at.port) : reject(new Error('no port'))));
       });
     }),
+  lower: (pid) => {
+    try {
+      setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {
+      // It ended meanwhile.
+    }
+  },
   env: (name) => process.env[name],
   names: () => Object.keys(process.env),
 };
@@ -166,6 +176,8 @@ export const localServer = (s: Services, parts: ServerParts) => {
       served.loaded = true;
       served.settle(true);
       served.waiting.splice(0).forEach(release);
+      // Basalt 0.12.0 starts the process that does the work at normal priority, whatever its own is.
+      for (const { pid } of served.child?.tree.members() ?? []) parts.lower(pid);
     }
     const already = served.asleep;
     served.asleep = state === 'off';

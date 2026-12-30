@@ -141,12 +141,14 @@ export function keepRefusedDraft(key: string, draft: Draft, discarded: number): 
   return appendAttachments(key, { ...draft, inlined: sentWith.get(draft) ?? [] }, discarded);
 }
 
-// Images go to the model as images, small text files inside the message, and anything else as a file the model opens.
+// The kinds every AI takes as a picture: any other makes the whole message be refused.
+const PICTURE = /^image\/(jpeg|png|gif|webp)$/;
+// Pictures go to the model as pictures, small text files inside the message, and anything else as a file the model opens.
 async function attach(list: Iterable<File>, draft: Draft): Promise<{ draft: Draft; inlined: Inlined[] }> {
   const inlined: Inlined[] = [];
   let { text, images, files } = draft;
   for (const file of list) {
-    if (file.type.startsWith('image/')) {
+    if (PICTURE.test(file.type) && file.size) {
       const url = await readAs(file, 'dataUrl');
       const image = { mediaType: file.type, base64: url.slice(url.indexOf(',') + 1) };
       called.set(image, file.name);

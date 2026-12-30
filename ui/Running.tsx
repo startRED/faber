@@ -301,7 +301,7 @@ export function Running(props: {
                                 <span class="time num">{since(item())}</span>
                               </div>
                               <button class="name" onClick={() => props.onOpen(item())}>
-                                <Show when={item().plan}>{(n) => <span class="plan-n num">{planWords(n())}</span>}</Show>
+                                <Show when={item().plan?.total ? item().plan : undefined}>{(n) => <span class="plan-n num">{planWords(n())}</span>}</Show>
                                 {item().title || t('run.untitled')}
                               </button>
                               <Show when={item().area === 'project' && props.onDetails}>

@@ -884,6 +884,42 @@ check('thread: offscreen prompt containment preserves the full action hit target
       'native containment never clips the bottom of the focusable action');
   } finally { dispose(); root.remove(); }
 });
+check('thread: the files button of a project message never leaves the column', async () => {
+  for (const width of [760, 597, 392]) {
+    const root = document.createElement('div');
+    root.className = 'col';
+    root.style.cssText = `position:fixed;left:400px;top:100px;width:${width}px;z-index:9999`;
+    document.body.append(root);
+    const dispose = render(() => createComponent(Thread, {
+      messages: [{ id: 'prompt', role: 'user', text: 'A question long enough to fill the whole bubble of the message, twice over', at: 1 }],
+      from: 0, conversationId: 'prompt', options: [], onBranch: () => {}, onDeliveries: () => {},
+    }), root);
+    try {
+      await frames();
+      const bubble = root.querySelector('.mine .you')!.getBoundingClientRect();
+      const bar = root.querySelector('.mine-bar')!.getBoundingClientRect();
+      ok(bar.left >= root.getBoundingClientRect().left - 1, `${width}: the bar starts inside the column (${bar.left})`);
+      ok(bar.right <= bubble.left + 1 || bar.top >= bubble.bottom - 1, `${width}: the bar stands beside the bubble or under it`);
+      ok(bubble.width >= 290, `${width}: the bubble keeps a readable width (${bubble.width})`);
+    } finally { dispose(); root.remove(); }
+  }
+});
+check('thread: a narrow reply wraps its action row instead of cutting the time and the cost', async () => {
+  const root = document.createElement('div');
+  root.className = 'ai';
+  root.style.cssText = 'position:fixed;left:0;top:100px;width:390px;z-index:9999';
+  const icons = '<button class="iconbtn" style="width:28px" aria-label="x"></button>'.repeat(3);
+  root.innerHTML = `<div class="actions"><span class="foot">Fertig · gerade aktualisiert</span>${icons}<button class="nudge">Nächstes Mal genauso</button><span class="when num"><time>10:35</time></span><span class="cost num">0,0006 US$</span></div>`;
+  document.body.append(root);
+  try {
+    await frames();
+    for (const part of root.querySelectorAll<HTMLElement>('.when, .cost')) {
+      ok(part.scrollWidth <= part.clientWidth && part.getBoundingClientRect().width >= part.firstChild!.textContent!.length * 4,
+        `${part.className} is read whole (${part.getBoundingClientRect().width})`);
+      ok(part.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1, `${part.className} stays inside the reply`);
+    }
+  } finally { root.remove(); }
+});
 check('thread: skipped action glyphs reveal on keyboard focus and keep both exit fades', async () => {
   const motion = document.documentElement.dataset.motion;
   document.documentElement.dataset.motion = 'full';

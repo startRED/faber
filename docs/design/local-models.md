@@ -21,7 +21,8 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   names is switched off for that process. It needs the program, not a Claude plan; without it the page says so and the model
   leaves the list.
 - **When.** The server runs below normal priority, since it keeps every core busy for minutes and the screen and the person's own
-  programs come first. It starts when a conversation on the model sends, and Faber hands the message over once the model is
+  programs come first; once the model is loaded, each of its processes is put there again, because Basalt starts the one that
+  does the work at normal priority. It starts when a conversation on the model sends, and Faber hands the message over once the model is
   loaded: the program would ask again only every 36 seconds and give up after six minutes. The log says what it is doing: the line under the
   reply reads "Loading the model into memory…", then "Reading the conversation: 40% · 350 tokens/s". After the idle minutes of its settings
   the process ends (asleep it would still hold almost 1 GB), as it does with Faber. Another model takes its place, never under a

@@ -275,7 +275,7 @@ export const scenarios: Scenario[] = [
       ensure(state.title !== '' && state.meta.includes(state.title), `the full path is on hover: ${JSON.stringify(state)}`);
       // Nothing of the project's settings is on its screen: no switches, no choices, no list of commands.
       equal(await page.count(css('.welcome-grid :is(input[role=switch], .seg-ctl, .proof-list, details:not(.home-more))')), 0, 'the project home shows settings');
-      await page.waitVisible(css('.home-section').hasText('Nova tarefa'));
+      await page.waitVisible(css('.home-section').hasText('Nova conversa'));
       await page.waitVisible(css('.original-project').hasText('Projeto original'));
       await ctx.shot(app, 'homes-project-1280');
       await setSize(page, 720, 480);

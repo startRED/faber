@@ -643,6 +643,14 @@ test('the files of a message go where its agent can open them, and leave with th
   await until(() => !existsSync(folder) && !existsSync(kept));
 });
 
+test('a temporary attachment fits even when its original extension fills the name', async (t) => {
+  const w = await opened(t);
+  const id = await temporaryChat(w);
+  const [name] = await saveAttachments(w.engine.services, id, [{ ...NOTE, name: 'a.' + 'x'.repeat(253) }]);
+  assert.ok(name?.startsWith(id + '-') && name.length <= 255);
+  assert.equal(readFileSync(w.port.get(id)!.temporaryAttachments![0]!, 'utf8'), 'private');
+});
+
 test('a temporary chat owns its files on the disk before they hold anything, and takes only those with it', async (t) => {
   const w = await opened(t);
   const shared = join(root, `shared${worlds}`);

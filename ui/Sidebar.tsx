@@ -566,7 +566,7 @@ export function Sidebar(props: Props) {
           />
         }
       >
-        <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={!props.catalogOpen && row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
+        <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={!props.catalogOpen && row.c.id === props.place.id} title={row.c.plan?.total ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
           <span class="conversation-title" title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={row.child && !row.c.archived && row.c.state === 'failed'}><small class="conversation-wait wait-attention">{t('run.doneFailed')}</small></Show><Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
           <span class="row-status">
             <Show when={rowState(row.c)}>{(state) => <span class="state-mark" data-state={state()}>

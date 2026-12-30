@@ -244,6 +244,14 @@ check('quota R177: the sidebar line shows the weekly window, the five-hour one m
   equal(lineReading({}, 'claude', now), undefined);
 });
 
+check('running: a plan with no steps shows no "0 of 0"', () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Running, { items: [item({ plan: { done: 0, total: 0 } })], done: [], projects: [], onOpen: () => {}, onOpenDone: () => {}, onDismiss: () => {}, onClose: () => {}, modal: false, ref: () => {} }), root);
+  try {
+    equal(root.querySelector('.plan-n'), null);
+  } finally { dispose(); root.remove(); }
+});
 check('running: ended states keep their words and distinct shared drawings', () => {
   const root = document.createElement('div'); document.body.append(root);
   const done: Summary[] = ['done', 'unconcluded', 'interrupted', 'failed'].map((kind, index) => ({

@@ -952,6 +952,12 @@ check('catalog: first-run, empty, no matches and missing Node are actionable wit
     search(view.root, 'nothing-here'); await tick(); ok(view.root.textContent?.includes(t('catalog.noMatchMine', { words: 'nothing-here' })));
     await place(view.root, 'kits'); search(view.root, 'nothing-here'); await tick(); ok(view.root.querySelector('[data-catalog-create-from]'), 'no result offers to write a skill for it');
   } finally { view.close(); }
+  const opened = await panel({ vendors: [] });
+  try {
+    byId(opened.root, 'ponytail').click(); await tick();
+    const line = opened.root.querySelector('.catalog-no-ai')!.getBoundingClientRect(), bar = opened.root.querySelector('.catalog-return')!.getBoundingClientRect();
+    ok(line.height > 0 && line.bottom <= bar.top, `the back bar (${bar.top}) covers the line about connecting an AI (${line.bottom})`);
+  } finally { opened.close(); }
   const rows = sample(); rows[2].nodeAvailable = false;
   const node = await panel({ rows });
   try {

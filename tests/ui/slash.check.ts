@@ -286,6 +286,18 @@ check('slash: announcements refresh empty and pending queries, ignore stale answ
   }
 });
 
+check('slash: a long command name is read whole when the row has room', () => {
+  const list = document.createElement('ul');
+  list.className = 'mentions';
+  list.style.cssText = 'position:fixed;left:0;bottom:0;width:600px';
+  list.innerHTML = '<li class="cmd"><span>/artifact-diagramming</span></li><li class="cmd"><span>/btw</span><span class="mention-note">Quick question</span></li>';
+  document.body.append(list);
+  try {
+    const [long, short] = [...list.querySelectorAll<HTMLElement>('li > span:first-child')];
+    ok(long.scrollWidth <= long.clientWidth, `the long name is not cut (${long.clientWidth} of ${long.scrollWidth})`);
+    equal(Math.round(short.getBoundingClientRect().width), 102, 'short names keep their column');
+  } finally { list.remove(); }
+});
 check('slash: the shared list filters, inserts without sending, and closes with Esc or a moved caret', async () => {
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:0;bottom:0;width:600px';

@@ -308,7 +308,8 @@ test('a server that dies ends the reply that waited, and says what it said', pla
 
 test('an engine whose log says it another way is asked whether the model is loaded', async () => {
   let said = '';
-  await withDesk({ parts: { ask: async ({ path: at }) => (at === '/health' ? { status: said === '' ? 503 : 200, text: said } : { status: 503, text: '' }) } }, async (desk) => {
+  const lowered: number[] = [];
+  await withDesk({ parts: { lower: (pid) => void lowered.push(pid), ask: async ({ path: at }) => (at === '/health' ? { status: said === '' ? 503 : 200, text: said } : { status: 503, text: '' }) } }, async (desk) => {
     await desk.port.serve('a', desk.model('first').id);
     const look = async (): Promise<string | undefined> => {
       desk.clock.tick(500);
@@ -318,8 +319,10 @@ test('an engine whose log says it another way is asked whether the model is load
     assert.equal(await look(), 'loading');
     said = '{"status": "ok", "loaded": false}';
     assert.equal(await look(), 'loading', 'Basalt says so before it begins to load');
+    assert.deepEqual(lowered, []);
     said = '{"status": "ok", "loaded": true}';
     assert.equal(await look(), 'ready');
+    assert.deepEqual(lowered, [PID], 'the process that does the work came at normal priority');
   })();
 });
 

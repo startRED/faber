@@ -968,6 +968,31 @@ check('t520: unchanged restored drafts survive repeated send failures', async ()
   } finally { dispose(); root.remove(); }
 });
 
+check('composer: a picture kind no AI takes goes as a file, not as a picture that refuses the message', async () => {
+  const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+  const root = document.createElement('div');
+  document.body.append(root);
+  let sent: Draft | undefined;
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: (draft) => { sent = draft; },
+  }), root);
+  try {
+    await settle();
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }));
+    transfer.items.add(new File([], 'empty.png', { type: 'image/png' }));
+    transfer.items.add(new File([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }));
+    const form = root.querySelector('form')!;
+    form.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 100 && root.querySelectorAll('.attach-row .thumb').length < 3; i++) await settle(20);
+    form.requestSubmit();
+    await settle();
+    deepEqual(sent?.files.map((file) => file.name), ['logo.svg', 'empty.png']);
+    deepEqual(sent?.images.map((image) => image.mediaType), ['image/png']);
+  } finally { dispose(); root.remove(); }
+});
+
 check('composer: unsent attachments survive remount with names bytes and removable inline text', async () => {
   const key = 'check-durable-attachments';
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));

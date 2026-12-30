@@ -28,7 +28,8 @@ const gone = (): Fail => new Fail('error.conversationGone');
 const saveOwned = async (s: Around, c: Read, { root, folder }: Place, { name, base64 }: Attachment): Promise<string> => {
   const bytes = decoded(base64);
   const extension = extname(basename(name.replaceAll('\\', '/')));
-  const path = join(folder, `${c.id}-${s.newId()}${/^\.[A-Za-z0-9]+$/.test(extension) ? extension : ''}`);
+  const stem = `${c.id}-${s.newId()}`;
+  const path = join(folder, stem + (stem.length + extension.length <= 255 && /^\.[A-Za-z0-9]+$/.test(extension) ? extension : ''));
   if (!bytes || !hostWriteAllowed(root, relative(root, path))) throw refused();
   const file = await open(path, 'wx').catch(() => {
     throw refused();

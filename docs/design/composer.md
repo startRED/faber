@@ -11,7 +11,9 @@ reply placeholder. In a new Chat, the prompt is both the placeholder and the fir
 immediately below the box.
 On the default Dark Room Chat home at normal contrast, model, access and slash menus dim the heading, the recent
 list and, from 900 px, the idle sidebar (78%, legible; boards 3-07 to 3-10 say 52%). Hover or focus restores it.
-File attachments use pills; images retain their preview and removal controls.
+File attachments use pills; images retain their preview and removal controls. Only a JPEG, PNG, GIF or WebP goes to the AI
+as a picture; any other kind (SVG, BMP, HEIC) goes as a file it can open. A second file of the same name gets a number, and a
+name at the limit is shortened to fit it.
 A microphone before Send dictates into the draft ([voice.md](voice.md)).
 Esc in the box stops the reply like the Stop button, once no list or panel is open to close.
 
@@ -83,9 +85,7 @@ page after its existing exit.
 access confirmation, a stored Accept edits, Ctrl Shift A, wrapping, unchanged composer position, selection and Escape focus;
 `tests/ui/shown-true.check.ts` covers the stop question and that only this conversation's level is saved.
 
-The attachment picker copies its selected files and immediately clears the native input. Removing a file and choosing
-the same one again therefore follows the ordinary attachment path in both areas
-(`tests/ui/composer.check.ts`: `composer: removing a picked file allows picking the same file again`).
+Both pickers copy the selection and clear the input, so a removed file can be picked again (`tests/ui/composer.check.ts`).
 
 New attachments are limited to 8 MiB total per message, including inline text files and reads already in
 flight. The whole incoming selection is rejected before reading when it exceeds the bound. An unreadable file or

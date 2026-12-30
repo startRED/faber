@@ -68,12 +68,26 @@ export const saveFiles = async (root: string, folder: string, files: readonly At
   }
   return saved;
 };
+// Leave room for the number even when the original name already filled a directory entry.
+const nameSize = (name: string): number => process.platform === 'win32' ? name.length : Buffer.byteLength(name);
+const numberedName = (stem: string, extension: string, n: number): string => {
+  const suffix = `-${n}${extension}`;
+  const room = 255 - nameSize(suffix);
+  if (nameSize(stem) <= room) return stem + suffix;
+  let prefix = '';
+  for (const char of stem) {
+    if (nameSize(prefix + char) > room) break;
+    prefix += char;
+  }
+  if (prefix) return prefix + suffix;
+  return room >= -1 ? n + extension : `file-${n}`;
+};
 /** Writes a new file, with a number after its name while another has it. */
 const writeNew = async (folder: string, name: string, bytes: Buffer, writable: (path: string) => boolean): Promise<string | undefined> => {
   const dot = name.lastIndexOf('.');
   const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   for (let n = 0; ; n++) {
-    const path = join(folder, n === 0 ? name : `${stem}-${n}${extension}`);
+    const path = join(folder, n === 0 ? name : numberedName(stem, extension, n));
     if (!writable(path)) return undefined;
     // Only a name nothing has: whatever stands there already is never opened.
     const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL).catch((e: { code?: string }) => e.code);

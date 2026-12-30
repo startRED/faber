@@ -32,6 +32,32 @@ describe('attachments', () => {
   const file = (bytes: number) => ({ name: 'example.pdf', base64: encoded(bytes) });
   const pdf = (name: string) => ({ name, base64: 'JVBERi0xLjQ=' });
 
+  test('a duplicate can use just its number when the extension leaves one character', async () => {
+    const dir = root();
+    const extension = '.' + 'x'.repeat(253);
+    const file = pdf('a' + extension);
+    const saved = await saveFiles(dir, join(dir, 'attachments'), [file, file]);
+    assert.equal(saved[1], join(dir, 'attachments', '1' + extension));
+  });
+
+  test('numbering a duplicate never cuts a Unicode character in half', async () => {
+    const dir = root();
+    const prefix = 'a'.repeat(windows ? 248 : 246);
+    const file = pdf(prefix + '🙂b.pdf');
+    const saved = await saveFiles(dir, join(dir, 'attachments'), [file, file]);
+    assert.equal(saved[1], join(dir, 'attachments', prefix + '-1.pdf'));
+  });
+
+  test('two attachments with the same maximum-length name keep both contents and the extension', async () => {
+    const dir = root();
+    const name = 'a'.repeat(251) + '.pdf';
+    const saved = await saveFiles(dir, join(dir, 'attachments'), [pdf(name), { name, base64: 'QQ==' }]);
+    assert.equal(saved.length, 2);
+    assert.equal(saved[0], join(dir, 'attachments', name));
+    assert.ok(saved[1]!.endsWith('-1.pdf'));
+    assert.deepEqual(saved.map((path) => readFileSync(path, 'utf8')), ['%PDF-1.4', 'A']);
+  });
+
   test('are at most eight megabytes, pictures and files together, before anything is made', async () => {
     const tooLarge = (e: unknown): boolean => e instanceof Fail && e.key === 'error.attachmentsTooLarge';
     for (const bytes of [0, 1, 2, 3, MAX_ATTACHMENTS_BYTES]) validateAttachments([], [file(bytes)]);

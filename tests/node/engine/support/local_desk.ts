@@ -167,6 +167,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
     ask: async () => Promise.reject(new Error('nobody answers')),
     freePort: async () => 40_000 + starts.length,
     holders: async () => [PID],
+    lower: () => {},
     env: () => undefined,
     names: () => [],
     reach: { version: '9.9.9', request: async () => Promise.reject(new Error('no network in this test')) },
