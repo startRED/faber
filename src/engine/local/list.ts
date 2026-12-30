@@ -8,7 +8,8 @@ import type { LocalAdded, OwnEngine } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalModel, LocalModels, LocalPc } from '../../shared/store.ts';
 import { engineFiles, ownEngine, type Runner } from '../../store/local_models/pc.ts';
-import { argumentsOf, checked, isEngine, isModel, MAX_MODELS, suited } from '../../store/local_models.ts';
+import { isPack } from '../../store/local_models/basalt.ts';
+import { argumentsOf, checked, isBasalt, isEngine, isModel, MAX_MODELS, suited } from '../../store/local_models.ts';
 import { lmStudioModels, runnerFor, unlisted } from './found.ts';
 import { real, type Seen } from './look.ts';
 
@@ -52,12 +53,15 @@ export const localList = (s: Services, parts: PcParts) => {
     ...(parts.home === null ? [] : [lmStudioModels(parts.home)]),
   ];
   const runner = (saved = now()): Runner | null => runnerFor(saved.engine, s.dataDir, parts.home);
+  /** The program for `.basalt` files is only ever the one the person chose. */
+  const basalt = (saved = now()): Runner | null => (saved.basalt !== undefined && isBasalt(saved.basalt) ? { program: saved.basalt, libraries: [path.dirname(saved.basalt)] } : null);
+  const runnerOf = (model: LocalModel, saved = now()): Runner | null => (isPack(model.file) ? basalt(saved) : runner(saved));
   const look = (file: string): Promise<Seen> => s.workers.run('localModel', file, parts.home);
   /** The model of a file, with the settings LM Studio keeps for it or, without any, the ones that suit it and this PC. */
   const made = async ({ file, header, kept }: Seen): Promise<LocalAdded> => {
     const id = `local-${randomBytes(6).toString('hex')}`;
     if (kept) return { model: { ...kept, id }, imported: true };
-    return { model: suited(file, id, header ?? { architecture: '', experts: false, drafts: false, silent: false }, await parts.pc()), imported: false };
+    return { model: suited(file, id, header ?? { architecture: '', experts: isPack(file), drafts: false, silent: false }, await parts.pc()), imported: false };
   };
   const named = (saved: LocalModels, id: string | undefined): LocalModel => {
     const model = saved.models.find((m) => m.id === id);
@@ -65,7 +69,7 @@ export const localList = (s: Services, parts: PcParts) => {
     return model;
   };
   return {
-    now, change, folder, roots, runner, look, made, named,
+    now, change, folder, roots, runner, basalt, runnerOf, look, made, named,
 
     /** Puts on the list every model found on this PC that is not on it, unless the person took it off. `quick`: a start leaves
      * the files that led no conversation the last time. */
@@ -115,8 +119,9 @@ export const localList = (s: Services, parts: PcParts) => {
         const gone = saved.models.find((m) => m.id === id);
         return gone ? { ...saved, models: saved.models.filter((m) => m !== gone), hidden: [...(saved.hidden ?? []), gone.file] } : saved;
       }),
-    /** The engine the person chose; null goes back to the one found on this PC. */
+    /** The engine the person chose, kept for the files it reads; null goes back to the one found on this PC. */
     async choose(program: string | null): Promise<void> {
+      if (program !== null && isBasalt(program)) return change((saved) => ({ ...saved, basalt: program }));
       if (program !== null && !isEngine(program)) throw new Fail('error.localModel.engineFile');
       await change((saved) => {
         const { engine: _, ...rest } = saved;

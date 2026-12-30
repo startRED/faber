@@ -8,6 +8,7 @@ import { AGENT_MARK } from '../core/proc.ts';
 import { byteLength, isSpace, takeChars, trim } from '../lib/text.ts';
 import type { LocalMeasured, LocalModel, LocalPc, RemoteFile, SavedDownload } from '../shared/store.ts';
 import { sanitizeArchivePath } from './install.ts';
+import { BASALT, isPack, packArguments, packExtraOk } from './local_models/basalt.ts';
 import { type Header, MIN_CONTEXT } from './local_models/gguf.ts';
 import { type Runner, SERVER } from './local_models/pc.ts';
 
@@ -106,13 +107,16 @@ export function checked(given: LocalModel): { model: LocalModel } | { error: str
   // Where it listens, its key and its name are Faber's: another address would open the model to the network.
   // The engine reads `--api_key` as `--api-key`.
   const own = (word: string): boolean => OWN_FLAGS.has((word.split('=')[0] ?? '').replaceAll('_', '-'));
-  if (byteLength(model.extra) > 2000 || wordsOf(model.extra).some(own)) return { error: 'error.localModel.extra' };
+  const extra = wordsOf(model.extra);
+  if (isPack(model.file) && !packExtraOk(extra)) return { error: 'error.localModel.extraPack' };
+  if (byteLength(model.extra) > 2000 || extra.some(own)) return { error: 'error.localModel.extra' };
   return { model };
 }
 
-/** The command line of `llama-server` for this model, on this PC only. The key travels in the environment (`environment`), where
- * a list of processes does not show it. */
-export function argumentsOf(model: LocalModel, port: number): string[] {
+/** The command line of the model's engine, on this PC only. The key travels in the environment (`environment`) or, for the engine
+ * that only reads one, in `keyFile`: a list of processes shows neither. */
+export function argumentsOf(model: LocalModel, port: number, keyFile = ''): string[] {
+  if (isPack(model.file)) return packArguments(model, port, keyFile, wordsOf(model.extra));
   const draft = model.draft ? model.draft : null;
   const fields: readonly (readonly [flag: string, value: Loose<string | number>])[] = [
     ['--model', model.file],
@@ -174,10 +178,10 @@ const without = (names: readonly string[], unwanted: RegExp): Record<string, nul
 
 /** What the server's process gets on top of Faber's environment: its key and the folders of its libraries. `inherited`: the names
  * set there. The engine reads every flag from a `LLAMA_*` name too, so what `OWN_FLAGS` refuses would come in that way: tools of
- * its own, another PC to work on, a file of keys. The person's accounts are nothing to it either. */
+ * its own, another PC to work on, a file of keys; and part of Basalt is Python, which loads what `PYTHON*` names. The person's accounts are nothing to it either. */
 export function environment(runner: Runner, key: string, search: string | undefined, inherited: readonly string[] = []): Changes {
   const folders = [...runner.libraries, ...(search === undefined ? [] : [search])];
-  return { ...without(inherited, /^(LLAMA|ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|HF|HUGGING_?FACE)_/i), LLAMA_API_KEY: key, PATH: folders.join(path.delimiter) };
+  return { ...without(inherited, /^((LLAMA|BASALT|ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|HF|HUGGING_?FACE)_|PYTHON)/i), ...(!namesBasalt(runner.program) && { LLAMA_API_KEY: key }), PATH: folders.join(path.delimiter) };
 }
 
 /** Each of these sends the conversation somewhere else, or something of the person's to the server. */
@@ -291,14 +295,17 @@ const partsOf = (name: string): { part: number; total: number } | null => {
   return found ? { part: Number(found[1]), total: Number(found[2]) } : null;
 };
 
-/** A file `llama-server` can open: GGUF, the first part when the model is split, and not the add-on that only reads pictures. */
+/** A file one of the engines can open: Basalt's own, or for `llama-server` GGUF, the first part when the model is split, and not the add-on that only reads pictures. */
 export function isModel(file: string): boolean {
+  if (isPack(file)) return isFile(file);
   const name = path.basename(file).toLowerCase();
   return name.endsWith('.gguf') && !name.startsWith('mmproj') && (partsOf(name)?.part ?? 1) === 1 && isFile(file);
 }
 
 /** Whether the person pointed at the engine itself. */
 export const isEngine = (program: string): boolean => path.basename(program).toLowerCase() === SERVER && isFile(program);
+export const isBasalt = (program: string): boolean => namesBasalt(program) && isFile(program);
+const namesBasalt = (program: string): boolean => path.basename(program).toLowerCase() === BASALT;
 
 /** The files of a model on this disk: itself, and the parts beside its first one. */
 export function filesOf(first: string): string[] {

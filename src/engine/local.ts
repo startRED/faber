@@ -1,4 +1,4 @@
-// The models on this PC (R622): one `llama-server` at a time, driven through Claude Code's own program. Nothing starts and
+// The models on this PC (R622): one engine at a time, driven through Claude Code's own program. Nothing starts and
 // nothing is fetched until the person asks.
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -41,9 +41,9 @@ const ownParts = (s: Services): LocalParts => {
   };
 };
 
-const MODEL_FILES = { name: 'GGUF', extensions: ['gguf'] };
+const MODEL_FILES = { name: 'GGUF, Basalt', extensions: ['gguf', 'basalt'] };
 /** The engine is one program; other systems name it without an ending, so nothing is filtered there. */
-const ENGINE_FILES = process.platform === 'win32' ? { name: 'llama-server', extensions: ['exe'] } : null;
+const ENGINE_FILES = process.platform === 'win32' ? { name: 'llama-server, Basalt', extensions: ['exe'] } : null;
 const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwise: string): Promise<string | null> => {
   try {
     return (await dialog).path;
@@ -74,7 +74,7 @@ export const localWith =
         const saved = list.now();
         const model = valid(list.named(saved, id));
         if (trial.testing() !== undefined) throw new Fail('error.localModel.testing');
-        const runner = list.runner(saved);
+        const runner = list.runnerOf(model, saved);
         if (!runner) throw new Fail('error.localModel.engine');
         let served = server.current();
         if (!served || !sameRun(served, model, runner)) {
@@ -112,6 +112,7 @@ export const localWith =
           found: await list.off(saved),
           chosen: saved.engine ?? null,
           engine: engine ?? null,
+          basalt: list.basalt(saved)?.program ?? null,
           ownEngine: await list.ownEngine(engine),
           driver: driven(),
           status: status ?? null,

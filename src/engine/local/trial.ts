@@ -182,7 +182,7 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
       if (current) throw new Fail('error.localModel.testing');
       if (server.busy()) throw new Fail('error.localModel.busy');
       const base = valid(models.named(models.now(), id));
-      const runner = models.runner();
+      const runner = models.runnerOf(base);
       if (!runner) throw new Fail('error.localModel.engine');
       const trial: Trial = { id, stop: new AbortController() };
       current = trial;

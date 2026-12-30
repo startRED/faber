@@ -20,6 +20,9 @@ const SPEED: Row[] = [['context', 16_384, 1_048_576, 1024], ['thinking', 0, 1_00
 const WORDS: Row[] = [['temperature', 0, 2, 0.05], ['topP', 0, 1, 0.01], ['topK', 0, 1000], ['minP', 0, 1, 0.01], ['repeatPenalty', 0.5, 2, 0.01]];
 const CACHE = ['cacheK', 'cacheV'] as const;
 const CACHE_TYPES = ['f32', 'f16', 'bf16', 'q8_0', 'q4_0'];
+/** What a `.basalt` file's engine decides by itself. */
+const NOT_IN_PACKS = new Set<string>(['threads', 'batch', 'gpuLayers', 'cpuExperts', 'checkpoints', 'cacheV']);
+const isPack = (file: string) => file.toLowerCase().endsWith('.basalt');
 /** Fields that always hold a number: emptied, they go back to what was saved. */
 const NEEDED = new Set<NumberField>(['context', 'parallel', 'idleMinutes']);
 
@@ -140,7 +143,7 @@ export function LocalModelsSection() {
     </Opt>
   );
   const words = (model: () => LocalModel, field: 'name' | 'extra') => (
-    <Opt id={`local-${field}`} label={label(field)} hint={field === 'extra' ? hint(field) : undefined} htmlFor={`local-${field}-${model().id}`}>
+    <Opt id={`local-${field}`} label={label(field)} hint={field === 'extra' ? t(isPack(model().file) ? 'local.extra.pack' : 'local.extra.line') : undefined} htmlFor={`local-${field}-${model().id}`}>
       <input
         id={`local-${field}-${model().id}`}
         class="field"
@@ -178,7 +181,7 @@ export function LocalModelsSection() {
             <Show when={loaded(id)}>
               <button type="button" class="btn ghost" disabled={still()} onClick={() => void run(id, () => api.stopLocalModel())}>{t('local.unload')}</button>
             </Show>
-            <button type="button" class="btn" disabled={still() || !read()?.engine} aria-label={t('local.testOf', { name: model().name })} onClick={() => void test(id)}>{t('local.test')}</button>
+            <button type="button" class="btn" disabled={still() || !(isPack(model().file) ? read()?.basalt : read()?.engine)} aria-label={t('local.testOf', { name: model().name })} onClick={() => void test(id)}>{t('local.test')}</button>
             <button type="button" class="btn" disabled={testing() !== undefined} aria-expanded={open() === id} aria-label={t('local.adjustOf', { name: model().name })} onClick={() => setOpen(open() === id ? undefined : id)}>
               {t(open() === id ? 'local.close' : 'local.adjust')}
             </button>
@@ -198,11 +201,11 @@ export function LocalModelsSection() {
             </Show>
             <Toggle id={`local-request-${id}`} label={t('local.request')} hint={t('local.request.line')} checked={!model().briefOnly} onChange={(send) => save(id, { briefOnly: !send })} />
             <Fold id="local-advanced" title={t('local.advanced')} hint={t('local.advanced.line')}>
-              <For each={SPEED}>{(field) => number(model, field)}</For>
+              <For each={SPEED.filter(([field]) => !isPack(model().file) || !NOT_IN_PACKS.has(field))}>{(field) => number(model, field)}</For>
               <Show when={read()?.about[id]?.experts}>
                 <Toggle id={`local-expertCache-${id}`} label={t('local.expertCache')} hint={t('local.expertCache.line')} checked={model().expertCache ?? false} onChange={(expertCache) => save(id, { expertCache })} />
               </Show>
-              <For each={CACHE}>
+              <For each={CACHE.filter((field) => !isPack(model().file) || !NOT_IN_PACKS.has(field))}>
                 {(field) => (
                   <Opt id={`local-${field}`} label={label(field)} hint={hint(field)} htmlFor={`local-${field}-${id}`}>
                     <select id={`local-${field}-${id}`} class="pill" value={model()[field] ?? ''} onChange={(e) => void save(id, { [field]: e.currentTarget.value || null })}>
@@ -264,6 +267,11 @@ export function LocalModelsSection() {
           </Show>
           <button type="button" class="btn ghost" disabled={still()} onClick={() => void run('engine', () => api.chooseLocalEngine(false))}>{t('local.choose')}</button>
         </Opt>
+        <Show when={read()?.basalt || read()?.models.some((m) => isPack(m.file))}>
+          <Opt id="set-local-basalt" label={t('local.basalt')} hint={read()?.basalt ?? t('local.basalt.line')}>
+            <button type="button" class="btn ghost" disabled={still()} onClick={() => void run('engine', () => api.chooseLocalEngine(false))}>{t('local.choose')}</button>
+          </Opt>
+        </Show>
       </Group>
     </div>
   );

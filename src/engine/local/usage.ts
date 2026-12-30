@@ -28,26 +28,32 @@ export const localUse = (s: Services, server: LocalServer, wait: (ms: number) =>
   return async (): Promise<LocalUse | null> => {
     const served = server.current();
     if (!served?.child) return null;
-    const { pid } = served.child;
+    // An engine may be several programs, one started by the other.
+    const pids = new Set([served.child.pid, ...served.child.tree.members().map(({ pid }) => pid)]);
     const read = async () => {
-      const found = (await s.native.processes().catch(() => [])).find((process) => process.pid === pid);
-      return found && { at: s.clock.steady(), cpu: found.cpu / TICKS_PER_MS, process: found };
+      const processes = (await s.native.processes().catch(() => [])).filter(({ pid }) => pids.has(pid));
+      return processes.length > 0 && { at: s.clock.steady(), cpu: processes.reduce((sum, { cpu }) => sum + cpu, 0) / TICKS_PER_MS, processes };
+    };
+    const card = async () => {
+      const uses = (await Promise.all([...pids].map((pid) => s.native.cardUse(pid, LOOK_MS).catch(() => null)))).filter((use) => use !== null);
+      return uses.length > 0 ? { percent: Math.min(uses.reduce((sum, { percent }) => sum + percent, 0), 100), memory: uses.reduce((sum, { memory }) => sum + memory, 0) } : null;
     };
     const before = await read();
     if (!before) return null;
     // Its wait is the time between the two readings of the processor.
-    const [used] = await Promise.all([s.native.cardUse(pid, LOOK_MS).catch(() => null), wait(LOOK_MS)]);
+    const [used] = await Promise.all([card(), wait(LOOK_MS)]);
     const after = await read();
     // A number may be given to another program once its process ended.
-    if (after?.process.created !== before.process.created) return null;
-    const [memory] = await s.native.residentBytes([after.process]).catch(() => [after.process.privateBytes]);
+    const same = (list: { pid: number; created: bigint }[]): string => list.map(({ pid, created }) => `${pid} ${created}`).sort().join();
+    if (!after || same(after.processes) !== same(before.processes)) return null;
+    const memory = await s.native.residentBytes(after.processes).catch(() => after.processes.map(({ privateBytes }) => privateBytes));
     // Neither changes while Faber runs.
     cards ??= s.native.graphicsCards().then((all) => all.map((card) => card.totalMb * MB), () => []);
     const total = used ? cardTotal(used.memory, await cards) : 0;
     return {
       id: served.model.id,
       processor: share(before.cpu, after.cpu, after.at - before.at, os.availableParallelism()),
-      memory: memory ?? 0,
+      memory: memory.reduce((sum, bytes) => sum + bytes, 0),
       memoryTotal: os.totalmem(),
       ...(used && total > 0 && { card: { percent: used.percent, memory: Math.min(used.memory, total), memoryTotal: total } }),
     };

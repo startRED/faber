@@ -1,9 +1,11 @@
-// The one `llama-server` that runs at a time. It starts when a conversation on it sends, gives the memory back after the idle
+// The one engine that runs at a time. It starts when a conversation on it sends, gives the memory back after the idle
 // minutes of its settings, and ends with Faber.
 // Cost: none until then. Running, it is the model itself (its settings say how much), a listener on its log, and one line kept
 // for each change of state.
 import { randomBytes } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import path from 'node:path';
 import { finished } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { type LocalRun, type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
@@ -14,6 +16,7 @@ import type { NativeChild } from '../../native/types.ts';
 import type { LocalStatus } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { LocalModel } from '../../shared/store.ts';
+import { isPack } from '../../store/local_models/basalt.ts';
 import { agentEnvironment, argumentsOf, environment } from '../../store/local_models.ts';
 import type { Runner } from '../../store/local_models/pc.ts';
 import { unlessMissing } from '../not_ported.ts';
@@ -157,7 +160,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     if (busy()) s.clock.after(ASLEEP_LOOK_MS, () => endAsleep(served));
     else stop();
   };
-  const said = (served: Served, { state, progress, speed }: Said): void => {
+  const said = (served: Served, { state, progress, speed, read, write }: Said): void => {
     if (current !== served) return;
     if (state !== 'loading' && state !== 'off' && !served.loaded) {
       served.loaded = true;
@@ -177,6 +180,8 @@ export const localServer = (s: Services, parts: ServerParts) => {
       ...(progress !== undefined && { progress }),
       ...(speed !== undefined && state === 'reading' && { read: speed }),
       ...(speed !== undefined && state === 'writing' && { write: speed }),
+      ...(read !== undefined && { read }),
+      ...(write !== undefined && { write }),
     });
     // Reading a long conversation is minutes of work without a word from the agent: this counts as one.
     for (const { id, sid, busy: works } of agents()) if (works) s.turns.heard(id, sid, { type: 'signals', signals: {} });
@@ -207,28 +212,28 @@ export const localServer = (s: Services, parts: ServerParts) => {
   };
 
   const read = async (served: Served, child: NativeChild): Promise<void> => {
-    const cutter = lineCutter(LONGEST_LINE);
     let tail = '';
     const line = (text: string): void => {
       tail = `${tail}${text.trimEnd()}\n`;
       if (tail.length > TAIL) tail = Array.from(tail).slice(-TAIL).join('');
       heard(served, text);
     };
-    child.stderr.on('data', (chunk: Buffer) => cutter.push(chunk).forEach(line));
-    // It logs on one of the two; an unread pipe that fills would stop it.
-    child.stdout.resume();
+    // One engine logs on the first, the other on the second.
+    const streams = [child.stderr, child.stdout].map((stream) => ({ stream, cutter: lineCutter(LONGEST_LINE) }));
+    for (const { stream, cutter } of streams) stream.on('data', (chunk: Buffer) => cutter.push(chunk).forEach(line));
     // Its input stays open: an engine whose input closes may take it as the end.
     child.stdin.on('error', () => {});
     child.exited.catch(() => {});
-    await Promise.allSettled([child.stderr, child.stdout].map((stream) => finished(stream, { writable: false })));
-    cutter.end().forEach(line);
+    await Promise.allSettled(streams.map(({ stream }) => finished(stream, { writable: false })));
+    for (const { cutter } of streams) cutter.end().forEach(line);
     ended(served, tail);
   };
-  /** Its log says first that the model is loaded; an engine that words it another way is asked. */
+  /** Its log says first that the model is loaded; an engine that words it another way is asked. Basalt 0.12.0 answers 200 for a
+   * moment before it begins to load, and says there that nothing is loaded. */
   const watch = (served: Served): void => {
     s.clock.after(LOOK_MS, () => {
       if (current !== served || served.loaded) return;
-      void parts.ask({ port: served.port, path: '/health', withinMs: 2000 }).then(({ status }) => status === 200, () => false).then((up) => {
+      void parts.ask({ port: served.port, path: '/health', withinMs: 2000 }).then(({ status, text }) => status === 200 && !text.includes('"loaded": false'), () => false).then((up) => {
         if (current !== served || served.loaded) return;
         if (up) said(served, { state: 'ready' });
         else watch(served);
@@ -248,11 +253,14 @@ export const localServer = (s: Services, parts: ServerParts) => {
         await new Promise<void>((resolve) => void s.clock.after(LISTENS_LOOK_MS, resolve));
       }
     };
+    // Basalt takes its key from a file alone, and reads it before it listens.
+    const keyFile = isPack(served.model.file) ? path.join(s.dataDir, `local-engine-${served.number}.key`) : undefined;
     try {
       await ending;
       served.port = await parts.freePort();
       if (stopped()) throw new Fail('error.localModel.stopped');
-      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
+      if (keyFile !== undefined) writeFileSync(keyFile, served.key, { mode: 0o600 });
+      const child = await s.native.spawn({ file: runner.program, args: argumentsOf(served.model, served.port, keyFile), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
       if (stopped()) {
         await end(child);
         throw new Fail('error.localModel.stopped');
@@ -275,6 +283,8 @@ export const localServer = (s: Services, parts: ServerParts) => {
       if (e instanceof Fail) throw e;
       s.log(`the engine of the model on this PC did not start: ${(e as { code?: string }).code ?? (e instanceof Error ? e.message : 'unknown')}`);
       throw new Fail('error.localModel.start');
+    } finally {
+      if (keyFile !== undefined) rmSync(keyFile, { force: true });
     }
   };
   /** Starts the server on `model`, in place of the one that runs. */

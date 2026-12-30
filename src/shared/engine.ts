@@ -211,6 +211,8 @@ export interface LocalModelsView {
   chosen?: string | null;
   /** The engine that would run now; none when this PC has none. */
   engine?: string | null;
+  /** The program the person chose for `.basalt` files, while it is there. */
+  basalt?: string | null;
   /** The engine Faber can bring here; none on systems it brings none to. */
   ownEngine?: OwnEngine | null;
   /** Whether the program that gives the model its tools is installed. */

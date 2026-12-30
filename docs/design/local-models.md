@@ -10,6 +10,11 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   (`~/.lmstudio/extensions/backends`, the NVIDIA build first). One server at a time, on `127.0.0.1`, at a free port, with a new
   random key per start. The key travels in the environment, so a list of processes does not show it
   (`src/store/local_models.ts`).
+- **A `.basalt` file** runs in [Basalt](https://github.com/jesdga95/basalt) instead (R641), an engine for NVIDIA cards of the RTX 50
+  series that speaks the same API and reads no other format. The person brings it and points at `basalt.exe` with the same "Choose
+  file…" as the other engine; each keeps the files it reads. One server at a time counts for both. It takes its key from a file only:
+  Faber writes one in its data folder and deletes it once the program listens (`src/store/local_models/basalt.ts`, `launch` in
+  `src/engine/local/server.ts`). These files do not join the list by themselves.
 - **The agent** is Claude Code's own program, unmodified, with the server's address and key in the environment of that
   one process. The token and the key are always set: with the address alone the CLI would send the person's sign-in there. The
   address skips the person's proxy, which would otherwise read the conversation, and every other provider their environment
@@ -93,7 +98,7 @@ experts or a card with 16 GB, 32K for the others, never past what the model was 
 context, which is what costs memory and time. Everything else waits under *Advanced*: the context as a number, thinking limit,
 idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
 guessed ahead (MTP), the expert cache, cache precision, the word choices (temperature, top P, top K, min P, repeat penalty) and any
-other `llama-server` option.
+other option of the engine. For a `.basalt` file the ones its engine decides alone are left out.
 
 **Send your request to the AI that helps** is the other choice shown (see "Handing work to another AI").
 
@@ -113,7 +118,7 @@ verdict away, because it was measured with others.
 
 - An empty field is the engine's own choice and reads "Automatic". Each field saves when it is left; a value the engine
   would refuse says so and the old one comes back. A change is used from the next message, which loads the model again.
-- "Other llama-server options" refuses the address, the port, the key, the name and the file, because another address would open
+- "Other options of the engine" takes for Basalt a fixed list of words about speed and memory, and for `llama-server` refuses the address, the port, the key, the name and the file, because another address would open
   the model to the network, and the server's own tools, because they would run outside Faber's permissions.
 - "Free the memory" ends the server now. Removing a model leaves its file on the disk. Neither works while it answers.
 

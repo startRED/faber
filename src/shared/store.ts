@@ -366,6 +366,8 @@ export interface LocalMeasured {
 /** Everything saved: the models and, when the person chose one, the engine that runs them. */
 export interface LocalModels {
   engine?: string;
+  /** The program that runs `.basalt` files, which the other one cannot read. */
+  basalt?: string;
   models: LocalModel[];
   /** Files the person took off the list: found again, they stay off. */
   hidden?: string[];

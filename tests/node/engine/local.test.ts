@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
@@ -7,6 +7,7 @@ import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
 import { unlisted } from '../../../src/engine/local/found.ts';
 import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
+import { BASALT } from '../../../src/store/local_models/basalt.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
 import { modelOf } from '../../../src/store/local_models.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -41,6 +42,34 @@ test('the log of the engine says what it is doing', () => {
   assert.deepEqual([stateOf(wrote), speedOf(wrote)], [undefined, { state: 'writing', speed: 13.93 }]);
   assert.equal(speedOf(wrote.replace('242', '7')), undefined, 'a few tokens say nothing about the speed');
 });
+
+// Lines Basalt 0.12.0 wrote on 2026-12-30.
+test('the log of the other engine says it too', () => {
+  assert.deepEqual(stateOf('[server] s1 read  pp=2048/8192 410t/s 5s'), { state: 'reading', progress: 0.25, speed: 410 });
+  assert.deepEqual(stateOf('[server] live | s1 tg=120/20000 61.5t/s | total 62t/s'), { state: 'writing', speed: 61.5 });
+  assert.deepEqual(stateOf('[server] s1 done  pp=8192/0c 4.0s 2048t/s  tg=242 58.3t/s acc=70% dl=3.1  ttft=4.1s  end=stop'), { state: 'ready', read: 2048, write: 58.3 });
+  assert.deepEqual(stateOf('[server] s1 done  pp=246/0c  tg=7 24396.8t/s  ttft=0.0s  end=length'), { state: 'ready' }, 'a few tokens say nothing about the speed');
+  assert.deepEqual(stateOf('[server] model unloaded after 600 s idle, the next request loads it'), { state: 'off' });
+  assert.equal(stateOf('[server] ready    http://127.0.0.1:18099/v1  openai+anthropic'), undefined, 'it listens before the model is loaded');
+});
+
+test('a .basalt file runs on the program chosen for it, beside the engine of the others', plain(async (desk) => {
+  mkdirSync(path.join(desk.dir, 'data'), { recursive: true });
+  const file = desk.write('Big.basalt');
+  const { model } = (await desk.call('add_local_model', { path: file }))!;
+  assert.equal(await keyOf(desk.port.serve('a', model.id)), 'error.localModel.engine', 'the other engine cannot read it');
+  desk.dialogs.file = desk.write(`second/${BASALT}`);
+  assert.equal(await desk.call('choose_local_engine', { found: false }), true);
+  const view = await desk.call('local_models', {});
+  assert.deepEqual([view.basalt, view.engine], [desk.dialogs.file, desk.program], 'each keeps its own files');
+
+  let kept = '';
+  desk.script.starts = ({ args }) => void (kept = readFileSync(args[args.indexOf('--api-key-file') + 1]!, 'utf8'));
+  const run = await desk.port.serve('a', model.id);
+  assert.equal(kept, desk.port.environment(run)['ANTHROPIC_AUTH_TOKEN']);
+  assert.ok(!desk.starts[0]!.args.includes(kept), 'a list of processes would show it');
+  await until('the key left the disk', () => !readdirSync(path.join(desk.dir, 'data')).some((name) => name.endsWith('.key')));
+}));
 
 test('a model found here joins the list by itself, and one taken off stays off', plain(async (desk) => {
   desk.model('first');
@@ -277,8 +306,8 @@ test('a server that dies ends the reply that waited, and says what it said', pla
 }));
 
 test('an engine whose log says it another way is asked whether the model is loaded', async () => {
-  let up = false;
-  await withDesk({ parts: { ask: async ({ path: at }) => ({ status: up && at === '/health' ? 200 : 503, text: '' }) } }, async (desk) => {
+  let said = '';
+  await withDesk({ parts: { ask: async ({ path: at }) => (at === '/health' ? { status: said === '' ? 503 : 200, text: said } : { status: 503, text: '' }) } }, async (desk) => {
     await desk.port.serve('a', desk.model('first').id);
     const look = async (): Promise<string | undefined> => {
       desk.clock.tick(500);
@@ -286,7 +315,9 @@ test('an engine whose log says it another way is asked whether the model is load
       return desk.port.status()?.state;
     };
     assert.equal(await look(), 'loading');
-    up = true;
+    said = '{"status": "ok", "loaded": false}';
+    assert.equal(await look(), 'loading', 'Basalt says so before it begins to load');
+    said = '{"status": "ok", "loaded": true}';
     assert.equal(await look(), 'ready');
   })();
 });

@@ -265,6 +265,7 @@ export const savedDownload: Codec<SavedDownload> = struct<SavedDownload>({
 
 export const localModels: Codec<LocalModels> = struct<LocalModels>({
   engine: opt(str),
+  basalt: opt(str),
   models: def(list(localModel), () => []),
   hidden: some(list(str)),
   folder: opt(str),

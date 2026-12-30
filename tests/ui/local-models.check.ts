@@ -370,3 +370,21 @@ check('local models: the top bar says how fast the model is only while it is loa
     equal(root.querySelector('.local-loads'), null);
   } finally { dispose(); root.remove(); setLocalStatus(undefined); Object.assign(api, before); }
 });
+
+check('local models: a .basalt file asks for its own program and shows only what that one takes', async () => {
+  const pack = { ...model('local-b', 'Pack'), file: 'D:\\models\\Pack.basalt' };
+  const missing = await page({ models: [pack], found: [] });
+  try {
+    ok(missing.root.querySelector('#set-local-basalt, [data-opt="set-local-basalt"]')!.textContent!.includes(t('local.basalt.line')));
+    equal(missing.button(t('local.test')).disabled, true, 'the other engine cannot read it');
+  } finally { missing.close(); }
+  const view = await page({ models: [pack], found: [], engine: null, basalt: 'F:\\Basalt\\bin\\basalt.exe' });
+  try {
+    ok(view.root.textContent!.includes('F:\\Basalt\\bin\\basalt.exe'));
+    equal(view.button(t('local.test')).disabled, false);
+    view.button(t('local.adjust')).click(); await tick();
+    view.root.querySelector<HTMLButtonElement>('#local-advanced')!.click(); await tick();
+    ok(view.root.querySelector('#local-context-local-b'));
+    for (const field of ['threads', 'gpuLayers', 'cacheV']) equal(view.root.querySelector(`#local-${field}-local-b`), null, field);
+  } finally { view.close(); }
+});

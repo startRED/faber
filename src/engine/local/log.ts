@@ -7,6 +7,9 @@ export interface Said {
   readonly progress?: number;
   /** Tokens a second. */
   readonly speed?: number;
+  /** How fast a whole reply was read and written, from an engine that says both at its end. */
+  readonly read?: number;
+  readonly write?: number;
 }
 const said = (state: LocalState, progress?: number, speed?: number): Said => ({ state, ...(progress !== undefined && { progress }), ...(speed !== undefined && { speed }) });
 
@@ -20,8 +23,21 @@ const after = (line: string, name: string): number | undefined => {
   return at < 0 ? undefined : numberOf(line.slice(at + name.length));
 };
 
+/** The same from Basalt's lines (0.12.0): `[server] s1 read  pp=2048/9000 410t/s 5s`. */
+function basaltOf(line: string): Said | undefined {
+  const read = /^\[server\] s\S+ read +pp=(\d+)(?:\/(\d+))?(?: (\d+)t\/s)?/.exec(line);
+  if (read) return said('reading', read[2] ? Number(read[1]) / Number(read[2]) : undefined, read[3] ? Number(read[3]) : undefined);
+  if (line.startsWith('[server] live |')) return said('writing', undefined, numberOf(/ tg=\S+ (\d+\.\d+)t\/s/.exec(line)?.[1]));
+  if (/^\[server\] s\S+ done /.test(line)) {
+    const [pp, tg] = [/ pp=\S+ [\d.]+s (\d+)t\/s/.exec(line)?.[1], / tg=(\d+) ([\d.]+)t\/s/.exec(line)];
+    return { state: 'ready', ...(pp && { read: Number(pp) }), ...(tg && Number(tg[1]) >= 16 && { write: Number(tg[2]) }) };
+  }
+  return line.startsWith('[server] model unloaded') ? said('off') : undefined;
+}
+
 /** What a line says it is doing now; undefined for the lines that say nothing about it. */
 export function stateOf(line: string): Said | undefined {
+  if (line.startsWith('[server] ')) return basaltOf(line);
   if (line.includes('prompt processing')) return said('reading', after(line, 'progress ='), line.includes('/') ? numberOf(line.slice(line.lastIndexOf('/') + 1)) : undefined);
   if (line.includes('n_gen =')) return said('writing', undefined, after(line, 'tg_3s =') ?? after(line, 'tg ='));
   if (line.includes('loading model')) return said('loading');

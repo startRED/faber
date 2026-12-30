@@ -163,6 +163,7 @@ export const localModelsView: Codec<LocalModelsView> = struct<LocalModelsView>({
   found: req(list(str)),
   chosen: nullable(str),
   engine: nullable(str),
+  basalt: nullable(str),
   ownEngine: nullable(ownEngine),
   driver: req(bool),
   status: nullable(localStatus),

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { found, imported, lmStudioModels, runnerFor } from '../../../src/engine/local/found.ts';
 import type { LocalModel, LocalPc } from '../../../src/shared/store.ts';
 import type { Header } from '../../../src/store/local_models/gguf.ts';
+import { BASALT } from '../../../src/store/local_models/basalt.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
 import { agentEnvironment, argumentsOf, arrived, checked, environment, filesOf, leftOfAgent, modelOf, partOf, placeOf, suited } from '../../../src/store/local_models.ts';
 
@@ -200,4 +201,22 @@ test('a download has no place outside its folder, and its part carries the diges
     assert.equal(arrived(download), 0);
     write(part!, '123456');
     assert.equal(arrived(download), 4, 'never more than the file has');
+  }));
+
+test('a .basalt file gets the words of its own engine, on this PC only and with its key in a file', () =>
+  folder((home) => {
+    const file = write(path.join(home, 'Big.basalt'));
+    const model = good({ ...modelOf(file, 'one'), cacheK: 'q8_0', cacheV: 'q8_0', threads: 8, parallel: 2, thinking: 2048, extra: '--ram-reserve-mib 3000' });
+    const args = argumentsOf(model, 4000, 'k.key');
+    const flags = { '--model': file, '--alias': 'one', '--host': '127.0.0.1', '--port': '4000', '--api-key-file': 'k.key', '--max-context': '65536', '--max-running': '2', '--kv': 'int8', '--reasoning-budget-tokens': '2048', '--idle-unload': '600', '--ram-reserve-mib': '3000', '--health-loading': '503' };
+    for (const [flag, value] of Object.entries(flags)) assert.equal(after(args, flag), value, flag);
+    assert.equal(args[0], 'serve');
+    assert.ok(!args.includes('--threads') && !args.includes('--ctx-size'), "the other engine's words would stop it");
+    assert.equal(after(argumentsOf({ ...model, thinking: 0 }, 1), '--reasoning-effort'), 'none', 'a budget of 0 would be no limit there');
+    for (const extra of ['--host 0.0.0.0', '--api-key=x', '--config x.json', '--web-port 1', '--script x.py', '--trace-dir x', '--hos 0.0.0.0', '-h', '--something-new']) assert.deepEqual(checked({ ...model, extra }), { error: 'error.localModel.extraPack' }, extra);
+    for (const [draft, spec] of [[0, '0'], [1, '2'], [3, '4'], [null, undefined]] as const) assert.equal(after(argumentsOf({ ...model, draft }, 1), '--spec'), spec, 'it counts the token before the guesses');
+    assert.ok(Number(after(argumentsOf({ ...model, topP: 0 }, 1), '--top-p')) > 0, 'it refuses 0');
+    const server = environment({ program: BASALT, libraries: [] }, 'secret', undefined, ['BASALT_BIN_DIR', 'PYTHONPATH', 'PYTHONHOME', 'TEMP']);
+    assert.deepEqual(Object.keys(server).filter((name) => server[name] === null), ['BASALT_BIN_DIR', 'PYTHONPATH', 'PYTHONHOME']);
+    assert.ok(!Object.values(server).includes('secret'), 'it reads the key from the file alone');
   }));
