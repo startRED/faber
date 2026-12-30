@@ -117,6 +117,20 @@ test('two messages sent now during a Claude reply join its turn in order, and ea
   assert.equal(w.sends().length, 1);
 });
 
+test('two messages Claude takes in together after its reply ended are both answered by a reply that stands', async (t) => {
+  const w = await running(t);
+  w.says(text('Working.'));
+  const second = await w.sayNow('second');
+  const third = await w.sayNow('third');
+  w.says({ type: 'done', ok: true } as never);
+  assert.deepEqual(w.queued().map((q) => q.text), ['second', 'third'], 'the next turn is theirs by itself');
+  w.says({ type: 'ownTurn' }, { type: 'injected', tag: second }, { type: 'injected', tag: third }, text('About both.'));
+  assert.deepEqual([w.queued(), w.messages().at(-1)!.text, w.messages().at(-1)!.status], [[], 'About both.', 'streaming']);
+  await w.done();
+  assert.deepEqual(w.messages().filter((m) => m.role === 'user').map((m) => m.text), ['first', 'second', 'third']);
+  assert.equal(w.sends().length, 1);
+});
+
 test('a failed open and Stop both clear and resend the opening reply', async (t) => {
   for (const stop of [false, true]) {
     const { desk, id, says } = await running(t);

@@ -498,6 +498,34 @@ const answered = async (echoes = true) => {
   return at;
 };
 
+test('lines written while it worked come back as one, and each is known to be read only then', async () => {
+  const image = { mediaType: 'image/png', base64: 'AA==' };
+  const block = (text: string): Loose => ({ type: 'text', text });
+  const picture = { type: 'image', source: {} };
+  const cases: [string, readonly { text: string; images?: (typeof image)[] }[], unknown, readonly string[]][] = [
+    ['two together, the third not yet', [{ text: 'First note.' }, { text: 'Second\nnote.' }, { text: 'A third.' }], 'First note.\nSecond\nnote.', ['0', '1']],
+    ['one that says what the two before it say together', [{ text: 'A' }, { text: 'B' }, { text: 'A\nB' }], 'A\nB', ['0', '1']],
+    ['one that begins like the one before it', [{ text: 'A' }, { text: 'AB' }, { text: 'C' }], 'AB\nC', ['1', '2']],
+    ['words of another', [{ text: 'A' }], 'A\nand more', []],
+    ['pictures, as Claude Code 2.1.357 gives them back', [{ text: 'First\nnote.' }, { text: 'Second.', images: [image] }, { text: '', images: [image] }, { text: 'Fourth.' }], [block('First\nnote.'), picture, block('Second.'), picture, block('\n'), block('Fourth.')], ['0', '1', '2', '3']],
+    ['a picture alone that was not read yet', [{ text: 'A' }, { text: '', images: [image] }], 'A', ['0']],
+    ['a picture alone, read with the words before it', [{ text: 'A' }, { text: '', images: [image] }, { text: '', images: [image] }], [block('A'), picture, block('')], ['0', '1']],
+  ];
+  for (const [what, lines, content, read] of cases) {
+    const { process, session, heard } = await answered();
+    session.send({ text: 'What is the weather?' });
+    await process.read();
+    process.say(echo('What is the weather?'), begins);
+    for (const [i, { text, images }] of lines.entries()) {
+      session.steer({ text, ...(images ? { images } : {}) }, String(i));
+      await process.read();
+    }
+    process.say(ends, result(), { type: 'user', isReplay: true, message: { content } }, begins);
+    await settle();
+    assert.deepEqual(heard.of('injected').map(({ tag }) => tag), read, what);
+  }
+});
+
 test('a reply always ends with a CLI that never says which lines it took in', async () => {
   const { process, session, heard } = await answered(false);
   for (const kinds of [[OWN_END], [{}], [OWN_END, {}]]) {

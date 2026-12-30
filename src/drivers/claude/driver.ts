@@ -2,7 +2,7 @@
 // engine and lines for the CLI come out. It holds no process, no timer and no file (see `../steps.ts`).
 import type { DoneEvent, EngineEvent, EventSink, Reply, SessionCommand, UserTurn } from '../contract.ts';
 import { writerExitDetail } from '../helper.ts';
-import { at, parse, str, text } from '../json.ts';
+import { at, list, parse, str, text } from '../json.ts';
 import type { ProcessIdentity } from '../process.ts';
 import { dropCommand, type Input, type Machine } from '../runner.ts';
 import { type Steps, Wire } from '../steps.ts';
@@ -66,6 +66,7 @@ type Later = Prepared | HookAnswered | { readonly kind: 'tree'; readonly done: (
 interface Unread {
   readonly tag?: string;
   readonly words: string;
+  readonly pictures: number;
 }
 type HelperReply = Extract<SessionCommand, { kind: 'helperReply' }>;
 type Permission = Extract<EngineEvent, { type: 'permission' }>;
@@ -310,7 +311,7 @@ export class ClaudeDriver implements Machine<Later> {
     if (type === 'result' && !ofCommand(msg)) this.#ownRead();
     const finished = this.#background.endsReply(msg, this.#stopping) && (this.#stopping || !this.#crossed(msg));
     if (finished) this.#endTurn(msg);
-    if (this.#replays && type === 'user' && at(msg, 'isReplay') === true) return this.#echoed(wordsOf(at(msg, 'message', 'content')));
+    if (this.#replays && type === 'user' && at(msg, 'isReplay') === true) return this.#echoed(at(msg, 'message', 'content'));
     if (type === 'control_request' && (yield* this.#request(msg))) return;
     if (type === 'control_cancel_request') return this.#withdrawn(text(at(msg, 'request_id')));
     if (type === 'system' && at(msg, 'subtype') === 'init' && this.#asked) {
@@ -386,11 +387,24 @@ export class ClaudeDriver implements Machine<Later> {
     this.#approvals.endTurn();
   }
   /** The CLI echoes each line when it takes it in, so one the person wrote while it worked is known to be read. */
-  #echoed(words: string): void {
+  #echoed(content: unknown): void {
     this.#echoes = true;
-    const at = this.#unread.findIndex((line) => line.words === words);
-    const tag = at < 0 ? undefined : this.#unread.splice(at, 1)[0]?.tag;
-    if (tag !== undefined) this.#emit({ type: 'injected', tag });
+    const read = this.#readBy(content);
+    this.#unread = this.#unread.filter((line) => !read.includes(line));
+    for (const { tag } of read) if (tag !== undefined) this.#emit({ type: 'injected', tag });
+  }
+  /** Lines that waited for the same turn come back as one: their words with a line break between them, or their blocks one after
+   * the other once one has a picture. It takes them in the order they came, so the run that began first is the one meant. */
+  #readBy(content: unknown): readonly Unread[] {
+    const [plain, pictures] = [str(content), list(content).filter((block) => str(at(block, 'type')) === 'image').length];
+    const bare = (words: string): string => words.replaceAll(/\s+/g, '');
+    const same = (run: readonly Unread[]): boolean =>
+      plain !== undefined ? run.map(({ words }) => words).join('\n') === plain
+        : run.reduce((all, line) => all + line.pictures, 0) === pictures && bare(run.map(({ words }) => words).join('')) === bare(wordsOf(content));
+    for (let from = 0; from < this.#unread.length; from += 1) {
+      for (let to = from + 1; to <= this.#unread.length; to += 1) if (same(this.#unread.slice(from, to))) return this.#unread.slice(from, to);
+    }
+    return [];
   }
   #withdrawn(id: string): void {
     for (const [call, { request }] of this.#calls) if (request === id) this.#calls.delete(call);
@@ -585,7 +599,7 @@ export class ClaudeDriver implements Machine<Later> {
     this.#watch.begin();
     this.#tellWriters();
     this.#turnSent = this.#clock.unix();
-    if (this.#replays) this.#unread.push({ words: turn.text });
+    if (this.#replays) this.#unread.push({ words: turn.text, pictures: turn.images?.length ?? 0 });
     yield* this.#wire.write(userMessage(turn));
   }
   /**
@@ -594,7 +608,7 @@ export class ClaudeDriver implements Machine<Later> {
    */
   *#steer(turn: UserTurn, tag: string): Steps {
     const takes = this.#replays && this.#watch.active && !this.#stopping;
-    if (takes && (yield* this.#wire.write(userMessage(turn)))) this.#unread.push({ tag, words: turn.text });
+    if (takes && (yield* this.#wire.write(userMessage(turn)))) this.#unread.push({ tag, words: turn.text, pictures: turn.images?.length ?? 0 });
     else this.#emit({ type: 'steerFailed', tag });
   }
   *#helperReply({ id, ok, text: words, pictures, ack }: HelperReply): Steps {
