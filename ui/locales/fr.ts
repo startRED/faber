@@ -1382,7 +1382,7 @@ export const fr: Messages = {
   'time.minutes': '{n} min',
   'time.hours': '{n} h',
   'empty.noAiTitle': 'Aucune IA connectée',
-  'empty.noAiBody': 'Connectez un abonnement pour commencer.',
+  'empty.noAiBody': 'Utilisez votre forfait Claude, ChatGPT ou Google AI.',
   'empty.noAiProjectsBody': 'Connectez une IA : elle travaille dans vos projets.',
   'empty.openProjectTitle': 'Ouvrez un projet',
   'empty.openProjectBody': 'Ajoutez un dossier et Faber travaille dedans.',

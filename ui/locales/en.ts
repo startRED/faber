@@ -1548,7 +1548,7 @@ export const en = {
   'time.minutes': '{n} min',
   'time.hours': '{n} h',
   'empty.noAiTitle': 'No AI connected',
-  'empty.noAiBody': 'Connect a subscription to start.',
+  'empty.noAiBody': 'Use your Claude, ChatGPT or Google AI plan.',
   'empty.noAiProjectsBody': 'Connect an AI and it works inside your project folders.',
   'empty.openProjectTitle': 'Open a project',
   'empty.openProjectBody': 'Add a folder and Faber works inside it.',

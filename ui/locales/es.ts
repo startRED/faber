@@ -1548,7 +1548,7 @@ export const es: Messages = {
   'time.minutes': '{n} min',
   'time.hours': '{n} h',
   'empty.noAiTitle': 'Ninguna IA conectada',
-  'empty.noAiBody': 'Conecta una suscripción para empezar.',
+  'empty.noAiBody': 'Usa tu plan de Claude, ChatGPT o Google AI.',
   'empty.noAiProjectsBody': 'Conecta una IA y trabajará en las carpetas de tus proyectos.',
   'empty.openProjectTitle': 'Abre un proyecto',
   'empty.openProjectBody': 'Añade una carpeta y Faber trabaja dentro de ella.',

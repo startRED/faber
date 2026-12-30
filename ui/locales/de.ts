@@ -1382,7 +1382,7 @@ export const de: Messages = {
   'time.minutes': '{n} min',
   'time.hours': '{n} h',
   'empty.noAiTitle': 'Keine KI verbunden',
-  'empty.noAiBody': 'Verbinde ein Abo, um zu beginnen.',
+  'empty.noAiBody': 'Nutze dein Abo von Claude, ChatGPT oder Google AI.',
   'empty.noAiProjectsBody': 'Verbinde eine KI, dann arbeitet sie in deinen Projekten.',
   'empty.openProjectTitle': 'Öffne ein Projekt',
   'empty.openProjectBody': 'Füge einen Ordner hinzu, und Faber arbeitet darin.',

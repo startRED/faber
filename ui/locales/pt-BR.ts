@@ -1547,7 +1547,7 @@ export const ptBR: Messages = {
   'time.minutes': '{n} min',
   'time.hours': '{n} h',
   'empty.noAiTitle': 'Nenhuma IA conectada',
-  'empty.noAiBody': 'Conecte uma assinatura para começar.',
+  'empty.noAiBody': 'Use seu plano do Claude, do ChatGPT ou do Google AI.',
   'empty.noAiProjectsBody': 'Conecte uma IA e ela trabalha nas pastas dos seus projetos.',
   'empty.openProjectTitle': 'Abra um projeto',
   'empty.openProjectBody': 'Adicione uma pasta e o Faber trabalha dentro dela.',
