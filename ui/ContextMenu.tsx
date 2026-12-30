@@ -80,7 +80,8 @@ function Panel(props: { m: OpenMenu; leaving: boolean }) {
         {(item) => (
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked}
             class="cm-item"
             classList={{ danger: item.danger, armed: armed() === item.id }}
             tabindex="-1"

@@ -93,7 +93,12 @@ remain usable from the keyboard in both areas.
   A helper stays out on its own only when it waits for the person or stopped with an error (its row says so), or is the open
   conversation. One whose starter is not listed stays in its own place. No timer.
 - Archiving removes the pin; Unarchive does not restore it. Faber's own archiving spares pinned conversations.
-  An archived conversation leaves the list. A search still shows it, its title followed by a quiet "archived" in the
+  An archived conversation leaves the list, which starts on Active each time. A quiet filter button left of the + beside
+  Chat history and Project folders (absent while there are no projects) opens the Faber menu with Active, Archived and
+  All, the current one checked, for both areas at once. Away from Active the button stays lit and one line above the
+  list, outside its scroll, says what it shows beside "Show active". Archived lists only archived conversations, with no
+  chat groups and only the projects that hold one, every fold open; with none, one sentence says so. An archived row
+  keeps an Unarchive button at its right edge without hover (`tests/ui/archived-list.check.ts`). A search still shows it, its title followed by a quiet "archived" in the
   smallest size and the third ink. Opened, once its reply ends, the composer's place holds one card of the composer's
   width: the line "This conversation is archived…" in the second ink and a small Unarchive button at its right.
 - The footer opens the running list from either activity count; Needs you takes focus to the first pending request when present. Under it, one line per account (mark, name, thin meter, "62% free"), or a sentence when there is no reading (no usage reported yet, no AI, connect another), and then Settings as a named row, its version and shortcut in the tooltip. Nothing a person opens is only an icon here. The person's name is editable in Settings > General.

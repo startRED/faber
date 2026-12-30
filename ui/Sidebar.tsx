@@ -297,6 +297,31 @@ export function Sidebar(props: Props) {
     return undefined;
   };
   const searching = () => query().trim() !== '';
+  // Which conversations the list holds. Never stored: a list that opens without the active ones reads as lost work.
+  const [view, setView] = createSignal<'active' | 'archived' | 'all'>('active');
+  const archivedOnly = () => view() === 'archived';
+  // A search and the archived view look for conversations wherever they are folded, so every fold opens.
+  const narrowed = () => searching() || archivedOnly();
+  const viewName = () => t('side.view', { view: t(`side.view.${view()}`) });
+  const viewMenu = (e: MouseEvent & { currentTarget: HTMLButtonElement }) =>
+    openMenu(e, (['active', 'archived', 'all'] as const).map((id) => ({
+      id, label: t(`side.view.${id}`), checked: view() === id, run: () => void setView(id),
+    })), e.currentTarget);
+  const ViewButton = () => (
+    <button type="button" class="plus list-view" classList={{ on: view() !== 'active' }} aria-haspopup="menu" aria-label={viewName()} title={viewName()} onClick={viewMenu}>
+      <Icon name="filter" small />
+    </button>
+  );
+  const unarchive = (id: string) => void mutate(opt.archived(id, false), () => api.archive(id, false)).catch((err) => props.onError?.(err));
+  // In the archived view the row leaves with the click: the next one takes the focus first, so it never falls to the page.
+  const unarchiveHere = (id: string, button: HTMLElement) => {
+    if (archivedOnly() && document.activeElement === button) {
+      const rows = [...list!.querySelectorAll<HTMLElement>('.crow')];
+      const at = rows.indexOf(button.closest<HTMLElement>('.crow')!);
+      ((rows[at + 1] ?? rows[at - 1])?.querySelector<HTMLElement>('.item') ?? list!.querySelector<HTMLElement>('.list-view'))?.focus();
+    }
+    unarchive(id);
+  };
   const [hits, setHits] = createStore<(MessageHit & { key: string })[]>([]);
   const [waiting, setWaiting] = createSignal(false);
   const [searchFailed, setSearchFailed] = createSignal(false);
@@ -354,14 +379,14 @@ export function Sidebar(props: Props) {
       },
     ),
   );
-  // An archived conversation leaves the list; a search still finds it.
-  const listed = (c: Summary) => (!c.archived || searching()) && matches(c.title, query());
+  // An archived conversation leaves the active list; a search from there still finds it.
+  const listed = (c: Summary) => (archivedOnly() ? !!c.archived : view() === 'all' || !c.archived || searching()) && matches(c.title, query());
   const inProject = (p: Project) => props.conversations.filter((c) => c.area === 'project' && c.projectId === p.id && listed(c));
   // The project's conversations with helpers folded, split into the pinned starters (with their folds) and the rest. A search
   // opens every fold, so a match inside one shows.
   const projectItems = (p: Project) => {
     const here = inProject(p);
-    const all = foldHelpers(searching() ? here : [...pinned(here), ...here.filter((c) => c.pinnedAt === undefined)], (id) => searching() || open().has(`helpers:${id}`), (c) => c.id === props.place.id || open().has(`seen:${c.id}`) || rowState(c) === 'waiting' || c.state === 'failed');
+    const all = foldHelpers(searching() ? here : [...pinned(here), ...here.filter((c) => c.pinnedAt === undefined)], (id) => narrowed() || open().has(`helpers:${id}`), (c) => c.id === props.place.id || open().has(`seen:${c.id}`) || rowState(c) === 'waiting' || c.state === 'failed');
     const split: { pins: typeof all; rest: typeof all } = { pins: [], rest: [] };
     let pins = false;
     for (const item of all) {
@@ -371,14 +396,16 @@ export function Sidebar(props: Props) {
     return split;
   };
   // A project shows when its name or one of its conversations holds the search, and then opens on those conversations.
-  const projects = () => props.projects.filter((p) => !searching() || matches(p.name, query()) || inProject(p).length > 0);
-  const chats = createMemo(() => groupChats(props.conversations.filter((c) => c.area === 'chat' && (searching() || !membership(c.id)) && listed(c)), props.now, !searching()));
+  const projects = () => props.projects.filter((p) => inProject(p).length > 0 || (!archivedOnly() && (!searching() || matches(p.name, query()))));
+  const chats = createMemo(() => groupChats(props.conversations.filter((c) => c.area === 'chat' && (narrowed() || !membership(c.id)) && listed(c)), props.now, !searching()));
   // The one rule for a project showing its conversations: the user opened it, or the search found something in it. The
   // list and aria-expanded both read it, so they never disagree.
-  const expanded = (p: Project) => showsChats(open().has(p.id), searching(), inProject(p).length);
+  const expanded = (p: Project) => showsChats(open().has(p.id), narrowed(), inProject(p).length);
   // Each area lists only its own: Chat its conversations, Projects its projects with theirs.
   const inChat = () => props.place.area === 'chat';
-  const nothing = () => searching() && !waiting() && !searchFailed() && hits.length === 0;
+  const shownHits = () => (archivedOnly() ? hits.filter((hit) => props.conversations.find((c) => c.id === hit.conversationId)?.archived) : hits);
+  const nothing = () => searching() && !waiting() && !searchFailed() && shownHits().length === 0;
+  const noneArchived = () => archivedOnly() && !searching() && (inChat() ? chats().length === 0 : props.projects.length > 0 && projects().length === 0);
   // The first click asks, the second deletes. When the copy holds unsaved work the row asks a third time, saying so.
   // A double click is one gesture: it asks, and never answers the question it has just raised. `clicks` is how many clicks the
   // system counts in that gesture, because the person may have set a slower double click than the half second kept here.
@@ -481,7 +508,7 @@ export function Sidebar(props: Props) {
         })), rowEl?.querySelector('.item') ?? null),
       }] : []),
       row.c.archived
-        ? { id: 'unarchive', key: 'a', label: t('menu.unarchive'), run: () => void mutate(opt.archived(row.c.id, false), () => api.archive(row.c.id, false)).catch((err) => props.onError?.(err)) }
+        ? { id: 'unarchive', key: 'a', label: t('menu.unarchive'), run: () => unarchive(row.c.id) }
         : { id: 'archive', key: 'a', label: t('menu.archive'), run: () => void mutate(opt.archived(row.c.id, true), () => api.archive(row.c.id, true)).catch((err) => props.onError?.(err)) },
       { id: 'delete', key: 'd', label: t('menu.delete'), danger: true, confirm: t('side.confirmDelete'), run: () => void ask(row.c.id) },
     ];
@@ -502,7 +529,7 @@ export function Sidebar(props: Props) {
     <div
       ref={(el) => (rowEl = el)}
       class="crow"
-      classList={{ moving: moving() === row.c.id, child: row.child }}
+      classList={{ moving: moving() === row.c.id, child: row.child, archived: row.c.archived }}
       data-conversation-id={row.c.id}
       onContextMenu={(e) => openMenu(e, actions(e))}
     >
@@ -550,7 +577,7 @@ export function Sidebar(props: Props) {
           <Show when={!row.c.archived && !rowState(row.c) && stateWords(row.c.state)}>
             {(words) => <span class="state-mark" data-state={row.c.state} title={words()}><StateGlyph state={stateKind(row.c.state!)} small /><span class="sr">{words()}</span></span>}
           </Show>
-          <Show when={row.c.archived}>
+          <Show when={row.c.archived && !archivedOnly()}>
             <span class="tag-quiet">{t('archive.tag')}</span>
           </Show>
           <Show when={row.c.ended && row.c.id !== props.place.id}>
@@ -572,6 +599,11 @@ export function Sidebar(props: Props) {
       >
         {losing()?.id === row.c.id ? t('side.confirmDiscard') : confirming() === row.c.id ? t('side.confirmDelete') : <Icon name="close" small />}
       </button>
+      <Show when={row.c.archived}>
+        <button type="button" class="unarchive" aria-label={t('side.unarchive', { title: row.c.title })} title={t('menu.unarchive')} onClick={(e) => unarchiveHere(row.c.id, e.currentTarget)}>
+          <Icon name="unarchive" small />
+        </button>
+      </Show>
     </div>
     {/* The button already says it to a screen reader. */}
     <Show when={losing()?.id === row.c.id}><p class="hint crow-loss" aria-hidden="true">{loss()}</p></Show>
@@ -631,6 +663,15 @@ export function Sidebar(props: Props) {
           <Icon name="puzzle" small /><span>{t('area.catalog')}</span><small>{t('area.catalogHint')}</small>
         </button>
       </Show>
+      {/* Outside the list, so it stays in sight however far the list scrolls. */}
+      <div role="status">
+        <Show when={view() !== 'active'}>
+          <p class="view-note">
+            <span>{t(view() === 'all' ? 'side.showingAll' : 'side.showingArchived')}</span>
+            <button type="button" class="quiet sm" onClick={() => { setView('active'); list?.querySelector<HTMLElement>('.list-view')?.focus(); }}>{t('side.showActive')}</button>
+          </p>
+        </Show>
+      </div>
       {/* Each keystroke of a search filters the list: rows change at once instead of sliding on every letter. */}
       <div class="side-scroll" data-motion={query() ? 'none' : undefined} onKeyDown={(e) => {
         if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -664,6 +705,7 @@ export function Sidebar(props: Props) {
         <section class="projects" aria-labelledby="side-projects" ref={(el) => animateList(el, true)}>
           <div class="group-h">
             <h2 id="side-projects">{t('side.projectFolders')}</h2>
+            <Show when={props.projects.length > 0}><ViewButton /></Show>
             <button class="plus" data-action="add-project" aria-label={t('side.addProject')} title={t('side.addProject')} onClick={() => props.onAddProject()}>
               <Icon name="plus" small />
             </button>
@@ -781,12 +823,12 @@ export function Sidebar(props: Props) {
         </Show>
         <Show when={inChat()}>
           <section class="chat-groups" classList={{ "no-groups": groups().length === 0 }} aria-labelledby="side-chat-groups">
-            <div class="group-h"><span id="side-chat-groups">{t('side.chatHistory')}</span><button class="plus" data-action="new-group" aria-label={t('group.create')} title={t('group.create')} onClick={() => setNewGroup(true)}><Icon name="plus" small /></button></div>
+            <div class="group-h"><span id="side-chat-groups">{t('side.chatHistory')}</span><ViewButton /><button class="plus" data-action="new-group" aria-label={t('group.create')} title={t('group.create')} onClick={() => (setView('active'), setNewGroup(true))}><Icon name="plus" small /></button></div>
             <Show when={newGroup()}><RenameBox title="" onDone={(name) => {
               setNewGroup(false);
               if (name?.trim()) void mutate(opt.withGroup({ id: `pending-${Date.now()}`, name: name.trim(), instructions: '', files: [], conversationIds: [] }), () => api.createChatGroup(name), 'answer').then((g) => { changed(); props.onGroup?.(g.id); toggle(g.id, true); }, (err) => props.onError?.(err));
             }} /></Show>
-            <For each={groups().filter((g) => !searching() || matches(g.name, query()))}>{(g) => {
+            <For each={groups().filter((g) => !archivedOnly() && (!searching() || matches(g.name, query())))}>{(g) => {
               const here = () => props.place.groupId === g.id || !!props.place.id && g.conversationIds.includes(props.place.id);
               const expanded = () => !searching() && open().has(g.id);
               const shown = keepForExit(expanded);
@@ -821,12 +863,15 @@ export function Sidebar(props: Props) {
             </For>
           </div>
         </Show>
+        <Show when={noneArchived()}>
+          <div class="side-empty none-archived">{t(inChat() ? 'side.noArchived' : 'side.noArchivedProjects')}</div>
+        </Show>
         <Show when={searching()}>
           <section class="message-hits" aria-labelledby="side-message-hits" aria-busy={waiting()}>
             <div class="group-h" id="side-message-hits">{t('side.messages')}</div>
             <Show when={waiting()}><div class="side-empty" role="status">{t('side.searching')}</div></Show>
             <Show when={searchFailed()}><div class="side-empty" role="status">{t('side.searchFailed')}</div></Show>
-            <For each={hits}>{(hit) => (
+            <For each={shownHits()}>{(hit) => (
               <button type="button" class="message-hit" onClick={() => props.onMessage?.(hit)}>
                 <span class="hit-heading">
                   <span class="hit-title">{hit.title}</span>

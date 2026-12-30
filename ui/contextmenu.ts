@@ -15,6 +15,8 @@ export interface MenuItem {
   run: () => void;
   /** Read again at the moment of choosing, so an item that became unavailable while the menu was open does nothing. */
   disabled?: boolean | (() => boolean);
+  /** The item is one of a set of choices, and this says whether it is the current one. */
+  checked?: boolean;
   /** A destructive action: it goes last, in the danger colour. */
   danger?: boolean;
   /** The first activation only arms the item and shows this text instead; the second one runs it. */

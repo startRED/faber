@@ -4,6 +4,8 @@ import type { Vendor } from './api.ts';
 // The small drawings of the shell, from the approved mock: thin lines in the colour of the text around them. They are
 // decoration; the words next to them say what they mean.
 const PATHS = {
+  filter: ['M4 6h16', 'M7 12h10', 'M10 18h4'],
+  unarchive: ['M3 4h18v4H3z', 'M5 8v12h14V8', 'M12 17v-6', 'm9 14 3-3 3 3'],
   chat: ['M20.5 12a8.5 8.5 0 0 1-12.3 7.6L3.5 20.5l1-4.3A8.5 8.5 0 1 1 20.5 12z'],
   folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
   // A git branch: two nodes and the line that leaves the trunk for one.

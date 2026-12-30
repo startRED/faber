@@ -143,6 +143,20 @@ img, svg, a { -webkit-user-drag: none; }
 /* The "+" of a header always shows: it is the only way on screen to add a project or a group. */
 .group-h .plus { position: absolute; right: 2px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; }
 :is(.plus, .more):hover { background: var(--s3); color: var(--ink); }
+/* The list's filter, left of the header's "+"; lit while the list holds anything but the active conversations. */
+.group-h .plus.list-view { right: 28px; }
+.group-h .plus.list-view.on { background: var(--s3); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
+.cm-item[aria-checked='true']::after { content: '\2713'; float: right; margin-left: 16px; }
+.view-note { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--s2); font-size: var(--fs-sm); color: var(--ink); }
+.view-note button { text-decoration: underline; text-underline-offset: 2px; }
+/* An archived row keeps its way back in sight, at the edge; the other row buttons stand left of it. */
+.crow .unarchive { position: absolute; right: 2px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--ink-3); }
+.crow .unarchive:hover { background: var(--s3); color: var(--ink); }
+.crow.archived .x { right: 28px; }
+.crow.archived > .more { right: 54px; }
+.side-scroll .crow.archived > .item { padding-right: 30px; }
+.side-scroll .crow.archived:is(:hover, :focus-within) > .item { padding-right: 82px; }
+.side-scroll .crow.archived:has(.x.confirm) > .item { padding-right: 130px; }
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 .list > section, .proj, .crow { min-width: 0; }
 .prow { position: relative; display: flex; align-items: flex-start; }

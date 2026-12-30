@@ -36,6 +36,7 @@ import './connect-more.check.ts';
 import './contextmenu.check.ts';
 import './rewind.check.ts';
 import './pin.check.ts';
+import './archived-list.check.ts';
 import './chat-groups.check.ts';
 import './hole.check.ts';
 import './effort.check.ts';
