@@ -1383,7 +1383,7 @@ export const de: Messages = {
   'plan.economy': 'Weit über der Schätzung des Agenten: Helfer nutzen jetzt günstigere Modelle.',
   'wrap.label': 'Stand der Arbeit',
   'wrap.proof.labelled': "Nicht als fertig bestätigt: Faber hat nach einem Nachweis gefragt und keinen bekommen.",
-  'wrap.proof.count': "Faber hat {confirmed} von {total} gewünschten Punkten bestätigt.",
+  'wrap.proof.count': 'Von dem, was gewünscht war, hat Faber {confirmed} von {total} bestätigt.',
   'wrap.proof.missing': "Nicht bestätigt: {list}",
   'wrap.proof.failed': "Die letzte Prüfung nach den Änderungen ist fehlgeschlagen.",
   'wrap.proof.noCheck': "Faber hat in diesem Projekt keine automatische Prüfung gefunden und konnte das Ergebnis deshalb nicht selbst bestätigen. Bitte die KI, eine anzulegen.",

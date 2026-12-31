@@ -67,7 +67,7 @@ const isItem = (method: string): boolean => method === 'item/started' || method 
 const noteTools = (t: Thread, method: string, params: unknown): void => {
   const kind = at(params, 'item', 'type');
   const ownCommand = kind === 'dynamicToolCall' && at(params, 'item', 'tool') === 'run_command';
-  if (isItem(method) && kind === 'mcpToolCall') t.writers.mcpUsed = true;
+  if (isItem(method) && kind === 'mcpToolCall') t.writers.mcpSince ??= Date.now();
   const hook = method === 'hook/started' || method === 'hook/completed';
   if (hook || (isItem(method) && (kind === 'commandExecution' || ownCommand))) t.writers.processToolsUsed = true;
 };

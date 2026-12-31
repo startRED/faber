@@ -17,13 +17,14 @@ const open = async (root: HTMLElement) => { root.querySelector<HTMLElement>('.an
 check('answer changes: a sealed point reads only metadata until opened and closing releases all file and patch DOM', async () => {
   const before = { answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch };
   let lists = 0; let patches = 0;
-  api.answerChanges = async () => { lists++; return review(); };
+  api.answerChanges = async () => { lists++; return review([file(), { ...file('page.html'), status: 'added' }]); };
   api.answerChangePatch = async () => { patches++; return { lines: ['@@ -1 +1 @@', '-saved before', '+saved after'], total: 3, binary: false, tooLarge: false }; };
   const root = stage();
   const dispose = render(() => createComponent(AnswerChanges, { conversationId: 'conversation', messageId: 'question', point }), root);
   try {
     await settle(); equal(lists, 1); equal(patches, 0); equal(root.querySelector('.change-file'), null);
     await open(root); equal(lists, 2); equal(patches, 0);
+    deepEqual([...root.querySelectorAll('.change-file summary')].map((row) => row.querySelector('.change-counts')?.textContent), [undefined, t('answerChanges.new')], 'a saved point has no line counts, and saying so on every row told nobody anything');
     root.querySelector<HTMLElement>('.change-file summary')!.click(); await settle();
     equal(patches, 1); ok(root.querySelector('pre')?.textContent?.includes('+saved after'));
     equal(root.querySelector('pre')?.getAttribute('aria-hidden'), null);
@@ -49,9 +50,10 @@ check('answer changes: complete zero-change points stay quiet; partial, expired 
     equal(root.querySelector('.answer-change-note')?.textContent, t('answerChanges.partial'), 'the closed card says why it names no file, never an empty heading');
     await open(root);
     ok(root.textContent?.includes(t('answerChanges.partial')));
-    value = { ...value, coverage: { ...point.coverage, unavailable: true } };
+    value = { ...value, coverage: { ...point.coverage, incomplete: true, unavailable: true } };
     setCurrent({ ...point, id: 'expired' }); await settle(); await open(root);
     ok(root.textContent?.includes(t('answerChanges.unsaved')));
+    ok(!root.textContent?.includes(t('answerChanges.partial')), 'one reason, not two');
     failed = true; setCurrent({ ...point, id: 'failure' }); await settle(); await open(root);
     ok(root.textContent?.includes(t('error.changes.read')));
     failed = false; value = review();

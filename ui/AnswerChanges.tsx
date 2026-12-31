@@ -77,9 +77,9 @@ function Files(props: { id: string; message: string; total: number }) {
     <Show when={error()}>{(reason) => <><p class="side-meta" role="status">{reason()}</p><button ref={retryButton} class="btn ghost" aria-disabled={loading()} onClick={() => { if (!loading()) retry((n) => n + 1); }}>{t(loading() ? 'changes.loading' : 'changes.retry')}</button></>}</Show>
     <Show when={page()}>{(data) => <>
       <Show when={data().coverage.unavailable}><p class="side-meta">{t('answerChanges.unsaved')}</p></Show>
-      <Show when={data().coverage.incomplete || data().coverage.skipped}><p class="side-meta">{t('answerChanges.partial')}</p></Show>
+      <Show when={!data().coverage.unavailable && (data().coverage.incomplete || data().coverage.skipped)}><p class="side-meta">{t('answerChanges.partial')}</p></Show>
       <Show when={data().files.length} fallback={!data().coverage.unavailable && <p class="side-meta">{t('changes.empty')}</p>}>
-        <ChangesPreview files={data().files} summary={(file) => <Show when={file.countsKnown !== false && !file.binary} fallback={<span class="change-counts">{t(file.binary ? 'changes.binary' : 'changes.countsUnknown')}</span>}><Delta change={file} /></Show>}>
+        <ChangesPreview files={data().files} summary={(file) => <Show when={file.countsKnown !== false && !file.binary} fallback={<Show when={file.binary || file.status === 'added'}><span class="change-counts">{t(file.binary ? 'changes.binary' : 'answerChanges.new')}</span></Show>}><Delta change={file} /></Show>}>
           {(file) => <Patch id={props.id} message={props.message} file={file} />}
         </ChangesPreview>
       </Show>

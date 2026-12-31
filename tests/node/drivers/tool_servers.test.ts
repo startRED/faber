@@ -12,7 +12,7 @@ import { threadOf } from './codex-rules.ts';
 
 const NOW = 1_800_000_000_000;
 /** The clock of Windows, at so many seconds after `NOW`. */
-const at = (seconds: number): bigint => BigInt(NOW + seconds * 1_000) * 10_000n + 116_444_736_000_000_000n;
+const at = (seconds: number): bigint => BigInt(Math.round(NOW + seconds * 1_000)) * 10_000n + 116_444_736_000_000_000n;
 const root: ProcessIdentity = { pid: 1, created: at(0) };
 type Row = readonly [pid: number, parent: number, image: string, seconds: number];
 const left = (rows: readonly Row[], since?: Since): number[] => {
@@ -57,6 +57,17 @@ test('the shared Codex server starts servers at any time, and its commands throu
   assert.deepEqual(left(servers), []);
   const rest: Row[] = [[8, 1, 'powershell.exe', 5], [9, 8, 'node.exe', 5], [10, 77, 'node.exe', 5], [11, 1, 'codex.exe', 5], [12, 1, 'codex-command-runner.exe', 5], [13, 1, 'cmd.exe', 5]];
   assert.deepEqual(left([...servers, ...rest]), [8, 9, 10, 11, 12, 13]);
+});
+
+test('for the files of a Codex conversation its servers are at rest, and the job it gave one is not', () => {
+  const files = (called?: number): Since => ({ ...since(undefined, called), forFiles: true, shared: true });
+  const servers: Row[] = [[2, 1, 'uvx.exe', 1], [3, 2, 'python.exe', 3], [4, 1, 'codex-code-mode-host.exe', 90]];
+  assert.deepEqual(left(servers, files()), []);
+  assert.deepEqual(left([...servers, [5, 3, 'node.exe', 20]], files(10)), [5], 'the job it was given');
+  assert.deepEqual(left([...servers, [5, 3, 'node.exe', 70]], files()), [5], 'nobody knows why it began so late');
+  assert.deepEqual(left([...servers, [5, 1, 'uvx.exe', 30], [6, 5, 'python.exe', 32]], files(10)), [], 'the servers of a later conversation');
+  assert.deepEqual(left([[2, 1, 'uvx.exe', 9.7], [3, 2, 'node.exe', 9.8]], files(10)), [3], 'Faber may hear of the call late');
+  assert.deepEqual(left([...servers, [5, 1, 'pwsh.exe', 5], [6, 5, 'node.exe', 5]], files()), [5, 6], 'a command');
 });
 
 test('a process counts as work until it is known, and only for who asks without the servers', { skip: process.platform !== 'win32' }, async () => {
@@ -144,10 +155,37 @@ test('a Codex conversation that ran a command rests with tool servers open, and 
   }
 });
 
-test('a closed Codex conversation that used a tool server holds its folder while any program runs under the server', async () => {
+test('a Codex conversation says when only tool servers are left, and takes it back when more is', async () => {
   const tree = new FakeTree();
   const b = bench({ area: 'project' }, tree);
-  Object.assign(b.wire, { working: () => [] });
+  let command = true;
+  Object.assign(b.wire, { working: () => (command ? [{ pid: 2, created: 1n }] : []) });
+  await greet(b.wire, 'faber/0.166.0');
+  const a = await conversation(b, 'a', threadOf());
+  await work(b.wire, a, 'a');
+  tree.workers = 2;
+  b.wire.emit({ method: 'item/completed', params: { threadId: 'a', turnId: 'a', item: { id: 'shell', type: 'commandExecution', status: 'completed', exitCode: 0 } } });
+  b.wire.emit(turnEnded('a', 'a'));
+  await flush();
+  const last = () => a.heard.of('writers').at(-1);
+  await b.clock.advance(2_000);
+  assert.deepEqual([last()?.active, last()?.unknown, last()?.onlyServers], [['process-tree'], true, undefined]);
+  command = false;
+  await b.clock.advance(2_000);
+  assert.deepEqual([last()?.active, last()?.unknown, last()?.onlyServers], [['process-tree'], true, true], 'the runtime itself still has servers');
+  const said = a.heard.of('writers').length;
+  await b.clock.advance(5_000);
+  assert.equal(a.heard.of('writers').length, said, 'nothing new, nothing said');
+  command = true;
+  await b.clock.advance(2_000);
+  assert.equal(last()?.onlyServers, undefined);
+});
+
+test('a closed Codex conversation holds its folder while a job it gave a tool server runs, not for the servers of its peers', async () => {
+  const tree = new FakeTree();
+  const b = bench({ area: 'project' }, tree);
+  let job = true;
+  Object.assign(b.wire, { working: (when?: Since) => (job && when?.called !== undefined ? [{ pid: 2, created: 1n }] : []) });
   await greet(b.wire, 'faber/0.166.0');
   const a = await conversation(b, 'a', threadOf());
   await conversation(b, 'peer', threadOf());
@@ -161,7 +199,7 @@ test('a closed Codex conversation that used a tool server holds its folder while
   b.wire.emit({ method: 'thread/closed', params: { threadId: 'a' } });
   await b.clock.advance(2_000);
   assert.deepEqual(a.heard.exits, []);
-  tree.workers = 0;
+  job = false;
   await b.clock.advance(2_000);
   assert.deepEqual(a.heard.exits, [true]);
 });

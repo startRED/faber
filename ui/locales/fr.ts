@@ -1383,7 +1383,7 @@ export const fr: Messages = {
   'plan.economy': 'Bien au-dessus de l’estimation de l’agent : les assistants utilisent désormais des modèles moins chers.',
   'wrap.label': 'Où en est le travail',
   'wrap.proof.labelled': "Non confirmé comme terminé : Faber a demandé une preuve et ne l'a pas reçue.",
-  'wrap.proof.count': "Faber a confirmé {confirmed} des {total} choses demandées.",
+  'wrap.proof.count': 'Faber a confirmé {confirmed} sur {total} de ce qui était demandé.',
   'wrap.proof.missing': "Non confirmé : {list}",
   'wrap.proof.failed': "La dernière vérification après les modifications a échoué.",
   'wrap.proof.noCheck': "Faber n’a trouvé aucune vérification automatique à lancer dans ce projet et n’a donc pas pu confirmer le résultat lui-même. Demandez à l’IA d’en créer une.",

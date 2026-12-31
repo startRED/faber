@@ -2,7 +2,7 @@
 // and when an open one rests. Letting go proves nothing about processes, so the folder is handed back only once the server
 // says the runtime is gone and nothing of it still writes.
 import { at, has, str } from '../json.ts';
-import { forget, HEALTH_GRACE, leftBehind, now, ownsProcess, publish, refreshWriters, removeThread, write } from './service.ts';
+import { forget, HEALTH_GRACE, leftBehind, now, ownsProcess, publish, refreshWriters, removeThread, serversAtRest, write } from './service.ts';
 import type { Service, Waiting } from './service.ts';
 import { forgetSubagents } from './subagents.ts';
 import { canLeave, drained, readyToRest } from './thread.ts';
@@ -106,7 +106,7 @@ export const nextRecheck = (svc: Service): number | undefined => {
 /** Closed conversations with nothing left running leave the server, and the engine hears that their writers ended. */
 export const leaveClosed = (svc: Service): void => {
   for (const t of [...svc.threads.values()]) {
-    if (!canLeave(t, svc.subagents, ownsProcess(svc), () => leftBehind(svc))) continue;
+    if (!canLeave(t, svc.subagents, ownsProcess(svc), () => leftBehind(svc) || (t.writers.mcpSince !== undefined && !serversAtRest(svc, t)))) continue;
     const opening = [...svc.waiting.values()].some(
       (w) => ((w.for === 'thread' && w.by !== undefined) || w.for === 'forkTail') && w.key === t.key,
     );

@@ -1549,7 +1549,7 @@ export const en = {
   'plan.economy': 'Well over the agent’s estimate: helpers now use cheaper models.',
   'wrap.label': 'Where it stands',
   'wrap.proof.labelled': "Not confirmed as done: Faber asked for proof and did not get it.",
-  'wrap.proof.count': "Faber confirmed {confirmed} of {total} things asked.",
+  'wrap.proof.count': 'What you asked, confirmed by Faber: {confirmed} of {total}.',
   'wrap.proof.missing': "Not confirmed: {list}",
   'wrap.proof.failed': "The last check after the edits failed.",
   'wrap.proof.noCheck': "Faber found no automatic check to run in this project, so it could not confirm the result by itself. Ask the AI to add one.",

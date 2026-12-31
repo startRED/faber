@@ -1548,7 +1548,7 @@ export const ptBR: Messages = {
   'plan.economy': 'Bem acima da estimativa do agente: os ajudantes agora usam modelos mais baratos.',
   'wrap.label': 'Como ficou',
   'wrap.proof.labelled': "Não confirmado como concluído: o Faber pediu prova e não recebeu.",
-  'wrap.proof.count': "O Faber confirmou {confirmed} de {total} coisas pedidas.",
+  'wrap.proof.count': 'Do que foi pedido, o Faber confirmou {confirmed} de {total}.',
   'wrap.proof.missing': "Sem confirmação: {list}",
   'wrap.proof.failed': "A última verificação depois das mudanças falhou.",
   'wrap.proof.noCheck': "O Faber não encontrou nenhuma verificação automática para rodar neste projeto, então não conseguiu confirmar o resultado sozinho. Peça à IA que crie uma.",

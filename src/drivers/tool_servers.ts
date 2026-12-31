@@ -17,6 +17,8 @@ export interface Since {
    * would cut it. A job a server started still counts, as it may write in the middle of the next turn.
    * Accepted: a startup hook that outlives the whole reply passes for one, and going back may end it. */
   readonly forFiles?: true;
+  /** The CLI is the shared Codex server, which starts more servers with every conversation. */
+  readonly shared?: true;
 }
 
 /** The commands of an agent go through one of these. */
@@ -30,6 +32,8 @@ const HOOK_MS = 10 * 60_000;
  * give it one without the agent. Accepted: a job a hook gives it within this time, still going ten minutes on, looks like part
  * of the server. Counting it would hold every conversation whose server took longer to fetch than the agent to speak. */
 const OPENING_MS = 60_000;
+/** The CLI may give a call to the server a moment before Faber reads of it. */
+export const HEARD_LATE_MS = 1_000;
 
 /**
  * Claude Code starts its servers as it opens, some of them through `cmd.exe`, so there `since` decides: no command of the agent
@@ -37,7 +41,7 @@ const OPENING_MS = 60_000;
  * own programs count as work, but for the one it keeps to run scripts in.
  */
 const startedByCli = (one: ProcessIdentity, image: string, since: Since | undefined): boolean => {
-  if (since) {
+  if (since && !since.shared) {
     const old = one.created < born(since.spoke ?? since.now) && (since.forFiles || one.created <= born(since.now - HOOK_MS));
     return old && (image === 'cmd.exe' || !SHELLS.has(image)) && !image.startsWith('claude');
   }
@@ -59,10 +63,12 @@ export const toolServers = (
       if (!is) return false;
       if (is.parent === root.pid) {
         if (since && one.created > at.created + BigInt(OPENING_MS) * 10_000n) return false;
+        // The servers of a later conversation began after the call, with all they opened: only an older one was given a job.
+        if (since?.shared && since.called !== undefined && at !== one && one.created >= born(since.called - HEARD_LATE_MS) && at.created < born(since.called)) return false;
         return at.created >= root.created && startedByCli(at, is.image, since);
       }
       // What a server started after the agent used one may be the job it was given.
-      if (since?.called !== undefined && at.created >= born(since.called)) return false;
+      if (since?.called !== undefined && !since.shared && at.created >= born(since.called)) return false;
       const parent = living.get(is.parent);
       // Nobody knows who started one whose parent ended, or whose parent's number went to another.
       if (!parent || parent.created > at.created) return false;

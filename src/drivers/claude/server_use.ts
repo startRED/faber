@@ -1,12 +1,10 @@
 // When the agent first spoke and when it used the person's own tool servers: what tells them from its commands.
 import { at, list, str } from '../json.ts';
-import type { Since } from '../tool_servers.ts';
+import { HEARD_LATE_MS, type Since } from '../tool_servers.ts';
 import { PREFIX } from './faber_server.ts';
 
 /** A server that was just used keeps what it has in memory for the next message. */
 const KEPT_MS = 10 * 60_000;
-/** The CLI may give the call to the server a moment before Faber reads of it. */
-const HEARD_LATE_MS = 1_000;
 
 export class ServerUse {
   #spoke: number | undefined;

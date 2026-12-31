@@ -78,8 +78,10 @@ export interface Writers {
   readonly unconfirmed: Map<string, CommandTree>;
   /** The server's own tree has members this conversation may own. */
   tree: boolean;
-  /** A tool server already used by this runtime may keep state between turns. */
-  mcpUsed: boolean;
+  /** When this runtime first used a tool server, in ms since 1970: one may keep state between turns, or run a job. */
+  mcpSince?: number;
+  /** At the last look `tree` was only tool servers at rest. */
+  atRest: boolean;
   /** Local commands or hooks may leave a child beyond the terminal the server reported. */
   processToolsUsed: boolean;
 }
@@ -136,7 +138,7 @@ export const newThread = (start: ThreadStart): Thread => {
     },
     turn: { notice: 'pending', running: false, stopOwed: false, early: [], queued: [], compact: { kind: 'none' } },
     asks: { approvals: new Map(), cards: new Map(), calls: new Map() },
-    writers: { commands: new Map(), unconfirmed: new Map(), tree: false, mcpUsed: false, processToolsUsed: false },
+    writers: { commands: new Map(), unconfirmed: new Map(), tree: false, atRest: false, processToolsUsed: false },
     end: { closing: false, stopChildren: false, stopReported: false, blocked: false, release: { kind: 'keep' } },
   };
 };
@@ -204,7 +206,7 @@ export const nativePending = (t: Thread, subagents: Subagents): boolean =>
   commandsPending(t.reading.commands) || ownSubagents(t, subagents).some((sub) => commandsPending(sub.state.commands));
 
 const LETTING_GO: readonly Release['kind'][] = ['unconfirmedOpen', 'lateOpen', 'onClose', 'onIdle', 'pending'];
-export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: boolean, recheck?: () => Promise<void>): void => {
+export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: boolean, serversAtRest: () => boolean, recheck?: () => Promise<void>): void => {
   const { writers, turn, end, reading } = t;
   const helpers = subagentWriters(subagents, t.key);
   const heldByTree = ownsServer && writers.tree;
@@ -215,15 +217,16 @@ export const publishWriters = (t: Thread, subagents: Subagents, ownsServer: bool
     ...(heldByTree ? ['process-tree'] : []),
     ...(turn.id === undefined ? [] : [`turn:${turn.id}`]),
   ];
-  const unknown =
+  const doubt =
     helpers.unknown ||
-    heldByTree ||
     end.blocked ||
     LETTING_GO.includes(end.release.kind) ||
     writers.unconfirmed.size > 0 ||
     commandsUnknown(reading.commands) ||
     (active(turn) && turn.id === undefined);
-  t.sink({ type: 'writers', active: names.sort(), unknown, ...(recheck && { recheck }) });
+  writers.atRest = heldByTree && !busy(turn) && serversAtRest();
+  const onlyServers = writers.atRest && !doubt && names.length === 1;
+  t.sink({ type: 'writers', active: names.sort(), unknown: doubt || heldByTree, ...(recheck && { recheck }), ...(onlyServers && { onlyServers }) });
 };
 
 /** Nothing of this conversation runs any more. */
@@ -247,14 +250,14 @@ export const canLeave = (t: Thread, subagents: Subagents, ownsServer: boolean, l
   t.end.closing &&
   !['unconfirmedOpen', 'lateOpen', 'onIdle', 'pending'].includes(t.end.release.kind) &&
   drained(t, subagents) &&
-  // The servers of its own runtime go with it, and those of its peers are no reason to hold its folder. One it used may have a job.
-  (!ownsServer || (t.id !== undefined && (!t.writers.tree || (t.end.release.kind === 'unloaded' && !t.writers.mcpUsed && !leftBehind()))));
+  // The servers of its own runtime go with it, and those of its peers are no reason to hold its folder.
+  (!ownsServer || (t.id !== undefined && (!t.writers.tree || (t.end.release.kind === 'unloaded' && !leftBehind()))));
 
 /** An open conversation whose native thread can unload until its next message. */
 export const readyToRest = (t: Thread, subagents: Subagents, id: string, leftBehind: () => boolean): boolean =>
   !t.end.closing &&
   t.end.release.kind === 'keep' &&
-  !t.writers.mcpUsed &&
+  t.writers.mcpSince === undefined &&
   t.id === id &&
   t.turn.queued.length === 0 &&
   t.turn.compact.kind === 'none' &&

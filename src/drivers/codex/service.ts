@@ -211,7 +211,7 @@ export const publish = (svc: Service, t: Thread): void => {
     await svc.process.named?.();
     if (!svc.life.over && svc.threads.get(t.key) === t) await svc.checkTree(t.key);
   };
-  publishWriters(t, svc.subagents, ownsProcess(svc), svc.process.named && !svc.life.over && !t.end.closing ? recheck : undefined);
+  publishWriters(t, svc.subagents, ownsProcess(svc), () => serversAtRest(svc, t), svc.process.named && !svc.life.over && !t.end.closing ? recheck : undefined);
 };
 
 /** Terminals leave the server's group on Unix, so every conversation shares the doubt about what is still running. */
@@ -232,13 +232,24 @@ export const leftBehind = (svc: Service): boolean => {
     return true;
   }
 };
+/** Under the server run only the person's own tool servers, and no job this conversation may have given one: its files can be
+ * noted and put back. A job writes in the folder of the conversation that gave it, as everything else of one does. */
+export const serversAtRest = (svc: Service, t: Thread): boolean => {
+  const { working, externalDescendants } = svc.process;
+  try {
+    const left = working?.({ now: Date.now(), spoke: undefined, called: t.writers.mcpSince, forFiles: true, shared: true });
+    return left?.length === 0 && (externalDescendants?.().length ?? 0) === 0;
+  } catch {
+    return false;
+  }
+};
 /** Looks at the server's tree for one conversation, or for all that wait on it. */
 export const refreshWriters = (svc: Service, key?: number): void => {
   const shared = sharedDoubt(svc);
   const concerned = [...svc.threads.values()].filter((t) => shared || (key === undefined ? waitingOnTree(t) : t.key === key));
   if (concerned.length === 0) return;
   const held = ownsProcess(svc) && !treeEmpty(svc);
-  const changed = concerned.filter((t) => t.writers.tree !== held);
+  const changed = concerned.filter((t) => t.writers.tree !== held || (held && waitingOnTree(t) && t.writers.atRest !== serversAtRest(svc, t)));
   for (const t of changed) t.writers.tree = held;
   for (const t of changed) publish(svc, t);
 };

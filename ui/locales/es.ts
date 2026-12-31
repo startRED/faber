@@ -1549,7 +1549,7 @@ export const es: Messages = {
   'plan.economy': 'Muy por encima de la estimación del agente: los ayudantes ahora usan modelos más baratos.',
   'wrap.label': 'Cómo quedó',
   'wrap.proof.labelled': "No confirmado como terminado: Faber pidió pruebas y no las recibió.",
-  'wrap.proof.count': "Faber confirmó {confirmed} de {total} cosas pedidas.",
+  'wrap.proof.count': 'De lo que se pidió, Faber confirmó {confirmed} de {total}.',
   'wrap.proof.missing': "Sin confirmar: {list}",
   'wrap.proof.failed': "La última comprobación después de los cambios falló.",
   'wrap.proof.noCheck': "Faber no encontró ninguna comprobación automática que hacer en este proyecto, así que no pudo confirmar el resultado por sí solo. Pídele a la IA que cree una.",
