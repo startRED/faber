@@ -8,7 +8,6 @@ import {
   errorText,
   failureOf,
   type Unsaved,
-  type AccountStatus,
   type AppState,
   type Choice,
   type ChatGroup as Group,
@@ -76,7 +75,7 @@ import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
 import { createAutoOpen, doneCards, isWaiting, needsYouSet, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
 import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx';
 import { Setup } from './Setup.tsx';
-import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
+import { type ComposerAccounts, firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
 import { openFolded, Sidebar, SIDEBAR_SEARCH } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
@@ -2076,7 +2075,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   createEffect(on(() => orphan() && !loading() && !!current()?.messages.length && current()?.id, (id) => { if (id) queueMicrotask(() => thread?.focus({ preventScroll: true })); }));
   // An installed CLI is not a connected account: the tutorial waits for the CLI itself to say it is signed in. It asks
   // again when the installed ones change and when the account cards or a first-run step close.
-  const [composerAccounts, setComposerAccounts] = createSignal<Partial<Record<Vendor, AccountStatus>>>({});
+  const [composerAccounts, setComposerAccounts] = createSignal<ComposerAccounts>({});
   const signedIn = () => Object.values(composerAccounts()).filter((status) => status === 'signedIn').length;
   const wantsTour = createMemo(() => state().settings.tutorialDone === false && !tourEnded());
   const installed = createMemo(() => state().vendors.join());
@@ -2086,9 +2085,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const key = installed();
     if (checkedAccounts === key) return;
     checkedAccounts = key;
-    const vendors = (key ? key.split(',') : []) as Vendor[];
     const mine = ++asked;
-    void Promise.all(vendors.map((v) => api.setupCheck(v).then((c) => [v, c.account] as const, () => [v, 'unknown'] as const))).then((answers) => {
+    // One missing from the list is asked too: it may be signed out, or still being checked, rather than not installed.
+    void Promise.all((['claude', 'codex', 'gemini'] as const).map((v) => api.setupCheck(v).then((c) => [v, c.installed ? c.account : 'notInstalled'] as const, () => [v, 'unknown'] as const))).then((answers) => {
       if (mine === asked && installed() === key) setComposerAccounts(Object.fromEntries(answers));
     });
   };

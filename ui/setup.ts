@@ -3,6 +3,8 @@ import type { Profile, Settings, Vendor } from './api.ts';
 export type Subscription = 'claude' | 'codex' | 'gemini' | 'none';
 
 export type AccountStatus = 'signedIn' | 'signedOut' | 'unknown';
+/** What the model menu says of each AI: its account, or that its program is not on this computer. */
+export type ComposerAccounts = Partial<Record<Vendor, AccountStatus | 'notInstalled'>>;
 
 export interface Check {
   vendor: Vendor;

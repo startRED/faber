@@ -41,7 +41,7 @@ version that runs (`pinned` in `src/core/router.ts`). Menus stay in the stage; a
 a model decision to the screen. There is no Auto priority setting or quota forecast.
 
 The native top-layer menu matches the composer width. It opens below when there is room and above near the bottom.
-Providers sit at the left, including accounts that need installation or sign-in, which open the account cards on that AI.
+Providers sit at the left, those being checked, signed out or not installed too, which open the account cards on that AI.
 The right side shows Auto's explanation or the chosen provider's models. Search spans available providers and older
 models, folded otherwise. A measured row says what the model is for, from its scores beside the same AI's others, with
 bars for intelligence, speed and savings at Medium or, once chosen, its effort; the smartest first. The current

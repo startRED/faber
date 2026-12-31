@@ -1,13 +1,15 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from 'solid-js';
 import { rise } from './motion.ts';
-import { DEFAULT_EFFORT, type AccountStatus, type Choice, type Vendor } from './api.ts';
+import { DEFAULT_EFFORT, type Choice, type Vendor } from './api.ts';
+import type { ComposerAccounts } from './setup.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { type autoDecision, type Option, bars, effortsOf, modelRole, prettyModel, scoreOf, vendorName } from './models.ts';
 
 interface ConversationModels {
   vendors: Vendor[];
-  accounts?: Partial<Record<Vendor, AccountStatus>>;
+  /** Unknown until the menu opens and asks. */
+  accounts?: ComposerAccounts;
   autoReply?: ReturnType<typeof autoDecision>;
   /** The reply under way, if any: a choice it does not match applies from the next reply. */
   running?: { vendor?: Vendor; model?: string; effort?: string; reason?: string };
@@ -61,8 +63,12 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     const ran = r.model.split('[')[0]!;
     return c.vendor !== r.vendor || (!!c.model && c.model !== ran && c.model !== ran.split('-')[1]) || (!!c.effort && !!r.effort && c.effort !== r.effort);
   };
-  const unavailable = (vendor: Vendor): 'setup.notInstalled' | 'setup.signedOut' | undefined => vendor === 'local' ? undefined : !props.conversation?.vendors.includes(vendor) ? 'setup.notInstalled'
-    : props.conversation.accounts?.[vendor] === 'signedOut' ? 'setup.signedOut' : undefined;
+  const unavailable = (vendor: Vendor): 'setup.checking' | 'model.notInstalled' | 'setup.signedOut' | undefined => {
+    const account = props.conversation?.accounts?.[vendor];
+    if (vendor === 'local' || (props.conversation?.vendors.includes(vendor) && account !== 'signedOut')) return undefined;
+    // Antigravity joins the list only once its account answered, so a missing one is not yet a missing program.
+    return account === undefined ? 'setup.checking' : account === 'notInstalled' ? 'model.notInstalled' : 'setup.signedOut';
+  };
   const show = () => {
     if (props.disabled) return;
     setGroup(props.choice.vendor);
@@ -219,7 +225,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
                   close();
                 } else { setQuery(''); setGroup(vendor); }
               }}>
-              <VendorMark vendor={vendor} /><span>{vendorName(vendor)}<Show when={unavailable(vendor)}>{(status) => <small>{t(status() === 'setup.notInstalled' ? 'model.notInstalled' : status())}</small>}</Show></span>
+              <VendorMark vendor={vendor} /><span>{vendorName(vendor)}<Show when={unavailable(vendor)}>{(status) => <small>{t(status())}</small>}</Show></span>
             </button>}</For>
           </div>
           <section class="model-content" aria-label={group() === 'auto' ? t('composer.model') : vendorName(group() as Vendor)}>

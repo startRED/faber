@@ -2,7 +2,8 @@ import { availableChoice, bars, modelOptions, modelRole, noteAntigravity, notePr
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
-import { type Choice, type Effort, type ModelProfile } from '../../ui/api.ts';
+import { type Choice, type Effort, type ModelProfile, type Vendor } from '../../ui/api.ts';
+import type { ComposerAccounts } from '../../ui/setup.ts';
 import { t } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -250,4 +251,23 @@ check('models: every row names its exact version, says what it is for and shows 
     ok(fuller.speed > bars(scoreOf(options[1]!)!).speed && fuller.saving > bars(scoreOf(options[1]!)!).saving, 'the quick and cheap one has the fuller bars');
     equal(scoreOf({ label: 'New', choice: { vendor: 'claude', model: 'new' } }), undefined, 'an unmeasured model shows no invented score');
   } finally { dispose(); root.remove(); noteProfiles(); }
+});
+
+check('models: an AI missing from the list says what is known of it, never a program that is not there before it was looked for', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const [accounts, setAccounts] = createSignal<ComposerAccounts>({});
+  const [vendors, setVendors] = createSignal<Vendor[]>(['claude']);
+  const conversation = { get vendors() { return vendors(); }, get accounts() { return accounts(); }, openAccounts: () => {} };
+  const dispose = render(() => createComponent(ModelMenu, { options: modelOptions(['claude']), choice: { vendor: 'claude' }, conversation, onChoice: () => {} }), root);
+  try {
+    root.querySelector<HTMLButtonElement>('.model-chip')!.click();
+    const said = (vendor: string) => root.querySelector(`.model-group.${vendor} small`)?.textContent;
+    deepEqual([said('claude'), said('gemini')], [undefined, t('setup.checking')]);
+    setAccounts({ claude: 'signedIn', codex: 'notInstalled', gemini: 'signedOut' });
+    deepEqual([said('claude'), said('codex'), said('gemini')], [undefined, t('model.notInstalled'), t('setup.signedOut')]);
+    setAccounts({ claude: 'signedOut', gemini: 'signedIn' });
+    setVendors(['claude', 'gemini']);
+    deepEqual([said('claude'), said('gemini')], [t('setup.signedOut'), undefined]);
+  } finally { dispose(); root.remove(); }
 });
