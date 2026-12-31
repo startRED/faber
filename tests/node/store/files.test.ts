@@ -537,8 +537,12 @@ describe('projects and the other small files', () => {
     assert.ok(!existsSync(file));
     await store.saveSideChat('../out', str, ['x']);
     assert.ok(!existsSync(join(dir, 'out.json')));
-    writeFileSync(file, '[');
+    writeFileSync(file, '["old", ');
     assert.deepEqual(await store.sideChat(c.id, str), []);
+    await store.saveSideChat(c.id, str, ['new']);
+    assert.equal(readFileSync(`${file}.damaged`, 'utf8'), '["old", ', 'what a damaged file held is not written over');
+    await store.saveSideChat(c.id, str, []);
+    assert.ok(!existsSync(`${file}.damaged`), 'it goes with its side chat');
   });
 
   test('reviews are kept under a name of their own and say when they could not be', async () => {

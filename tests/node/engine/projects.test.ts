@@ -584,12 +584,29 @@ test('removing a project waits for its work, ends its apps first and never touch
   const gone: unknown[] = [];
   b.s.news.on('projects', (news) => gone.push(news));
   await b.ask('remove_project', { id });
-  assert.deepEqual(done, ['apps true', 'apps true', 'terminals false']);
+  assert.deepEqual(done, ['apps true', 'apps true', 'apps false', 'terminals false']);
   assert.deepEqual(gone, [{ project: id, removed: true }]);
   assert.deepEqual((await b.ask('projects', {})).map((p) => p.id), [other.id]);
   assert.equal(readFileSync(join(path, 'a.txt'), 'utf8') + readFileSync(join(path, '.faber/taste.md'), 'utf8'), 'a- Warm.\n');
   assert.ok(b.s.conversations.get(c), 'its conversations stay');
   assert.equal(await refusal(b.ask('remove_project', { id })), 'error.project.notFound');
+});
+
+test('removing a project while its app is being confirmed never leaves both waiting for each other', async () => {
+  const b = await projectsBench({
+    more: {
+      projects: projectsWith(() => ({
+        // As `run_app.ts` does: an app that is starting is waited for, and it keeps what the person confirmed in the project.
+        stopApps: async (id) => void (await b.projects.edit(id, (p) => ({ ...p, paused: true })).catch(() => {})),
+        endTerminals: () => {},
+      })),
+    },
+  });
+  const { id } = await b.projects.openFolder(b.folder('site'));
+  let removed = false;
+  void b.ask('remove_project', { id }).then(() => { removed = true; });
+  await until(() => removed);
+  assert.equal(b.projects.get(id), undefined);
 });
 
 test('a moved project gets its new folder and keeps everything else', async () => {

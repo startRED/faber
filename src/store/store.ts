@@ -28,7 +28,7 @@ import { type Exported, exportConversation, withoutLog } from './export.ts';
 import { fault, isFault, plainId } from './fault.ts';
 import { type Groups, groupsFile, moveChatToProject } from './groups.ts';
 import type { StoreJobs } from './jobs.ts';
-import { type KeptFile, type KeptOptions, keptFile, readKept, writeKept } from './kept.ts';
+import { type KeptFile, type KeptOptions, keptFile, readKept, setAside, writeKept } from './kept.ts';
 import { removeLeftovers } from './leftovers.ts';
 import { forget as forgetMethods } from './method_log.ts';
 import type { Stamp } from './plain.ts';
@@ -198,6 +198,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     });
 
   const sideFile = (id: string): string => join(dataDir, 'side-chats', `${id}.json`);
+  const damagedSide = (id: string): string => `${sideFile(id)}.damaged`;
   const unreadSides = new Set<string>();
   const removeSideChat = async (id: string): Promise<void> => {
     try {
@@ -205,6 +206,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     } catch (e) {
       if (!missing(e)) throw writeFault(e);
     }
+    await rm(damagedSide(id), { force: true }).catch(() => {});
   };
 
   let owner: FileHandle | undefined = claimed;
@@ -217,7 +219,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
     const archive = openArchive(dataDir, { disk, clock, locks, around: {
       before: groups.settle,
-      removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)) : removeSideChat(id)),
+      removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)).then(() => rm(damagedSide(id), { force: true }).catch(() => {})) : removeSideChat(id)),
     }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
     const [settings, projects, recents, ownServers, models, ledger, learned, toolChecks] = await Promise.all([
@@ -284,7 +286,8 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
             unreadSides.delete(id);
             return turns ?? [];
           } catch (e) {
-            if (isFault(e, 'corrupt') && !unreadSides.has(id)) return [];
+            // The next answer writes over it, so what it held is copied first; without the copy nothing is written.
+            if (isFault(e, 'corrupt') && !unreadSides.has(id) && (await setAside(disk, path, damagedSide(id)).then(() => true, () => false))) return [];
             unreadSides.add(id);
             throw e;
           }

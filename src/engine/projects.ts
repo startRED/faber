@@ -99,14 +99,18 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
 
   /** Its conversations stop first, by the person. The folder stays as it is, and so does what Faber keeps of the project. */
   const removeProject = async (id: string): Promise<void> => {
+    if (!s.projects.get(id)) throw notFound();
+    if (busy(id)) throw new Fail('error.project.busy');
+    // Never inside the change of the list: an app that is starting writes there, and its end waits for that start.
+    await needs().stopApps(id);
     await projectsFile(s).change(async (all) => {
       if (!all.some((p) => p.id === id)) throw notFound();
-      if (busy(id)) throw new Fail('error.project.busy');
-      await needs().stopApps(id);
       // Ending an app takes a while: a turn may have started meanwhile.
       if (busy(id)) throw new Fail('error.project.busy');
       return all.filter((p) => p.id !== id);
     });
+    // One that started between the two goes too.
+    await needs().stopApps(id).catch(() => {});
     // Only once the removal is saved: a failed save leaves the project and its terminals as they were.
     needs().endTerminals(id);
     states.forget(id);
