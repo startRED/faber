@@ -81,6 +81,19 @@ export async function pending(git: Executor, copy: WorkCopy): Promise<string[]> 
   return paths;
 }
 
+/** Whether a remote of the copy is on GitHub: a host that names it, or an SSH alias (no dot), which can stand for it. A
+ * folder on this PC and another service are not, and a remote that cannot be read is not offered. */
+export async function onGitHub(git: Executor, copy: WorkCopy): Promise<boolean> {
+  const out = await whole(requestFor(git), copy.path, ['remote', '-v']);
+  return lines(out?.toString() ?? '').some((line) => {
+    const url = line.split(/\s+/)[1] ?? '';
+    const web = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:]*)/i.exec(url)?.[1];
+    // Two letters at least, so a drive letter is not a host.
+    const host = web ?? /^(?:[^@/\\]+@)?([^@/\\:]{2,}):/.exec(url)?.[1] ?? '';
+    return /github/i.test(host) || (host !== '' && !host.includes('.'));
+  });
+}
+
 /** `paths` once each and sorted, every one in the changed list, with how each is staged. A path the engine did not list
  * refuses them all: the list moved. */
 async function chosen(request: Request, root: string, paths: readonly string[]): Promise<{ wanted: string[]; staging: Map<string, Staging> }> {

@@ -607,7 +607,7 @@ check('changes: a list that could not be read says so and offers to read it agai
 
 check('changes: in a short window a file row shows and both commit buttons are a scroll away (F42)', async () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-  const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, changePatch: api.changePatch, commitFiles: api.commitFiles, commitMessage: api.commitMessage };
+  const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, changePatch: api.changePatch, commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitGitHub: api.commitGitHub };
   const storage = localStorage.getItem('faber.place');
   const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!;
   const revision = store.list().revision;
@@ -625,6 +625,7 @@ check('changes: in a short window a file row shows and both commit buttons are a
   api.changes = async () => ({ files, incomplete: false });
   api.changePatch = async (_id, path) => ({ text: recorded.patches[path as keyof typeof recorded.patches], binary: false, tooLarge: false });
   api.commitFiles = async () => files.map((f) => f.path);
+  api.commitGitHub = async () => true;
   api.commitMessage = async () => 'feat(greeting): welcome\n\nSays welcome.';
   localStorage.setItem('faber.place', JSON.stringify({ area: 'project', projectId: 'p1', id: c.id }));
   store.offer({ revision: revision + 1, items: [] });

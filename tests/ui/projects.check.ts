@@ -495,3 +495,20 @@ check('projects recovery_320: a moved or missing project folder offers Find the 
     root.remove();
   }
 });
+
+check('project conversation: a copy read before git made it is read again when the engine settles it', async () => {
+  const named = {
+    id: 'named', area: 'project', projectId: demo.id, title: 'Named', sessions: {}, createdAt: 1, updatedAt: 1,
+    copy: { path: 'C:/fixture/copy', branch: 'faber/named', root: '' },
+    messages: [{ id: 'u', role: 'user', text: 'hello', at: 1 }],
+  } as unknown as Conversation;
+  const app = await appWith(['claude'], named, {}, [demo]);
+  try {
+    ok(app.host.querySelector('.working-copy'), 'the name shows while the copy is made');
+    const { copy: _gone, ...inFolder } = named;
+    api.open = async () => inFolder as Conversation;
+    app.tell({ type: 'list' });
+    await settle(80);
+    equal(app.host.querySelector('.working-copy'), null, 'a folder that got no copy is not called one');
+  } finally { app.close(); }
+});

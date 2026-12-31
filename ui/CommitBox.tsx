@@ -125,13 +125,13 @@ export function CommitBox(props: {
                 <Icon name="commit" small />{t(saving() ? 'commit.saving' : 'commit.save')}
               </button>
             </div>
-            <div class="commit-github">
+            <Show when={props.onSend}><div class="commit-github">
               <h4>{t('commit.github', { repo: props.repo ?? '', base: props.base ?? 'main' })}</h4>
               <p class="side-meta">{t('commit.fromBranch', { n: props.paths.length })} <code>{props.branch ?? ''}</code></p>
-              <button class="btn primary" disabled={!props.onSend || !props.paths.length} onClick={() => props.onSend?.()}>
+              <button class="btn primary" disabled={!props.paths.length} onClick={() => props.onSend?.()}>
                 <Icon name="pr" small />{t('commit.sendGitHub')}<kbd>{t('commit.sendKey')}</kbd>
               </button>
-            </div>
+            </div></Show>
           </div>
         </div>
       </Show>

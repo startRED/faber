@@ -133,6 +133,7 @@ test('without git, or in a folder that is no repository, the conversation works 
   assert.equal(await s.port.ready('one', 'one-a'), null);
   assert.equal(record.copy, undefined);
   assert.deepEqual(s.saved, ['one']);
+  assert.ok(s.told.some((event) => event.type === 'list'), 'the screen, which may have read the name, is told');
 });
 
 test('a copy that cannot be made says so, and the next message tries it again, never in the folder', async () => {

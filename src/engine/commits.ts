@@ -14,6 +14,7 @@ export const commits: LeafFactory<'commits'> = (s) => {
       answer_changes: async ({ id, messageId, offset }) => s.changes.answerChanges(id, messageId, offset),
       answer_change_patch: async ({ id, messageId, path, offset }) => s.changes.answerChangePatch(id, messageId, path, offset),
       commit_files: ({ id }) => saves.files(id),
+      commit_github: ({ id }) => saves.github(id),
       commit_local: ({ id, paths, message }) => saves.save(id, paths, message),
       commit_message: ({ id, paths }) => saves.message(id, paths),
     },

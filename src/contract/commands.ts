@@ -619,6 +619,12 @@ export const COMMANDS = {
     args: { id: text },
     result: list(str),
   },
+  commit_github: {
+    module: 'commits', kind: 'read', reach: 'person',
+    about: "Whether the conversation's copy has a remote on GitHub, so the Changes tab offers to send it there only when it can.",
+    args: { id: text },
+    result: bool,
+  },
   commit_local: {
     module: 'commits', kind: 'write', reach: 'person',
     about: "Saves exactly the chosen files as one commit on the conversation's own branch, with the person's git identity and the repository's hooks; never pushes. Person reach: an agent has its own git and never reaches this command.",

@@ -27,10 +27,11 @@ const patch = [
 let conversations = 0;
 type Spies = { saved: Parameters<typeof api.commitLocal>[]; asked: string[][]; onSaved: number };
 /** Mounts the Changes pane with the commit calls replaced; `restore` puts the real ones back. */
-async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[] } = {}) {
+async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[]; github?: boolean; onSend?: () => void } = {}) {
   useLanguage('en');
   const id = options.id ?? `conv-${++conversations}`;
-  const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch };
+  const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch, commitGitHub: api.commitGitHub };
+  api.commitGitHub = async () => options.github ?? true;
   const spies: Spies = { saved: [], asked: [], onSaved: 0 };
   api.commitFiles = async () => (options.readFails ? Promise.reject({ key: 'error.commit.failed', detail: 'git went away' }) : options.open ?? ['src/a.ts', 'src/b.ts']);
   const [list, setList] = createSignal(options.files ?? files);
@@ -41,7 +42,7 @@ async function mount(options: { id?: string; follow?: () => string; open?: strin
   host.dataset.motion = 'none';
   document.body.append(host);
   const commit: CommitSetup = { base: 'refs/heads/develop', message: 'm1', branch: 'faber/login', onSaved: () => { spies.onSaved++; if (options.emptyAfterSave) setList([]); }, ...options.commit };
-  const dispose = render(() => createComponent(Changes, { get id() { return options.follow?.() ?? id; }, get files() { return list(); }, loading: false, onClose: () => {}, commit }), host);
+  const dispose = render(() => createComponent(Changes, { get id() { return options.follow?.() ?? id; }, get files() { return list(); }, loading: false, onClose: () => {}, commit, onSend: options.onSend }), host);
   await settle();
   return { id, host, spies, restore: () => { dispose(); host.remove(); Object.assign(api, before); } };
 }
@@ -363,4 +364,20 @@ check('commit from changes: a failed save says nothing was saved, in plain words
       }
     }
   } finally { useLanguage('en'); }
+});
+
+check('commit from changes: with no GitHub remote nothing offers to send there, and Ctrl+Enter saves here', async () => {
+  let sent = 0;
+  const { host, spies, restore } = await mount({ github: false, onSend: () => { sent++; } });
+  try {
+    equal(host.querySelector('.commit-github'), null);
+    ctrlEnter(host.querySelector<HTMLInputElement>('.commit-box input')!);
+    await settle();
+    deepEqual([sent, spies.saved.length], [0, 1]);
+  } finally { restore(); }
+  const hosted = await mount({ onSend: () => { sent++; } });
+  try {
+    hosted.host.querySelector<HTMLButtonElement>('.commit-github button')!.click();
+    equal(sent, 1);
+  } finally { hosted.restore(); }
 });

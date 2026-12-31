@@ -498,6 +498,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let lastFocus: WeakRef<HTMLElement> | undefined;
 
   const area = () => place().area;
+  // A copy read before git made it is only a name (no `root`): without this the screen would miss the branch it starts
+  // from, or keep saying "separate copy" for a folder that got none.
+  const rereadCopy = async () => {
+    const open = current();
+    if (!open?.copy || open.copy.root) return;
+    const fresh = await api.open(open.id).catch(() => undefined);
+    if (fresh) setCurrent((c) => (c?.id === fresh.id ? { ...c, copy: fresh.copy } : c));
+  };
   const projectId = () => place().projectId;
   const refresh = (recover = false) => {
     const before = quotas();
@@ -1381,7 +1389,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       if (e.type === 'commands' && (e.conversationId === current()?.id || !commandVendor() || e.vendor === commandVendor())) {
         setCommandsVersion((n) => n + 1);
       }
-      if (e.type === 'list') { setChildUpdates({}); void refresh(); }
+      if (e.type === 'list') { setChildUpdates({}); void refresh(); void rereadCopy(); }
       if (e.type === 'saveFailed') setSaveError(failureText({ key: e.key }));
       if (e.type === 'usage') {
         const groups = e.vendors.find((v) => v.vendor === 'gemini')?.windows;

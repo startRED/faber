@@ -233,6 +233,7 @@ export const api = {
   rewindRedo: (request: RewindRedoRequest) => invoke<RewindResult>('rewind_redo', { request }),
   changePatch: (id: string, path: string) => invoke<ChangePatch>('change_patch', { id, path }),
   /** The changed files a local commit may take (the person's screen only). */
+  commitGitHub: (id: string) => invoke<boolean>('commit_github', { id }),
   commitFiles: (id: string) => invoke<string[]>('commit_files', { id }),
   /** One draft message for the chosen files; refused with `error.commit.noAi` when no model can be asked now. */
   commitMessage: (id: string, paths: string[]) => invoke<string>('commit_message', { id, paths }),

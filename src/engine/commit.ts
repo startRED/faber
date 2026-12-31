@@ -5,7 +5,7 @@ import { committed } from '../core/act.ts';
 import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
 import { lines, takeChars, trim, trimEnd, trimStart, visible, withoutEnds } from '../lib/text.ts';
-import { draftInput, pending, save } from '../projects/changes.ts';
+import { draftInput, onGitHub, pending, save } from '../projects/changes.ts';
 import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, WorkCopy } from '../shared/model.ts';
@@ -40,6 +40,8 @@ export const committing = (s: Pick<Services, 'conversations'>, id: string): bool
 export interface Commits {
   /** The changed files a commit may take, as git says them now. Failing to read them is an error, not an empty list. */
   files(conversation: string): Promise<string[]>;
+  /** Whether the copy has somewhere on GitHub to be sent to. */
+  github(conversation: string): Promise<boolean>;
   /** Commits exactly `paths` on the copy's own branch; never pushes. */
   save(conversation: string, paths: readonly string[], message: string): Promise<CommitSaved>;
   /** A draft message for `paths`: one call to the cheapest model. `error.commit.noAi` when none can be asked now. */
@@ -71,6 +73,11 @@ export function commitsOf(s: Services): Commits {
     return s.sessions.ask({ vendor: profile.vendor, model: profile.model, effort: 'low', instructions: INSTRUCTIONS, text: prompt, part: 'title', withinMs: WITHIN, conversation: id });
   };
   return {
+    async github(id) {
+      const copy = await planned(id);
+      const git = gitOf(s);
+      return git ? onGitHub(git, copy) : false;
+    },
     async files(id) {
       const copy = await planned(id);
       const git = gitOf(s);

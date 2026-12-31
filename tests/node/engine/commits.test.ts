@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { specOf } from '../../../src/contract/info.ts';
 import type { HandlersOf } from '../../../src/contract/handlers.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
 import { cleanMessage, committing } from '../../../src/engine/commit.ts';
@@ -12,6 +13,7 @@ import { commits } from '../../../src/engine/commits.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { home } from '../../../src/projects/project/copy.ts';
 import { GitError } from '../../../src/projects/project/git.ts';
+import { toWire } from '../../../src/shared/codec/json.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -54,6 +56,31 @@ const window = {} as never;
 const files = async (s: Setup, id = 'one') => s.handlers.commit_files({ id }, window);
 const save = async (s: Setup, paths = ['src/a.ts'], id = 'one') => s.handlers.commit_local({ id, paths, message: 'fix: a' }, window);
 const draft = async (s: Setup, paths = ['src/a.ts'], id = 'one') => s.handlers.commit_message({ id, paths }, window);
+
+test('the answer about GitHub crosses to the screen', () => {
+  assert.equal(toWire(specOf('commit_github')!.result, true), true);
+});
+
+test('the send to GitHub is offered only for a copy with a remote there', async () => {
+  const cases: [string, boolean][] = [
+    ['', false],
+    ['origin\tF:/repos/app.git (fetch)\n', false],
+    ['origin\thttps://gitlab.com/acme/app.git (fetch)\n', false],
+    ['origin\tgit@gitlab.com:acme/github-tools.git (fetch)\n', false],
+    ['origin\thttps://github.com/acme/app.git (fetch)\n', true],
+    ['origin\tgit@github.com:acme/app.git (fetch)\n', true],
+    ['origin\tssh://git@github.acme.dev:22/acme/app (fetch)\n', true],
+    ['origin\twork-account:acme/app.git (fetch)\n', true],
+  ];
+  for (const [remotes, there] of cases) {
+    const git = scripted((args) => (args[0] === 'remote' ? remotes : ''));
+    const w = world(base, git);
+    const c = conversation(w, 'one', { copy: COPY });
+    rest(c);
+    const handlers = commits(w.services).handlers as Required<HandlersOf<'commits'>>;
+    assert.equal(await handlers.commit_github({ id: 'one' }, window), there, remotes);
+  }
+});
 
 test("a saved commit runs the person's git and leaves one quiet line in the work log", async () => {
   const s = setup();

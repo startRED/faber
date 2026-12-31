@@ -62,6 +62,15 @@ const hideAutomation = (project: Project): Project => {
   return out;
 };
 
+/** The projects the person removed: adding the folder again brings the same project back, so its conversations, which name
+ * it by id, show again. What they had allowed in it (its access level, running its app) is not kept: the folder may be another. */
+const REMOVED = 'removed-projects.json';
+const MAX_REMOVED = 50;
+const removedIn = async (s: Services): Promise<Project[]> => {
+  const kept = await s.store.readJson(REMOVED).catch(() => null);
+  return Array.isArray(kept) ? (kept as Project[]).filter((p) => typeof p?.id === 'string' && typeof p.path === 'string') : [];
+};
+
 export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>): ModuleFactory<'projects'> => (s) => {
   let asked: ProjectNeeds | undefined;
   const needs = (): ProjectNeeds => (asked ??= { ...NONE, ...more(s) });
@@ -85,7 +94,8 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     let known: Project | undefined;
     await projectsFile(s).change(async (all) => {
       for (const p of all) if (await rules.samePlace(p.path, path)) return (known = p) && all;
-      made = { id: s.newId(), name: basename(path) || path, path, separateCopies: true };
+      for (const p of await removedIn(s)) if (!all.some((now) => now.id === p.id) && (await rules.samePlace(p.path, path))) made ??= { ...p, path };
+      made ??= { id: s.newId(), name: basename(path) || path, path, separateCopies: true };
       return [...all, made];
     });
     if (known) return { ...known, ...(await states.look(known)) };
@@ -107,6 +117,10 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       if (!all.some((p) => p.id === id)) throw notFound();
       // Ending an app takes a while: a turn may have started meanwhile.
       if (busy(id)) throw new Fail('error.project.busy');
+      const gone = all.filter((p) => p.id === id).map(({ name, path, separateCopies, disabledMcpServers }) => ({ id, name, path, separateCopies, ...(disabledMcpServers && { disabledMcpServers }) }));
+      // Not worth refusing the removal over: without it the folder comes back as a new project.
+      const before = (await removedIn(s)).filter((p) => p.id !== id);
+      await s.store.writeJson(REMOVED, [...gone, ...before].slice(0, MAX_REMOVED)).catch(() => s.log('the removed project could not be remembered'));
       return all.filter((p) => p.id !== id);
     });
     // One that started between the two goes too.

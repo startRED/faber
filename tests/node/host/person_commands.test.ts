@@ -38,7 +38,7 @@ test('an app an agent controls reads the start of the app but gains none of the 
 
 test('the run, commit and pull request commands are the person’s and the screen’s own commands are in no list', () => {
   const listed = new Map(exportedCommands().map((command) => [command.name, command]));
-  for (const name of ['run_app_start', 'run_app_confirm', 'run_app_status', 'run_app_output', 'run_app_stop', 'commit_files', 'commit_local', 'commit_message', 'pr_view', 'pr_merge']) {
+  for (const name of ['run_app_start', 'run_app_confirm', 'run_app_status', 'run_app_output', 'run_app_stop', 'commit_files', 'commit_github', 'commit_local', 'commit_message', 'pr_view', 'pr_merge']) {
     assert.equal(listed.get(name)?.reach, 'person', name);
   }
   for (const name of ['state', 'open', 'screen_ready', 'site_open', 'media_enter', 'media_grant', 'media_grant_web', 'media_release', 'media_leave', 'read_linked_file', 'page_parts', 'open_linked_file']) {

@@ -249,6 +249,9 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
     if (still.length < box().left.size) keep({ left: new Set(still) });
     return { id, paths, error: '' };
   }, (reason: unknown) => ({ id, paths: [] as string[], error: failureText(reason) || ' ' })));
+  // The send to GitHub is offered only where there is a GitHub to send to.
+  const [hosted] = createResource(() => (props.commit && props.onSend ? props.id : undefined), (id) => api.commitGitHub(id).then((found) => (found ? id : ''), () => ''));
+  const send = () => (hosted() === props.id ? props.onSend : undefined);
   // Never another conversation's list: the resource keeps the last answer while it reads again.
   const read = () => (takeable()?.id === props.id ? takeable() : undefined);
   // A list that could not be read is no list: nothing is then said to be saved.
@@ -359,7 +362,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
             )}</Show>
           </div>
         </div></div>
-        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} version={version()} totals={totals()} anyOpen={!!takePaths()?.length} readError={read()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={props.onSend} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); commit().onSaved(); }} />}</Show>
+        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} version={version()} totals={totals()} anyOpen={!!takePaths()?.length} readError={read()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={send()} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); commit().onSaved(); }} />}</Show>
       </Show>
       <Show when={!props.files.length}><MoreFiles {...props} /></Show>
     </Show>

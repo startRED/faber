@@ -117,6 +117,8 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     });
     // Saved now: an answer stopped meanwhile writes nothing else, and the next message must find its copy.
     await s.conversations.saved(id).catch(() => {});
+    // The screen read the conversation with only the copy's name (`nameCopy`): it reads the settled one again.
+    s.tell({ type: 'list' });
   };
   /** Makes the copy and records it. A failure leaves the copy named, so the next message tries it again. */
   const attach = async (id: string, plan: Making & { step: boolean }): Promise<WorkCopy | null> => {
