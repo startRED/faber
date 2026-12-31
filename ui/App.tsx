@@ -1274,6 +1274,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   // New conversation as the person asks for it: the button, its key and the palette. On the Projects home there is nothing
   // to start one in, so it starts in a project or adds one; `fresh(place())` would go to the page already open.
+  const focusComposer = () => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();
   const newConversation = async () => {
     if (!noProject()) return fresh(place());
     const projectId = lastProject();
@@ -1478,7 +1479,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       autoOpen.typed(Date.now());
       consider();
     };
-    const focusComposer = () => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();
     const onKey = (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
       // A first-run step and a tutorial card are modal: their own buttons are the only way on, so Esc, Ctrl N, Ctrl , and
@@ -2869,11 +2869,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 quotas={quotas()}
                 usage={state().usage ?? []}
                 now={clock()}
-                onNew={() => (closeSide(false), void newConversation().catch(fail))}
+                onNew={() => (closeSide(false), void newConversation().then(focusComposer).catch(fail))}
                 onTemporary={() => { closeSide(false); void temporaryChat().catch(fail); }}
                 onArea={switchArea}
                 onProject={(id) => (closeSide(false), void fresh({ area: 'project', projectId: id }))}
-                onNewIn={(id) => (closeSide(false), void fresh({ area: 'project', projectId: id }))}
+                onNewIn={(id) => (closeSide(false), void fresh({ area: 'project', projectId: id }).then(focusComposer))}
                 onAddProject={() => attempt(addProject)}
                 onFindProjectFolder={(id) => findProjectFolder(id)}
                 onRemoveProject={(id) => removeProjectFromFaber(id)}
@@ -3256,7 +3256,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         projects={state().projects}
         onOpen={openSummary}
         onProject={(id) => (closeSettings(), closeSide(false), void fresh({ area: 'project', projectId: id }))}
-        onNew={() => (closeSettings(), closeSide(false), void newConversation().then(() => document.querySelector<HTMLElement>('.composer textarea')?.focus()).catch(fail))}
+        onNew={() => (closeSettings(), closeSide(false), void newConversation().then(focusComposer).catch(fail))}
         onArea={switchArea}
         onCatalog={() => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); queueMicrotask(() => landOnPage('.catalog-ask input')); }}
         area={place().area}

@@ -398,6 +398,9 @@ check('shell: New conversation with no project open starts one in the project us
         act(root); await settle();
         equal(root.querySelector('.crumb-project')?.textContent, 'florist', 'the project worked in last, leaving out one whose folder is gone');
         ok(root.querySelector('.welcome .composer textarea'), 'with its new conversation ready to be written in');
+        root.querySelector<HTMLButtonElement>('.newchat')!.focus();
+        act(root); await settle();
+        equal(document.activeElement, root.querySelector('.welcome .composer textarea'), 'asked for again on its own page, the cursor still goes to the message');
         equal(additions, before, 'and no folder is asked for');
         root.querySelector<HTMLButtonElement>('.crumb .crumb-link')!.click(); await settle();
         ok(root.querySelector('.projects-stage.home'), 'the way back to all projects still goes to all projects');
