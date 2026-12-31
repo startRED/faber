@@ -266,6 +266,8 @@ check('models: an AI missing from the list says what is known of it, never a pro
     deepEqual([said('claude'), said('gemini')], [undefined, t('setup.checking')]);
     setAccounts({ claude: 'signedIn', codex: 'notInstalled', gemini: 'signedOut' });
     deepEqual([said('claude'), said('codex'), said('gemini')], [undefined, t('model.notInstalled'), t('setup.signedOut')]);
+    setAccounts({ claude: 'signedIn', gemini: 'unknown' });
+    equal(said('gemini'), t('setup.noAnswer'), 'a program that did not answer in time is not signed out');
     setAccounts({ claude: 'signedOut', gemini: 'signedIn' });
     setVendors(['claude', 'gemini']);
     deepEqual([said('claude'), said('gemini')], [t('setup.signedOut'), undefined]);

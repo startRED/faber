@@ -29,6 +29,8 @@ import { usageOf } from './usage_view.ts';
 
 /** How long the person waits for "is it signed in?". */
 const SIGN_IN_LIMIT = 20_000;
+/** Antigravity's CLI takes 25 seconds to answer on a slow day: given less, it would read as never answering. */
+const ANTIGRAVITY_SIGN_IN_LIMIT = 60_000;
 /** When a check of Antigravity at the start that got no answer is made again: a computer that just started may be too busy. */
 const LOOK_AGAIN = [15_000, 60_000, 300_000];
 /** Work that needs the first list waits this long for it, once for the whole run. */
@@ -228,7 +230,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       if (s.launcher.cli('codex') && (models.length === 0 || accounts.now() - modelsReadAt > MODELS_FOR)) readModelsAside();
     },
     async account(vendor) {
-      if (vendor === 'gemini') return antigravity.check(SIGN_IN_LIMIT);
+      if (vendor === 'gemini') return antigravity.check(ANTIGRAVITY_SIGN_IN_LIMIT);
       const cli = s.launcher.cli(vendor);
       return cli ? accountStatus(vendor, { programs: s.programs, cli, cwd: s.dataDir, withinMs: SIGN_IN_LIMIT }) : 'unknown';
     },
@@ -295,7 +297,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   let again: (() => void) | undefined;
   const lookForAntigravity = async ([wait, ...later]: readonly number[]): Promise<void> => {
     if (closing || !s.launcher.cli('gemini') || accounts.account('gemini').live.planSeenAt !== null) return;
-    const status = await antigravity.check(SIGN_IN_LIMIT).catch((error: unknown) => (s.log(`Antigravity was not checked: ${String(error)}`), 'unknown'));
+    const status = await antigravity.check(ANTIGRAVITY_SIGN_IN_LIMIT).catch((error: unknown) => (s.log(`Antigravity was not checked: ${String(error)}`), 'unknown'));
     if (status === 'unknown' && wait !== undefined && !closing) again = s.clock.after(wait, () => void lookForAntigravity(later));
   };
   return {

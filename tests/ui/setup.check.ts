@@ -218,6 +218,24 @@ check('setup: a closed sign-in can be opened again while the card still waits', 
   deepEqual(setupCard({ check: { ...check, account: 'signedIn' }, waiting: true }, (key) => key).actions, []);
 });
 
+check('setup: a program that did not answer in time is not called signed out, and asking it again says it is checking', async () => {
+  const before = api.setupCheck;
+  const host = document.createElement('div');
+  document.body.append(host);
+  api.setupCheck = async (vendor) => ({ vendor, installed: true, account: 'unknown', canInstall: true });
+  const dispose = render(() => createComponent(Setup, { mode: 'manage', first: 'gemini', onFinish: () => {} }), host);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const badge = () => host.querySelector('.setup-card[data-vendor="gemini"] .setup-badge')?.textContent;
+    equal(badge(), t('setup.noAnswer'));
+    const [signIn, again] = host.querySelectorAll<HTMLButtonElement>('.setup-card[data-vendor="gemini"] .setup-card-actions button');
+    deepEqual([signIn?.textContent?.trim(), again?.textContent?.trim()], [t('setup.signIn'), t('setup.checkAgain')]);
+    api.setupCheck = () => new Promise(() => {});
+    again!.click();
+    equal(badge(), t('setup.checking'));
+  } finally { dispose(); host.remove(); api.setupCheck = before; }
+});
+
 check('setup: a failed install says what to do and offers the official page beside trying again', () => {
   const check = { vendor: 'claude', installed: false, canInstall: true, account: 'unknown' } as unknown as Parameters<typeof setupCard>[0]['check'];
   deepEqual(setupCard({ check }, (k) => k).actions, ['install'], 'before any failure, one action');

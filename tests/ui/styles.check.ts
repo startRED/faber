@@ -271,3 +271,11 @@ check('answers: the card of a picture the AI made says its name once', () => {
     ok(inText!.getClientRects().length > 0, 'one inside the words keeps its caption');
   });
 });
+
+check('menus: one with more rows than fit shows its scroll bar before the pointer comes', () => {
+  onPage('<div class="st-menu" style="position:static;display:block;height:60px;overflow-y:auto"><div style="height:400px"></div></div><div class="side" style="height:60px;overflow-y:auto"><div style="height:400px"></div></div>', (root) => {
+    const thumb = (el: Element) => getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundColor;
+    ok(thumb(root.children[0]!) !== 'rgba(0, 0, 0, 0)', thumb(root.children[0]!));
+    equal(thumb(root.children[1]!), 'rgba(0, 0, 0, 0)', 'the rest stays quiet until then');
+  });
+});

@@ -292,10 +292,10 @@ test('a spent quota in a turn says so and the session goes on', async (t) => {
   await next(played.process, 'session/prompt');
 });
 
-test('a start that takes 30 seconds is given up', async (t) => {
+test('a start that takes 90 seconds is given up, not before: this CLI took 70 on a slow day', async (t) => {
   const played = play(t);
   await next(played.process, 'initialize');
-  await played.clock.advance(29_999);
+  await played.clock.advance(89_999);
   assert.ok(!played.process.killed);
   await played.clock.advance(1);
   assert.equal((await played.heard.until('error')).message, 'error.driverStopped');

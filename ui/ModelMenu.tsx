@@ -63,11 +63,11 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     const ran = r.model.split('[')[0]!;
     return c.vendor !== r.vendor || (!!c.model && c.model !== ran && c.model !== ran.split('-')[1]) || (!!c.effort && !!r.effort && c.effort !== r.effort);
   };
-  const unavailable = (vendor: Vendor): 'setup.checking' | 'model.notInstalled' | 'setup.signedOut' | undefined => {
+  const unavailable = (vendor: Vendor): 'setup.checking' | 'model.notInstalled' | 'setup.noAnswer' | 'setup.signedOut' | undefined => {
     const account = props.conversation?.accounts?.[vendor];
     if (vendor === 'local' || (props.conversation?.vendors.includes(vendor) && account !== 'signedOut')) return undefined;
     // Antigravity joins the list only once its account answered, so a missing one is not yet a missing program.
-    return account === undefined ? 'setup.checking' : account === 'notInstalled' ? 'model.notInstalled' : 'setup.signedOut';
+    return account === undefined ? 'setup.checking' : account === 'notInstalled' ? 'model.notInstalled' : account === 'unknown' ? 'setup.noAnswer' : 'setup.signedOut';
   };
   const show = () => {
     if (props.disabled) return;

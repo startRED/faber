@@ -14,7 +14,8 @@ import { AcpReader, exhausted, seenAntigravity, unknownRequest } from './reader.
 
 /** The turn that lost its tool server ends well; the next one starts a new process, with a new server and secret. */
 export const BRIDGE_CLOSED = 'agy.bridgeClosed';
-const STARTUP_LIMIT = 30_000;
+/** On a slow day this CLI took 70 seconds to say its first word (2026-12-31); two seconds is the usual. */
+const STARTUP_LIMIT = 90_000;
 const STOPPED = 'error.driverStopped';
 const INTERRUPTED = 'reason.interrupted';
 const LOST = 'error.sessionLost';

@@ -3348,6 +3348,7 @@ export const de: Messages = {
   'setup.step.install': 'Programm wird installiert',
   'setup.step.done': 'Installation abgeschlossen',
   'setup.signedOut': 'Nicht angemeldet',
+  'setup.noAnswer': 'Noch keine Antwort',
   'setup.signIn': 'Anmelden',
   'setup.waiting': 'Warten auf Anmeldung…',
   'setup.checkAgain': 'Erneut überprüfen',

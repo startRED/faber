@@ -3345,6 +3345,7 @@ export const ptBR: Messages = {
   'setup.step.install': 'Instalando o programa',
   'setup.step.done': 'Instalação concluída',
   'setup.signedOut': 'Sem login',
+  'setup.noAnswer': 'Ainda não respondeu',
   'setup.signIn': 'Entrar',
   'setup.waiting': 'Aguardando login…',
   'setup.checkAgain': 'Conferir de novo',

@@ -69,6 +69,8 @@ img, svg, a { -webkit-user-drag: none; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 ::-webkit-scrollbar-thumb { min-height: 40px; border: 4px solid transparent; border-radius: var(--r-pill); background-color: transparent; background-clip: padding-box; }
+/* A short menu says there is more above or below before the pointer comes: the first access level was out of sight with no sign. */
+.st-menu::-webkit-scrollbar-thumb { background-color: var(--line-3); }
 :hover::-webkit-scrollbar-thumb { background-color: var(--line-3); }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 3px; background-color: var(--ink-3); }
 

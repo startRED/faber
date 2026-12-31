@@ -97,6 +97,7 @@ export function toggleSubscription(
  * - checking: check is not yet available
  * - notInstalled: not installed, action is ['install'] or ['officialPage'] based on canInstall, both after a failed install
  * - installing: installation in progress
+ * - noAnswer: installed, but its program did not say in time whether it is signed in
  * - signedOut: installed but not signed in, action is ['signIn']
  * - waiting: the terminal may have closed, so sign-in stays available alongside Check again
  * - connected: installed and signed in, no actions
@@ -147,6 +148,9 @@ export function setupCard(
   if (waiting) {
     return { status: 'waiting', actions: ['signIn', 'checkAgain'], error };
   }
+
+  // A program that did not answer in time is not signed out: the card can ask it again.
+  if (check.account === 'unknown') return { status: 'noAnswer', actions: ['signIn', 'checkAgain'], error };
 
   return { status: 'signedOut', actions: ['signIn'], error };
 }

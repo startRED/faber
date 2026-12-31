@@ -257,7 +257,11 @@ export function Setup(props: SetupProps) {
                         <button
                           type="button"
                           class="btn"
-                          onClick={() => void checkVendor(vendor)}
+                          onClick={() => {
+                            // Asking a slow program again can take a minute: the card says it is checking meanwhile.
+                            if (card().status === 'noAnswer') setChecks((prev) => ({ ...prev, [vendor]: undefined }));
+                            void checkVendor(vendor);
+                          }}
                         >
                           {t('setup.checkAgain')}
                         </button>

@@ -516,7 +516,8 @@ check('motion: the tutorial leaves with a fade of its own instead of vanishing',
     const ghost = document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.tour');
     ok(ghost, 'but a copy of it is still fading');
     equal(ghost!.getAnimations().length, 1);
-    await settle(400);
+    // A busy computer ends the fade late.
+    for (let i = 0; i < 100 && document.querySelector('.motion-exit'); i++) await settle(50);
     equal(document.querySelector('.motion-exit'), null, 'then the copy goes too');
   } finally {
     dispose();

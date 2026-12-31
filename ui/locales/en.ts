@@ -3343,6 +3343,7 @@ export const en = {
   'setup.step.install': 'Installing the program',
   'setup.step.done': 'Installation complete',
   'setup.signedOut': 'Not signed in',
+  'setup.noAnswer': 'No answer yet',
   'setup.signIn': 'Sign in',
   'setup.waiting': 'Waiting for sign-in…',
   'setup.checkAgain': 'Check again',

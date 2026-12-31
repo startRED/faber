@@ -11,7 +11,7 @@ import { type Account, canonicalReset, counting, planFailed, planMissing, plausi
 import type { Accounts } from './routing/books.ts';
 
 const CLAUDE_LIMIT = 45_000;
-const ANTIGRAVITY_LIMIT = 12_000;
+const ANTIGRAVITY_LIMIT = 60_000;
 const STATUS_LIMIT = 20_000;
 /** Between two looks at which plan the account has, in seconds. */
 const PLAN_EVERY = 15 * 60;
