@@ -17,6 +17,8 @@ export function fitHint(button: HTMLElement) {
   };
   const watch = new ResizeObserver(fit);
   watch.observe(button);
+  // A new text size changes the label and not the button.
+  watch.observe(label);
   createEffect(() => { lang(); queueMicrotask(fit); });
   // A font that arrives late widens the words without resizing the button.
   document.fonts?.addEventListener('loadingdone', fit);

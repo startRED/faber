@@ -1543,7 +1543,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       for (const [id, area] of [['chat', 'chat'], ['projects', 'project']] as const) {
         if (!pressed(e, id)) continue;
         e.preventDefault();
-        if (inShell) switchArea(area);
+        if (inShell) void switchArea(area).then(() => landOnPage('.composer textarea', 'main h1'));
       }
       if (pressed(e, 'catalog')) {
         e.preventDefault();
@@ -1552,6 +1552,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         closeSide(false);
         setFocus(false);
         setCatalogOpen(true);
+        queueMicrotask(() => landOnPage('.catalog-ask input'));
       }
       for (const [id, dir] of [['previous', -1], ['next', 1]] as const) {
         if (!pressed(e, id)) continue;
@@ -1921,9 +1922,20 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     onCleanup(() => window.removeEventListener('keydown', key));
   });
 
+  // A page shortcut or command takes away the box it was pressed in: focus lands on the new page, never on the body.
+  const landOnPage = (...targets: string[]) => {
+    // A control that stays on screen keeps it. The box under the Catalog stays mounted, so it counts as gone.
+    if (sideEl?.contains(document.activeElement)) return;
+    for (const selector of targets) {
+      const at = document.querySelector<HTMLElement>(selector);
+      if (!at) continue;
+      if (at.matches('h1')) at.tabIndex = -1;
+      return at.focus();
+    }
+  };
   const switchArea = (next: Place['area']) => {
     closeSettings();
-    void fresh({ area: next, projectId: projectId() });
+    return fresh({ area: next, projectId: projectId() });
   };
   const addProject = async () => {
     const project = await api.addProject();
@@ -3242,7 +3254,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onProject={(id) => (closeSettings(), closeSide(false), void fresh({ area: 'project', projectId: id }))}
         onNew={() => (closeSettings(), closeSide(false), void newConversation().then(() => document.querySelector<HTMLElement>('.composer textarea')?.focus()).catch(fail))}
         onArea={switchArea}
-        onCatalog={() => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); }}
+        onCatalog={() => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); queueMicrotask(() => landOnPage('.catalog-ask input')); }}
         area={place().area}
         onSearchMessages={(text) => {
           closeSettings();

@@ -5,6 +5,7 @@ import { cap, keysOf, pressed, type Shortcut, SHORTCUTS } from '../../ui/keys.ts
 import { neighbour } from '../../ui/sidebar.ts';
 import { Shortcuts, shortcutsOpen } from '../../ui/Shortcuts.tsx';
 import { mac } from '../../ui/WindowControls.tsx';
+import { appWith, settle as rest } from './app-with.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 // Parity K1: one list of the shortcuts, opened with "?", and no key that works without being on it.
@@ -172,4 +173,36 @@ check('shortcuts: Alt Up and Down skip helpers folded away in the project list, 
   equal(neighbour(all, at('main'), 1, now, new Set(), new Set(['seen:h3']))?.id, 'h2', 'one the person opened stays on screen');
   equal(neighbour(all, at('h2'), 1, now, new Set(), new Set(['seen:h3']))?.id, 'h3');
   equal(neighbour(rows('chat'), at('main', 'chat'), 1, now, new Set(), new Set())?.id, 'h1', 'the Chat list is flat: every helper is on screen');
+});
+
+check('shortcuts: a page shortcut pressed in the message box leaves focus on the new page, never on the body', async () => {
+  const app = await appWith(['claude']);
+  try {
+    const box = () => app.host.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+    const go = async (k: string) => {
+      box().focus();
+      press(box(), k, mac ? { metaKey: true } : { ctrlKey: true });
+      await rest();
+    };
+    await go('3');
+    ok(document.activeElement?.matches('.catalog-ask input'), 'the Catalog: its search');
+    press(document.activeElement!, '1', mac ? { metaKey: true } : { ctrlKey: true });
+    await rest();
+    await go('2');
+    ok(document.activeElement !== document.body && app.host.contains(document.activeElement), 'Projects');
+    press(document.activeElement!, '1', mac ? { metaKey: true } : { ctrlKey: true });
+    await rest();
+    box().focus();
+    press(box(), 'k', mac ? { metaKey: true } : { ctrlKey: true });
+    await rest();
+    const ask = app.host.ownerDocument.querySelector<HTMLInputElement>('.pal-scrim input')!;
+    ask.value = `>${t('area.catalog')}`;
+    ask.dispatchEvent(new Event('input', { bubbles: true }));
+    await rest();
+    press(ask, 'Enter');
+    await rest();
+    ok(document.activeElement?.matches('.catalog-ask input'), 'the palette command: the Catalog search');
+  } finally {
+    app.close();
+  }
 });

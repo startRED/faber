@@ -51,6 +51,12 @@ check('sidebar: arrows move through visible rows without opening or deleting the
   const project = (id: string) => root.querySelector<HTMLButtonElement>(`[data-project-id="${id}"] > .prow > .item`)!;
   try {
     await frames();
+    useLanguage('en');
+    setArea('project');
+    await frames();
+    equal(root.querySelector('.project-count')!.getAttribute('aria-label'), '1 conversation', 'a screen reader hears the singular');
+    setArea('chat');
+    await frames();
     chat('a').focus();
     ok(key(chat('a'), 'ArrowDown').defaultPrevented, 'handled arrows do not scroll the page');
     equal(document.activeElement, chat('b'));
@@ -191,11 +197,24 @@ check('sidebar: the words in both search boxes are whole in every language (F8, 
         const trigger = side.querySelector<HTMLElement>('.palette-trigger')!;
         const words = trigger.querySelector('span')!;
         if (words.scrollWidth > words.clientWidth || trigger.classList.contains('tight')) cut.push(`${code} "${t('side.commandSearch')}": ${words.scrollWidth} px in ${words.clientWidth}`);
+        // At the largest text size the history heading makes room for its two buttons instead of running under them.
+        side.style.setProperty('--fs-note', '17.3px');
+        side.style.setProperty('--fs-body', '18px');
+        await frames(4);
+        // The size changed with the button the same: the hint still gives way to a label that no longer fits.
+        const fresh = side.querySelector<HTMLElement>('.newchat')!;
+        const label = fresh.querySelector('span')!;
+        if (label.scrollWidth > label.clientWidth && !fresh.classList.contains('tight')) cut.push(`${code} new conversation cut beside its hint`);
+        const heading = side.querySelector('#side-chat-groups')!.getBoundingClientRect();
+        const button = side.querySelector('.chat-groups .group-h .list-view')!.getBoundingClientRect();
+        if (heading.right > button.left) cut.push(`${code} heading under its buttons by ${Math.round(heading.right - button.left)} px`);
       } finally { dispose(); side.remove(); }
       // The Settings search, where the settings column is narrow.
       for (const width of [1024, 720]) {
-        await atSize(width, 700, `<div class="settings" style="position:fixed;inset:0"><nav class="s-nav nav"><div class="s-search-box"><input type="search" class="field s-search" placeholder="${t('set.search.field')}"></div></nav></div>`, (page) => {
+        await atSize(width, 700, `<div class="settings" style="position:fixed;inset:0"><nav class="s-nav nav"><button class="item s-back tight" style="--fs-ui:18px"><svg class="i"></svg><span>${t('set.back')}</span></button><div class="s-search-box"><input type="search" class="field s-search" placeholder="${t('set.search.field')}"></div></nav></div>`, (page) => {
           const input = page.querySelector('input')!;
+          const back = page.querySelector('.s-back span')!;
+          if (back.scrollWidth > back.clientWidth) cut.push(`${code} "${t('set.back')}" at ${width}: ${back.scrollWidth} px in ${back.clientWidth}`);
           const style = page.defaultView!.getComputedStyle(input);
           // The words typed into the field take the room the placeholder has, and the field itself says whether they overflow.
           input.value = t('set.search.field');

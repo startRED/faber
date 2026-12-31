@@ -15,7 +15,7 @@ for (const next of ['chat', 'project']) {
   test(`sidebar: switching to ${next} preserves open navigation and selects the requested area`, () => {
     let overlayOpen = true;
     const calls = [];
-    runInNewContext(body, {
+    runInNewContext(`(() => {${body}})()`, {
       next,
       closeSettings: () => calls.push('settings closed'),
       closeSide: () => { overlayOpen = false; },

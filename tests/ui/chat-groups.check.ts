@@ -339,7 +339,14 @@ check('chat groups: create a folder, save its words and files, start a chat and 
   ], root);
   try {
     root.querySelector<HTMLButtonElement>('[data-action=new-group]')!.click();
-    const name = root.querySelector<HTMLInputElement>('input.rename')!;
+    const add = root.querySelector<HTMLButtonElement>('[data-action=new-group]')!;
+    let name = root.querySelector<HTMLInputElement>('input.rename')!;
+    equal(name.getAttribute('aria-label'), t('group.nameLabel'), 'the box is read as the group\'s name, not a conversation\'s');
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    equal(document.activeElement, add, 'Escape gives focus back to the button that opened the box');
+    add.click();
+    name = root.querySelector<HTMLInputElement>('input.rename')!;
     name.value = 'Sky notes';
     name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();

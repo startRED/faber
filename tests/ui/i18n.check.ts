@@ -303,3 +303,10 @@ check('i18n: Stronger AI if stuck says what it does on and off', () => {
   const states = { en: ['On:', 'Off:'], 'pt-BR': ['Ligado:', 'Desligado:'], es: ['Activado:', 'Desactivado:'], fr: ['Activé :', 'Désactivé :'], de: ['An:', 'Aus:'] };
   for (const { code, messages } of LANGUAGES) for (const state of states[code]) ok(messages['set.strongerWhenStuckHint'].includes(state), `${code} "${state}": ${messages['set.strongerWhenStuckHint']}`);
 });
+
+check('i18n: no sentence in any language is joined with a dash', () => {
+  for (const [code, table] of Object.entries({ en, ...LOCALES })) {
+    const dashed = Object.entries(table).filter(([, entry]) => forms(entry).some((text) => / [\u2013\u2014-] /.test(text))).map(([key]) => key);
+    deepEqual(dashed, [], code);
+  }
+});

@@ -26,7 +26,7 @@ const renameDrafts = new Map<string, string>();
 
 /** The name of a conversation while it is being renamed: Enter keeps it, Esc and leaving the box too when nothing changed.
  * `id` names what is renamed, for the draft kept across a rebuilt row; a box with none keeps no draft. */
-function RenameBox(props: { id?: string; title: string; onDone: (title?: string) => void }) {
+function RenameBox(props: { id?: string; title: string; label?: Key; onDone: (title?: string) => void }) {
   let done = false;
   let box: HTMLInputElement | undefined;
   const draft = props.id === undefined ? undefined : renameDrafts.get(props.id);
@@ -38,15 +38,17 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
     done = true;
     if (props.id !== undefined) renameDrafts.delete(props.id);
     const row = box?.closest('.crow, .prow');
+    // A new group's box is in no row yet: focus goes back to the button that opened it.
+    const back = row ? row.querySelector<HTMLElement>('.item') : box?.closest('.chat-groups')?.querySelector<HTMLElement>('[data-action=new-group]');
     props.onDone(title);
-    if (refocus) queueMicrotask(() => row?.querySelector<HTMLElement>('.item')?.focus());
+    if (refocus) queueMicrotask(() => (row ? row.querySelector<HTMLElement>('.item') : back)?.focus());
   };
   return (
     <input
       class="field sm rename"
       value={start}
       maxLength={120}
-      aria-label={t('menu.renameLabel')}
+      aria-label={t(props.label ?? 'menu.renameLabel')}
       ref={(el) => ((box = el), queueMicrotask(() => {
         if (!el.isConnected) return;
         el.focus();
@@ -824,7 +826,7 @@ export function Sidebar(props: Props) {
         <Show when={inChat()}>
           <section class="chat-groups" classList={{ "no-groups": groups().length === 0 }} aria-labelledby="side-chat-groups">
             <div class="group-h"><span id="side-chat-groups">{t('side.chatHistory')}</span><ViewButton /><button class="plus" data-action="new-group" aria-label={t('group.create')} title={t('group.create')} onClick={() => (setView('active'), setNewGroup(true))}><Icon name="plus" small /></button></div>
-            <Show when={newGroup()}><RenameBox title="" onDone={(name) => {
+            <Show when={newGroup()}><RenameBox title="" label="group.nameLabel" onDone={(name) => {
               setNewGroup(false);
               if (name?.trim()) void mutate(opt.withGroup({ id: `pending-${Date.now()}`, name: name.trim(), instructions: '', files: [], conversationIds: [] }), () => api.createChatGroup(name), 'answer').then((g) => { changed(); props.onGroup?.(g.id); toggle(g.id, true); }, (err) => props.onError?.(err));
             }} /></Show>
@@ -840,7 +842,7 @@ export function Sidebar(props: Props) {
                 ];
               return <div class="proj" data-chat-group-id={g.id}>
                 <div class="prow" onContextMenu={(e) => openMenu(e, actions())}>
-                  <Show when={renaming() !== g.id} fallback={<RenameBox id={`group:${g.id}`} title={g.name} onDone={(name) => { setRenaming(undefined); if (name?.trim() && name.trim() !== g.name) changeGroup(mutate(opt.groupNamed(g.id, name), () => api.saveChatGroup(g.id, name))); }} />}>
+                  <Show when={renaming() !== g.id} fallback={<RenameBox id={`group:${g.id}`} title={g.name} label="group.nameLabel" onDone={(name) => { setRenaming(undefined); if (name?.trim() && name.trim() !== g.name) changeGroup(mutate(opt.groupNamed(g.id, name), () => api.saveChatGroup(g.id, name))); }} />}>
                     <button class="item" aria-current={here() && !props.catalogOpen ? 'location' : undefined} aria-expanded={expanded()} onClick={() => { toggle(g.id, !(props.place.groupId === g.id && expanded())); props.onGroup?.(g.id); }}><Icon name="folder" small /><span class="t">{g.name}</span></button>
                   </Show>
                   <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: g.name })} title={t('side.actions', { name: g.name })} onClick={(e) => openMenu(e, actions(), e.currentTarget)}><Icon name="more" small /></button>

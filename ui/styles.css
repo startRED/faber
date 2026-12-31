@@ -3335,6 +3335,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side-scroll { gap: 14px; }
 .side-scroll .group-h { gap: 6px; }
 .side-scroll :is(.chat-groups, .projects) > .group-h { height: 24px; padding: 0 8px; font-size: var(--fs-note); font-weight: 580; line-height: 13px; color: var(--ink-2); }
+/* A long heading at a large text size wraps before its two buttons rather than running under them. */
+.side-scroll .group-h:has(> .list-view) { height: auto; min-height: 24px; padding-right: 56px; line-height: 1.2; }
 .group-h > h2 { margin: 0; font: inherit; color: inherit; }
 .list { gap: 14px; }
 .list > section, .projects .proj { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; }
@@ -3913,6 +3915,9 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .settings > .s-nav[hidden] { display: none; }
 .settings .s-nav .s-back { flex: none; height: 34px; min-height: 34px; margin: 0; padding: 0 8px; gap: 8px; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; }
 .settings .s-nav .s-back svg.i { width: 16px; height: 16px; color: var(--ink-2); }
+/* Without room for its hint the label wraps, as the sections below it do, rather than being cut at a large text size. */
+.settings .s-nav .s-back.tight { height: auto; }
+.settings .s-nav .s-back.tight span { white-space: normal; }
 .s-search-box { position: relative; flex: none; margin-bottom: 1px; }
 .s-search-box > svg.i { position: absolute; inset-inline-start: 12px; top: 50%; width: 15px; height: 15px; translate: 0 -50%; color: var(--ink-3); pointer-events: none; }
 .settings .s-nav .s-search { width: 100%; max-width: none; height: var(--h-nav); margin: 0; padding: 0 6px 0 33px; border-radius: 8px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-sm); text-overflow: ellipsis; }
