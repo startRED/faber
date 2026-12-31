@@ -119,7 +119,9 @@ export const autoOf = (s: Services, accounts: Accounts): Auto => {
         const why = s.local.whyMissing(choice.model);
         if (why !== null) throw new Fail(why);
       }
-      const pick = pickModel(choice, choice.vendor === 'local' && s.launcher.cli('local') ? ['local'] : vendors(), recommended());
+      // The person's own choice needs only the program: Antigravity's account answers some seconds after the start, and one that
+      // is signed out says so when the conversation opens.
+      const pick = pickModel(choice, s.launcher.cli(choice.vendor) ? [choice.vendor] : [], recommended());
       if (!pick) throw new Fail('error.noSubscription');
       return pick;
     }
