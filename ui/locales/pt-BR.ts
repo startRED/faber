@@ -3630,6 +3630,7 @@ export const ptBR: Messages = {
   'reason.sharedServiceStopped': "O Codex parou de responder, então o Faber o fechou. Sua conversa está salva; envie uma mensagem para continuar.",
   'reason.codexStartupTimeout': 'O Codex demorou demais para iniciar. Sua conversa e as mensagens da fila estão salvas. Envie uma mensagem para tentar de novo.',
   'reason.codexConfigTimeout': 'O Codex demorou demais para se preparar. Sua conversa e as mensagens da fila estão salvas. Envie uma mensagem para tentar de novo.',
+  'reason.codexServersUnread': 'O Codex não disse quais servidores de ferramentas tem, então não deu para deixar de fora os que você desligou neste projeto. Sua mensagem está salva: envie de novo ou ligue-os no Catálogo.',
   'reason.codexThreadOpenTimeout': 'O Codex demorou demais para abrir esta conversa. Ela e as mensagens da fila estão salvas. Envie uma mensagem para tentar de novo.',
   'reason.sharedServiceDeliveryUnknown': "O Codex parou de responder. O Faber não sabe se a sua mensagem da fila chegou, então ela continua na fila. Confira a conversa e clique em Enviar agora ou Remover.",
   'reason.silent.unconfirmed': "Esta resposta ficou 15 minutos em silêncio. O Faber tentou pará-la, mas não confirmou que ela parou. Espere e confira de novo.",

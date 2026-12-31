@@ -15,16 +15,16 @@ const file = (path: string, text: string): void => {
   writeFileSync(path, text);
 };
 
-test('names and statuses keep each source, and only the catalog\'s have a switch outside Claude Code', () => {
+test('names and statuses keep each source, and the person\'s own in Faber have no switch', () => {
   const reported = [{ name: 'personal-reader', status: 'needs-auth' }, { name: 'project-reader', status: 'failed' }, { name: 'faber-chrome-devtools', status: 'connected' }, { name: 'own-x' }, { name: 'own-of-the-cli' }];
   const known = { vendor: 'codex' as const, added: new Set(['faber-chrome-devtools', 'own-x']), installed: new Set(['faber-chrome-devtools', 'faber-other']), disabled: new Set(['faber-other']), project: new Set(['project-reader']) };
   assert.deepEqual(rows(reported, known), [
     { name: 'faber-chrome-devtools', source: 'catalog', status: 'connected', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: false },
-    { name: 'own-of-the-cli', source: 'user' },
+    { name: 'own-of-the-cli', source: 'user', enabled: true },
     { name: 'own-x', source: 'own' },
-    { name: 'personal-reader', source: 'user', status: 'needs-auth' },
-    { name: 'project-reader', source: 'project', status: 'failed' },
+    { name: 'personal-reader', source: 'user', status: 'needs-auth', enabled: true },
+    { name: 'project-reader', source: 'project', status: 'failed', enabled: true },
   ]);
 });
 
@@ -37,6 +37,11 @@ test('what Claude Code opens by itself has a switch, and its row stays while it 
     { name: 'search', source: 'user', status: 'connected', enabled: true },
   ]);
   assert.deepEqual(rows([], { ...known, vendor: 'codex' }), [], "another tool's list does not show them");
+  assert.deepEqual(rows([{ name: 'codex_apps', fixed: true }, { name: 'maps' }], { ...known, vendor: 'codex', disabled: new Set(['claude/maps', 'codex/search']) }), [
+    { name: 'codex_apps', source: 'user' },
+    { name: 'maps', source: 'user', enabled: true },
+    { name: 'search', source: 'user', enabled: false },
+  ]);
 });
 
 test('names come only from the project\'s files, never from the person\'s own setup', async () => {

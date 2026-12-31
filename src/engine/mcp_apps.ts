@@ -6,7 +6,7 @@ import type { HandlersOf } from '../contract/handlers.ts';
 import type { Services } from '../contract/ports.ts';
 import { MAX_PART_URI } from '../core/content.ts';
 import { appKey, inputHash, tuningOf } from '../core/model.ts';
-import { PREFIX, THEIRS } from '../core/own_servers.ts';
+import { PREFIX, theirs } from '../core/own_servers.ts';
 import { asText, field, isRecord } from '../lib/json.ts';
 import { byteLength } from '../lib/text.ts';
 import { projectSetup } from '../projects/mcp_servers.ts';
@@ -163,7 +163,7 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
     if (!tuningOf(s.store.settings.now()).apps) throw new Fail('error.app.off');
     const [source, config] = sourceOf(app.server, setup);
     const gone = config === undefined && (source === 'own' || source === 'catalog');
-    const off = opened.projectId !== undefined && s.projects.get(opened.projectId)?.disabledMcpServers?.some((name) => name === app.server || name === THEIRS + app.server);
+    const off = opened.projectId !== undefined && s.projects.get(opened.projectId)?.disabledMcpServers?.some((name) => name === app.server || name === theirs(message.vendor ?? 'claude', app.server));
     const live = s.sessions.live(conversation);
     const full = s.approvals.mode(conversation) === 'dontAsk' && live?.permissions === 'dontAsk';
     if (gone || off || config !== app.config || !live || !full || live.vendor !== message.vendor || live.retiring) throw new Fail(NO_SERVER);

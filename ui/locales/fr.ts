@@ -3633,6 +3633,7 @@ export const fr: Messages = {
   'reason.sharedServiceStopped': "Codex ne répondait plus, Faber l’a donc fermé. Votre conversation est enregistrée ; envoyez un message pour poursuivre.",
   'reason.codexStartupTimeout': 'Codex a mis trop de temps à démarrer. Votre conversation et vos messages en attente sont enregistrés. Envoyez un message pour réessayer.',
   'reason.codexConfigTimeout': 'Codex a mis trop de temps à se préparer. Votre conversation et vos messages en attente sont enregistrés. Envoyez un message pour réessayer.',
+  'reason.codexServersUnread': 'Codex n’a pas indiqué quels serveurs d’outils il a : ceux que vous avez désactivés dans ce projet ne pouvaient donc pas être écartés. Votre message est enregistré : renvoyez-le, ou réactivez-les dans le Catalogue.',
   'reason.codexThreadOpenTimeout': 'Codex a mis trop de temps à ouvrir cette conversation. Elle est enregistrée, tout comme vos messages en attente. Envoyez un message pour réessayer.',
   'reason.sharedServiceDeliveryUnknown': "Codex ne répondait plus. Faber ne sait pas si votre message en attente est arrivé et l’a donc gardé dans la file. Vérifiez la conversation, puis cliquez sur Envoyer maintenant ou Retirer.",
   'reason.silent.unconfirmed': "Cette réponse est restée muette pendant 15 minutes. Faber a essayé de l’arrêter, mais n’a pas confirmé qu’elle s’est arrêtée. Patientez et vérifiez de nouveau.",

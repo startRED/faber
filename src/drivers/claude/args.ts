@@ -219,7 +219,7 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   // goes with it is the maker's list of dangerous sites. A model on this PC tells nobody what it reads.
   const quiet = tuning.local && { skipWebFetchPreflight: true as const };
   // What the project switched off of the servers the CLI finds by itself: it never starts them.
-  const off = theirNames(launch.tools.disabledServers).map((serverName) => ({ serverName }));
+  const off = theirNames(launch.tools.disabledServers, 'claude').map((serverName) => ({ serverName }));
   const denied = off.length > 0 && { deniedMcpServers: off };
   return [...args, '--settings', JSON.stringify({ ...settings, ...quiet, ...denied, ...(Object.keys(env).length > 0 && { env }) })];
 };

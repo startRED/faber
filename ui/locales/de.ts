@@ -3633,6 +3633,7 @@ export const de: Messages = {
   'reason.sharedServiceStopped': "Codex hat nicht mehr reagiert, deshalb hat Faber es geschlossen. Deine Unterhaltung ist gespeichert; schick eine Nachricht, um weiterzumachen.",
   'reason.codexStartupTimeout': 'Codex hat zu lange zum Starten gebraucht. Deine Unterhaltung und die Nachrichten in der Warteschlange sind gespeichert. Schick eine Nachricht, um es erneut zu versuchen.',
   'reason.codexConfigTimeout': 'Codex war nicht rechtzeitig bereit. Deine Unterhaltung und die Nachrichten in der Warteschlange sind gespeichert. Schick eine Nachricht, um es erneut zu versuchen.',
+  'reason.codexServersUnread': 'Codex hat nicht angegeben, welche Werkzeugserver es hat. Die in diesem Projekt ausgeschalteten ließen sich daher nicht weglassen. Deine Nachricht ist gespeichert: Schick sie erneut oder schalte die Server im Katalog wieder ein.',
   'reason.codexThreadOpenTimeout': 'Codex hat zu lange gebraucht, um diese Unterhaltung zu öffnen. Sie und die Nachrichten in der Warteschlange sind gespeichert. Schick eine Nachricht, um es erneut zu versuchen.',
   'reason.sharedServiceDeliveryUnknown': "Codex hat nicht mehr reagiert. Faber weiß nicht, ob deine Nachricht aus der Warteschlange angekommen ist, und hat sie dort behalten. Sieh in der Unterhaltung nach und klick dann auf Jetzt senden oder Entfernen.",
   'reason.silent.unconfirmed': "Diese Antwort war 15 Minuten lang still. Faber hat versucht, sie anzuhalten, hat aber nicht bestätigt, dass sie angehalten wurde. Warte und prüfe es noch einmal.",

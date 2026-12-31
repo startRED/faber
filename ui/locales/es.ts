@@ -3633,6 +3633,7 @@ export const es: Messages = {
   'reason.sharedServiceStopped': "Codex dejó de responder, así que Faber lo cerró. Tu conversación está guardada; envía un mensaje para seguir.",
   'reason.codexStartupTimeout': 'Codex tardó demasiado en iniciarse. Tu conversación y los mensajes en cola están guardados. Envía un mensaje para volver a intentarlo.',
   'reason.codexConfigTimeout': 'Codex tardó demasiado en prepararse. Tu conversación y los mensajes en cola están guardados. Envía un mensaje para volver a intentarlo.',
+  'reason.codexServersUnread': 'Codex no dijo qué servidores de herramientas tiene, así que no se pudieron dejar fuera los que desactivaste en este proyecto. Tu mensaje está guardado: envíalo de nuevo o actívalos en el Catálogo.',
   'reason.codexThreadOpenTimeout': 'Codex tardó demasiado en abrir esta conversación. La conversación y los mensajes en cola están guardados. Envía un mensaje para volver a intentarlo.',
   'reason.sharedServiceDeliveryUnknown': "Codex dejó de responder. Faber no sabe si tu mensaje en cola llegó, así que lo dejó en la cola. Revisa la conversación y pulsa Enviar ahora o Eliminar.",
   'reason.silent.unconfirmed': "Esta respuesta se quedó en silencio 15 minutos. Faber intentó detenerla, pero no ha confirmado que se detuvo. Espera y vuelve a comprobar.",

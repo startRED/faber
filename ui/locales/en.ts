@@ -3559,6 +3559,7 @@ export const en = {
   'reason.codexStartupTimeout': 'Codex took too long to start. Your conversation and queued messages are saved. Send a message to try again.',
   'reason.codexThreadOpenTimeout': 'Codex took too long to open this conversation. The conversation and your queued messages are saved. Send a message to try again.',
   'reason.codexConfigTimeout': 'Codex took too long to get ready. Your conversation and queued messages are saved. Send a message to try again.',
+  'reason.codexServersUnread': 'Codex did not say which tool servers it has, so the ones you switched off in this project could not be left out. Your message is saved: send it again, or switch them on in the Catalog.',
   'reason.sharedServiceDeliveryUnknown': "Codex stopped responding. Faber is not sure your queued message arrived, so it kept it in the queue. Check the conversation, then press Send now or Remove.",
   'reason.silent.unconfirmed': "This answer went quiet for 15 minutes. Faber tried to stop it but has not confirmed that it stopped. Wait and check again.",
   "error.wire.malformed": "The request has invalid or missing values.",

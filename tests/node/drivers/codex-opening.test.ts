@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IDLE_RESUME_UNCONFIRMED } from '../../../src/drivers/codex/opening.ts';
-import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
+import { type CodexThread, NO_DELIVERY } from '../../../src/drivers/codex/rules.ts';
 import type { NativeGoalOpen, ThreadIdentity } from '../../../src/drivers/codex/thread.ts';
 import { threadOf } from './codex-rules.ts';
 import { bench, conversation, flush, greet, Heard, openAs, turnEnded, turnStarted, work } from './codex-wire.ts';
-import type { Bench, Message } from './codex-wire.ts';
+import type { Bench, FakeServer, Message } from './codex-wire.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 
 const identified = (nativeGoal: NativeGoalOpen, id = 'test', token?: string): ThreadIdentity & { revoked: number } => {
@@ -179,6 +179,27 @@ test('without the isolation read only the conversation that asked is let go', as
   await flush();
   assert.deepEqual([peer.heard.of('done').map(({ ok }) => ok), peer.heard.fatal], [[true], []]);
   await work(b.wire, peer, 'peer', 'next');
+});
+
+test('a conversation never opens with a server the person switched off because the names could not be read', async () => {
+  const answers: readonly [string, (wire: FakeServer, read: Message) => void][] = [
+    ['reason.codexConfigTimeout', () => {}],
+    ['reason.codexServersUnread', (wire, read) => wire.refuse(read, 'no such method')],
+    ['reason.codexServersUnread', (wire, read) => wire.reply(read, { config: { mcp_servers: 'maps' } })],
+    ['reason.codexServersUnread', (wire, read) => wire.reply(read, {})],
+  ];
+  for (const [reason, answer] of answers) {
+    const b = bench({ permissions: 'ask', area: 'project' });
+    await greet(b.wire);
+    const heard = new Heard();
+    b.server.openWithTools(threadOf('ask'), heard.sink, { ...NO_DELIVERY, disabledServers: ['codex/maps'] });
+    const read = await b.wire.expect('config/read');
+    answer(b.wire, read);
+    await b.clock.advance(31_000);
+    assert.deepEqual([heard.fatal, heard.exits], [[reason], [true]]);
+    b.wire.reply(read, { config: { mcp_servers: { maps: {} } } });
+    assert.deepEqual((await b.wire.unread()).filter(({ method }) => method.startsWith('thread/')), [], 'nothing opened, then or later');
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the title
