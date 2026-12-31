@@ -64,6 +64,10 @@ check('worklog: every Claude Code tool reads as what it does, in words', () => {
   deepEqual(toolRow({ id: '2', name: 'Bash', input: { command: 'npm test' } }), { label: t('tool.cmd.test'), detail: 'npm test' }, 'a command says what it does');
   deepEqual(toolRow({ id: '3', name: 'WebFetch', input: { url: 'https://akitaonrails.com/en/' } }), { label: t('tool.read'), detail: 'akitaonrails.com/en/' });
   deepEqual(toolRow({ id: '4', name: 'mcp__github__get_issue', input: {} }), { label: t('tool.mcp'), detail: 'github · get issue' });
+  const search = (id: string, name: string) => ({ id, name, input: { query: 'gas price' } });
+  deepEqual(toolRow(search('5', 'mcp__finder__search_web_pages')), { label: t('tool.webSearch'), detail: 'gas price' }, 'a web search is one, whoever makes it');
+  equal(toolRow(search('6', 'mcp__drive__search_files')).label, t('tool.mcp'), 'a search elsewhere is not');
+  equal(groupSteps([search('7', 'mcp__finder__search_web_pages'), search('8', 'WebSearch')]).length, 1, 'the two count together');
   // A helper started by a helper shows as a step inside the first one's row (R161), named by the words it was given.
   deepEqual(toolRow({ id: '5', name: 'Agent', input: { description: 'reader-a', prompt: 'Read a.txt' }, parent: 'x' }), { label: t('tool.agent'), detail: 'reader-a' });
   equal(toolRow({ id: '6', name: 'SomeNewTool', input: {} }).label, 'SomeNewTool', 'a tool Faber does not know keeps its name');

@@ -72,6 +72,8 @@ const KINDS: Record<string, Key> = {
   OfferBigger: 'tool.ask',
   ToolSearch: 'tool.toolSearch',
 };
+/** A tool the person added that searches the web (`mcp__server__search_web_pages`) reads and counts as the CLI's own search. */
+export const nameOf = (tool: ToolUse): string => (/^mcp__.+__.*(web_?search|search_?(the_?)?web(?!hook))/i.test(tool.name) ? 'WebSearch' : tool.name);
 /** Claude Code's call that starts a subagent; it reads as the few words it was given. */
 const SUBAGENT = new Set(['Agent', 'Task']);
 /** The words of a step that ended, where they differ from the words of one at work. */
@@ -237,7 +239,8 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
   const camel = /^[a-z]+[A-Z]/.test(tool.name);
   // An MCP tool (`mcp__server__tool`) reads as using a tool, with whose it is and its own words when the call names nothing else.
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool.name);
-  const label = KINDS[tool.name] ? say(KINDS[tool.name]!) : mcp ? say('tool.mcp') : camel ? say('tool.tool') : tool.name;
+  const known = KINDS[nameOf(tool)];
+  const label = known ? say(known) : mcp ? say('tool.mcp') : camel ? say('tool.tool') : tool.name;
   if (mcp && !raw) return { label, detail: `${mcp[1]!} · ${mcp[2]!.replace(/[_-]+/g, ' ').trim()}` };
   const inputObject = tool.input && typeof tool.input === 'object' && !Array.isArray(tool.input) ? tool.input as Record<string, unknown> : undefined;
   const isFile = tool.name === 'fileChange' || (!!inputObject && inputObject.query == null && inputObject.url == null && inputObject.target == null && (typeof inputObject.file_path === 'string' || typeof inputObject.notebook_path === 'string'));
@@ -271,7 +274,7 @@ const GROUPED: Record<string, GroupKind> = {
 };
 
 /** The kind a step counts under; one that opened a skill stands by itself, under the skill's name. */
-const groupOf = (tool: ToolUse): GroupKind | undefined => (skillsNamed(tool).length ? undefined : GROUPED[tool.name]);
+const groupOf = (tool: ToolUse): GroupKind | undefined => (skillsNamed(tool).length ? undefined : GROUPED[nameOf(tool)]);
 
 /** One step, or two or more of one kind in a row (`kind` and `n`, how many things the phrase counts). */
 export interface StepGroup {
@@ -743,7 +746,7 @@ export function stepsSummary(tools: ToolUse[], over = false): string {
   let others = 0;
   for (const tool of ended) {
     // What the person denied changed, read or ran nothing; what was cut before it ended may not have.
-    const group = tool.declined || (tool.ok === undefined && !tool.interrupted) ? undefined : skillsNamed(tool).length ? 'skill' : GROUPED[tool.name];
+    const group = tool.declined || (tool.ok === undefined && !tool.interrupted) ? undefined : skillsNamed(tool).length ? 'skill' : GROUPED[nameOf(tool)];
     if (!group) {
       others++;
       continue;
