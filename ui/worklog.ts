@@ -382,6 +382,11 @@ const HANDBACK = /^\[Subagent hand-back\][\s\S]*?The report follows:\n/;
 const FOR_THE_AI = /\n\nFor interrupted edits, inspect the same folder[\s\S]*$/;
 const WHY_STOPPED = /(^|\n\n)The helper stopped( before it finished)?: [\s\S]*$/;
 
+const WHYS = [[/no quota left/, 'quota'], [/billed per use/, 'billed'], [/not connected|is connected|no connected AI/i, 'absent'], [/already working/, 'busy']] as const;
+/** A report as the person reads it: why a helper ended is written for the main AI, in English, and says here the same in their language. */
+export const reportToRead = (text: string): string =>
+  text.replace(WHY_STOPPED, (why, gap: string) => `${gap}${t(`agent.why.${WHYS.find(([said]) => said.test(why))?.[1] ?? 'other'}`)}`);
+
 /** The subagent's report without the frame Claude Code puts around it, its lines back at their own indent. */
 export function agentReport(output = '', stopped = false): string {
   output = output.replace(FOR_THE_AI, '');

@@ -7,7 +7,7 @@ import { Markdown, openLinks } from './markdown.tsx';
 import { animateList } from './motion.ts';
 import { elapsed } from './running.ts';
 import { keep, kept, release, useDraft } from './unsent.ts';
-import { agentKind, agentReport, agentResult, agentState, agentWord, changeOf, commandOf, isAgentCall, middle, REVIEW_TARGET, reviewerAnswer, toolRow, type AgentStep, type Change, type Sources } from './worklog.ts';
+import { agentKind, agentReport, agentResult, agentState, agentWord, changeOf, commandOf, isAgentCall, middle, reportToRead, REVIEW_TARGET, reviewerAnswer, toolRow, type AgentStep, type Change, type Sources } from './worklog.ts';
 
 // A subagent opened in the running column (R161 step 3): its brief word for word, the steps it ran and its report, drawn
 // with the conversation's own parts. The column is the one place on the right, so this replaces its list until "back".
@@ -378,7 +378,7 @@ function Written(props: { text: string; class: string }) {
 
 /** Its final answer, under its own heading: what it was asked and what it answered are the two things a person looks for. */
 function Report(props: { text: string }) {
-  return <section class="side-brief" aria-label={t('agent.report')}><h3>{t('agent.report')}</h3><Written class="agent-report" text={props.text} /></section>;
+  return <section class="side-brief" aria-label={t('agent.report')}><h3>{t('agent.report')}</h3><Written class="agent-report" text={reportToRead(props.text)} /></section>;
 }
 
 /** Lines of what a step printed that show without a click. */

@@ -9,7 +9,7 @@ import { Running } from '../../ui/Running.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { Team } from '../../ui/Team.tsx';
 import { backgroundOf, workStatus } from '../../ui/background.ts';
-import { agentReport, agentResult, agentState, agentSteps, helperNumbers, helpersAtWork, sameTools } from '../../ui/worklog.ts';
+import { agentReport, agentResult, agentState, agentSteps, helperNumbers, helpersAtWork, reportToRead, sameTools } from '../../ui/worklog.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 import { stateKind } from '../../ui/icons/kinds.tsx';
 
@@ -209,6 +209,15 @@ check('subagent history: the real reader includes a background task step from a 
     showAgent(undefined); dispose(); root.remove(); Object.assign(api, before);
     if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place);
   }
+});
+
+check('why a helper ended reads in the language of the person, never as the note written for the main AI', async () => {
+  await useLanguage('pt-BR');
+  equal(reportToRead('The helper stopped: No reviewer model is connected. Disclose an unavailable optional review in result.'), 'Nenhuma outra IA que possa fazer isso está conectada agora.');
+  equal(reportToRead('The helper stopped: that AI has no quota left right now (error.quotaOut).'), 'Essa IA está sem cota agora.');
+  equal(reportToRead('Metade.\n\nThe helper stopped before it finished: api_error.'), 'Metade.\n\nEste ajudante terminou sem resposta. A IA principal soube o motivo e decide o que fazer.');
+  equal(reportToRead('A plain report.'), 'A plain report.');
+  await useLanguage('en');
 });
 
 check('subagent step: the report loses the hand-back frame and its indent, and an unframed report stays as it is', () => {
