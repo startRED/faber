@@ -75,6 +75,8 @@ interface Held extends LiveSession {
   readonly computer: boolean;
   /** Started while the person typed: what it should have is chosen again once the words are known. */
   prepared: boolean;
+  /** The thread of Codex opened again while the person types: no turn ran on it since, so it may be let go of as one at rest. */
+  readonly ahead?: string;
   /** The native session it goes on from without being it. */
   readonly fork?: string;
   /** It opens by cutting its own saved session back to before the turns that were undone. */
@@ -126,6 +128,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
   const starts = keyedMutex();
+  /** The thread of Codex each conversation let go of at rest. No goal of it was left, so opened again it waits for a message. */
+  const rested = new Map<string, string>();
   let lastSid = 0;
   let closing = false;
   /** What each CLI can do, with the stamp of the program it was read from: one updated in its place is read again. */
@@ -167,7 +171,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** The saved thread of a Codex session that nothing here needs. One that is not saved could not be taken up again. */
   const idleThread = (id: string, held: Held): string | undefined => {
     const record = s.conversations.get(id);
-    if (held.prepared || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
+    if ((held.prepared && held.ahead === undefined) || !record || record.temporary || (held.writing && !held.peers) || background.work(id) !== null || !quiet(id)) return undefined;
     return record.sessions.codex;
   };
   /** Nothing of a Codex thread that is to go runs in its process, a click in a drawn app included. Helpers and a rest of Keep going need the conversation, not that
@@ -189,8 +193,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       held.session.releaseIdle(thread, (ready) => {
         if (!stands() || idleThread(conversation, held) !== thread) return false;
         // Its driver lets go of the thread by itself: closing would interrupt it.
-        if (ready) part(conversation, () => {});
-        else if (again) waitIdle(conversation, held, IDLE_AGAIN, false);
+        if (ready) {
+          part(conversation, () => {});
+          rested.set(conversation, thread);
+        } else if (again) waitIdle(conversation, held, IDLE_AGAIN, false);
         return ready;
       });
     });
@@ -700,13 +706,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       delete live.cancelIdle;
       return { live, fresh: heardFirst(live, record), ...leftBehind(live, record, mode) };
     };
-    // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
+    // One that was only prepared did not know the words yet: its tools are chosen again.
     const again = same && held.prepared && mode === 'turn';
     // Switched on in Catalog since: the control of the computer comes only with a new process.
     const has = !due || (held?.computer ?? false);
     if (same && !again && has) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, deadline, rounds, true);
-    if (held && (!again || vendor === 'codex')) {
+    if (held && (!again || (vendor === 'codex' && held.ahead === undefined))) {
       // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
       retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
       if (held.vendor === 'codex' && held.research !== wanted.research) leaveShared(held, record.area);
@@ -746,12 +752,19 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       launch.tools.release();
       return stands() ? afresh() : null;
     }
-    if (again && has && open.get(conversation) === held && held.kit.identity === kit.identity) {
+    // What Codex must be told of a thread as it opens cannot be told to an open one: a reset, a cut, a goal.
+    const goesOn = held?.kit.identity === kit.identity && (vendor !== 'codex' || (resume === held?.ahead && !native && goal === undefined));
+    if (again && has && open.get(conversation) === held && goesOn) {
       launch.tools.release();
       Object.assign(held, { kit, given });
       return reused(held);
     }
-    if (open.has(conversation)) retire(conversation, false);
+    // Typing opens no thread of Codex in place of the saved one: nothing would let go of it, and the message might take another.
+    if (mode === 'prepare' && vendor === 'codex' && saved !== null && resume !== saved) {
+      launch.tools.release();
+      return null;
+    }
+    if (open.has(conversation)) retire(conversation, held?.ahead !== undefined);
     // Only Codex can be cut, and only while its saved thread goes on.
     const cut = native && vendor === 'codex' && resume === native.thread ? native.before_turn : undefined;
     if (native && cut === undefined) dropCut(conversation);
@@ -779,8 +792,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(vendor === 'codex' && mode === 'prepare' && resume !== null ? { ahead: resume } : {}), ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
+    rested.delete(conversation);
     makeRoom(conversation);
     s.news.say('sessionStarted', { conversation, sid, vendor });
     if (mode === 'prepare') rest(conversation);
@@ -799,6 +813,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     retire(conversation, true);
     reported.delete(conversation);
     if (!removed) return;
+    rested.delete(conversation);
     background.forget(conversation);
     // Nobody is left to stop what these run.
     for (const one of replaced.values()) if (one.conversation === conversation) one.session.close();
@@ -828,7 +843,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   });
 
   const asides = asker(s, known, memory.owns, IDLE);
-  const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
+  const waitsForMessage = (id: string): boolean => {
+    const c = s.conversations.get(id);
+    return rested.has(id) && rested.get(id) === c?.sessions.codex && c?.codexGoalIntent === undefined;
+  };
+  const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, rested: waitsForMessage, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
   const port: Sessions = {
     ...takenBack,
     takeDraft: warmth.takeDraft,

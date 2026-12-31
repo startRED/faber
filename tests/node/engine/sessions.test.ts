@@ -272,17 +272,17 @@ test('a Codex session that is to go closes beside the work of its peers, and not
   }
 });
 
-test('a Codex thread that only got ready, or whose conversation has work, is not asked to rest', async () => {
+test('a Codex thread that was only opened to compact, or whose conversation has work, is not asked to rest', async () => {
   type At = Awaited<ReturnType<typeof withSession>>;
-  const ways: readonly [string, object, (at: At) => void][] = [
-    ['only ready', {}, () => {}],
+  const ways: readonly [string, object, (at: At) => unknown][] = [
+    ['to compact', {}, (at) => (at.services.sessions.retire('x', true), at.services.sessions.start('x', { vendor: 'codex', model: null, effort: null, reason: '' } as never, 'compact'))],
     ['a command', { current: () => undefined }, (at) => at.say(STARTED)],
     ['Keep going', { current: () => undefined }, (at) => void Object.assign(at.record, { keepGoing: { turns: 1 } })],
   ];
   for (const [why, turns, has] of ways) {
     const at = await withSession(false, turns, 'codex');
     Object.assign(at.record, { sessions: { codex: 'thread' } });
-    has(at);
+    await has(at);
     at.services.news.say('work', { conversation: 'x' });
     at.pass(600_000);
     assert.deepEqual([at.releases.length, at.services.sessions.live('x') !== undefined], [0, true], why);

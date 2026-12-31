@@ -140,3 +140,10 @@ the same saved thread with a new worker. Exactly three model requests produced t
 unloaded and no fixture workers remained. One other owned process remained with the shared service until the test
 engine dropped it, at which point the owned tree was empty. The numbers are snapshots of the service and fixture
 workers and do not measure other integrations.
+
+Typing in such a conversation opens its thread again (`waitsForMessage` in `src/engine/sessions.ts`), and the message goes to
+it. Only a thread let go of this way since Faber opened qualifies: Codex had just said that no goal was left in it, and an
+unfinished one would go on by itself on opening. The message still opens a thread of its own when what Codex reads only as a
+thread opens has changed: the servers, a cut, a goal of the person's. Without a message it is let go of again after two
+minutes. Measured with Codex 0.180.0 and the owner's 13 tool servers on 2026-12-31: the first word came 7.1 to 7.3 s after
+the send with the thread opened by it, 2.4 to 3.1 s with it open already.

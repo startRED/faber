@@ -17,6 +17,8 @@ export interface WarmParts {
   readonly idle: number;
   /** Opens the conversation's session without a turn. `stands`: it is still wanted. */
   readonly prepare: (conversation: string, pick: Pick, stands: () => boolean) => Promise<unknown>;
+  /** Its thread of Codex was let go of at rest, with nothing left that would go on by itself. */
+  readonly rested: (conversation: string) => boolean;
   /** From now on the session closes when nobody uses it for a while. */
   readonly rest: (conversation: string) => void;
   readonly askReady: (question: Reader) => Promise<void>;
@@ -25,7 +27,7 @@ type Reader = globalThis.Pick<SideQuestion, 'vendor' | 'model' | 'effort' | 'ins
 
 const ROUTER_SERVER: ServerKey = { area: 'chat', userHooks: false, permissions: 'isolated' };
 
-export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmParts) => {
+export const warming = (s: Services, { idle, prepare, rested, rest, askReady }: WarmParts) => {
   const held = installHold(s);
   let closing = false;
   let draft: { readonly id: string; readonly letGo: () => void } | undefined;
@@ -118,13 +120,17 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     // Gigabytes of memory wait for a message, not for a choice in the list.
     if (pick.vendor === 'local') return;
     const id = c?.id ?? blank();
-    // Its server alone: a thread keeps the tools it began with, and those are chosen by the words.
+    const stands = (): boolean => !closing && !held() && s.conversations.get(id) !== undefined;
     if (pick.vendor === 'codex') {
       const { userHooks, permissions } = levelOf(s, id);
-      return startServer(id, { area: where, userHooks, permissions });
+      startServer(id, { area: where, userHooks, permissions });
+      // Its server alone: a thread begins with tools chosen by the words, and one the person left at a goal would go on by itself.
+      if (!rested(id)) return s.sessions.live(id) && rest(id);
+      await prepare(id, pick, () => stands() && rested(id));
+    } else {
+      letServerGo(id);
+      await prepare(id, pick, stands);
     }
-    letServerGo(id);
-    await prepare(id, pick, () => !closing && !held() && s.conversations.get(id) !== undefined);
     rest(id);
   };
 

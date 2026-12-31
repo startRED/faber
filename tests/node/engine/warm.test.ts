@@ -9,6 +9,7 @@ import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
 import type { Routing, Services } from '../../../src/contract/ports.ts';
 import type { Choice, Pick, Settings, Vendor } from '../../../src/shared/model.ts';
+import { delta, greet, turnEnded, turnStarted } from '../drivers/codex-wire.ts';
 import type { Loose } from '../drivers/replay.ts';
 import { settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
@@ -420,3 +421,129 @@ test('a file taken out of the chat’s group never goes with the message, and on
   await until('it is asked again', () => w.asked().flat().length === 2);
   assert.ok(w.asked().flat()[1]?.includes('LATER.txt'), 'a chat whose process is open hears of it too');
 }, CLAUDE));
+
+/** A project conversation with a saved thread of Codex, and what Codex answers. */
+const codexUnderWay = async (w: World) => {
+  const { s, clock } = w.d;
+  picks(w, { vendor: 'codex', model: 'test' });
+  Object.assign(s.copies, { due: () => false });
+  const [codex, project] = [{ vendor: 'codex' } as Choice, { area: 'project', projectId: 'p' } as const];
+  const { id } = s.conversations.create(project);
+  await s.conversations.appendSaved(id, [{ id: 'u', role: 'user', text: 'Hi', at: 1 }, { id: 'a', role: 'assistant', text: 'Hello', at: 2, status: 'done', vendor: 'codex', model: 'test' }]);
+  s.conversations.edit(id, 'sessions', (c) => (delete (c as Loose).projectStartPending, void (c.sessions = { codex: 'saved' })));
+  const types = (): Promise<unknown> => type(w, codex, { ...project, conversationId: id });
+  const says = (text: string): Promise<string> => s.turns.send({ ...project, conversationId: id, text, images: [], files: [], choice: codex } as never);
+  const wire = () => w.wires.at(-1)!;
+  /** A server nobody was left on ends, and the next one is greeted. */
+  const greeted = new Set<unknown>();
+  const ready = async (): Promise<void> => {
+    await settled();
+    if (greeted.has(wire())) return;
+    greeted.add(wire());
+    await greet(wire(), 'faber/0.166.0');
+  };
+  const opens = async (): Promise<void> => {
+    await ready();
+    const asked = await wire().expect('thread/resume');
+    assert.equal(asked.params.threadId, 'saved');
+    wire().reply(asked, { thread: { id: 'saved', model: 'test' } });
+    await settled();
+  };
+  const answers = async (turn: string): Promise<void> => {
+    const asked = await wire().expect('turn/start');
+    assert.equal(asked.params.threadId, 'saved');
+    wire().reply(asked, { turn: { id: turn } });
+    for (const line of [turnStarted('saved', turn), delta('saved', turn, 'Done.'), turnEnded('saved', turn)]) wire().emit(line);
+    await until('it answers', () => !s.turns.busy(id));
+    assert.deepEqual([w.d.lastOf(id)?.text, w.d.lastOf(id)?.status], ['Done.', 'done']);
+  };
+  const rests = async (): Promise<void> => {
+    clock.tick(IDLE);
+    wire().reply(await wire().expect('thread/goal/get'), { goal: null });
+    wire().reply(await wire().expect('thread/unsubscribe'), { status: 'notLoaded' });
+    await until('it is let go of, and the server nobody is left on ends', () => s.sessions.live(id) === undefined && wire().kills > 0);
+  };
+  const threads = (): number => w.wires.flatMap((one) => one.messages).filter((m) => ['thread/start', 'thread/resume'].includes(m['method'] as string)).length;
+  /** Other servers of the catalog from now on. */
+  const { delivery } = s.tools;
+  const otherServers = (): unknown => Object.assign(s.tools, { delivery: async (asked: never) => ({ ...(await delivery(asked)), catalogReady: true, kit: { ids: [], identity: 'servers:others' } }) });
+  return { s, id, types, says, wire, ready, opens, answers, rests, threads, otherServers };
+};
+
+test('typing opens a Codex conversation again that was let go of at rest, and the message goes to it', both(async (w) => {
+  const { s, id, types, says, wire, ready, opens, answers, rests, threads, otherServers } = await codexUnderWay(w);
+  // Whether a goal of the thread waits there is not known yet: opened, it would go on by itself.
+  await types();
+  await ready();
+  await wire().quiet('only the server');
+  await says('Go on');
+  await opens();
+  await answers('one');
+  await rests();
+
+  await types();
+  await opens();
+  await types();
+  assert.deepEqual((await wire().unread()).map((m) => m['method']).filter((m) => !['skills/list', 'thread/name/set'].includes(m as string)), [], 'once is enough, and no turn begins');
+  assert.deepEqual([s.turns.busy(id), s.conversations.get(id)?.messages.length], [false, 4]);
+  await rests();
+  await types();
+  await opens();
+  await says('And on');
+  await answers('two');
+  await rests();
+
+  // A goal the person stopped or set going again is told to the thread as it opens, by the message alone.
+  s.conversations.edit(id, 'sessions', (c) => void (c.codexGoalIntent = { thread: 'saved', hold: false }));
+  await types();
+  await ready();
+  await wire().quiet('it waits for the message');
+  s.conversations.edit(id, 'sessions', (c) => void delete c.codexGoalIntent);
+
+  // The servers a thread began with are its own: other ones since the typing mean another thread.
+  await types();
+  await opens();
+  otherServers();
+  const before = threads();
+  await says('With other tools');
+  await until('another thread opens', () => threads() > before);
+}, ['codex']));
+
+test('typing gets only the server ready when the saved thread of Codex is not the one the message will go to', both(async (w) => {
+  const { s, id, types, says, wire, opens, answers, rests, threads, otherServers } = await codexUnderWay(w);
+  const edits = (change: (c: Loose) => void): void => void s.conversations.edit(id, 'sessions', (c) => change(c));
+  await says('Go on');
+  await opens();
+  await answers('one');
+  await rests();
+  const [opened, live] = [threads(), () => s.sessions.live(id)];
+  const waits = async (why: string): Promise<void> => {
+    await types();
+    await until(`${why}: its server is there`, () => wire().kills === 0);
+    await settled();
+    assert.deepEqual([threads(), live()], [opened, undefined], why);
+  };
+  edits((c) => (c.rewindNative = { thread: 'saved', before_turn: 'one' }));
+  await waits('the person went back, which Codex is told as the thread opens');
+  edits((c) => { delete c.rewindNative; c.sessions = { codex: 'another' }; });
+  await waits('another thread is the saved one');
+  edits((c) => { c.sessions = { codex: 'saved' }; c.sessionKits = { codex: ['saved', [], 'servers:before'] }; });
+  otherServers();
+  await waits('its servers are not the same any more');
+}, ['codex']));
+
+test('a thread of Codex that cannot be opened while the person types says nothing, and the message opens its own', both(async (w) => {
+  const { s, id, types, says, wire, ready, opens, answers, rests } = await codexUnderWay(w);
+  await says('Go on');
+  await opens();
+  await answers('one');
+  await rests();
+  await types();
+  await ready();
+  wire().refuse(await wire().expect('thread/resume'), 'the disk is full');
+  await until('it is given up', () => s.sessions.live(id) === undefined);
+  assert.deepEqual([s.turns.busy(id), s.conversations.get(id)?.messages.map((m) => m.error ?? null)], [false, [null, null, null, null]]);
+  await says('And on');
+  await opens();
+  await answers('two');
+}, ['codex']));

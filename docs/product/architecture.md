@@ -63,6 +63,8 @@ Native addon (native/ over winproc/): process jobs, process identity and program
   finished conversation kept about 1 GB for as long as Faber was open. Codex conversations share a warm app-server per area, hooks choice
   and permission mode. Each thread receives its own revocable channel token through its shell environment configuration;
   the process receives no conversation identity. Resumes unsubscribe first so a loaded idle thread applies the new token.
+  Typing opens a thread again that Faber let go of at rest; any other waits for the message, since a goal left in it would go on
+  by itself ([shared service](../dev/shared-codex-service.md#automatic-idle-release)).
   The first live thread takes over its prepared server without closing it, even when effort or the selected kit changes.
   A replaced thread that still owns commands releases them before the resume, because reloading would stop its terminals.
   A replaced Claude Code process stays until its commands end and only watches them: a turn the CLI starts there by itself is
