@@ -2105,7 +2105,7 @@ export const fr: Messages = {
   'agent.helper.you': 'Vous avez écrit à l’assistant',
   'agent.helper.sent': 'Envoyé à l’assistant',
   'agent.helper.taken': 'L’assistant l’a lu',
-  'agent.helper.missed': 'L’assistant avait déjà fini et ne l’a pas lu',
+  'agent.helper.missed': 'L’assistant s’est arrêté avant de le lire',
   'tool.command': "Exécute une commande",
   'tool.cmd.test': "Lance les tests",
   'tool.cmd.build': "Compile le projet",

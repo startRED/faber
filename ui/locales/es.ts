@@ -2271,7 +2271,7 @@ export const es: Messages = {
   'agent.helper.you': 'Le escribiste al ayudante',
   'agent.helper.sent': 'Enviado al ayudante',
   'agent.helper.taken': 'El ayudante lo leyó',
-  'agent.helper.missed': 'El ayudante ya había terminado y no llegó a leerlo',
+  'agent.helper.missed': 'El ayudante terminó antes de leerlo',
   'tool.command': "Ejecutando un comando",
   'tool.cmd.test': "Ejecutando las pruebas",
   'tool.cmd.build': "Compilando el proyecto",

@@ -353,8 +353,14 @@ export interface AgentStep {
 // Claude Code frames a subagent's report as model output and indents every line of it (2026-10 recording).
 const HANDBACK = /^\[Subagent hand-back\][\s\S]*?The report follows:\n/;
 
+/** What Faber adds under a helper's words for the main AI alone, and why one that was stopped ended: its state says that. */
+const FOR_THE_AI = /\n\nFor interrupted edits, inspect the same folder[\s\S]*$/;
+const WHY_STOPPED = /(^|\n\n)The helper stopped( before it finished)?: [\s\S]*$/;
+
 /** The subagent's report without the frame Claude Code puts around it, its lines back at their own indent. */
-export function agentReport(output = ''): string {
+export function agentReport(output = '', stopped = false): string {
+  output = output.replace(FOR_THE_AI, '');
+  if (stopped) output = output.replace(WHY_STOPPED, '');
   const frame = HANDBACK.exec(output);
   if (!frame) return output.trim();
   return output
@@ -381,6 +387,7 @@ export function agentKind(kind: string): string {
 export type AgentState = 'running' | 'background' | 'waiting' | 'waitingLead' | 'stuck' | 'stopped' | 'declined' | 'done' | 'failed';
 export function agentState(step: AgentStep, streaming: boolean): AgentState {
   const { ok, declined, sign } = step.call;
+  if (ok === false && !declined && step.call.interrupted) return 'stopped';
   if (ok === undefined) {
     if (step.call.interrupted) return 'stopped';
     if (!streaming && (!step.call.team || step.call.team.state === 'ended')) return step.background ? 'background' : 'stopped';
@@ -587,7 +594,7 @@ export function agentSteps(tools: ToolUse[] = [], helperKind = '', numbers = hel
       brief: text(helper ? input.brief : input.prompt).trim(),
       tools: own.get(call.id) ?? [],
       handed: (own.get(call.id) ?? []).filter((tool) => isAgentCall(tool) && tool.parent === call.id).map((tool) => ({ id: tool.id, title: titleOf(tool) })),
-      report: agentReport(call.output),
+      report: agentReport(call.output, call.interrupted),
       background: agentBackground(call, byId),
     };
   });

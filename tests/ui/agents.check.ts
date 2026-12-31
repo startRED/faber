@@ -215,6 +215,11 @@ check('subagent step: the report loses the hand-back frame and its indent, and a
   equal(agentReport(FRAMED), 'The definition is in one file:\n\n- `config.rs`, line 1');
   equal(agentReport('  plain report \n'), 'plain report');
   equal(agentReport(undefined), '');
+  const cut = 'Half done.\n\nThe helper stopped before it finished: the person stopped this helper.\n\nFor interrupted edits, inspect the same folder before recovery.';
+  equal(agentReport(cut, true), 'Half done.', 'a stopped one shows its words only');
+  equal(agentReport(cut), 'Half done.\n\nThe helper stopped before it finished: the person stopped this helper.', 'a failed one keeps why, never the words for the AI');
+  const step = { call: { id: 'h', name: 'Helper', input: {}, ok: false, interrupted: true }, tools: [] } as unknown as Parameters<typeof agentState>[0];
+  equal(agentState(step, true), 'stopped', 'a stopped helper is not a failed one');
 });
 
 check('subagent step: each agent call collects the tools its subagent ran, and one with no title is named by its place', () => {
@@ -864,7 +869,7 @@ check('helper in the column: a box that writes to it, its messages, and Continue
     equal(box(), 'One more thing', 'back on the first helper, its unsent words are there again');
     setTools([{ ...HELPER, ok: true, output: 'Nothing risky.', told: [{ id: 't1', text: 'Also check the retries.', taken: false }] }, { ...RUN, ok: true }]);
     equal(root.querySelector('.side-write'), null, 'an ended helper cannot be written to');
-    equal(root.querySelector('.side-told p')!.textContent, 'The helper had finished, so it never read it');
+    equal(root.querySelector('.side-told p')!.textContent, 'The helper ended before it read it');
     equal(root.querySelector('.side-tell p')!.textContent, 'Not done yet? Another AI can pick up where this one stopped.');
     root.querySelector<HTMLButtonElement>('.side-tell .btn')!.click();
     deepEqual(started, ['Have a helper from the other AI continue “Check config”: '], 'Continue starts the conversation box, through the app');

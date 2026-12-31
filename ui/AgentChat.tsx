@@ -487,7 +487,7 @@ function Transcript(props: { step: AgentStep }) {
         <Show when={props.step.tools.some((tool) => tool.id === entry.tool)}><div class="tools"><StepChip id={entry.tool!} tools={() => props.step.tools} handed={props.step.handed} /></div></Show>
       ) : entry.kind === 'result' ? (
         <Show when={entry.tool === props.step.call.id} fallback={<Printed text={entry.text} />}>
-          <Report text={agentReport(entry.text)} />
+          <Show when={agentReport(entry.text, props.step.call.interrupted)}>{(text) => <Report text={text()} />}</Show>
         </Show>
       ) : (
         <Written class="side-said" text={entry.text} />

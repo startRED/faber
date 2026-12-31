@@ -2105,7 +2105,7 @@ export const de: Messages = {
   'agent.helper.you': 'Du hast dem Helfer geschrieben',
   'agent.helper.sent': 'An den Helfer geschickt',
   'agent.helper.taken': 'Der Helfer hat es gelesen',
-  'agent.helper.missed': 'Der Helfer war schon fertig und hat es nicht mehr gelesen',
+  'agent.helper.missed': 'Der Helfer endete, bevor er es lesen konnte',
   'tool.command': "Führt einen Befehl aus",
   'tool.cmd.test': "Führt die Tests aus",
   'tool.cmd.build': "Baut das Projekt",

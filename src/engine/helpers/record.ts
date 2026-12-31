@@ -93,6 +93,8 @@ export const records = (s: Services) => {
     neverRead(conversation: string, call: string, ids: readonly string[]): void {
       if (ids.length) said(conversation, call, (told) => told.filter((t) => ids.includes(t.id)).forEach((t) => (t.taken = false)));
     },
+    /** Cut off by a Stop or a close, not broken: the screen says stopped. */
+    stopped: (conversation: string, call: string): void => change(conversation, call, (t) => void (t.interrupted = true)),
     /** How the helper really ended. What its CLI's wrapper says later cannot replace it. */
     ended(conversation: string, call: string, ok: boolean, text: string): void {
       const key = keyOf({ conversation, call });

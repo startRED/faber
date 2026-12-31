@@ -393,6 +393,7 @@ test('the person stops one helper and the other goes on', async (t) => {
   assert.deepEqual(d.atWork(id), ['Piece 1'], 'one with a question open has nothing left to finish');
   assert.ok(d.s.turns.current(id), "the agent's own turn goes on");
   assert.match(d.tool(id, 'h0')?.output ?? '', /the person stopped this helper/);
+  assert.equal(d.tool(id, 'h0')?.interrupted, true, 'the screen says stopped, not failed');
   assert.equal(await keyOf(d.call('stop_helper', { id, callId: 'h0' })), 'error.helperOver');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h0', text: 'Hi' })), 'error.helperDone');
   assert.equal(await keyOf(d.call('tell_helper', { id, callId: 'h1', text: '  ' })), 'error.helperEmpty');

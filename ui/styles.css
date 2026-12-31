@@ -2426,6 +2426,7 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .chat-group-page > .primary { margin-top: 24px; }
 .crow.moving > .item { display: none; }
 .crow.moving > select { min-width: 0; flex: 1; }
+.crow.moving > :is(.more, .x) { display: none; }
 /* Built-in pieces are reading surfaces: no animation, timers or retained graphics layers. */
 .piece-slot { min-width: 0; margin-bottom: 14px; }
 .md .visual-piece { padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); min-width: 0; overflow-wrap: anywhere; }

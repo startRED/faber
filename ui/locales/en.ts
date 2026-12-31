@@ -2270,7 +2270,7 @@ export const en = {
   'agent.helper.you': 'You wrote to the helper',
   'agent.helper.sent': 'Sent to the helper',
   'agent.helper.taken': 'The helper read it',
-  'agent.helper.missed': 'The helper had finished, so it never read it',
+  'agent.helper.missed': 'The helper ended before it read it',
   'tool.command': "Running a command",
   'tool.cmd.test': "Running the tests",
   'tool.cmd.build': "Building the project",

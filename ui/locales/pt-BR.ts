@@ -2269,7 +2269,7 @@ export const ptBR: Messages = {
   'agent.helper.you': 'Você escreveu para o ajudante',
   'agent.helper.sent': 'Enviado ao ajudante',
   'agent.helper.taken': 'O ajudante leu',
-  'agent.helper.missed': 'O ajudante já tinha terminado e não chegou a ler',
+  'agent.helper.missed': 'O ajudante encerrou antes de ler',
   'tool.command': "Rodando um comando",
   'tool.cmd.test': "Rodando os testes",
   'tool.cmd.build': "Montando o projeto",

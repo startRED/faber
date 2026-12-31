@@ -300,6 +300,7 @@ export const working = (crew: Crew, team: () => Team, reviewed: (run: Run, ok: b
     team().answer(run, NO_ANSWER, true);
     keepWords(run);
     const { conversation, call, vendor, model, startedAt, stopping, refused } = run;
+    if (stopping !== undefined) record.stopped(conversation, call);
     runs.delete(keyOf(run));
     for (const cancel of run.timers) cancel();
     commandsOf(s).turnOver(conversation, run.hsid);

@@ -90,6 +90,7 @@ for (const focus of ['destination', 'another control', 'another control then bod
       ok(move, 'the chat keyboard menu offers Move to group'); move.focus(); move.click(); await settle();
       const picker = root.querySelector<HTMLSelectElement>('.crow select')!;
       equal(document.activeElement, picker, 'the keyboard action focuses the destination picker');
+      for (const button of picker.closest('.crow')!.querySelectorAll(':scope > :is(.more, .x)')) equal(getComputedStyle(button).display, 'none', 'no row button lies over the picker');
       // Synthetic keys do not perform a select's native action; deliver the selection's change event.
       picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       picker.value = 'destination'; picker.dispatchEvent(new Event('change', { bubbles: true }));
