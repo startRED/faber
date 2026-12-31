@@ -2,8 +2,9 @@
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { Launcher, Programs } from '../contract/ports.ts';
-import { driverProcess } from '../drivers/native_process.ts';
+import { driverProcess, type Lower } from '../drivers/native_process.ts';
 import { systemClock } from '../lib/clock.ts';
+import { lower } from '../lib/priority.ts';
 import { processProgram, spawn, type NativeChild } from '../native/index.ts';
 import { onBudget } from '../projects/verify/budget.ts';
 import { Fail } from '../shared/failure.ts';
@@ -17,6 +18,19 @@ const agentSpawn = onBudget(spawn);
 
 /** The Chat's folders stand beside the data folder, never in it: an agent works in one, and the data is closed to agents. */
 export const chatDirOf = (dataDir: string): string => join(dirname(dataDir), `${basename(dataDir)}-chat-work`);
+
+/** npm's Codex is a script that starts the real one: that child is the AI, not something it runs. */
+const REAL = /[\\/]codex(\.exe)?$/i;
+const givesWay = (child: NativeChild, { prefix }: Cli): Lower => {
+  if (!/[\\/]codex\.js$/i.test(prefix[0] ?? '')) return ({ pid }) => lower(pid);
+  let turn = Promise.resolve();
+  return (one) => {
+    turn = turn.then(async () => {
+      const program = await processProgram(one).catch(() => null);
+      if (program && !(program.parent === child.tree.root.pid && REAL.test(program.path))) lower(one.pid);
+    });
+  };
+};
 
 const COMMANDS: Readonly<Record<Vendor, string>> = { claude: 'claude', codex: 'codex', gemini: 'agy', local: 'claude' };
 /** A test run names its stand-ins itself: `{"command","prefix"}`, or empty for a CLI that is not installed. */
@@ -86,7 +100,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;
       }
-      return { process: driverProcess(child, processProgram, undefined, script), tree: child.tree };
+      return { process: driverProcess(child, processProgram, undefined, script, givesWay(child, cli)), tree: child.tree };
     },
   };
 };

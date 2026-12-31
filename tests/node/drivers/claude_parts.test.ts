@@ -341,6 +341,36 @@ const host = { pid: 2, created: 1n };
 const listedHost = { parent: 1, path: systemConsole, searchServer: false, matches: true };
 const windowsOnly = { skip: process.platform !== 'win32' };
 
+test('what a CLI starts gives way once, soon after it spoke or was told something, and a silent one is not looked at', async () => {
+  const clock = heldClock();
+  let there = [{ pid: 9, created: 1n }];
+  let looks = 0;
+  const native = consoleChild(() => (looks++, there));
+  const lowered: number[] = [];
+  const cli = driverProcess(native, undefined, clock, undefined, ({ pid }) => void lowered.push(pid));
+  cli.onExit(() => {});
+  await clock.advance(60_000);
+  assert.equal(looks, 0);
+  await cli.stdin.write('go\n');
+  await clock.advance(1_000);
+  assert.deepEqual([lowered, looks], [[9], 1]);
+  there = [...there, { pid: 10, created: 2n }];
+  await clock.advance(4_000);
+  assert.deepEqual([lowered, looks], [[9, 10], 2], 'a command a question held back');
+  await clock.advance(60_000);
+  assert.equal(looks, 2);
+  // Windows gives the number of one that ended to another program.
+  there = [{ pid: 9, created: 3n }];
+  native.stdout.write('{}\n{}\n');
+  await settle();
+  await clock.advance(1_000);
+  assert.deepEqual([lowered, looks], [[9, 10, 9], 4], 'the first words also look for its console');
+  native.stdout.end('{}\n');
+  await settle();
+  await clock.advance(60_000);
+  assert.equal(looks, 4, 'nothing is looked for after its end');
+});
+
 test('the console Windows gives the CLI is no work of its own; another program under its name is', async () => {
   const [job, fake] = [{ pid: 3, created: 1n }, { pid: 4, created: 1n }];
   const cli = driverProcess(consoleChild(() => [host, job, fake]), async ({ pid }) => {

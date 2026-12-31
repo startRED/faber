@@ -34,7 +34,8 @@ builds it, writes the hub page and puts four shortcuts on the desktop:
 - **Faber Dev novidades** (`hub`): refreshes and opens the hub page.
 
 `update --force` builds again even when nothing new landed. The shortcuts run the copy in `FABER_DEV_HOME`, which each
-update replaces with the one from the clone.
+update replaces with the one from the clone, with a copy of Node called `faber-opener.exe`: Windows can hold every `node.exe`
+below normal for the processor and the disk, and the app would keep that.
 
 ## Live, on the real data
 

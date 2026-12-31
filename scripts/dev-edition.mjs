@@ -23,7 +23,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -96,8 +96,9 @@ function build(sha) {
 }
 
 function npmCli() {
-  const candidates = [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'E:\\Apps\\nodejs\\node_modules\\npm\\bin\\npm-cli.js'];
-  const found = candidates.find(existsSync);
+  // The shortcuts run a copy of Node that stands alone, so npm is also looked for where the PATH has Node.
+  const folders = [dirname(process.execPath), ...(process.env.PATH ?? '').split(delimiter).filter((folder) => existsSync(join(folder, process.platform === 'win32' ? 'node.exe' : 'node')))];
+  const found = folders.map((folder) => join(folder, 'node_modules', 'npm', 'bin', 'npm-cli.js')).find(existsSync);
   if (!found) throw new Error('npm not found next to node');
   return found;
 }
@@ -610,6 +611,10 @@ function shortcuts() {
   const icon = join(HOME, 'faber-dev.ico');
   const source = join(SRC, 'installer', 'icons', 'icon.ico');
   if (existsSync(source)) copyFileSync(source, icon);
+  // Windows can hold every `node.exe` below normal for the processor and the disk (Image File Execution Options, as a PC set up
+  // for games may have), and an app keeps what it was opened with. Under a name of its own it opens Faber at normal.
+  const opener = join(HOME, 'faber-opener.exe');
+  if (!existsSync(opener) || statSync(opener).size !== statSync(process.execPath).size) copyFileSync(process.execPath, opener);
   const items = [
     ['Faber ao vivo', 'live'],
     ['Faber Dev', 'start'],
@@ -618,7 +623,7 @@ function shortcuts() {
   ];
   const lines = items.map(
     ([name, args]) =>
-      `$s=$w.CreateShortcut((Join-Path $d '${name}.lnk'));$s.TargetPath='${process.execPath}';$s.Arguments='"${SELF}" ${args}';$s.WorkingDirectory='${HOME}';$s.IconLocation='${icon}';$s.WindowStyle=7;$s.Save()`,
+      `$s=$w.CreateShortcut((Join-Path $d '${name}.lnk'));$s.TargetPath='${opener}';$s.Arguments='"${SELF}" ${args}';$s.WorkingDirectory='${HOME}';$s.IconLocation='${icon}';$s.WindowStyle=7;$s.Save()`,
   );
   const script = `$w=New-Object -ComObject WScript.Shell;$d=[Environment]::GetFolderPath('Desktop');${lines.join(';')}`;
   run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
@@ -633,7 +638,7 @@ function install() {
   hub();
 }
 
-const [command = 'start', ...flags] = process.argv.slice(2);
+const [command = 'nothing (see the top of this file)', ...flags] = process.argv.slice(2);
 try {
   if (command === 'install') install();
   else if (command === 'start') start({ keep: flags.includes('--keep') });

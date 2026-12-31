@@ -5,7 +5,6 @@
 import { randomBytes } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { constants, setPriority } from 'node:os';
 import path from 'node:path';
 import { finished } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,6 +12,7 @@ import { type LocalRun, type Session, type SessionCommand, sessionFrom } from '.
 import type { Services } from '../../contract/ports.ts';
 import { markedEnv } from '../../core/proc.ts';
 import { lineCutter } from '../../lib/jsonl.ts';
+import { lower } from '../../lib/priority.ts';
 import type { NativeChild } from '../../native/types.ts';
 import type { LocalStatus } from '../../shared/engine.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -56,13 +56,7 @@ export const serverParts: Omit<ServerParts, 'holders'> = {
         listener.close(() => (at !== null && typeof at === 'object' ? resolve(at.port) : reject(new Error('no port'))));
       });
     }),
-  lower: (pid) => {
-    try {
-      setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
-    } catch {
-      // It ended meanwhile.
-    }
-  },
+  lower,
   env: (name) => process.env[name],
   names: () => Object.keys(process.env),
 };

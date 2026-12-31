@@ -26,6 +26,7 @@ import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
 import { opensOutside } from '../shared/opens.ts';
+import { ownPlace } from '../lib/priority.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes, serveScreen } from './screen.ts';
 import { hearSessionEnd } from './session-end.ts';
@@ -562,6 +563,8 @@ void ready.then(async () => {
     settings = storedSettings();
   }
   await live?.backup(dataDir).catch((error: unknown) => log(dataDir, 'backup', String(error)));
+  // Before the engine, which starts with this process's priority.
+  if (!testmode.testing) ownPlace();
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.
     entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),

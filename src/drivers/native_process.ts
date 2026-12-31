@@ -141,14 +141,60 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
   };
 };
 
-/** Without a program lookup every descendant counts as work. */
+export type Lower = (one: ProcessIdentity) => void;
+/** How soon after the CLI last spoke, or was told something, what it starts is looked for: once at the start of a command, and
+ * once more for one that a hook or a question held back. */
+const STARTED_MS = 1_000;
+const LATE_MS = 4_000;
+/** What a CLI starts gives way to it, to Faber and to the person's own programs. What those start inherits it. A silent CLI is
+ * not looked at, so an idle one costs nothing. */
+const givingWay = (tree: Child['tree'], lower: Lower, timers: Pick<Timers, 'after'>) => {
+  let lowered = new Set<string>();
+  let waits: 'started' | 'late' | undefined;
+  let cancel = (): void => {};
+  const look = (next?: 'late'): void => {
+    waits = undefined;
+    try {
+      const now = new Set<string>();
+      for (const one of tree.descendants()) {
+        const id = `${one.pid}:${one.created}`;
+        if (!lowered.has(id)) lower(one);
+        now.add(id);
+      }
+      lowered = now;
+    } catch {
+      // The list could not be read now: the next look has another chance.
+    }
+    if (next) wait(next, LATE_MS, () => look());
+  };
+  const wait = (which: 'started' | 'late', ms: number, run: () => void): void => {
+    waits = which;
+    cancel = timers.after(ms, run);
+  };
+  return {
+    heard(): void {
+      if (waits === 'started') return;
+      cancel();
+      wait('started', STARTED_MS, () => look('late'));
+    },
+    close(): void {
+      cancel();
+      waits = 'started';
+    },
+  };
+};
+
+/** Without a program lookup every descendant counts as work. Without `lower` they keep the priority they start with. */
 export const driverProcess = (
   child: Child,
   program?: Program,
   timers: Pick<Timers, 'after'> = systemTimers,
   script?: string,
+  lower?: Lower,
 ): DriverProcess => {
   const workers = workersOf(child, program, timers, script);
+  const way = lower && givingWay(child.tree, lower, timers);
+  const write = writer(child.stdin);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];
@@ -165,7 +211,12 @@ export const driverProcess = (
   let spoke = false;
   let queued = 0;
   return {
-    stdin: { write: writer(child.stdin) },
+    stdin: {
+      write: (line) => {
+        way?.heard();
+        return write(line);
+      },
+    },
     holdLine(line) {
       // Count UTF-16 storage and a minimum per entry so even empty lines fill the queue.
       const bytes = Math.max(128, line.length * 2);
@@ -189,13 +240,18 @@ export const driverProcess = (
           // Its console is there by now, and has its name long before the first turn ends.
           if (!spoke) void workers.named();
           spoke = true;
+          way?.heard();
           lineListeners.forEach((tell) => tell(line));
         },
-        () => exitListeners.forEach((tell) => tell()),
+        () => {
+          way?.close();
+          exitListeners.forEach((tell) => tell());
+        },
       );
     },
     kill: async () => {
       if (gone) return true;
+      way?.close();
       // The processes go first: a CLI that quits when its input closes would be gone before its workers were found.
       child.tree.terminate();
       child.kill();

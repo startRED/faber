@@ -49,6 +49,9 @@ Native addon (native/ over winproc/): process jobs, process identity and program
   around the engine: after an `await`, a module asks again whether what it knew still stands. Only
   removals nobody waits for (old copies, old tool folders) run at Windows' background priority, for the processor and the
   disk (`src/store/removal.ts`): work a person waits for may stand still there while a build keeps every processor busy.
+- **What an agent runs gives way.** Every program a CLI starts goes below normal priority within a second or so, never the CLI
+  (`src/drivers/native_process.ts`); checks, account readings and the model on this PC start there. Beside 20 busy processes
+  on 16 cores, starting one more program took 7.6 s with all of them at normal and 0.2 to 0.5 s with them below (2026-12-31).
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
   conversations. So Faber never starts it when the window opens (a Chat
