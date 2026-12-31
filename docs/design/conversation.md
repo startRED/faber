@@ -148,6 +148,6 @@ Declared waits save their note, child ids, start and finite deadline; legacy rec
 
 ## Reply cards
 
-- The newest reply times a wait from its recorded request or, for a closing blocker, from reply completion. Without a timestamp it shows no duration. A closing blocker opens the draft when it has no suggested reply.
+- The newest reply times a wait from its recorded request or, for a closing blocker, from reply completion. No timestamp, no time. A closing blocker opens the draft when it has no suggested reply. In an AI-started one, only a question.
 - The check disclosure says whether all checks passed or how many failed. Opening it shows each command's latest confirmed result from the full receipts.
 - A plan view holds the request map and folded steps. Open the steps for their files and completed-step evidence. The approval still shows its original plan.

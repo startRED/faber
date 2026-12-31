@@ -23,6 +23,10 @@ export interface LocalRun {
   readonly port: number;
   readonly context: number;
   readonly name: string;
+  /** How hard it thinks, when the person chose. */
+  readonly effort?: string;
+  /** Its engine reads pictures. One that does not refuses every request of a conversation that holds one. */
+  readonly pictures?: boolean;
 }
 /** What a start takes from the settings besides the mode. Two that differ mean another session. */
 export interface Tuning {

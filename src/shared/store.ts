@@ -329,6 +329,8 @@ export interface LocalModel {
   parallel: number;
   /** The most tokens it thinks before it answers. */
   thinking?: number | null;
+  /** How hard it thinks, one of `EFFORTS` in src/store/local_models.ts; only the engine of `.basalt` files is known to follow it. */
+  effort?: string | null;
   /** Minutes without a request before its memory is freed; 0 keeps it loaded. */
   idleMinutes: number;
   gpuLayers?: number | null;

@@ -7,6 +7,7 @@ import type { HandlersOf } from '../contract/handlers.ts';
 import type { Built, Local, Services } from '../contract/ports.ts';
 import { Fail } from '../shared/failure.ts';
 import { loopbackOrigin } from '../store/install.ts';
+import { effortOf, readsPictures } from '../store/local_models.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
@@ -102,7 +103,7 @@ export const localWith =
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         if (watched !== served) yieldToPlay(served);
-        return { server: served.number, port: served.port, context: served.model.context, name: served.model.name };
+        return { server: served.number, port: served.port, context: served.model.context, name: served.model.name, ...(effortOf(model) && { effort: effortOf(model) }), ...(readsPictures(served.model) && { pictures: true }) };
       },
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
       untilLoaded: server.untilLoaded,

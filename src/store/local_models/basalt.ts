@@ -1,5 +1,6 @@
 // The second engine: Basalt, for NVIDIA cards of the RTX 50 series, which reads `.basalt` files alone. The person points at its
 // program; Faber neither ships nor fetches it.
+import { closeSync, openSync, readSync } from 'node:fs';
 import path from 'node:path';
 import type { LocalModel } from '../../shared/store.ts';
 
@@ -7,6 +8,23 @@ export const BASALT = process.platform === 'win32' ? 'basalt.exe' : 'basalt';
 
 /** Whether a model file is one of its own. */
 export const isPack = (file: string): boolean => path.extname(file).toLowerCase() === '.basalt';
+
+/** The size of the table at the start of a pack, which names its parts. */
+const TABLE_BYTES = 64 * 1024;
+/** Whether a pack holds the part that reads pictures. Without it Basalt refuses to start with `--vision`. */
+const holdsVision = (file: string): boolean => {
+  try {
+    const handle = openSync(file, 'r');
+    try {
+      const table = Buffer.alloc(TABLE_BYTES);
+      return table.subarray(0, readSync(handle, table, 0, TABLE_BYTES, 0)).includes('vision/mmproj\0');
+    } finally {
+      closeSync(handle);
+    }
+  } catch {
+    return false;
+  }
+};
 
 /** The extra words it may get: how the model is placed, read and guessed ahead. Every other one could open it to the network, take
  * programs or files of its own, or write the conversation down, and a new version may bring more of those. */
@@ -68,6 +86,9 @@ export function packArguments(model: LocalModel, port: number, keyFile: string, 
     ['--top-k', model.topK],
     ['--min-p', model.minP],
     ['--repetition-penalty', model.repeatPenalty],
+    // Off unless asked, and then one picture makes it refuse every later request of the conversation. This way keeps nothing
+    // on the card between pictures, and about 0.9 GB of the PC's memory.
+    ['--vision', holdsVision(model.file) ? 'dynamic' : null],
   ];
   // An answer that would not fit is shortened, not refused.
   return ['serve', '--fit-max-tokens', ...fields.flatMap(([flag, value]) => (value == null ? [] : [flag, String(value)])), ...extra];

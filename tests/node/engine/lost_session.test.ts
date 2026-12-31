@@ -50,3 +50,16 @@ test('a refusal to start the turn is never sent again nor read as a limit, and a
     }
   }
 });
+
+test('a model on this PC whose engine refused a request leaves its session, so the next message is not refused too', async () => {
+  for (const [key, forgotten] of [['reason.fail.rejected', ['local']], ['reason.fail.contextFull', []]] as const) {
+    const d = await openDesk({ folder: `${root}/${(desks += 1)}`, vendor: 'local' });
+    const { id } = await d.working('chat');
+    const left: string[] = [];
+    d.s.sessions.forget = (_, vendor) => void left.push(vendor);
+    d.says(id, { type: 'reason', key } as never);
+    d.says(id, { type: 'done', ok: false, reason: '', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false } as never);
+    await settled();
+    assert.deepEqual([left, d.retired.includes(id)], [forgotten, forgotten.length > 0], key);
+  }
+});

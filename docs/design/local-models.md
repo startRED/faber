@@ -35,7 +35,7 @@ model list under "This PC", next to the subscriptions, and its settings are the 
 
 A home PC reads slowly (about 50 tokens a second on an 8 GB card with a 34 GB mixture-of-experts model), so every
 word before the person's own is time they wait. The agent starts with its own short instructions, seven tools (read,
-write, edit, two searches, commands, web page), no personal plugins, hooks or connected servers, no effort and no
+write, edit, two searches, commands, web page), no personal plugins, hooks or connected servers, only the thinking effort chosen for it and no
 subagents. In Projects it also has Faber's checks and the helper tool. Permission cards, saved points, changes and the
 undo work as with any other AI. `Tuning.local` (`src/drivers/claude.ts`) is the one switch.
 
@@ -99,7 +99,7 @@ experts or a card with 16 GB, 32K for the others, never past what the model was 
 
 **What matters most** is the first choice shown: speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the
 context, which is what costs memory and time. Everything else waits under *Advanced*: the context as a number, thinking limit,
-idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
+thinking effort (`.basalt` files only: low, high or extra high; it goes with each request, so the model does not load again), idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
 guessed ahead (MTP), the expert cache, cache precision, the word choices (temperature, top P, top K, min P, repeat penalty) and any
 other option of the engine. For a `.basalt` file the ones its engine decides alone are left out.
 
@@ -185,6 +185,9 @@ back when it ends. Faber adds one task that reads its log.
 - On macOS and Linux a crash of Faber can leave the server running.
 - Claude Code's makers do not support other models behind it; an update can break it.
 - The CLI's web search does not work through a local server. The agent opens pages by address.
-- No pictures: the add-on file that reads them (`mmproj`) is not used.
+- Pictures: a `.basalt` file that holds the part that reads them (`vision/mmproj`) starts with `--vision dynamic`, which keeps
+  nothing on the card between pictures and about 0.9 GB of memory; `--vision off` in the other options turns it off. For a GGUF file
+  the add-on (`mmproj`) is not used. A model that cannot read a picture is told one was left out. A conversation whose
+  request the engine refused starts a new session at the next message, with the words said so far.
 - With 16K of context there is room to talk, hardly to work with files: the instructions and the tools take 6K of it.
 - The first read of a long conversation takes minutes. Later messages reuse what was read.

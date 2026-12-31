@@ -40,9 +40,10 @@ check('answer changes: complete zero-change points stay quiet; partial, expired 
   let value = review([], 0);
   let failed = false;
   api.answerChanges = async () => { if (failed) throw 'error.changes.read'; return value; };
+  const [edited, setEdited] = createSignal(false);
   const root = stage();
   const [current, setCurrent] = createSignal(point);
-  const dispose = render(() => createComponent(AnswerChanges, { conversationId: 'conversation', messageId: 'question', get point() { return current(); } }), root);
+  const dispose = render(() => createComponent(AnswerChanges, { conversationId: 'conversation', messageId: 'question', get point() { return current(); }, get edited() { return edited(); } }), root);
   try {
     await settle(); equal(root.querySelector('.answer-changes'), null);
     value = { ...value, coverage: { ...point.coverage, incomplete: true, skipped: 2 } };
@@ -51,7 +52,9 @@ check('answer changes: complete zero-change points stay quiet; partial, expired 
     await open(root);
     ok(root.textContent?.includes(t('answerChanges.partial')));
     value = { ...value, coverage: { ...point.coverage, incomplete: true, unavailable: true } };
-    setCurrent({ ...point, id: 'expired' }); await settle(); await open(root);
+    setCurrent({ ...point, id: 'expired' }); await settle();
+    equal(root.querySelector('.answer-changes'), null, 'a reply that edited nothing lost nothing');
+    setEdited(true); await settle(); await open(root);
     ok(root.textContent?.includes(t('answerChanges.unsaved')));
     ok(!root.textContent?.includes(t('answerChanges.partial')), 'one reason, not two');
     failed = true; setCurrent({ ...point, id: 'failure' }); await settle(); await open(root);
@@ -181,7 +184,7 @@ check('answer changes: a sealed prompt event makes its finished answer reviewabl
   api.rewindRedos = async () => [];
   const [messages, setMessages] = createSignal<Message[]>([
     { id: 'question', role: 'user', text: 'Synthetic request', at: 0, rewind: { ...point, sealed: false } },
-    { id: 'answer', role: 'assistant', text: 'Synthetic finished answer', at: 1, status: 'done' },
+    { id: 'answer', role: 'assistant', text: 'Synthetic finished answer', at: 1, status: 'done', tools: [{ id: 'edit', name: 'Edit', input: { file_path: 'a.ts' }, ok: true }] },
   ]);
   const root = stage();
   const dispose = render(() => createComponent(Thread, { conversationId: 'conversation', get messages() { return messages(); }, from: 0, options: [], onBranch: () => {} }), root);

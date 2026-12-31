@@ -2,7 +2,7 @@
 // message asks for the project's notes over their size to be folded, and what the person kept is looked for again once that
 // was done: a kept decision that is gone is told to the agent with the next message. "Keep going" asks in its own turns.
 // It reacts to the end of a turn; the notes are read by the worker. Memory: one number for each note asked about.
-import { needsConclusion, resultKind } from '../core/conversation_state.ts';
+import { needsConclusion, resultKind, stoppedShort } from '../core/conversation_state.ts';
 import { queueWaits } from '../core/model.ts';
 import { command, edited } from '../core/nudge.ts';
 import { MAX_ASKS, REFUSED, start } from '../core/proof.ts';
@@ -114,6 +114,8 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
     const asks = s.switches.automatic('conclude');
     const conclude = asks && resultKind(c as Conversation) === 'unconcluded' && needsConclusion(c as Conversation);
     const refused = asks ? last.conclusionError : undefined;
+    // A member's box that says what stopped it is a conclusion: its lead reads it.
+    if (refused === undefined && stoppedShort(last.wrapUp)) return;
     const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => due(project, note) && wroteTo(c, note.path)) : [];
     if (!conclude && notes.length === 0 && refused === undefined) return;
     const text = [

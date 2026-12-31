@@ -4779,6 +4779,8 @@ export const es: Messages = {
   "local.context.line": "Tokens que caben en una conversación. Cuantos más, más memoria.",
   "local.thinking": "Límite de razonamiento",
   "local.thinking.line": "El máximo de tokens que piensa antes de responder.",
+  "local.effort": "Esfuerzo de razonamiento",
+  "local.effort.line": "Cuánto se esfuerza en pensar antes de responder. Más esfuerzo ayuda con problemas difíciles y tarda más.",
   "local.idleMinutes": "Liberar la memoria tras",
   "local.idleMinutes.line": "Minutos sin mensajes. Con 0 se queda cargado.",
   "local.parallel": "Conversaciones a la vez",

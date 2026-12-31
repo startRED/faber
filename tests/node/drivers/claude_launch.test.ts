@@ -478,6 +478,8 @@ test('a model on this PC gets only what Faber hands over', () => {
       assert.equal(settingsOf(argsOf(launch(area, { permissions, flags: NEWER }))).skipWebFetchPreflight, undefined, "the maker's own models keep its check");
       assert.equal(after(args, '--system-prompt'), `LOCAL ${area}`);
       assert.ok(!after(args, '--tools')?.includes('WebSearch'));
+      const hard = { local: { ...tuning.local, effort: 'xhigh' } };
+      assert.equal(after(argsOf(launch(area, { permissions, tuning: hard, flags: NEWER, effort: 'low' })), '--effort'), 'xhigh', 'its own setting, never the conversation’s');
       for (const flag of ['--effort', '--autocompact', '--append-system-prompt', '--mcp-config']) assert.ok(!args.includes(flag), flag);
     }
   }

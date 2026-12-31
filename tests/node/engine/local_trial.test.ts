@@ -59,9 +59,10 @@ test("the test measures the model, and keeps the person's way unless another is 
     await desk.call('save_local_model', { model: { ...bare, name: 'Another name' } });
     assert.ok(desk.saved().models[0]!.measured, 'a name changes no speed');
     const again = desk.call('test_local_model', { id: kept!.id });
-    await desk.call('save_local_model', { model: { ...kept!, briefOnly: true } });
+    await desk.call('save_local_model', { model: { ...kept!, briefOnly: true, effort: 'xhigh' } });
     await again;
-    assert.equal(desk.saved().models[0]!.briefOnly, true, 'what the person chose while the test ran stays');
+    const chosen = desk.saved().models[0]!;
+    assert.deepEqual([chosen.briefOnly, chosen.effort], [true, 'xhigh'], 'what the person chose while the test ran stays');
     await desk.call('save_local_model', { model: { ...kept!, context: 16_384 } });
     assert.equal(desk.saved().models[0]!.measured, undefined, 'measured with other settings');
     await desk.over();

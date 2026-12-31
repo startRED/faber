@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { type Message, type Plan } from '../../ui/api.ts';
+import { type Message, type Plan, type RunStateName } from '../../ui/api.ts';
 import themes from '../../assets/themes.json';
 import { LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 import { Thread } from '../../ui/Thread.tsx';
@@ -31,6 +31,7 @@ check('reply-cards: only the latest wait ticks, and the clock stops when the wai
     permissions: [{ requestId: 'p', tool: 'Write', input: { file_path: 'src/login.ts' }, askedAt: realNow - 40_000 }],
   });
   const [next, setNext] = createSignal<Message>();
+  const [state, setState] = createSignal<RunStateName>();
   const root = document.createElement('div');
   document.body.append(root);
   let writing = 0;
@@ -38,7 +39,7 @@ check('reply-cards: only the latest wait ticks, and the clock stops when the wai
   try {
     dispose = render(() => createComponent(Thread, {
       get messages() { return next() ? [prompt, reply(), next()!] : [prompt, reply()]; },
-      from: 0, conversationId: 'reply-cards', options: [],
+      from: 0, conversationId: 'reply-cards', options: [], get endState() { return state(); },
       onBranch: () => {}, onWriteWaitMessage: () => { writing++; },
     }), root);
     const wait = () => root.querySelector('.reply-wait')?.textContent;
@@ -58,6 +59,11 @@ check('reply-cards: only the latest wait ticks, and the clock stops when the wai
     equal(root.querySelector('.reply-blocker b')?.textContent, 'The staging page needs access.');
     equal(getComputedStyle(root.querySelector('.reply-blocker .q')!).opacity, '1', 'the question style leaves the blocker text visible');
     equal(root.querySelectorAll('.reply-blocker button').length, 1);
+    setState('unconcluded');
+    equal(root.querySelector('.reply-blocker'), null, 'work another AI handed out, with no question, asks nothing of the person');
+    equal(root.querySelector('.wrap-up .recap')?.textContent, 'The staging page needs access.', 'and still says what stopped it');
+    ok(!root.textContent!.includes(t('answer.unconcluded')), 'the AI did say how it ended');
+    setState(undefined);
     root.querySelector<HTMLButtonElement>('.reply-blocker button')!.click();
     equal(writing, 1);
     setReply((m) => ({ ...m, wrapUp: { ...m.wrapUp!, answered: 'Access granted' } }));

@@ -96,6 +96,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     settings: kept<Settings>(settings, () => failing.settings),
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
+    localModels: kept({ models: [] }),
     archive: {
       async childOnStart(id: string) {
         const child = disk.get(id);

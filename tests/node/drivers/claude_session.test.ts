@@ -498,6 +498,18 @@ const answered = async (echoes = true) => {
   return at;
 };
 
+test('a model on this PC that cannot read pictures never gets one', async () => {
+  const images = [{ mediaType: 'image/png', base64: 'AA==' }];
+  for (const pictures of [false, true]) {
+    const tuning = { local: { server: 1, port: 1, context: 1, name: 'own', ...(pictures && { pictures }) } };
+    const { process, session } = play(launch('project', { tuning: tuning as never }));
+    session.send({ text: 'What is this?', images });
+    await settle();
+    const line = JSON.stringify(process.written);
+    assert.deepEqual([line.includes('AA=='), line.includes('left out'), line.includes('What is this?')], [pictures, !pictures, true]);
+  }
+});
+
 test('lines written while it worked come back as one, and each is known to be read only then', async () => {
   const image = { mediaType: 'image/png', base64: 'AA==' };
   const block = (text: string): Loose => ({ type: 'text', text });

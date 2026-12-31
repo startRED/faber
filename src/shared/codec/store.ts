@@ -235,6 +235,7 @@ export const localModel: Codec<LocalModel> = struct<LocalModel>({
   context: def(u32, () => 65_536),
   parallel: def(u32, () => 1),
   thinking: nullable(u32),
+  effort: opt(str),
   idleMinutes: def(u32, () => 10),
   gpuLayers: nullable(u32),
   cpuExperts: nullable(u32),

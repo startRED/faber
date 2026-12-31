@@ -4766,6 +4766,8 @@ export const ptBR: Messages = {
   "local.context.line": "Quantos tokens cabem na conversa. Mais contexto ocupa mais memória.",
   "local.thinking": "Limite de pensamento",
   "local.thinking.line": "O máximo de tokens que ele pensa antes de responder.",
+  "local.effort": "Esforço de raciocínio",
+  "local.effort.line": "O quanto ele se dedica a pensar antes de responder. Mais esforço ajuda em problemas difíceis e demora mais.",
   "local.idleMinutes": "Liberar a memória depois de",
   "local.idleMinutes.line": "Minutos sem mensagem. Com 0 ele fica sempre carregado.",
   "local.parallel": "Conversas ao mesmo tempo",

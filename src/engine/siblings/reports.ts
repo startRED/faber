@@ -3,6 +3,7 @@
 // Faber only delays it, and its id keeps it from going twice.
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
+import { stoppedShort } from '../../core/conversation_state.ts';
 import { said } from '../../core/model.ts';
 import { recordLine } from '../../core/results.ts';
 import { finished, finishedMany } from '../../drivers/sibling.ts';
@@ -56,13 +57,17 @@ export const reports = (s: Services) => {
   const write = async (id: string): Promise<Written | null> => {
     const c = get(id);
     if (!c || c.keepGoing || c.compacting || reportsAgain(s, c)) return null;
-    const now = liveState(s, c);
     const reply = lastReply(c);
+    const stands = liveState(s, c);
+    // Blocked with no question asks nothing of the person, but its lead has to answer it or tell them.
+    const now = stands === 'unconcluded' && stoppedShort(reply?.wrapUp) ? 'waiting' : stands;
     // Faber's own stop of a silent reply is not the person's.
     const state = now === 'stopped' && !c.stopped && reply?.error !== undefined ? 'failed' : now;
     const last = conclusionLine(c) ?? `No confirmed conclusion. Latest output: ${reply ? said(reply as Message) : ''}`;
+    const short = stoppedShort(reply?.wrapUp) ? reply?.wrapUp?.summary : undefined;
+    const stopped = short?.couldNotReach || short?.notDone;
     // The exact reason travels even after delivered work.
-    const words = reply?.error === undefined ? last : `${last}\nFailure reason: ${reply.error}`;
+    const words = [last, ...(stopped ? [`What stopped it: ${stopped}`] : []), ...(reply?.error === undefined ? [] : [`Failure reason: ${reply.error}`])].join('\n');
     const [title, record, reportId] = [c.title, recordLine(c as Conversation), reportIdOf(c)];
     const rung = await stronger.emptyEnd(id, now);
     const lead = c.startedBy;

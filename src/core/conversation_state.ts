@@ -19,6 +19,9 @@ export function outcomeOf(w: WrapUp): Outcome | null {
   return w.ask !== undefined && w.actions?.length ? 'needsYou' : null;
 }
 
+/** The agent said what stopped it and nobody answered yet. */
+export const stoppedShort = (w: WrapUp | undefined): boolean => w !== undefined && w.answered === undefined && ['blocked', 'needsYou'].includes(outcomeOf(w) ?? '');
+
 /** A closing box still waiting for the person's answer. */
 export function asks(w: WrapUp): boolean {
   return !w.done && w.ask !== undefined && (w.actions?.length ?? 0) > 0 && w.answered === undefined;
@@ -40,7 +43,8 @@ export function resultKind(c: Conversation): EndKind | null {
     unansweredQuestion(reply) ||
     reply.checks?.state === 'needsYou' ||
     (reply.wrapUp !== undefined && asks(reply.wrapUp)) ||
-    ((outcome === 'blocked' || outcome === 'needsYou') && reply.wrapUp !== undefined && reply.wrapUp.answered === undefined)
+    // Another AI handed this work out and reads its report: a limit with no question is for that one to weigh, not the person.
+    (c.startedBy === undefined && stoppedShort(reply.wrapUp))
   ) {
     return 'needsYou';
   }

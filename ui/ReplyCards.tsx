@@ -1,5 +1,5 @@
 import { For, Show } from 'solid-js';
-import type { WrapUp } from './api.ts';
+import type { RunStateName, WrapUp } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { elapsed } from './running.ts';
@@ -26,8 +26,10 @@ export function ReplyChecks(props: { results: [string, boolean][] }) {
   );
 }
 
-export const closingBlocker = (box?: WrapUp) =>
-  !box?.answered && !!(box?.ask || box?.outcome === 'blocked' || box?.outcome === 'needsYou');
+/** The box waits for the person. One with no question, in work another AI handed out, is that one's to weigh: the engine then
+ * says the conversation is unconcluded, not waiting. */
+export const closingBlocker = (box?: WrapUp, state?: RunStateName) =>
+  !box?.answered && !!(box?.ask || (state !== 'unconcluded' && (box?.outcome === 'blocked' || box?.outcome === 'needsYou')));
 
 /** Plain words with `code` runs, as the agent wrote a file or a setting's name: the runs in the code face, nothing else parsed. */
 function Words(props: { text: string }) {

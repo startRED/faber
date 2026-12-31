@@ -597,7 +597,7 @@ function SourceView(props: {
     </Match>
     <Match when={props.source === 'changes'}>
       <Show when={asked()?.rewind ? asked() : undefined} fallback={nothing()}>{(prompt) =>
-        <AnswerChanges conversationId={props.conversationId} messageId={prompt().id} point={prompt().rewind!} />
+        <AnswerChanges conversationId={props.conversationId} messageId={prompt().id} point={prompt().rewind!} edited />
       }</Show>
     </Match>
     <Match when={props.source === 'checks'}>
@@ -678,7 +678,8 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   const unconcluded = () => !!props.last && m().id === props.messages?.at(-1)?.id && props.endState === 'unconcluded';
   const waiting = () => m().permissions ?? [];
   const closingOpen = () => !!props.last && m().id === props.messages?.at(-1)?.id && !working() && !waiting().length;
-  const blockedClosing = () => closingOpen() && closingBlocker(m().wrapUp);
+  const editedFiles = () => tools().some((tool) => !tool.declined && tool.ok !== false && EDITS.has(tool.name));
+  const blockedClosing = () => closingOpen() && closingBlocker(m().wrapUp, props.endState);
   const waitingSince = createMemo(() => {
     if (!props.last) return undefined;
     return waiting().length ? waiting()[0]?.askedAt : blockedClosing() ? m().finishedAt : undefined;
@@ -1102,7 +1103,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       {/* The work summary already says the tests passed; the commands stay in its steps. */}
       <Show when={!working() && m().replyChecks?.length && testsPassed(own()) === undefined}><ReplyChecks results={m().replyChecks!} /></Show>
       <Asks conversationId={props.conversationId} turnId={m().id} permissions={waiting()} surface="ask" plan={props.last ? props.plan : undefined} />
-      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={closingOpen()} sending={props.sending} onReply={props.onReply} onWrite={props.onWriteWaitMessage} />}</Show>
+      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={closingOpen()} state={props.endState} sending={props.sending} onReply={props.onReply} onWrite={props.onWriteWaitMessage} />}</Show>
       <Parkeds
         parked={m().parked ?? []}
         more={m().parkedMore}
@@ -1136,7 +1137,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
             <Kept each={sites()} key={(s) => s.site.url}>{(s) => <SiteCard conversationId={props.conversationId} tool={s().tool} site={s().site} steps={pageSteps} />}</Kept>
           </div>
         </Show>
-        <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>
+        <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} edited={editedFiles()} />}</Show>
       </div>
       <Show when={props.area !== 'project' && m().checks}>{(c) => <ChecksLine c={c()} />}</Show>
       <Show when={props.area !== 'project' && m().follow}>{(f) => <FollowLine conversationId={props.conversationId} f={f()} />}</Show>
@@ -1147,7 +1148,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <Show when={m().status === 'stopped' && !m().closed && !m().error?.startsWith('reason.') && props.prompt && !props.prompt.wake}>
         <div class="faber-act note"><div class="faber-act-line"><StateGlyph state="stopped" small /><span>{t('answer.stopped')}</span></div></div>
       </Show>
-      <Show when={unconcluded()}>
+      <Show when={unconcluded() && !['blocked', 'needsYou'].includes(m().wrapUp?.outcome ?? '')}>
         <div class="faber-act"><div class="faber-act-line"><StateGlyph state="ended" small /><span>{t('answer.unconcluded')}</span></div></div>
       </Show>
       {/* A reply cut by closing keeps its recovery action (R477). */}
@@ -1576,6 +1577,9 @@ function AwayLine(props: { away: NonNullable<Message['away']> }) {
   );
 }
 
+/** The tools that only ever change files. */
+const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'fileChange']);
+
 export function Thread(props: Shared & { messages: Message[]; temporary?: boolean; archived?: boolean; earlier?: number; queued?: QueuedTurn[]; busy?: boolean; noConnectedAccounts?: boolean; onError?: (err: unknown) => void; onQueuedRecovered?: (id: string, text: string) => void; from: number; until?: number; searchIndex?: number; rewindNotice?: string; onRewind?: () => Promise<void>; onOpenWaitAccounts?: () => void }) {
   const conversation = createMemo(() => props.conversationId);
   const folder = createMemo(() => props.workingFolder ?? '');
@@ -1590,7 +1594,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   const asking = createMemo(() => props.messages.some((m) => !!m.permissions?.length));
   const closingCard = () => {
     const last = props.messages.at(-1);
-    return last?.role === 'assistant' && last.status !== 'streaming' && !last.permissions?.length && closingBlocker(last.wrapUp);
+    return last?.role === 'assistant' && last.status !== 'streaming' && !last.permissions?.length && closingBlocker(last.wrapUp, props.endState);
   };
   // A reply at work shows its own steps and helpers (board 4-12); the "details" line speaks then only of a problem, and the reply's menu has the details.
   const replyWorking = () => props.messages.at(-1)?.status === 'streaming';

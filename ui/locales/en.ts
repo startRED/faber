@@ -4659,6 +4659,8 @@ export const en = {
   "local.context.line": "Tokens a conversation can hold. More takes more memory.",
   "local.thinking": "Thinking limit",
   "local.thinking.line": "The most tokens it thinks before it answers.",
+  "local.effort": "Thinking effort",
+  "local.effort.line": "How hard it thinks before it answers. More effort helps with hard problems and takes longer.",
   "local.idleMinutes": "Free the memory after",
   "local.idleMinutes.line": "Minutes without a message. 0 keeps it loaded.",
   "local.parallel": "Conversations at once",

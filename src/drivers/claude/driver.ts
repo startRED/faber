@@ -25,7 +25,7 @@ import {
   type Tools,
 } from './faber_server.ts';
 import { Handbacks } from './handback.ts';
-import { allow, COMPACT_FOCUS, controlError, controlRequest, controlSuccess, deny, userMessage, wordsOf } from './input.ts';
+import { allow, COMPACT_FOCUS, controlError, controlRequest, controlSuccess, deny, userMessage, withoutPictures, wordsOf } from './input.ts';
 import { type ClaudeLaunch, lasting } from './launch.ts';
 import { QuietSearch } from './quiet_search.ts';
 import { messageStarts, parseClaudeMessage, seenClaude } from './reader.ts';
@@ -562,7 +562,9 @@ export class ClaudeDriver implements Machine<Later> {
 
   // ----------------------------------------------------------------------------------------------------- the engine's commands
 
-  *#command(command: SessionCommand): Steps {
+  *#command(told: SessionCommand): Steps {
+    const { local } = this.#parts.launch.tuning;
+    const command = local && !local.pictures ? withoutPictures(told) : told;
     switch (command.kind) {
       case 'send':
         this.#search.callOff();

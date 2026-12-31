@@ -332,6 +332,9 @@ export const claudeArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] =
   const own = !aside && launch.instructions === undefined;
   // Every start names its model and effort, never the CLI's own pick.
   const model = launch.model || world.defaultModel;
+  // How hard a model on this PC thinks is its own setting. The CLI names an effort in every request, which wins over the one its
+  // engine was started with (checked 2026-12-30): only here does it count.
+  const effort = launch.tuning.local ? launch.tuning.local.effort : launch.effort || EFFORT;
   const window = own && launch.flags.autocompact && !launch.tuning.local ? autocompactTokens(model) : undefined;
   return [
     ...['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'],
@@ -344,8 +347,7 @@ export const claudeArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] =
     // An older CLI that does not list the flag would refuse to start with it.
     ...(window === undefined ? [] : ['--autocompact', `${window / 1000}k`]),
     ...['--model', model],
-    // How long a model on this PC thinks is its own setting.
-    ...(launch.tuning.local ? [] : ['--effort', launch.effort || EFFORT]),
+    ...(effort ? ['--effort', effort] : []),
     ...(launch.resume === undefined ? [] : ['--resume', launch.resume]),
   ];
 };

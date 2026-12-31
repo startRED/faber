@@ -45,6 +45,7 @@ import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { cacheHealth } from './cache_health.ts';
 import { isCliCommand, missedPictures, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
+import { effortOf } from '../store/local_models.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
@@ -326,7 +327,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       m.vendor = pick.vendor;
       if (pick.model === null) delete m.model;
       else m.model = pick.model;
-      m.effort = pick.effort;
+      // How hard a model on this PC thinks is its own setting, not the conversation's.
+      const effort = pick.vendor === 'local' ? effortOf(s.store.localModels.now().models.find(({ id }) => id === pick.model)) : pick.effort;
+      if (effort) m.effort = effort;
+      else delete m.effort;
       // Sent again, it keeps why it was chosen. What moved it to another AI said so already.
       if (m.reason === 'reason.routing' || m.reason === 'reason.waiting') m.reason = pick.reason;
       // A model picked again after a limit is not the one learning lifted.
@@ -807,6 +811,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // An update leaves a running process on the old version: the next message starts the updated program.
     if (why === 'reason.fail.cliTooOld') s.sessions.retire(conversation, true);
+    // The CLI sends the whole session each time, so what the engine of a model on this PC refused once it refuses for good (a
+    // picture the agent opened, 2026-12-30). The next message starts a new session with the words said so far.
+    if (vendor === 'local' && why === 'reason.fail.rejected') {
+      s.sessions.retire(conversation, true);
+      s.sessions.forget(conversation, vendor);
+    }
     if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);

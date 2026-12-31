@@ -8,7 +8,7 @@ import type { LocalModel, LocalPc } from '../../../src/shared/store.ts';
 import type { Header } from '../../../src/store/local_models/gguf.ts';
 import { BASALT } from '../../../src/store/local_models/basalt.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
-import { agentEnvironment, argumentsOf, arrived, checked, environment, filesOf, leftOfAgent, modelOf, partOf, placeOf, suited } from '../../../src/store/local_models.ts';
+import { agentEnvironment, argumentsOf, arrived, checked, environment, filesOf, leftOfAgent, modelOf, partOf, placeOf, readsPictures, suited } from '../../../src/store/local_models.ts';
 
 const folder = (run: (home: string) => void): void => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'local-'));
@@ -203,6 +203,17 @@ test('a download has no place outside its folder, and its part carries the diges
     assert.equal(arrived(download), 4, 'never more than the file has');
   }));
 
+test('a .basalt file that holds the part that reads pictures starts with it', () =>
+  folder((home) => {
+    const model = (name: string, table: string, extra = '') => good({ ...modelOf(write(path.join(home, name), table), 'one'), extra });
+    const sees = model('Sees.basalt', 'BASALTMF\0dense\0vision/mmproj\0');
+    const blind = model('Blind.basalt', 'BASALTMF\0dense\0');
+    assert.deepEqual([after(argumentsOf(sees, 1), '--vision'), argumentsOf(blind, 1).includes('--vision')], ['dynamic', false], 'Basalt does not start with the word for a file without the part');
+    assert.deepEqual([sees, blind, { ...sees, extra: '--vision off' }, { ...sees, extra: '--vision=off' }].map(readsPictures), [true, false, false, false]);
+    const gguf = modelOf(write(path.join(home, 'm.gguf')), 'two');
+    assert.deepEqual([gguf, { ...gguf, extra: '--mmproj p.gguf' }].map(readsPictures), [false, true]);
+  }));
+
 test('a .basalt file gets the words of its own engine, on this PC only and with its key in a file', () =>
   folder((home) => {
     const file = write(path.join(home, 'Big.basalt'));
@@ -213,6 +224,8 @@ test('a .basalt file gets the words of its own engine, on this PC only and with 
     assert.equal(args[0], 'serve');
     assert.ok(!args.includes('--threads') && !args.includes('--ctx-size'), "the other engine's words would stop it");
     assert.equal(after(argumentsOf({ ...model, thinking: 0 }, 1), '--reasoning-effort'), 'none', 'a budget of 0 would be no limit there');
+    assert.equal(good({ ...model, effort: 'xhigh' }).effort, 'xhigh');
+    assert.deepEqual(checked({ ...model, effort: 'huge' }), { error: 'error.localModel.value' }, 'the agent would refuse to start with it');
     for (const extra of ['--host 0.0.0.0', '--api-key=x', '--config x.json', '--web-port 1', '--script x.py', '--trace-dir x', '--hos 0.0.0.0', '-h', '--something-new']) assert.deepEqual(checked({ ...model, extra }), { error: 'error.localModel.extraPack' }, extra);
     for (const [draft, spec] of [[0, '0'], [1, '2'], [3, '4'], [null, undefined]] as const) assert.equal(after(argumentsOf({ ...model, draft }, 1), '--spec'), spec, 'it counts the token before the guesses');
     assert.ok(Number(after(argumentsOf({ ...model, topP: 0 }, 1), '--top-p')) > 0, 'it refuses 0');

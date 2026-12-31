@@ -55,6 +55,10 @@ test('the ways a turn ends', () => {
   assert.equal(kind({ wrapUp: { recap: 'x', ask: 'Which?', actions: ['a'] } }), 'needsYou');
   assert.equal(kind({ wrapUp: { recap: 'x' } }), 'unconcluded');
   assert.equal(kind({ wrapUp: { recap: 'x', outcome: 'blocked', answered: 'a' } }), 'unconcluded');
+  const blocked = { recap: 'x', outcome: 'blocked' } as const;
+  assert.equal(kind({ wrapUp: blocked }), 'needsYou');
+  assert.equal(kind({ wrapUp: blocked }, { startedBy: 'lead' }), 'unconcluded', 'a limit without a question is for the AI that handed the work out');
+  assert.equal(kind({ wrapUp: { ...blocked, ask: 'Which?', actions: ['a'] } }, { startedBy: 'lead' }), 'needsYou');
   assert.equal(kind({ tools: [{ id: 'q', name: 'AskUserQuestion', input: {} }] }), 'needsYou');
   assert.equal(kind({}, { plan: { at: 1, steps: [{ text: 'a', state: 'pending' }] } }), 'unconcluded');
   assert.equal(s.replyStateOf(reply({ wrapUp: { recap: 'x', done: true } })), 'concluded');

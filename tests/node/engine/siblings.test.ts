@@ -312,6 +312,11 @@ test('a report keeps the exact reason of the end, and only the person stops in t
   }
   assert.match(await told({ status: 'stopped' }, true), /was stopped by the person/);
   assert.match(await told({ wrapUp: { recap: 'Choose one.', done: false, ask: 'Which?', actions: ['A'] } }, false), /is waiting for the person to answer it\.[\s\S]*answer it with `ask`/);
+  const short = { did: 'd', result: 'Half is in. The rest waits.' };
+  for (const summary of [{ ...short, couldNotReach: 'the staging key' }, { ...short, notDone: 'the staging key' }]) {
+    const text = await told({ wrapUp: { recap: 'Half is in. The rest waits.', done: false, outcome: 'blocked', summary } }, false);
+    assert.match(text, /answer it with `ask`[\s\S]*What stopped it: the staging key/, 'the person is not asked, so its lead must know why');
+  }
 });
 
 test('reports that end close together reach an idle lead as one turn', async (t) => {

@@ -1,5 +1,5 @@
 // The lines Faber writes to Claude Code: a turn, a control request, and the answers to what the CLI asks.
-import type { UserTurn } from '../contract.ts';
+import type { SessionCommand, UserTurn } from '../contract.ts';
 import { at, isObject, type Json, list, str } from '../json.ts';
 
 /**
@@ -23,6 +23,14 @@ export const userMessage = (turn: UserTurn): Json => ({
   parent_tool_use_id: null,
   session_id: '',
 });
+const unread = (text: string, count: number): string => `${text}\n\n[${count} picture(s) left out: you cannot read pictures. Say so if they matter.]`;
+/** What a model that cannot read pictures is told: its engine would refuse them, and every request after them. */
+export const withoutPictures = (command: SessionCommand): SessionCommand => {
+  if (command.kind === 'helperReply') return command.pictures.length ? { ...command, text: unread(command.text, command.pictures.length), pictures: [] } : command;
+  if (command.kind !== 'send' && command.kind !== 'steer') return command;
+  const { images, ...turn } = command.turn;
+  return images?.length ? { ...command, turn: { ...turn, text: unread(turn.text, images.length) } } : command;
+};
 /** The words of a user line's content, plain or in blocks: what an echo is matched by. */
 export const wordsOf = (content: unknown): string =>
   str(content) ??

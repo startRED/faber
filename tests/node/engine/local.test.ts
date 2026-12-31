@@ -69,6 +69,11 @@ test('a .basalt file runs on the program chosen for it, beside the engine of the
   assert.equal(kept, desk.port.environment(run)['ANTHROPIC_AUTH_TOKEN']);
   assert.ok(!desk.starts[0]!.args.includes(kept), 'a list of processes would show it');
   await until('the key left the disk', () => !readdirSync(path.join(desk.dir, 'data')).some((name) => name.endsWith('.key')));
+
+  assert.deepEqual(['effort' in run, 'pictures' in run], [false, false], 'nobody chose, and the file holds no part for pictures');
+  await desk.call('save_local_model', { model: { ...model, effort: 'xhigh' } });
+  const harder = await desk.port.serve('a', model.id);
+  assert.deepEqual([harder.effort, harder.server], ['xhigh', run.server], 'the next message has it, and the model does not load again');
 }));
 
 test('a model found here joins the list by itself, and one taken off stays off', plain(async (desk) => {

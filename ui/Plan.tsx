@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
-import type { GuardFact, Plan, PlanCount, Proof, WrapUp } from './api.ts';
+import type { GuardFact, Plan, PlanCount, Proof, RunStateName, WrapUp } from './api.ts';
 import { Collapse } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
@@ -106,7 +106,7 @@ function ProofLines(props: { proof: Proof }) {
 
 /** The closing box of a task: the recap, and one question whose buttons reply for the person, the recommendation first. A
  * question Faber answered for them while Keep going ran keeps no buttons: the reply's answers card says what it chose. */
-export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
+export function WrapUpBox(props: { box: WrapUp; open: boolean; state?: RunStateName; written?: boolean; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
   // A conclusion with its summary is the AI's own last message in the thread: the box then holds only its question, if any.
   // An AI that concluded and wrote nothing after it leaves the recap here, so the result is never lost.
   const selected = () => props.box.present === 'summary';
@@ -116,13 +116,16 @@ export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean
     return proof && (selected() || !own() || proof.labelled || proof.failed || proof.unchecked ||
       proof.confirmed < proof.total || proof.missing?.length || proof.facts?.length) ? proof : undefined;
   };
-  const blocking = () => props.open && closingBlocker(props.box);
+  const blocking = () => props.open && closingBlocker(props.box, props.state);
+  // Work another AI handed out says what stopped it, with nothing to answer here.
+  const stopped = () => (props.open && !blocking() && !props.box.answered && ['blocked', 'needsYou'].includes(props.box.outcome ?? '') ? props.box.summary?.couldNotReach || props.box.summary?.notDone : undefined);
   return (
-    <Show when={!own() || props.box.ask || visibleProof() || blocking()}>
+    <Show when={!own() || props.box.ask || visibleProof() || blocking() || stopped()}>
       <section class="wrap-up" classList={{ 'with-blocker': blocking() }} aria-label={t('wrap.label')}>
         <Show when={!own()}>
           <p class="recap">{props.box.recap}</p>
         </Show>
+        <Show when={stopped()}>{(text) => <p class="recap">{text()}</p>}</Show>
         <Show when={visibleProof()}>{(proof) => <ProofLines proof={proof()} />}</Show>
         <Show when={blocking()} fallback={<Show when={props.box.ask}><div class="wrap-ask"><p class="q">{props.box.ask}</p></div></Show>}>
           <ReplyBlocker box={props.box} sending={props.sending} onReply={props.onReply} onWrite={props.onWrite} />

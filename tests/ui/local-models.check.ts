@@ -64,6 +64,25 @@ async function page(change: Partial<LocalModelsView> = {}) {
   };
 }
 
+check('local models: a .basalt file offers how hard it thinks, and the others do not', async () => {
+  for (const [file, offered] of [['D:\\models\\Qwen.basalt', true], ['D:\\models\\Qwen.gguf', false]] as const) {
+    const view = await page({ models: [{ ...model('local-a', 'Qwen'), file }] });
+    try {
+      view.button(t('local.adjust')).click(); await tick();
+      view.root.querySelector<HTMLButtonElement>('#local-advanced')!.click(); await tick();
+      const effort = view.root.querySelector<HTMLSelectElement>('select#local-effort-local-a');
+      equal(effort !== null, offered, file);
+      if (!effort) continue;
+      deepEqual([...effort.options].map((o) => o.value), ['', 'low', 'high', 'xhigh']);
+      for (const [value, kept] of [['xhigh', 'xhigh'], ['', null]] as const) {
+        effort.value = value;
+        effort.dispatchEvent(new Event('change', { bubbles: true })); await tick();
+        equal(view.saved.at(-1)!.effort, kept);
+      }
+    } finally { view.close(); }
+  }
+});
+
 check('local models: a changed field saves the whole model, an emptied one is automatic, and a refused one goes back', async () => {
   const view = await page();
   try {

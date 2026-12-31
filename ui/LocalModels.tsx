@@ -20,6 +20,7 @@ const SPEED: Row[] = [['context', 16_384, 1_048_576, 1024], ['thinking', 0, 1_00
 const WORDS: Row[] = [['temperature', 0, 2, 0.05], ['topP', 0, 1, 0.01], ['topK', 0, 1000], ['minP', 0, 1, 0.01], ['repeatPenalty', 0.5, 2, 0.01]];
 const CACHE = ['cacheK', 'cacheV'] as const;
 const CACHE_TYPES = ['f32', 'f16', 'bf16', 'q8_0', 'q4_0'];
+const EFFORTS = ['low', 'high', 'xhigh'] as const;
 /** What a `.basalt` file's engine decides by itself. */
 const NOT_IN_PACKS = new Set<string>(['threads', 'batch', 'gpuLayers', 'cpuExperts', 'checkpoints', 'cacheV']);
 const isPack = (file: string) => file.toLowerCase().endsWith('.basalt');
@@ -142,6 +143,14 @@ export function LocalModelsSection() {
       />
     </Opt>
   );
+  const pick = (model: () => LocalModel, field: 'effort' | (typeof CACHE)[number], options: readonly (readonly [value: string, name: string])[]) => (
+    <Opt id={`local-${field}`} label={label(field)} hint={hint(field)} htmlFor={`local-${field}-${model().id}`}>
+      <select id={`local-${field}-${model().id}`} class="pill" value={model()[field] ?? ''} onChange={(e) => void save(model().id, { [field]: e.currentTarget.value || null })}>
+        <option value="">{t('local.automatic')}</option>
+        <For each={options}>{([value, name]) => <option value={value}>{name}</option>}</For>
+      </select>
+    </Opt>
+  );
   const words = (model: () => LocalModel, field: 'name' | 'extra') => (
     <Opt id={`local-${field}`} label={label(field)} hint={field === 'extra' ? t(isPack(model().file) ? 'local.extra.pack' : 'local.extra.line') : undefined} htmlFor={`local-${field}-${model().id}`}>
       <input
@@ -201,19 +210,15 @@ export function LocalModelsSection() {
             </Show>
             <Toggle id={`local-request-${id}`} label={t('local.request')} hint={t('local.request.line')} checked={!model().briefOnly} onChange={(send) => save(id, { briefOnly: !send })} />
             <Fold id="local-advanced" title={t('local.advanced')} hint={t('local.advanced.line')}>
-              <For each={SPEED.filter(([field]) => !isPack(model().file) || !NOT_IN_PACKS.has(field))}>{(field) => number(model, field)}</For>
+              <For each={SPEED.filter(([field]) => !isPack(model().file) || !NOT_IN_PACKS.has(field))}>{(field) => <>
+                {number(model, field)}
+                <Show when={field[0] === 'thinking' && isPack(model().file)}>{pick(model, 'effort', EFFORTS.map((level) => [level, t(`effort.${level}`)]))}</Show>
+              </>}</For>
               <Show when={read()?.about[id]?.experts}>
                 <Toggle id={`local-expertCache-${id}`} label={t('local.expertCache')} hint={t('local.expertCache.line')} checked={model().expertCache ?? false} onChange={(expertCache) => save(id, { expertCache })} />
               </Show>
               <For each={CACHE.filter((field) => !isPack(model().file) || !NOT_IN_PACKS.has(field))}>
-                {(field) => (
-                  <Opt id={`local-${field}`} label={label(field)} hint={hint(field)} htmlFor={`local-${field}-${id}`}>
-                    <select id={`local-${field}-${id}`} class="pill" value={model()[field] ?? ''} onChange={(e) => void save(id, { [field]: e.currentTarget.value || null })}>
-                      <option value="">{t('local.automatic')}</option>
-                      <For each={CACHE_TYPES}>{(kind) => <option value={kind}>{kind}</option>}</For>
-                    </select>
-                  </Opt>
-                )}
+                {(field) => pick(model, field, CACHE_TYPES.map((kind) => [kind, kind]))}
               </For>
               <For each={WORDS}>{(field) => number(model, field)}</For>
               {words(model, 'extra')}

@@ -6,6 +6,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT_MARK } from '../core/proc.ts';
 import { byteLength, isSpace, takeChars, trim } from '../lib/text.ts';
+import type { Effort } from '../shared/model.ts';
 import type { LocalMeasured, LocalModel, LocalPc, RemoteFile, SavedDownload } from '../shared/store.ts';
 import { sanitizeArchivePath } from './install.ts';
 import { BASALT, isPack, packArguments, packExtraOk } from './local_models/basalt.ts';
@@ -81,6 +82,8 @@ export function suited(file: string, id: string, header: Header, pc: LocalPc): L
 
 type Loose<T> = T | null | undefined;
 const within = (value: Loose<number>, least: number, most: number): boolean => value == null || (value >= least && value <= most);
+/** The levels these models tell apart: to them "medium" is "high" and "max" is "xhigh". */
+const EFFORTS = new Set(['low', 'high', 'xhigh']);
 const cacheOk = (kind: Loose<string>): boolean => kind == null || CACHE_TYPES.has(kind);
 
 /** The model with its name cut, or the error key of the first value the engine would refuse or that would leave the agent
@@ -102,7 +105,8 @@ export function checked(given: LocalModel): { model: LocalModel } | { error: str
     within(model.topP, 0, 1) &&
     within(model.minP, 0, 1) &&
     cacheOk(model.cacheK) &&
-    cacheOk(model.cacheV);
+    cacheOk(model.cacheV) &&
+    (model.effort == null || EFFORTS.has(model.effort));
   if (!fits) return { error: 'error.localModel.value' };
   // Where it listens, its key and its name are Faber's: another address would open the model to the network.
   // The engine reads `--api_key` as `--api-key`.
@@ -111,6 +115,17 @@ export function checked(given: LocalModel): { model: LocalModel } | { error: str
   if (isPack(model.file) && !packExtraOk(extra)) return { error: 'error.localModel.extraPack' };
   if (byteLength(model.extra) > 2000 || extra.some(own)) return { error: 'error.localModel.extra' };
   return { model };
+}
+
+/** How hard the model thinks, when the person chose; one told not to think at all has none. */
+export const effortOf = (model: LocalModel | undefined): Effort | undefined => (model && model.thinking !== 0 && model.effort ? (model.effort as Effort) : undefined);
+/** Whether the model's engine starts able to read pictures. */
+export function readsPictures(model: LocalModel): boolean {
+  const args = argumentsOf(model, 0);
+  if (!isPack(model.file)) return args.some((word) => /^(--mmproj|-mm)(=|$)/.test(word));
+  // The last one counts: the person's own words come after Faber's.
+  const said = args.flatMap((word, i) => (word === '--vision' ? [args[i + 1] ?? ''] : word.startsWith('--vision=') ? [word.slice(9)] : [])).at(-1);
+  return said !== undefined && said !== 'off';
 }
 
 /** The command line of the model's engine, on this PC only. The key travels in the environment (`environment`) or, for the engine

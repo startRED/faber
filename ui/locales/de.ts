@@ -4779,6 +4779,8 @@ export const de: Messages = {
   "local.context.line": "So viele Token passen in eine Unterhaltung. Mehr braucht mehr Speicher.",
   "local.thinking": "Grenze fürs Nachdenken",
   "local.thinking.line": "So viele Token denkt es höchstens nach, bevor es antwortet.",
+  "local.effort": "Denkaufwand",
+  "local.effort.line": "Wie gründlich es nachdenkt, bevor es antwortet. Mehr Aufwand hilft bei schwierigen Problemen und dauert länger.",
   "local.idleMinutes": "Speicher freigeben nach",
   "local.idleMinutes.line": "Minuten ohne Nachricht. Bei 0 bleibt es geladen.",
   "local.parallel": "Unterhaltungen gleichzeitig",

@@ -14,7 +14,8 @@ The saved comparison attached to an answer in Chat and Projects. The surrounding
   Loading, interrupted capture, binary or oversized files and retryable read failures use calm words.
   A copied or expired point with nothing to list adds no row: the screen cannot tell it from a reply that changed
   nothing, and a box under every old answer reads as lost files. The Go back dialog explains the expired history. A card
-  already on screen whose point goes keeps the explanation, without an ineffective retry; transient read failures can retry.
+  already on screen whose point goes keeps the explanation when the reply edited a file, without an ineffective retry; transient
+  read failures can retry. A reply that edited none shows no card for a copy that was not saved.
   Beside a page the answer opened, the preview keeps a narrow column; once the list wraps under it, each fills the row.
   In the closed card a long path ends in an ellipsis, so the card never grows wider than the reply.
   Empty files and property-only changes say what changed instead of showing an empty content diff as "No changes".

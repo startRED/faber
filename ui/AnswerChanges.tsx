@@ -95,7 +95,7 @@ function Files(props: { id: string; message: string; total: number }) {
 }
 
 /** One bounded metadata read discovers the card. File rows and saved patch pages live only while opened. */
-export function AnswerChanges(props: { conversationId: string; messageId: string; point: RewindPoint }) {
+export function AnswerChanges(props: { conversationId: string; messageId: string; point: RewindPoint; edited?: boolean }) {
   const [open, setOpen] = createSignal(false);
   const [metadata, setMetadata] = createSignal<Review>();
   const [error, setError] = createSignal<{ text: string; unavailable: boolean }>();
@@ -120,10 +120,12 @@ export function AnswerChanges(props: { conversationId: string; messageId: string
     if (!data?.total || data.coverage.incomplete || data.total !== data.files.length || data.files.some((file) => file.countsKnown === false || file.binary)) return;
     return data.files.reduce((total, file) => ({ added: total.added + file.added, removed: total.removed + file.removed }), { added: 0, removed: 0 });
   };
-  // A saved copy that expired leaves nothing to list, and a box under an old reply reads as lost files; Go back says it.
-  const visible = () => metadata()
-    ? metadata()!.sealed && (metadata()!.total > 0 || metadata()!.coverage.incomplete) || metadata()!.coverage.unavailable || error()
-    : error() && !error()!.unavailable;
+  // With no saved copy there is nothing to list, and a box under a reply that edited nothing reads as lost files; Go back says it.
+  const visible = () => {
+    const [data, failure] = [metadata(), error()];
+    if (failure) return !failure.unavailable || !!data && props.edited;
+    return !!data && (data.sealed && data.total > 0 || (data.coverage.unavailable ? props.edited : data.sealed && data.coverage.incomplete));
+  };
   return <Show when={visible()}>
     <details class="answer-changes disclosure" open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
