@@ -22,7 +22,7 @@ import type {
 } from '../src/shared/engine.ts';
 import type {
   AgentAsk, AppState, Appearance, CheckResult, DictationStatus, Look, OpenHit, PageError, SavedSettings, ShellTexts,
-  RemovedSkill, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageMove, ThemeFile, ToolKit, ToolRow,
+  PlacePlan, PlaceStatus, RemovedSkill, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageMove, ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 import type {
   PieceValue,
@@ -60,7 +60,7 @@ export type {
 } from '../src/shared/engine.ts';
 export type {
   AgentAsk, AppState, Appearance, LookCheck as Check, CheckResult, DictationStatus, Effects, Look, Motion, OpenHit,
-  PageError, Plural, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageMove, StorageMoveProgress,
+  PageError, PlacePlan, PlaceStatus, Plural, SavedSettings, SetupProgressEvent, ShellTexts, StorageChoice, StorageMove, StorageMoveProgress,
   RemovedSkill, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, ThemeFile, ToolKit, ToolRow,
 } from '../src/shared/host.ts';
 export type {
@@ -283,6 +283,11 @@ export const api = {
   storageMoveRequest: () => invoke<boolean>('storage_move_request'),
   storageMoveCancel: () => invoke<void>('storage_move_cancel'),
   storageMoveRemove: () => invoke<void>('storage_move_remove'),
+  placeStatus: () => invoke<PlaceStatus>('place_status'),
+  placePick: () => invoke<string | null>('place_pick'),
+  placePlan: (usual: boolean, program: boolean) => invoke<PlacePlan>('place_plan', { usual, program }),
+  placeMove: (usual: boolean, program: boolean) => invoke<void>('place_move', { usual, program }),
+  placeRemoveOld: () => invoke<string[]>('place_remove_old'),
   saveTheme: (appearance: Appearance, name: string) => invoke<boolean>('save_theme', { appearance, name }),
   openTheme: () => invoke<ThemeFile | null>('open_theme'),
   saveFile: (id: string, path: string) => invoke<boolean>('save_file', { id, path }),

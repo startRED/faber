@@ -2,9 +2,12 @@
 // (`app.isPackaged`), but for the first and `FABER_DATA_DIR`, which it hears as 2.0 does.
 //
 // - `FABER_HIDDEN=1`: offscreen, out of the taskbar, never focused, no tray. An installed Faber hears this one too.
+// - `FABER_PLACE_DIR`: stands in for the two folders Windows has for applications, so that a proof can move a Faber of its own to
+//   another disk (lib/place.ts). An installed Faber hears this one too.
 // - `FABER_CDP_PORT`: the DevTools port the runner drives the page through.
 // - `FABER_SOFTWARE_RENDERING=1`: no GPU, for the motion benchmark.
 // - `FABER_TEST_DIST`: the folder to serve in place of `dist/` (the Vite build in test mode).
+// - `FABER_PICK_FOLDER`: the folder a hidden run picks.
 // - `FABER_CHECKS_OUT` (and `FABER_CHECKS_FILTER`): open the page that runs the screen's checks, and write its report there.
 // - `FABER_LIVE`: the folder where new versions of a person's own run from the sources are named (live.ts).
 // - `FABER_ENGINE_ENTRY`: another engine to start (a stub, for a test of the window alone).
@@ -19,7 +22,7 @@ export const hidden = process.env.FABER_HIDDEN === '1';
 /** The test edition, which has a data folder of its own and is no test run: a person uses it. */
 export const edition = editionAt(path.resolve(import.meta.dirname, '..', '..'));
 /** A hidden run, or one with its own data folder: nothing asked of the system, no crash record, no other instance. */
-export const sandboxed = hidden || (!!process.env.FABER_DATA_DIR && !edition);
+export const sandboxed = hidden || (!!process.env.FABER_DATA_DIR && !edition) || !!process.env.FABER_PLACE_DIR;
 /** The commands and pages only a test may use are there. */
 export const testing = !app.isPackaged && hidden;
 export const checksOut = env('FABER_CHECKS_OUT');
@@ -39,6 +42,8 @@ export function prepare(): void {
   if (env('FABER_SOFTWARE_RENDERING') === '1') app.disableHardwareAcceleration();
 }
 
+/** The folder a hidden run answers with where a person would pick one: no window of the system can open there. */
+export const pickedFolder = hidden ? env('FABER_PICK_FOLDER') : undefined;
 export const screenFolder = (production: string): string => env('FABER_TEST_DIST') ?? production;
 export const liveHome = env('FABER_LIVE');
 export const engineEntry = (production: string): string => env('FABER_ENGINE_ENTRY') ?? production;

@@ -45,6 +45,7 @@ RequestExecutionLevel user
 !define EXIT_FOLDER 81
 !define EXIT_RUNNING 82
 !define EXIT_BUSY 83
+!define EXIT_DATA 84 ; installed, and Faber's data stays at the usual place
 
 Name "${PRODUCT}"
 OutFile "${OUTFILE}"
@@ -71,6 +72,9 @@ Var Swapping    ; 1 from the first rename to the last
 Var Began
 !ifndef EDITION
   Var DataBox
+  Var DataHome    ; where the person wants Faber's data; empty: the usual place
+  Var DataOffered ; what the page suggested by itself
+  Var DataFixed   ; 1: Faber already has a place, or `/DATA=` gave one, so nobody is asked
 !endif
 Var DeleteData
 Var Blocked     ; 1 when the last move did not work. Not NSIS's error flag: `${Errors}` clears it as it asks
@@ -86,6 +90,15 @@ Var Holder      ; and that program's name, when Windows can tell
 !insertmacro MUI_PAGE_WELCOME
 !ifndef EDITION
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckFolder
+  !insertmacro MUI_PAGE_DIRECTORY
+  !define MUI_PAGE_HEADER_TEXT "$(dataTitle)"
+  !define MUI_PAGE_HEADER_SUBTEXT "$(dataAsked)"
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "$(dataWhy)"
+  !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "$(dataFolder)"
+  !define MUI_DIRECTORYPAGE_VARIABLE $DataHome
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SuggestData
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW HideNeeded
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckData
   !insertmacro MUI_PAGE_DIRECTORY
 !endif
 !insertmacro MUI_PAGE_INSTFILES
@@ -156,10 +169,49 @@ Var Holder      ; and that program's name, when Windows can tell
   ${EndIf}
 !macroend
 
+!ifndef EDITION
+; Runs src/place_choice.ts with the installed program as plain Node: `<program's folder> <what it is told>`, answers its exit code.
+!macro PlaceChoiceFunction un
+Function ${un}PlaceChoice
+  Exch $0
+  Exch
+  Exch $1
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1")'
+  ClearErrors
+  ExecWait '"$1\faber.exe" "$1\resources\cli\src\place_choice.js" $0' $0
+  ${If} ${Errors}
+    StrCpy $0 -1
+  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", p 0)'
+  ClearErrors
+  Pop $1
+  Exch $0
+FunctionEnd
+!macroend
+!insertmacro PlaceChoiceFunction ""
+!if "${PRODUCT}" == "Faber"
+  !insertmacro PlaceChoiceFunction "un."
+!endif
+!endif
+
 ; ---------------------------------------------------------------- installer
 
 !insertmacro GetParameters
 !insertmacro GetOptions
+!ifndef EDITION
+  !insertmacro DirState
+
+; Goes to `told` when one folder is the other or lies in it, by name.
+!macro Apart one other
+  !insertmacro Within "${one}" "${other}"
+  !insertmacro Within "${other}" "${one}"
+!macroend
+!macro Within folder path
+  StrLen $1 "${folder}\"
+  StrCpy $2 "${path}\" $1
+  StrCmp $2 "${folder}\" told
+!macroend
+!endif
 
 Function .onInit
   SetShellVarContext current
@@ -180,6 +232,20 @@ Function .onInit
   ${GetOptions} $R0 "/PID=" $Pid
   ${GetOptions} $R0 "/STATE=" $State
   ClearErrors
+  !ifndef EDITION
+    ; Only the first install asks: Configuration moves a Faber that already has its data.
+    ${If} $Update = 1
+    ${OrIf} ${FileExists} "$APPDATA\Faber\*.*"
+    ${OrIf} ${FileExists} "$APPDATA\Faber-place.json"
+      StrCpy $DataFixed 1
+    ${Else}
+      ${GetOptions} $R0 "/DATA=" $DataHome
+      ${If} $DataHome != ""
+        StrCpy $DataFixed 1
+      ${EndIf}
+      ClearErrors
+    ${EndIf}
+  !endif
 
   !ifdef EDITION ; one folder, never asked: any other could be the installed Faber's, and this would replace it
     StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
@@ -224,6 +290,11 @@ Function FolderFits
       StrCpy $2 0
     ${EndIf}
   ${EndIf}
+  ; The same for data the person put somewhere else: an update would refuse a program over it.
+  ${If} ${FileExists} "$INSTDIR\conversations\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\data\conversations\*.*"
+    StrCpy $2 0
+  ${EndIf}
   StrCpy $0 $2
   Pop $2
   Pop $1
@@ -231,6 +302,107 @@ Function FolderFits
 FunctionEnd
 
 !ifndef EDITION
+; The usual place, or for a person who put the program somewhere else, a folder beside it.
+Function SuggestData
+  ${If} $DataFixed = 1
+    Abort
+  ${EndIf}
+  ${If} $DataHome == $DataOffered
+    ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCT}"
+      StrCpy $DataHome "$APPDATA\Faber"
+    ${Else}
+      StrCpy $DataHome "$INSTDIR-data"
+    ${EndIf}
+    StrCpy $DataOffered $DataHome
+  ${EndIf}
+FunctionEnd
+
+; The room the page names is the program's, and the page before said it.
+Function HideNeeded
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  GetDlgItem $0 $0 1023
+  ShowWindow $0 ${SW_HIDE}
+FunctionEnd
+
+; Pushes 1 when Faber's data may live in $DataHome: a folder of its own, empty or with Faber's data in it, on a disk of this PC
+; with private folders and links (FAT and exFAT have none), and apart from the program.
+Function DataFits
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  StrCpy $3 0
+  GetFullPathName $0 "$DataHome"
+  ${If} $0 == ""
+    ; A folder that is not there yet has its whole name only once it is made.
+    StrCpy $0 $DataHome
+  ${EndIf}
+  StrCpy $1 $0 1 -1
+  ${If} $1 == "\"
+    StrCpy $0 $0 -1
+  ${EndIf}
+  StrCpy $DataHome $0
+  ${If} $0 == "$APPDATA\Faber"
+    StrCpy $3 1
+    Goto told
+  ${EndIf}
+  StrCpy $1 $0 2 1
+  StrCmp $1 ":\" 0 told
+  System::Call 'shlwapi::PathIsRootW(w "$0\") i .r1'
+  IntCmp $1 0 0 told told
+  StrCpy $2 $0 3
+  System::Call 'kernel32::GetDriveTypeW(w r2) i .r1'
+  ${If} $1 <> 2
+  ${AndIf} $1 <> 3
+    Goto told
+  ${EndIf}
+  System::Call 'kernel32::GetVolumeInformationW(w r2, p 0, i 0, p 0, p 0, *i .r1, p 0, i 0) i .r2'
+  IntOp $1 $1 & 0x88 ; private folders and links
+  ${If} $2 = 0
+  ${OrIf} $1 <> 0x88
+    Goto told
+  ${EndIf}
+  ; Neither in the other. The usual place and Windows' own folders are nobody's to choose.
+  !insertmacro Apart "$INSTDIR" "$0"
+  !insertmacro Apart "$APPDATA\Faber" "$0"
+  !insertmacro Apart "$WINDIR" "$0"
+  !insertmacro Within "$0" "$PROFILE"
+  ${IfNot} ${FileExists} "$0\data\conversations\*.*"
+    ${DirState} "$0" $1
+    ${If} $1 = 1
+      Goto told
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  CreateDirectory "$0"
+  FileOpen $2 "$0\.faber-probe" w
+  ${If} ${Errors}
+    RMDir "$0"
+    ClearErrors
+    Goto told
+  ${EndIf}
+  FileClose $2
+  Delete "$0\.faber-probe"
+  RMDir "$0"
+  ClearErrors
+  StrCpy $3 1
+  told:
+  StrCpy $0 $3
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+Function CheckData
+  Call DataFits
+  Pop $0
+  ${If} $0 <> 1
+    MessageBox MB_ICONEXCLAMATION "$(otherData)"
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Function CheckFolder
   Call FolderFits
   Pop $0
@@ -461,6 +633,17 @@ Section Install
     SetErrorLevel ${EXIT_FOLDER}
     Abort
   ${EndIf}
+  !ifndef EDITION
+    ${If} $DataHome != ""
+      Call DataFits
+      Pop $0
+      ${If} $0 <> 1
+        MessageBox MB_ICONSTOP "$(otherData)" /SD IDOK
+        SetErrorLevel ${EXIT_FOLDER}
+        Abort
+      ${EndIf}
+    ${EndIf}
+  !endif
   CreateDirectory "$INSTDIR"
   Call LockFolder
   ClearErrors
@@ -573,6 +756,21 @@ Section Install
     Call Note
     Abort
   ${EndIf}
+
+  !ifndef EDITION
+    ${If} $DataHome != ""
+    ${AndIf} $DataHome != "$APPDATA\Faber"
+      Push "$INSTDIR"
+      Push 'set "$DataHome"'
+      Call PlaceChoice
+      Pop $0
+      ${If} $0 <> 0
+        MessageBox MB_ICONEXCLAMATION "$(dataFailed)" /SD IDOK
+        SetErrorLevel ${EXIT_DATA}
+      ${EndIf}
+      ClearErrors
+    ${EndIf}
+  !endif
 
   ; An update leaves the shortcuts alone: one the person deleted does not come back, and the kept ones open the same path.
   ${If} $Update <> 1
@@ -722,6 +920,15 @@ Section Uninstall
     ClearErrors
     ${If} ${FileExists} "$APPDATA\${PRODUCT}\*.*"
       MessageBox MB_ICONEXCLAMATION "$(editionStayed)$\n$APPDATA\${PRODUCT}" /SD IDOK
+    ${EndIf}
+  !endif
+  !if "${PRODUCT}" == "Faber" ; no other product has a say in the installed Faber's folders
+    ${If} $Update <> 1
+    ${AndIf} $DeleteData = 1
+      Push "$Old"
+      Push "clear"
+      Call un.PlaceChoice
+      Pop $0
     ${EndIf}
   !endif
   Call un.Finish

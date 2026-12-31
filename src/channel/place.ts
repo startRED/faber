@@ -1,20 +1,20 @@
 // Where the channel of one Faber lives. Each data folder has its own, so a test build with `FABER_DATA_DIR` never answers for
 // the installed Faber, and the client finds it from the same folder the app uses.
 import { join } from 'node:path';
+import { placedData, roamingFolder } from '../lib/place.ts';
 import { withoutLast } from '../lib/text.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
 const configFolder = (env: Env, platform: NodeJS.Platform): string | undefined => {
-  if (platform === 'win32') return env.APPDATA || undefined;
   if (platform === 'darwin') return env.HOME ? join(env.HOME, 'Library', 'Application Support') : undefined;
   return env.XDG_CONFIG_HOME || (env.HOME ? join(env.HOME, '.config') : undefined);
 };
-/** Faber's data folder: `FABER_DATA_DIR` when set, else `Faber` under the user's config folder, the same rule as the app. */
+/** Faber's data folder: `FABER_DATA_DIR` when set, else where the person put it, the same rule as the app. */
 export const dataFolder = (env: Env = process.env, platform = process.platform): string | undefined => {
   if (env.FABER_DATA_DIR !== undefined) return env.FABER_DATA_DIR;
-  const config = configFolder(env, platform);
-  return config && join(config, 'Faber');
+  const config = platform === 'win32' ? roamingFolder(env) : configFolder(env, platform);
+  return config && placedData(config);
 };
 
 /** FNV-1a of the UTF-8 text: what every Faber, of any build, names its pipe with. */

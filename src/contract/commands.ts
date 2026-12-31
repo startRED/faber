@@ -23,7 +23,7 @@ import {
 } from '../shared/codec/engine.ts';
 import {
   appState, checkResult, conversationRead, conversationRow, dictationPiece, dictationStarted, dictationStatus, look,
-  openHit, preparedReplacement, problemReport, removedSkill, savedSettings, skillDraft, skillEdit, skillMode, skillProposal, skillReading, storageChoice, storageChoiceSaved, storageMove, themeFile,
+  openHit, placePlan, placeStatus, preparedReplacement, problemReport, removedSkill, savedSettings, skillDraft, skillEdit, skillMode, skillProposal, skillReading, storageChoice, storageChoiceSaved, storageMove, themeFile,
   toolKit, toolRow,
 } from '../shared/codec/host.ts';
 import type { AnswerPage } from '../shared/engine.ts';
@@ -772,6 +772,36 @@ export const COMMANDS = {
     about: 'Deletes the originals that moves kept in the main data folder.',
     args: {},
     result: nothing,
+  },
+  place_status: {
+    module: 'storage', kind: 'read', reach: 'screen',
+    about: 'Where Faber itself is, the old places not deleted yet and how the last move ended.',
+    args: {},
+    result: placeStatus,
+  },
+  place_pick: {
+    module: 'storage', kind: 'read', reach: 'person',
+    about: 'Asks the person for a folder and answers the one Faber would live in; null when they choose none. It is kept for the two commands below.',
+    args: {},
+    result: orNull(str),
+  },
+  place_plan: {
+    module: 'storage', kind: 'read', reach: 'person',
+    about: 'Measures a move to the picked folder, or to the usual place, and the room there. It takes a while.',
+    args: { usual: flag, program: flag },
+    result: placePlan,
+  },
+  place_move: {
+    module: 'storage', kind: 'write', reach: 'person',
+    about: 'Closes Faber, moves it and opens it again at the new place.',
+    args: { usual: flag, program: flag },
+    result: nothing,
+  },
+  place_remove_old: {
+    module: 'storage', kind: 'write', reach: 'person',
+    about: 'Deletes the old places. Answers what is in use and stays.',
+    args: {},
+    result: list(str),
   },
   global_memory_list: {
     module: 'memory', kind: 'read', reach: 'screen',

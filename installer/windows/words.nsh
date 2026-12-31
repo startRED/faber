@@ -73,3 +73,50 @@
   LangString editionWork ${LANG_GERMAN} "Änderungen an deinen Projekten, die in ${PRODUCT} gemacht und noch nicht ins Projekt übernommen wurden, werden auch gelöscht und lassen sich nicht wiederherstellen.$\n$\nUm sie zu behalten, klicke auf Abbrechen, öffne ${PRODUCT} und übernimm sie zuerst."
   LangString editionStayed ${LANG_GERMAN} "Einige Dateien werden noch benutzt und sind in diesem Ordner geblieben:"
 !endif
+
+; The page about the data, on the first install only.
+!ifndef EDITION
+!macro DataWords id dataTitle dataAsked dataWhy dataFolder otherData dataFailed
+  LangString dataTitle ${LANG_${id}} "${dataTitle}"
+  LangString dataAsked ${LANG_${id}} "${dataAsked}"
+  LangString dataWhy ${LANG_${id}} "${dataWhy}"
+  LangString dataFolder ${LANG_${id}} "${dataFolder}"
+  LangString otherData ${LANG_${id}} "${otherData}"
+  LangString dataFailed ${LANG_${id}} "${dataFailed}"
+!macroend
+!insertmacro DataWords ENGLISH \
+  "Where Faber keeps its data" \
+  "Conversations, project copies, tools and settings." \
+  "This is where everything you make in Faber is kept, and it can grow to many GB. If you are not sure, just go on. You can move Faber later in Settings, General." \
+  "Folder for the data" \
+  "Choose another folder for the data: an empty one, on a disk of this computer, that is not the program's own folder." \
+  "Faber was installed, but its data stays in the usual place because the folder you chose could not be used. You can move it in Settings, General."
+!insertmacro DataWords PORTUGUESEBR \
+  "Onde o Faber guarda os dados" \
+  "Conversas, cópias de projeto, ferramentas e configurações." \
+  "Tudo o que você fizer no Faber fica aqui, e pode chegar a muitos GB. Se não tiver certeza, é só avançar. Depois dá para mudar o Faber de lugar em Configurações, Geral." \
+  "Pasta dos dados" \
+  "Escolha outra pasta para os dados: vazia, em um disco deste computador e diferente da pasta do programa." \
+  "O Faber foi instalado, mas os dados ficam no lugar padrão, porque não deu para usar a pasta escolhida. Dá para mudar em Configurações, Geral."
+!insertmacro DataWords SPANISH \
+  "Dónde guarda Faber los datos" \
+  "Conversaciones, copias de proyectos, herramientas y ajustes." \
+  "Aquí se guarda todo lo que hagas en Faber, y puede llegar a ocupar muchos GB. Si no lo tienes claro, sigue adelante. Después puedes mover Faber en Ajustes, General." \
+  "Carpeta de los datos" \
+  "Elige otra carpeta para los datos: vacía, en un disco de este equipo y distinta de la carpeta del programa." \
+  "Faber se ha instalado, pero los datos se quedan en el lugar habitual porque no se pudo usar la carpeta elegida. Puedes moverlos en Ajustes, General."
+!insertmacro DataWords FRENCH \
+  "Où Faber garde ses données" \
+  "Conversations, copies de projets, outils et réglages." \
+  "Tout ce que vous faites dans Faber est gardé ici et peut occuper beaucoup de Go. En cas de doute, continuez simplement. Vous pourrez déplacer Faber plus tard dans Réglages, Général." \
+  "Dossier des données" \
+  "Choisissez un autre dossier pour les données : vide, sur un disque de cet ordinateur et différent du dossier du programme." \
+  "Faber est installé, mais ses données restent à l'emplacement habituel, car le dossier choisi n'a pas pu être utilisé. Vous pouvez les déplacer dans Réglages, Général."
+!insertmacro DataWords GERMAN \
+  "Wo Faber seine Daten aufbewahrt" \
+  "Unterhaltungen, Projektkopien, Werkzeuge und Einstellungen." \
+  "Hier liegt alles, was Sie in Faber machen, und das können viele GB werden. Wenn Sie unsicher sind, machen Sie einfach weiter. Später können Sie Faber unter Einstellungen, Allgemein verschieben." \
+  "Ordner für die Daten" \
+  "Wählen Sie einen anderen Ordner für die Daten: leer, auf einem Datenträger dieses Computers und nicht der Ordner des Programms." \
+  "Faber ist installiert, aber die Daten bleiben am üblichen Ort, weil der gewählte Ordner nicht verwendet werden konnte. Sie können sie unter Einstellungen, Allgemein verschieben."
+!endif

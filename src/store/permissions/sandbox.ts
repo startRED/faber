@@ -7,6 +7,7 @@ import { byteOrder } from '../../shared/codec/codec.ts';
 import { linkStat, realOr } from './disk.ts';
 import { WINDOWS, besideIt, isAbsolute, join } from './path.ts';
 import { inside, normal, secret, unified } from './places.ts';
+import { placeFile } from '../../lib/place.ts';
 import { CHOICE_FILE, storeRoots } from './ports.ts';
 import { readable, unlinkedTree } from './scan.ts';
 import { bare, isObject, sameAscii } from './text.ts';
@@ -114,6 +115,8 @@ function protectData({ places, workspace }: Profile, root: string): void {
   const worked = normal(realOr(root));
   const profiles = storeRoots().profileDataRoots();
   for (const data of profiles) places[unified(besideIt(data, CHOICE_FILE))] = 'read';
+  const place = placeFile(process.env);
+  if (place !== undefined) places[unified(place)] = 'read';
   for (const data of [...profiles, ...connectedExternalRoots()].map(unified)) {
     places[data] = 'read';
     // A more specific workspace grant must not reopen a project nested in the data folder.
