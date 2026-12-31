@@ -1,17 +1,23 @@
 // Which tools the AI used in a conversation and why. The reason is never made up: it is what the AI wrote just before the
 // call, or the few words it gave with it.
-import { field, asText } from '../lib/json.ts';
-import { takeChars } from '../lib/text.ts';
-import type { Message, ToolUse } from '../shared/model.ts';
+import type { Message, ToolUse } from './model.ts';
+import { skillsOpened } from './skill_use.ts';
 
 /** The call's name, what tells it from others of that name (a skill, an action), how often, how many failed, and why, newest first. */
 export type ToolUsed = [name: string, detail: string, times: number, failed: number, reasons: string[]];
 
-/** Which skill, or what else than making a page the page tool did. */
-const detailOf = ({ name, input }: ToolUse): string => {
-  if (name === 'Skill') return asText(field(input, 'skill')) ?? '';
-  const action = name === 'Artifact' ? asText(field(input, 'action')) : null;
-  return action === null || action === 'publish' ? '' : action;
+const wordsAt = (input: unknown, key: string): string => {
+  const value = (input as Record<string, unknown> | null | undefined)?.[key];
+  return typeof value === 'string' ? value : '';
+};
+/** What a call counts as. One that opened skills counts for each of them, however it read them, and not as a command besides;
+ * the page tool says what else than making a page it did. */
+const usesOf = (tool: ToolUse): (readonly [name: string, detail: string])[] => {
+  const skills = skillsOpened(tool);
+  if (skills.length) return skills.map((id) => ['Skill', id]);
+  if (tool.name === 'Skill') return [['Skill', wordsAt(tool.input, 'skill')]];
+  const action = tool.name === 'Artifact' ? wordsAt(tool.input, 'action') : '';
+  return [[tool.name, action === 'publish' ? '' : action]];
 };
 const MAX_ROWS = 60;
 const MAX_REASONS = 3;
@@ -25,14 +31,14 @@ const before = (text: string, at: number): string => {
   const last = text.slice(0, at).split(/\n\s*\n/).map((part) => part.trim()).findLast((part) => part !== '') ?? '';
   if (/^(?:[|<]|```)|```$/.test(last)) return '';
   const line = last.replace(/!?\[([^[\]]*)\]\([^()]*\)/g, '$1').replace(/[*`#]+/g, '').replace(/\s+/g, ' ').trim();
-  return line.length > MAX_REASON ? `${takeChars(line, MAX_REASON - 1).trimEnd()}…` : line;
+  return line.length > MAX_REASON ? `${[...line].slice(0, MAX_REASON - 1).join('').trimEnd()}…` : line;
 };
 /**
  * Words speak for the first call after them and for the ones started with it. A call that waited for another's result says why
  * by itself or not at all.
  */
 const reasonOf = (message: Message, own: readonly ToolUse[], tool: ToolUse): string => {
-  const described = (): string => before(asText(field(tool.input, 'description')) ?? '', Infinity);
+  const described = (): string => before(wordsAt(tool.input, 'description'), Infinity);
   if (tool.at === undefined) return described();
   const first = own.find((one) => one.at === tool.at);
   if (first === tool) return before(message.text, tool.at) || described();
@@ -46,10 +52,9 @@ export const toolsUsed = (messages: readonly Message[]): ToolUsed[] => {
   for (const message of messages.toReversed()) {
     if (message.role !== 'assistant') continue;
     const own = (message.tools ?? []).filter(shown);
-    for (const tool of own.toReversed()) {
-      const detail = detailOf(tool);
-      const key = JSON.stringify([tool.name, detail]);
-      const row = rows.get(key) ?? [tool.name, detail, 0, 0, []];
+    for (const tool of own.toReversed()) for (const [name, detail] of usesOf(tool).toReversed()) {
+      const key = JSON.stringify([name, detail]);
+      const row = rows.get(key) ?? [name, detail, 0, 0, []];
       rows.set(key, row);
       row[2]++;
       if (tool.ok === false) row[3]++;

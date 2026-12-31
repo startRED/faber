@@ -70,14 +70,13 @@ test('a router is scored field by field, and no verdict counts as wrong in all o
 test('a skill counts as opened by the tool or by its file, and only the catalog ones are judged', () => {
   const names = new Map([['pdf', 'pdf'], ['docx', 'docx'], ['launch', 'marketing-launch'], ['marketing-launch', 'marketing-launch']]);
   const tools = [
-    { name: 'Skill', input: { skill: 'faber:launch' } },
-    { name: 'Skill', input: { skill: 'superpowers:brainstorming' } },
-    { name: 'commandExecution', input: { command: 'Get-Content "C:\\kits\\skills\\pdf\\SKILL.md"; cat guide/skills/fix-a-bug/SKILL.md' } },
-    { name: 'Read', input: { file_path: 'notes.md' } },
-    { name: 'Read', input: { file_path: 'C:/kits/skills/xlsx/SKILL.md' }, ok: false },
-    { name: 'commandExecution', input: { command: "foreach ($n in 'docx','other') { Get-Content \"$n\\SKILL.md\" }" } },
+    { name: 'Skill', input: { skill: 'faber:launch' }, ok: true },
+    { name: 'Skill', input: { skill: 'superpowers:brainstorming' }, ok: true },
+    { name: 'commandExecution', input: { command: 'Get-Content "C:\\d\\tools\\kits\\k1\\skills\\pdf\\SKILL.md"; cat C:/d/guide-plugin/skills/fix-a-bug/SKILL.md' }, ok: true },
+    { name: 'Read', input: { file_path: 'notes.md' }, ok: true },
+    { name: 'Read', input: { file_path: 'C:/d/tools/plugin/skills/xlsx/SKILL.md' }, ok: false },
   ];
-  assert.deepEqual(opened(tools, names), ['marketing-launch', 'own:superpowers:brainstorming', 'pdf', 'own:fix-a-bug', 'docx']);
+  assert.deepEqual(opened(tools, names), ['marketing-launch', 'own:superpowers:brainstorming', 'pdf', 'own:faber-guide:fix-a-bug']);
   const task = { any: ['pdf'], fine: ['docx'] };
   assert.deepEqual([['own:x', 'pdf'], ['docx'], ['xlsx', 'docx'], []].map((ids) => skillVerdict(task, ids)), ['right', 'missed', 'wrong', 'missed']);
   assert.deepEqual([['pdf'], ['own:x'], ['docx']].map((ids) => skillVerdict({ fine: ['docx'] }, ids)), ['waste', 'right', 'right']);

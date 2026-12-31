@@ -11,7 +11,8 @@ const guides = Object.entries(files).map(([path, read]) => ({ id: path.split('/'
 guides.push({ id: 'guide', read: async () => (await import('../src/projects/guide/guide.md?raw')).default });
 type Guide = typeof guides[number];
 const title = (guide: Guide) => t(`catalog.guide.${guide.id}` as Key);
-export const matchingGuides = (query: string) => findWords(guides, query, (guide) => `${title(guide)} ${guide.id} Faber`);
+const about = (guide: Guide) => t(`catalog.guideAbout.${guide.id}` as Key);
+export const matchingGuides = (query: string) => findWords(guides, query, (guide) => `${title(guide)} ${about(guide)} ${guide.id} Faber`);
 
 type Open = (page: 'create' | 'edit:' | 'ready', button: HTMLElement) => void;
 function Instructions(props: { guide: Guide; open: Open }) {
@@ -44,14 +45,14 @@ function Instructions(props: { guide: Guide; open: Open }) {
 }
 
 export function CatalogGuides(props: { guides: readonly Guide[]; open: Open }) {
-  return <section class="catalog-guides">
-    <h2>{t('catalog.builtIn')}</h2><p class="hint">{t('catalog.guideNote')}</p>
-    <For each={props.guides}>{(guide) => {
+  return <section class="catalog-section catalog-guides" data-catalog-guides>
+    <h2>{t('catalog.guides')}</h2><p class="hint">{t('catalog.guideNote')}</p>
+    <div class="catalog-guide-list"><For each={props.guides}>{(guide) => {
       const [open, setOpen] = createSignal(false);
       return <details class="catalog-fold" data-catalog-guide={guide.id} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary><Icon name="right" small /><span>{title(guide)}</span><span class="hint">{guide.id}</span></summary>
+        <summary><Icon name="right" small /><span>{title(guide)}</span><span class="hint">{about(guide)}</span></summary>
         <Show when={open()}><Instructions guide={guide} open={props.open} /></Show>
       </details>;
-    }}</For>
+    }}</For></div>
   </section>;
 }

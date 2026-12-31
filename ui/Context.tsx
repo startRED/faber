@@ -1,12 +1,10 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { api, type ContextFill, type Vendor } from './api.ts';
 import { near, partsOf, percentOf } from './context.ts';
-import { amount, catalogName, lang, t } from './i18n.ts';
-import { readsIn } from './language.ts';
+import { amount, catalogName, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
-import { ToolGlyph, toolKind } from './icons/kinds.tsx';
 import { TopMeter } from './TopMeter.tsx';
-import { toolRow } from './worklog.ts';
+import { UsedRow } from './ToolsLine.tsx';
 
 type Used = Awaited<ReturnType<typeof api.toolsUsed>>;
 /** The rows in sight before the rest folds. */
@@ -46,22 +44,7 @@ export function ContextMeter(props: { id: string; vendor?: Vendor; fill?: Contex
     const status = t(used ? 'ctx.toolsUsed' : 'ctx.toolsSelected');
     return key in en ? `${status} · ${t(key as Key)}` : status;
   };
-  const UsedRow = ([name, detail, times, failed, said]: Used[0][number]) => {
-    // The AI may write to itself in English: words in the person's language come first.
-    const reasons = said.toSorted((a, b) => Number(readsIn(b, lang())) - Number(readsIn(a, lang())));
-    const row = toolRow({ id: '', name, input: name === 'Artifact' && detail ? { action: detail } : undefined, ok: true }, true);
-    return (
-      <li>
-        <span class="ctx-used-name"><ToolGlyph kind={toolKind(name)} small /><b>{row.label}</b><Show when={(name === 'Skill' && detail) || row.detail}>{(what) => <i>{what()}</i>}</Show></span>
-        <span class="ctx-used-times">{[t('ctx.usedTimes', { n: times }), failed ? t('ctx.usedFailed', { n: failed }) : ''].filter(Boolean).join(' · ')}</span>
-        <p class="ctx-why">{reasons[0] ?? t('ctx.usedNoWhy')}</p>
-        <Show when={reasons.length > 1}>
-          <details class="disclosure"><summary>{t('ctx.usedMore', { n: reasons.length - 1 })}</summary><For each={reasons.slice(1)}>{(why) => <p class="ctx-why">{why}</p>}</For></details>
-        </Show>
-      </li>
-    );
-  };
-  const UsedTools = () => {
+  const UsedTools = ({ close: shut }: { close: (back: boolean) => void }) => {
     const rows = () => used()?.[0] ?? [];
     const on = () => (used()?.[1] ?? []).map((key) => `ctx.on.${key}`).filter((key) => key in en).map((key) => t(key as Key));
     return (
@@ -69,9 +52,9 @@ export function ContextMeter(props: { id: string; vendor?: Vendor; fill?: Contex
         <section class="ctx-tools" aria-labelledby="ctx-used-head">
           <h3 class="ctx-head" id="ctx-used-head">{t('ctx.used')}</h3>
           <Show when={rows().length} fallback={<p class="ctx-none">{t(used() === null ? 'ctx.usedError' : 'ctx.usedNone')}</p>}>
-            <ul class="ctx-used"><For each={rows().slice(0, FIRST)}>{UsedRow}</For></ul>
+            <ul class="ctx-used"><For each={rows().slice(0, FIRST)}>{(row) => <UsedRow row={row} onCatalog={(id) => { shut(false); props.onCatalog?.(id); }} />}</For></ul>
             <Show when={rows().length > FIRST}>
-              <details class="disclosure"><summary>{t('ctx.usedOthers', { n: rows().length - FIRST })}</summary><ul class="ctx-used"><For each={rows().slice(FIRST)}>{UsedRow}</For></ul></details>
+              <details class="disclosure"><summary>{t('ctx.usedOthers', { n: rows().length - FIRST })}</summary><ul class="ctx-used"><For each={rows().slice(FIRST)}>{(row) => <UsedRow row={row} onCatalog={(id) => { shut(false); props.onCatalog?.(id); }} />}</For></ul></details>
             </Show>
           </Show>
           <Show when={on().length}>
@@ -132,7 +115,7 @@ export function ContextMeter(props: { id: string; vendor?: Vendor; fill?: Contex
             </For>
           </dl>
         </Show>
-        <UsedTools />
+        <UsedTools close={close} />
         <Activity close={close} />
         <Show when={canCompact() && props.fill}>
           <div class="ctx-act">

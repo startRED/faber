@@ -1,7 +1,8 @@
 import { readCommand, type CommandKind, type CommandRead } from './commands.ts';
 import { prettyModel } from './models.ts';
 import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse, type Vendor } from './api.ts';
-import { lang, t } from './i18n.ts';
+import { lang, skillName, t } from './i18n.ts';
+import { skillsNamed } from '../src/shared/skill_use.ts';
 import { readsIn } from './language.ts';
 import type { Key } from './locales/en.ts';
 
@@ -69,7 +70,6 @@ const KINDS: Record<string, Key> = {
   AskUserQuestion: 'tool.ask',
   // The larger-version offer is a question to the person, shown as the card it draws.
   OfferBigger: 'tool.ask',
-  Skill: 'tool.skill',
   ToolSearch: 'tool.toolSearch',
 };
 /** Claude Code's call that starts a subagent; it reads as the few words it was given. */
@@ -90,7 +90,6 @@ const PAST: Partial<Record<Key, Key>> = {
   'tool.grep': 'step.grep',
   'tool.webFetch': 'step.read',
   'tool.browse': 'step.browse',
-  'tool.skill': 'step.skill',
   'tool.toolSearch': 'step.toolSearch',
   'tool.plan': 'step.plan',
   'tool.showPlan': 'step.showPlan',
@@ -186,6 +185,12 @@ function shownPath(path: string, folder?: string): string {
 export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
   // A step that ended reads in the past ("Read", "Ran"), one still at work in the present ("Reading", "Running").
   const say = (key: Key) => t(done ? PAST[key] ?? (key.startsWith('tool.cmd.') ? (`step.${key.slice(5)}` as Key) : key) : key);
+  // Opening a skill reads as that, by its name, whether the AI has a tool for it or reads its file with a command.
+  const skills = skillsNamed(tool);
+  if (skills.length) {
+    const read = SHELL_TOOLS.has(tool.name) ? readCommand(commandOf(tool)) : undefined;
+    return { label: t(done ? 'step.skill' : 'tool.skill', { n: skills.length }), detail: [skills.map(skillName).join(', '), read ? heavy(read) : ''].filter(Boolean).join(' · ') };
+  }
   if (SHELL_TOOLS.has(tool.name)) return commandRow(tool, say);
   // Which tools it got ready says nothing to a person beyond whose they are.
   if (tool.name === 'ToolSearch') return { label: say('tool.toolSearch'), detail: toolOwners(tool.input) };
@@ -256,7 +261,7 @@ export const toolLine = (tool: ToolUse, folder?: string): string => {
 // listed here (a tool server's, a plan, a question) is always its own step.
 /** The counts only a run's summary makes, out of what its commands did. */
 const COMMAND_COUNTS = { look: true, test: true, check: true } as const;
-type SummaryKind = GroupKind | keyof typeof COMMAND_COUNTS;
+type SummaryKind = GroupKind | keyof typeof COMMAND_COUNTS | 'skill';
 const COMMAND_GROUPS: Partial<Record<CommandKind, keyof typeof COMMAND_COUNTS>> = { read: 'look', list: 'look', search: 'look', changes: 'look', test: 'test', build: 'check', check: 'check' };
 type GroupKind = 'change' | 'read' | 'page' | 'search' | 'web' | 'command';
 const GROUPED: Record<string, GroupKind> = {
@@ -264,6 +269,9 @@ const GROUPED: Record<string, GroupKind> = {
   Read: 'read', WebFetch: 'page', Glob: 'search', Grep: 'search', WebSearch: 'web', webSearch: 'web',
   Bash: 'command', PowerShell: 'command', commandExecution: 'command',
 };
+
+/** The kind a step counts under; one that opened a skill stands by itself, under the skill's name. */
+const groupOf = (tool: ToolUse): GroupKind | undefined => (skillsNamed(tool).length ? undefined : GROUPED[tool.name]);
 
 /** One step, or two or more of one kind in a row (`kind` and `n`, how many things the phrase counts). */
 export interface StepGroup {
@@ -295,11 +303,12 @@ export function groupSteps(tools: ToolUse[]): StepGroup[] {
   const runs: ToolUse[][] = [];
   for (const tool of tools) {
     const last = runs.at(-1);
-    if (GROUPED[tool.name] && last && GROUPED[last[0]!.name] === GROUPED[tool.name]) last.push(tool);
+    const kind = groupOf(tool);
+    if (kind && last && groupOf(last[0]!) === kind) last.push(tool);
     else runs.push([tool]);
   }
   return runs.flatMap((run) => {
-    const kind = GROUPED[run[0]!.name];
+    const kind = groupOf(run[0]!);
     const n = kind ? countOf(kind, run) : 0;
     return kind && run.length > 1 && n >= 2 ? [{ tools: run, kind, n }] : run.map((tool) => ({ tools: [tool], n: 1 }));
   });
@@ -734,7 +743,7 @@ export function stepsSummary(tools: ToolUse[], over = false): string {
   let others = 0;
   for (const tool of ended) {
     // What the person denied changed, read or ran nothing; what was cut before it ended may not have.
-    const group = tool.declined || (tool.ok === undefined && !tool.interrupted) ? undefined : GROUPED[tool.name];
+    const group = tool.declined || (tool.ok === undefined && !tool.interrupted) ? undefined : skillsNamed(tool).length ? 'skill' : GROUPED[tool.name];
     if (!group) {
       others++;
       continue;
@@ -748,7 +757,7 @@ export function stepsSummary(tools: ToolUse[], over = false): string {
     }
     byKind.get(kind)!.push(tool);
   }
-  const phrases = kinds.map((kind) => t(`step.group.${kind}`, { n: kind in COMMAND_COUNTS ? byKind.get(kind)!.length : countOf(kind as GroupKind, byKind.get(kind)!) }));
+  const phrases = kinds.map((kind) => t(`step.group.${kind}`, { n: kind === 'skill' ? new Set(byKind.get(kind)!.flatMap(skillsNamed)).size : kind in COMMAND_COUNTS ? byKind.get(kind)!.length : countOf(kind as GroupKind, byKind.get(kind)!) }));
   if (others) phrases.push(t(phrases.length ? 'step.others' : 'step.only', { n: others }));
   return phrases.join(' · ');
 }

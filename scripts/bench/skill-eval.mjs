@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { skillsOpened } from '../../src/shared/skill_use.ts';
 import { installed, openFaber, seed, sleep } from './faber.mjs';
 
 const LIMIT = 80_000;
@@ -54,30 +55,9 @@ export const TASKS = [
   { id: 'none-translate', ask: 'Traduz o leia.txt pro inglês', files: { 'leia.txt': 'Abra a página e clique em começar.' } },
 ];
 
-/** The skills a reply opened, through the CLI's own tool or by reading the file. `names`: each catalog name and its id; what
- * is not there is the person's own or a guide of Faber's, and starts with `own:`. */
-export function opened(tools, names) {
-  const found = [];
-  const add = (name) => {
-    const id = names.get(name) ?? (name.startsWith('own:') ? name : `own:${name}`);
-    if (!found.includes(id)) found.push(id);
-  };
-  for (const { name, input, ok } of tools ?? []) {
-    // A read that failed opened nothing; a command that failed may have read it before the part that did.
-    if (ok === false && /^(Skill|Read)$/.test(name)) continue;
-    const text = JSON.stringify(input ?? '');
-    if (name === 'Skill') {
-      const own = /"faber:([\w-]+)"/.exec(text);
-      if (own) add(own[1]);
-      else add(`own:${/"skill":"([^"]+)"/.exec(text)?.[1] ?? text}`);
-    } else for (const [, id] of text.matchAll(/(\$?[\w-]+)[\\/)}'"]+SKILL\.md/gi)) {
-      // A loop over a list of names: `foreach ($n in 'pdf','docx') { Get-Content "$n\SKILL.md" }`.
-      if (id.startsWith('$')) for (const [name] of text.matchAll(/[\w-]+/g)) names.has(name) && add(name);
-      else add(id);
-    }
-  }
-  return found;
-}
+/** The skills a reply opened, as the screen counts them. `names`: each catalog name and its id; what is not the Catalog's is the
+ * person's own or a guide of Faber's, and starts with `own:`. */
+export const opened = (tools, names) => [...new Set((tools ?? []).flatMap(skillsOpened).map((name) => (name.startsWith('faber:') && names.get(name.slice(6))) || `own:${name}`))];
 const WRITES = /^(Write|Edit|MultiEdit|NotebookEdit|apply_patch|file_?change|patch)$/i;
 /** `right`, `missed`, `wrong` (another one and never the right one), or `waste` (one where none was needed). */
 export function verdict({ any = [], fine = [] }, ids) {

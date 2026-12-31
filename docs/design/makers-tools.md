@@ -34,3 +34,14 @@ last one first, says how often it ran, how many calls failed and why. The reason
 (for the first call after those words and the ones started with it) or the words it gave with the call, never a guess:
 without either it says the AI did not say why. Six rows show; the rest and older reasons fold. One line names
 the makers' own tools that are on. A subagent's calls stay on its own page.
+
+A skill is named however the AI opened it. Claude Code has a tool for it; every other AI reads the skill's file, often several in
+one command. `src/shared/skill_use.ts` tells such a reading from writing the file, searching in it or a project's own source, and
+says whose the skill is by its folder: the Catalog's, Faber's own, or the person's. The panel, the step's row, the line under an
+answer and the skill evaluation all count by it. On 2026-12-31, over six days of real conversations, it named 368 openings where
+the `Skill` tool alone shows 53.
+
+Under a finished answer one quiet line names the skills and outside tools it used (web, browser, tool servers, pictures, private
+pages): three names, then how many more, then how many of Faber's own skills. It opens to each one with how often and why, and a
+Catalog skill opens its page. Reading and changing files and running commands are the work itself, which the steps show; an answer
+that used nothing else has no line. It is made once, when the answer ends, with no timer and nothing stored.

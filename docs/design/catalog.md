@@ -3,7 +3,8 @@
 Stageshow's [optional demos](../product/frontend.md#evidence-and-limits) use More controls. The kit stays external.
 
 Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills travel with its guide.
-Discover lists these instructions under Made by Faber for reading and copying, without installation or switches.
+Discover shows them under Faber's own skills, after the kits: each with what it does in a few words, to read or copy, with nothing to
+install or switch. They are light, the AI opens as many as the work needs, and none takes one of the three Always places.
 [Roblox pipeline](../product/roblox.md) requests appear there too, in searches and on the Roblox kit's page, and open in a conversation.
 
 The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.

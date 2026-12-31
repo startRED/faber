@@ -1,6 +1,6 @@
 // What the topbar's panel says of a conversation's tools: the ones used, with why, and the makers' own that are on.
 import type { LiveSession, Services } from '../../contract/ports.ts';
-import { type ToolUsed, toolsUsed } from '../../core/tools_used.ts';
+import { type ToolUsed, toolsUsed } from '../../shared/tools_used.ts';
 import { Fail } from '../../shared/failure.ts';
 
 /** What Faber turned on for this session: `ctx.on.*` of the screen. A model on this PC has none of the makers' tools. */

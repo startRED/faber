@@ -715,13 +715,15 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     <Show when={asks[CREATE]?.state === 'ready' && selected() !== 'create' && opened('edit') !== ''}><div class="catalog-notice" role="status" data-skill-ready><span>{t('skill.create.ready')}</span><button class="btn secondary" onClick={() => proposal(true)}>{t('skill.create.read')}</button></div></Show>
   </>;
 
-  /** The first screen: what the person makes, then every subject. */
+  const builtIns = (list: ReturnType<typeof matchingGuides>) => <CatalogGuides guides={list} open={(page, button) => page === 'ready' ? proposal(true) : open(page, button)} />;
+  /** The first screen: what the person makes, what already comes with Faber, then every subject. */
   const [kitShown, setKitShown] = createSignal<string>();
   const discover = () => <>
     <Show when={waiting()}><div class="catalog-strip" data-catalog-waiting><Icon name={rows.some(outdated) ? 'retry' : 'sparkle'} small />
       <p>{rows.filter(outdated).length === waiting() ? t('catalog.strip.updates', { n: waiting() }) : t('catalog.strip.waiting', { n: waiting() })}</p>
       <button type="button" class="btn secondary" onClick={() => go('installed', 'needs')}>{t('catalog.strip.see')}</button></div></Show>
     <Show when={kits().length}><KitShelf kits={kits()} act={kitActions} open={open} use={props.onUse} chosen={kitShown()} choose={setKitShown} /></Show>
+    {builtIns(matchingGuides(''))}
     <Show when={subjects().length}><section class="catalog-section"><h2>{t('catalog.bySubject')}</h2>
       <ul class="catalog-subjects"><For each={subjects()}>{(subject) => <li><button type="button" data-catalog-view={subject.id} onClick={() => { go(subject.id); queueMicrotask(() => heading?.focus({ preventScroll: true })); }}><Icon name={glyphs[subject.id] ?? 'wand'} small /><span>{subject.name}</span><small>{subject.n}</small></button></li>}</For></ul></section></Show>
   </>;
@@ -737,7 +739,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     <Show when={foundKits().length}><div class="kit-found"><KitRows kits={foundKits()} act={kitActions} open={open} /></div></Show>
     <Show when={visible().length}>{list(visible())}</Show>
     {pager()}
-    <Show when={guides().length}><CatalogGuides guides={guides()} open={(page, button) => page === 'ready' ? proposal(true) : open(page, button)} /></Show>
+    <Show when={guides().length}>{builtIns(guides())}</Show>
     <Show when={workflows().length}><CatalogPipelineRows visible={workflows()} open={open} /></Show>
     <Show when={!matching().length && !workflows().length && !foundKits().length && !guides().length && !error() && (source() || !shelf()?.hits?.length)}>{nothing()}</Show>
     {/* Beyond what Faber checked: asked only by this button, never while the person types. */}

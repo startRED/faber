@@ -182,7 +182,7 @@ check('context: the panel says which tools the AI used, how often and why in its
   let answer: Awaited<ReturnType<typeof api.toolsUsed>> = [[
     ['Bash', '', 14, 1, ['Agora eu rodo os testes e vejo o que mudou.', 'Now I run the tests.', 'First I look at what changed.']],
     ['Artifact', '', 1, 0, ['The report goes out as a page.']],
-    ['Skill', 'pdf', 1, 0, []],
+    ['Skill', 'faber:pdf', 1, 0, []],
     ['Artifact', 'list', 1, 0, []],
     ...Array.from({ length: 4 }, (_, i): [string, string, number, number, string[]] => [`mcp__server${i}__do_it`, '', 1, 0, ['x'.repeat(240)]]),
   ], ['pages', 'web', 'not-known-here']];
@@ -202,7 +202,8 @@ check('context: the panel says which tools the AI used, how often and why in its
     equal(rows[0].querySelector('summary')?.textContent, '2 more reasons');
     equal(rows[1].querySelector('b')?.textContent, 'Made a private page');
     ok(rows[3].querySelector('b')?.textContent !== 'Made a private page', 'looking at the pages made none');
-    equal(rows[2].querySelector('i')?.textContent, 'pdf');
+    equal(rows[2].querySelector('button')?.textContent, t('catalog.name.pdf'), 'a Catalog skill opens its page');
+    equal(rows[2].querySelector('i')?.textContent, t('tools.kind.catalog'));
     equal(rows[2].querySelector('.ctx-why')?.textContent, t('ctx.usedNoWhy'), 'no reason is made up');
     equal(panel.querySelector('.ctx-on')?.textContent, 'On for the AI in this conversation Pages with a private link · Web search');
     ok(panel.scrollWidth <= panel.clientWidth, 'long words stay inside the panel');

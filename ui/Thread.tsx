@@ -69,6 +69,8 @@ import { quotaPending } from './QuotaCard.tsx';
 import { teamCounts } from './team.ts';
 import { stopping, stopRun } from './stopping.ts';
 import { StopAsk } from './Composer.tsx';
+import { ToolsLine } from './ToolsLine.tsx';
+import { skillsNamed } from '../src/shared/skill_use.ts';
 import { agentResult, agentState, agentWord, agentSteps, commandOf, changeOf, filesOf, helpersAtWork, isAgentCall, isProgressCall, middle, REVIEW_TARGET, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
 import { Team } from './Team.tsx';
@@ -342,7 +344,7 @@ function Step(props: { conversationId: string; conversations?: Summary[]; runnin
   const child = createMemo(() => props.conversations?.find((c) => c.id === childId() && c.startedBy === props.conversationId));
   const state = () => stepState(props.tool(), props.working);
   const row = () => toolRow(props.tool(), state() !== 'running', props.workingFolder ?? '');
-  const kind = createMemo(() => COMMAND_TOOL[readCommand(commandOf(props.tool()))?.kind ?? 'command'] ?? toolKind(props.tool().name));
+  const kind = createMemo(() => skillsNamed(props.tool()).length ? 'skill' : COMMAND_TOOL[readCommand(commandOf(props.tool()))?.kind ?? 'command'] ?? toolKind(props.tool().name));
   const fullDetail = () => commandOf(props.tool()) || toolRow(props.tool(), state() !== 'running').detail;
   const thumbnail = () => {
     const tool = props.tool();
@@ -1175,6 +1177,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       {/* What Faber learned from this answer (R607): one quiet line with Undo, or a card that asks first. */}
       <Show when={props.area === 'project' && !streaming() && m().lesson}>{(note) => <LessonUnder conversationId={props.conversationId} note={note()} />}</Show>
       <Show when={learn.said()}>{(text) => <p class="pace lesson" role="status">{text()}</p>}</Show>
+      <Show when={!working()}><ToolsLine message={m()} /></Show>
       <Show when={!working() || foot()}>
         {/* While the agent works the row holds only the foot line; `.actions` is the finished reply's row, which screen tests wait for.
             Its buttons, time and cost show on hover or focus (the hover bar); the foot line, which says the reply is done, stays. */}

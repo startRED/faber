@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { toolsUsed } from '../../../src/core/tools_used.ts';
+import { toolsUsed } from '../../../src/shared/tools_used.ts';
 import { toolsUsedIn } from '../../../src/engine/tools/used.ts';
 import type { Message, ToolUse } from '../../../src/shared/model.ts';
 

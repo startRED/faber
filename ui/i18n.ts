@@ -62,6 +62,17 @@ export function catalogName(id: string): string {
   return part ? `${catalogName(plugin)} · ${part.replaceAll('-', ' ')}` : id.replaceAll('-', ' ');
 }
 
+/** Whose a skill is, by the name its AI opened it with (`skill_use.ts`): the Catalog's, Faber's own, or the person's. */
+export const skillKind = (id: string): 'catalog' | 'faber' | 'own' => (id.startsWith('faber-guide:') ? 'faber' : id.startsWith('faber:') ? 'catalog' : 'own');
+/** What a person calls a skill the AI opened. */
+export function skillName(id: string): string {
+  const bare = id.split(':').at(-1)!;
+  if (skillKind(id) === 'faber') return `catalog.guide.${bare}` in en ? t(`catalog.guide.${bare}` as Key) : bare.replaceAll('-', ' ');
+  // Some CLIs call a Catalog skill by the name in its file (`launch`), which its id only ends with (`marketing-launch`).
+  const known = `catalog.name.${bare}` in en ? bare : Object.keys(en).find((key) => key.startsWith('catalog.name.') && key.endsWith(`-${bare}`))?.slice('catalog.name.'.length);
+  return catalogName(skillKind(id) === 'catalog' ? (known ?? bare) : bare).replace(/^./, (c) => c.toUpperCase());
+}
+
 export function catalogLicenseNotices(license: string, weightsLicense = ''): Key[] {
   const licences = `${license} ${weightsLicense}`;
   return [/-NC(?:-|\b)/i.test(licences) ? 'catalog.license.nonCommercial' : undefined,

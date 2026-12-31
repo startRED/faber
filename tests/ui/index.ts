@@ -144,6 +144,7 @@ import './viewer.check.ts';
 import './tutorial.check.ts';
 import './unsent.check.ts';
 import './context.check.ts';
+import './tools-line.check.ts';
 import './approve-plan.check.ts';
 import './sent.check.ts';
 import './research.check.ts';

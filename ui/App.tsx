@@ -77,6 +77,7 @@ import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx
 import { Setup } from './Setup.tsx';
 import { type ComposerAccounts, firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
+import { setCatalogOpener } from './ToolsLine.tsx';
 import { openFolded, Sidebar, SIDEBAR_SEARCH } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
 import { followStops, stopping, stopRun } from './stopping.ts';
@@ -307,6 +308,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [firstReceipt, setFirstReceipt] = createSignal<Saved>();
   const [catalogOpen, setCatalogOpen] = createSignal(false);
+  const openInCatalog = (id: string) => { showInCatalog(id); closeSide(false); setFocus(false); setCatalogOpen(true); };
+  setCatalogOpener(openInCatalog);
   createEffect(on(catalogOpen, (open) => remember('faber.place', { ...place(), catalog: open || undefined }), { defer: true }));
   // The section a link into Settings names (the quota in the sidebar names the accounts and limits), and what Settings kept while
   // the account cards were open from it: closing them brings Settings back as it was.
@@ -2924,7 +2927,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         current()?.messages.at(-1)?.status !== 'done'
                       }
                       onFail={fail}
-                      onCatalog={(id) => { showInCatalog(id); closeSide(false); setFocus(false); setCatalogOpen(true); }}
+                      onCatalog={openInCatalog}
                     />
                   </Show>
                   <Show when={current()?.id === place().id && current()}>
