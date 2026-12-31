@@ -108,6 +108,7 @@ import './question.check.ts';
 import './permissions.check.ts';
 import './selfchange.check.ts';
 import './quiet.check.ts';
+import './steps.check.ts';
 import './agents.check.ts';
 import './site.check.ts';
 import './run-app.check.ts';

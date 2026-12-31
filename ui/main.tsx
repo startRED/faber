@@ -14,6 +14,7 @@ import { MovingTools } from './MovingTools.tsx';
 import { createHold, onQuiet, watchGames } from './quiet.ts';
 import { store } from './running.ts';
 import { invoke, onPressed } from './shell.ts';
+import { moveInSteps } from './steps.ts';
 import { importLegacyDrafts, type LegacyDraftExport } from './unsent.ts';
 
 const checksOnBoot = import.meta.env.MODE === 'test' && new URLSearchParams(location.search).has('checks');
@@ -28,6 +29,7 @@ const firstFrame = () => {
 };
 requestAnimationFrame(() => requestAnimationFrame(firstFrame));
 setTimeout(firstFrame, 150);
+moveInSteps();
 
 // Only a test build (`vite build --mode test`) carries the screen's checks; a production build drops this line.
 if (import.meta.env.MODE === 'test') {

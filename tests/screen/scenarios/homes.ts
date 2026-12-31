@@ -39,13 +39,15 @@ async function start(ctx: Ctx, idleProbe = false): Promise<Opened> {
   return ctx.launch({ ...claudeChat(), ...git.launch, idleProbe });
 }
 
-/** What is alive on the screen now: the idle composer, how many animations run, the motion level and whether it is hidden.
+/** What is alive on the screen now: the idle composer, how many animations run (an endless one is held and moved by ui/steps.ts,
+ * unless the styles pause it), the motion level and whether it is hidden.
  * The dust, the glow and the black hole move on timers of their own, not as CSS animations. */
 const LIFE = `(() => ({
   ghost: !!document.querySelector('.composer .idle-box'),
   hints: document.querySelectorAll('.composer .g-hint').length,
   carets: document.querySelectorAll('.composer .g-caret').length,
-  running: document.getAnimations().filter((a) => a.playState === 'running').length,
+  running: document.getAnimations().filter((a) => a.playState === 'running' || (a.effect.getTiming().iterations === Infinity &&
+    !getComputedStyle(a.effect.target, a.effect.pseudoElement).animationPlayState.includes('paused'))).length,
   timers: document.querySelectorAll('.dust[data-live=on], canvas.amb-hole[data-live=on]').length,
   level: document.documentElement.dataset.motion,
   hidden: document.hidden,

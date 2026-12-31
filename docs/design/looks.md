@@ -198,8 +198,8 @@ app, or another process's window covers its whole monitor (a borderless game). F
   project session, never behind text the user reads. Every animation, including the composer's idle life, pauses while the
   window is hidden (`html.hidden-win` sets `animation-play-state: paused`); the effects also stop while another app has the
   focus (`html.away-win`), and they are gone with reduced or no motion.
-- Every endless animation, the working dots and ring included, steps (`steps()`) instead of drawing at the screen's full
-  rate: idle CPU follows the frames per second. A mark kept only for a screen reader stands still.
+- Every endless animation, the working ring included, has `steps()` and is moved by one timer (`ui/steps.ts`): one that
+  runs wakes the browser on every frame of the monitor. A mark kept only for a screen reader stands still.
 - The Projects home is a place to work, like a terminal: it has no beam, dust or drifting light. Its loom runs slower
   and its flow line reads "Your goal". A look with no effect of its own gets a faint drifting light when the ambient
   switch is on.
