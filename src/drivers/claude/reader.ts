@@ -13,7 +13,7 @@ import { toolLabel } from './faber_server.ts';
 import { promptTokens, resultEvents } from './usage.ts';
 
 /** How a refused approval comes back as the tool's error: the text Faber answers with, and the older wording of the recordings. */
-export const DECLINED = ['The user declined.', 'The user denied'] as const;
+export const DECLINED = ['The user declined.', 'The user denied', 'Faber held this action'] as const;
 
 /** The built-in commands that would change what Faber controls, manage the CLI or spend money. */
 const DENIED = new Set([

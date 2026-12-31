@@ -25,8 +25,9 @@ import { publication } from './parked/reading.ts';
 const ACK_WAIT = 5_000;
 export const UNDELIVERED = 'error.permission.undelivered';
 
-const CONTRACT =
-  'Faber held this action for the plan contract. State size and contract (extends or new_because, and proof) with the plan tool, then ask for the same action again: the no it got was this pause, not a refusal. This does not grant permission for the action.';
+/** Starts with the words by which the Claude Code reader (`DECLINED`) knows a step that never ran from one that failed. */
+export const CONTRACT =
+  'Faber held this action: nothing ran. Your next call is the plan tool, with a contract (extends or new_because, and proof), one short sentence each, also when the action only reads. Only after it, ask for the same action again: asked before, it is held again. The no was this pause, not a refusal. This does not grant permission for the action.';
 const QUESTION = 'AskUserQuestion';
 const PLAN = 'ExitPlanMode';
 const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;

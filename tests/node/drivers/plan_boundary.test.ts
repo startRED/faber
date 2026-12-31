@@ -8,6 +8,7 @@ import { parseCodexNotification } from '../../../src/drivers/codex/notifications
 import { codexThread } from '../../../src/drivers/codex/params.ts';
 import { turnState } from '../../../src/drivers/codex/turn-state.ts';
 import type { EngineEvent } from '../../../src/drivers/contract.ts';
+import { CONTRACT } from '../../../src/engine/answer.ts';
 import { rules } from './codex-rules.ts';
 import { type Entry, fixture, type Loose } from './replay.ts';
 
@@ -85,4 +86,10 @@ test('full access asks about nothing, so no gate on approvals can hold there', (
   const full = codexThread('project', undefined, 'dontAsk', rules.access);
   assert.deepEqual([full['approvalPolicy'], full['sandbox'], full['dynamicTools']], ['never', 'danger-full-access', undefined]);
   assert.equal(permissionMode('dontAsk'), 'bypassPermissions');
+});
+
+test('claude: a step held for the plan never ran, so it is not shown as one that failed', () => {
+  const held = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'held', is_error: true, content: CONTRACT }] } };
+  const [end] = parseClaudeMessage(held);
+  assert.ok(end?.type === 'toolResult' && end.declined);
 });

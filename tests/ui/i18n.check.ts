@@ -258,6 +258,8 @@ check('i18n: Auto is called Auto wherever it says why it chose', () => {
 check('i18n: a held step asks for the plan in plain words and says nothing runs yet', () => {
   barred(['plan.contractQuestion', 'plan.stateContract', 'plan.contractDefault', 'plan.raised', 'plan.boundary.unknown', 'wake.planContract'],
     /contra[ct]|classif|classé|einordnen|vereinbarung|lo acordado/i);
+  // The same pause holds a command Faber cannot size, as `git status`: to call it risky would be false.
+  barred(['plan.contractQuestion', 'wake.planContract'], /risk|arriscad|arriesgad|risqu/i);
   const nothing = { en: 'Nothing runs yet', 'pt-BR': 'Nada roda ainda', es: 'Todavía no se ejecuta nada', fr: 'Rien n’est encore exécuté', de: 'Noch wird nichts ausgeführt' };
   for (const { code, messages } of LANGUAGES) ok(messages['plan.contractDefault'].startsWith(nothing[code]), `${code}: ${messages['plan.contractDefault']}`);
 });
