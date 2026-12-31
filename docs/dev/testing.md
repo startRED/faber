@@ -47,10 +47,6 @@ runs everything on every landed commit, so those tests run later, not never. `np
 Every Electron a test opens has `FABER_HIDDEN=1` and its own data folder, so it never takes the person's screen or
 touches their data. The test switches are ignored by an installed Faber (`src/desktop/testmode.ts`).
 
-For [moving Faber](place.md), `FABER_PLACE_DIR` stands for both of Windows' application folders (`Roaming` and `Local` in it) and
-`FABER_PICK_FOLDER` answers the folder picker of a hidden run. `FABER_UI_DISK=<folder on another disk>` makes the `place:` scenario
-move between two real disks.
-
 ## Second try
 
 A test that measures memory or motion, or that races the machine, sometimes fails on a change that never reaches it: on

@@ -5,7 +5,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Settings } from '../shared/model.ts';
 import { AUTOSTART_FLAG } from '../host/autostart.ts';
-import { type Layout, placedData } from '../lib/place.ts';
+import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../assets/themes.json' with { type: 'json' };
 
 export async function savedSettings(dataDir: string): Promise<Partial<Settings> | null> {
@@ -115,14 +115,6 @@ export async function builtOrTold<W>(build: () => W, wait: () => Promise<void>, 
 type Tokens = Record<string, Record<string, string>>;
 const HEX = /^#[0-9a-f]{6}$/i;
 
-/** Every colour of the look a person saved, for a page that has no engine to ask. Their own paint of single colours stays out. */
-export function tokensOf(appearance: unknown): Record<string, string> {
-  const looks: Tokens = { ...(themes.css.themes as Tokens), ...(themes.css.presets as Tokens) };
-  const base = (appearance as { base?: unknown } | null | undefined)?.base;
-  const chosen = typeof base === 'string' && Object.hasOwn(looks, base) ? base : themes.default;
-  return { ...themes.css.base, ...looks[chosen] };
-}
-
 /** The window's colour before its first paint: the `frame` of the saved look (its ground's, else its theme's), or of the
  * default one. The full rules of a look are the engine's (`host/src/look.rs`); a look it refuses only changes this first
  * colour. */
@@ -178,18 +170,17 @@ export function screenPath(address: string, folder: string): string | null {
   return file.startsWith(folder + path.sep) ? file : null;
 }
 
-/** Faber's data folder: `FABER_DATA_DIR` when set, else where the person put it (lib/place.ts), by default `Faber` under the
- * configuration folder. */
+/** Faber's data folder: `FABER_DATA_DIR` when set, else `Faber` under the configuration folder, never beside a program. */
 export function dataFolder(env: NodeJS.ProcessEnv, config: string): string {
-  return env.FABER_DATA_DIR || placedData(config);
+  return env.FABER_DATA_DIR || path.join(config, 'Faber');
 }
 
 /** Chromium's own profile: the words never sent, and the layout. It lives in the folder the uninstaller's "Delete the
  * application data" clears and the README names, beside 2.0's own (`EBWebView`), never in it: a 2.0 that comes back must find
- * its own as it was. Beside a data folder that moved, it is in the same place. A run with a data folder of its own keeps it in there, and a hidden one never shares the person's. */
-export function profileFolder(env: NodeJS.ProcessEnv, layout: Layout): string {
+ * its own as it was. A run with a data folder of its own keeps it in there, and a hidden one never shares the person's. */
+export function profileFolder(env: NodeJS.ProcessEnv, localAppData: string): string {
   if (env.FABER_DATA_DIR) return path.join(env.FABER_DATA_DIR, 'webview-electron');
-  return env.FABER_HIDDEN === '1' && !env.FABER_PLACE_DIR ? `${layout.window}-hidden` : layout.window;
+  return path.join(localAppData, BUNDLE, env.FABER_HIDDEN === '1' ? 'window-hidden' : 'window');
 }
 
 /** What of a start's own words an installed Faber keeps: its one flag. Chromium would obey any other switch (another proxy,

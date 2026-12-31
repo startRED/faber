@@ -83,19 +83,6 @@ export class Cdp {
     return new Cdp(socket);
   }
 
-  /** The number of the process that owns the port. */
-  static async owner(port: number): Promise<number> {
-    const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) })).json()) as { webSocketDebuggerUrl: string };
-    const socket = new WebSocket(webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => Object.assign(socket, { onopen: resolve, onerror: () => reject(new Error('the DevTools socket refused the connection')) }));
-    const browser = new Cdp(socket);
-    const { processInfo } = (await browser.call('SystemInfo.getProcessInfo')) as { processInfo: { type: string; id: number }[] };
-    browser.close();
-    const own = processInfo.find(({ type }) => type === 'browser');
-    if (!own) throw new Error('no browser process');
-    return own.id;
-  }
-
   close(): void {
     this.#socket.close();
   }

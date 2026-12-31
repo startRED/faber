@@ -13,7 +13,6 @@ import { decode, encode } from '../../shared/codec/json.ts';
 import { workCopy } from '../../shared/codec/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { WorkCopy } from '../../shared/model.ts';
-import { movedApart } from '../../lib/place.ts';
 import { lines, trim } from '../../lib/text.ts';
 import { canonicalizeLater, exists } from '../../store/permissions/disk.ts';
 import { WINDOWS, ancestors, join, parent, relative, samePath } from '../../store/permissions/path.ts';
@@ -220,7 +219,7 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   await letGo(git, root, path, branch);
   if (early) await ask(git, root, ['branch', '-D', readyBranch(id)]);
   // Locked on a chosen drive: while that drive is away, no housekeeping of git's makes it forget the copy.
-  const add = [...EIGHT, 'worktree', 'add', ...(externalRootName(data) || movedApart(data) ? ['--lock'] : [])];
+  const add = [...EIGHT, 'worktree', 'add', ...(externalRootName(data) ? ['--lock'] : [])];
   const made = (await has(branch)) ? await ask(git, root, [...add, '--', path, branch]) : await ask(git, root, [...add, '-b', branch, '--', path, await start()]);
   if (made === null) throw failed();
   return copy;

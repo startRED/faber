@@ -37,9 +37,6 @@ belongs to them.
   `Faber-chat-work` go together or not at all: with only one left, Faber refuses to start
   ([private Chat work](../design/chat-workspace.md)). An uninstaller that offers this must never use `RMDir /r`, which
   enters junctions and empties the folder they point to; project copies can hold junctions to folders that are not Faber's.
-- The first Windows install asks for two folders, the program's and the data's; going on takes the usual ones. A Faber that
-  has data is moved in Settings > General > Storage. `%APPDATA%\Faber-place.json` says where a moved Faber is: an uninstall
-  leaves it with the conversations, and a new install finds them by it ([how](../dev/place.md)).
 - Every landing is a preview, and a stable goes out only when the owner says (R636). When a `feat`, `fix` or `perf` changed the
   shipped app since the last public release, `preview.yml` builds, signs and proves the installer while `ci.yml` checks the
   same commit, and publishes it as the GitHub pre-release `vX.Y.(Z+1)-preview.N` once both are done

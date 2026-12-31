@@ -11,7 +11,7 @@ const named = (file, pattern) => {
   return found[1];
 };
 
-const data = named('src/lib/place.ts', /defaultData = [^\n]*join\(config, '([^']+)'\)/);
+const data = named('src/desktop/rules.ts', /env\.FABER_DATA_DIR \|\| path\.join\(config, '([^']+)'\)/);
 const chat = data + named('src/host/world.ts', /chatDirOf = [^\n]*\$\{basename\(dataDir\)\}([^`]+)`/);
 const choice = named('src/store/permissions/ports.ts', /const CHOICE_FILE = '([^']+)'/);
 const places = named('src/shared/codec/host.ts', /storageChoiceSaved[^\n]*\n[^\n]*\n\s*(\w+): req\(pathSet\)/);

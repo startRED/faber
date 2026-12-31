@@ -27,8 +27,6 @@ export type Launch = {
   /** No GPU, for the frame budget benchmark. */
   softwareRendering?: boolean;
   idleProbe?: boolean;
-  /** The start that asks where Faber is, with its data where Windows keeps an application's (`Sandbox.placed`). */
-  place?: { pick: string };
 };
 
 export class Sandbox {
@@ -37,7 +35,7 @@ export class Sandbox {
   readonly root: string;
   readonly scenario: string;
   readonly dir: string;
-  data: string;
+  readonly data: string;
   readonly state: string;
   readonly profile: string;
   readonly tmp: string;
@@ -59,13 +57,6 @@ export class Sandbox {
     writeFileSync(path.join(this.scenario, 'outside-sandbox', 'untouched.txt'), 'No installation or login may write here.');
   }
 
-  /** From here on the data folder is the usual one of a PC of its own. Before anything is seeded. */
-  placed(): string {
-    this.data = path.join(this.dir, 'pc', 'Roaming', 'Faber');
-    for (const folder of [this.data, path.join(this.dir, 'pc', 'Local')]) mkdirSync(folder, { recursive: true });
-    return path.join(this.dir, 'pc', 'Roaming');
-  }
-
   env(launch: Launch, port?: number): Record<string, string> {
     const env: Record<string, string> = {};
     for (const name of SYSTEM) {
@@ -81,10 +72,6 @@ export class Sandbox {
     });
     if (launch.softwareRendering) env.FABER_SOFTWARE_RENDERING = '1';
     if (launch.idleProbe) env.FABER_ENGINE_ENTRY = path.join(import.meta.dirname, 'idle-engine.ts');
-    if (launch.place) {
-      delete env.FABER_DATA_DIR;
-      Object.assign(env, { FABER_PLACE_DIR: path.join(this.dir, 'pc'), FABER_PICK_FOLDER: launch.place.pick });
-    }
     if (launch.gitBin) env.PATH = [this.pathDir, launch.gitBin].join(path.delimiter);
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
     for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', launch.gemini ?? 'off', undefined]] as const) {

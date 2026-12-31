@@ -15,7 +15,6 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-resume-interrupted', 'set.resumeInterrupted', 'set.resumeInterruptedHint', 'general'],
   ['set-update-check', 'set.updateCheck', undefined, 'general'],
   ['set-previews', 'set.previews', 'set.previewsHint', 'general'],
-  ['set-place', 'set.place', undefined, 'general'],
   ['set-storage-location', 'set.storage.location', undefined, 'general'],
   ['set-accent', 'set.accent', undefined, 'appearance'],
   ['set-ground', 'set.ground', undefined, 'appearance'],

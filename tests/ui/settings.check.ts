@@ -1862,80 +1862,6 @@ check('storage: the new destination is shown and Reset restores the default fold
   }
 });
 
-check('storage: Faber goes to another disk after the person sees the size and that it fits, back the same way, and old files go only after a second click', async () => {
-  const saved = { ...api };
-  const calls: string[] = [];
-  const GB = 1024 ** 3;
-  let status: Awaited<ReturnType<typeof api.placeStatus>> = { folder: 'C:/Users/ana/AppData/Roaming/Faber', custom: false, movable: true, program: 'C:/Users/ana/AppData/Local/Faber', old: [], last: { at: 1, stopped: 'busy', detail: 'C:/x/open.db' } };
-  let picked: string | null = null;
-  let room = 100 * GB;
-  let plans: ((fail?: string) => void)[] = [];
-  api.storageChoice = async () => ({ folder: 'C:/Users/ana/AppData/Roaming/Faber', custom: false, locked: false, notice: null, ask: false });
-  api.placeStatus = async () => status;
-  api.placePick = async () => { calls.push('pick'); return picked; };
-  api.placePlan = (usual, program) => new Promise((resolve, reject) => {
-    calls.push(`plan ${usual} ${program}`);
-    plans.push((fail) => (fail ? reject(fail) : resolve({ folder: usual ? 'C:/usual' : 'D:/Faber', files: 9, bytes: 12 * GB, free: room, enough: room > 12 * GB })));
-  });
-  api.placeMove = async (usual, program) => { calls.push(`move ${usual} ${program}`); };
-  api.placeRemoveOld = async () => { calls.push('remove'); status = { ...status, old: [] }; return []; };
-  let view = storageView(undefined, 'general');
-  const answer = async (fail?: string) => { const waiting = plans; plans = []; for (const one of waiting) one(fail); await tick(); await tick(); };
-  const button = (text: string) => [...view.host.querySelectorAll<HTMLButtonElement>('button')].find((one) => one.textContent === text)!;
-  const press = async (text: string) => { button(text).click(); await tick(); await tick(); };
-  const text = () => view.host.querySelector('.store-move')!.textContent!;
-  try {
-    await tick(); await tick();
-    equal(view.host.querySelector('[data-opt="set-place"] .st-hint')?.textContent, status.folder);
-    ok(!view.host.querySelector('[data-opt="set-storage-location"]'), 'one question about the disk, not two');
-    ok(text().includes(en['set.place.stopped']) && text().includes('C:/x/open.db'), 'why the last move stopped, with the file');
-    ok(!button(en['set.place.usual']), 'it is at the usual place already');
-    await press(en['set.place.change']);
-    deepEqual(calls, ['pick']);
-    ok(!view.host.querySelector('.store-ask'), 'closing the folder window changes nothing');
-    picked = 'D:/Faber';
-    await press(en['set.place.change']);
-    ok(text().includes('D:/Faber') && text().includes(en['set.place.measuring']));
-    await press(en['set.place.go']);
-    ok(!calls.some((call) => call.startsWith('move')), 'nothing moves before the size is known');
-    await press(en['set.place.takeData']);
-    deepEqual(calls.slice(-2), ['plan false true', 'plan false false']);
-    room = GB;
-    await answer();
-    ok(text().includes('only 1'), `it says that it does not fit: ${text()}`);
-    equal(button(en['set.place.go']).getAttribute('aria-disabled'), 'true');
-    await press(en['set.place.go']);
-    ok(!calls.some((call) => call.startsWith('move')));
-    room = 100 * GB;
-    await press(en['set.place.takeAll']);
-    await answer();
-    ok(text().includes('12 GB') && text().includes('100 GB'), text());
-    await press(en['set.place.go']);
-    equal(calls.at(-1), 'move false true');
-    view.stop();
-
-    status = { ...status, folder: 'D:/Faber', custom: true, last: { at: 2, stopped: null, detail: null }, old: [{ folder: 'C:/Users/ana/AppData/Roaming/Faber', bytes: 12 * GB }] };
-    view = storageView(undefined, 'general');
-    await tick(); await tick();
-    ok(!text().includes(en['set.place.stopped']));
-    await press(en['set.place.usual']);
-    await answer('error.place.old');
-    ok(view.host.querySelector('.store-move [role="alert"]')!.textContent!.includes(en['error.place.old']), 'why it cannot go back yet');
-    await press(en['set.place.oldRemove']);
-    ok(!calls.includes('remove') && text().includes('free 12 GB'), 'it says the room it frees and asks first');
-    view.host.querySelector<HTMLButtonElement>('.store-ask .btn.danger')!.click();
-    await tick(); await tick(); await tick();
-    equal(calls.at(-1), 'remove');
-    ok(!view.host.querySelector('[data-opt="set-place-old"]'));
-  } finally {
-    Object.assign(api, saved);
-    view.stop();
-  }
-  const keys = Object.keys(en).filter((key) => /^(?:set|error|reason|first)\.place/.test(key)) as (keyof typeof en)[];
-  equal(keys.length, 37);
-  for (const [code, words] of Object.entries({ ptBR, es, fr, de })) for (const key of keys) ok(typeof words[key] === 'string' && words[key] !== en[key], `${code}: ${key}`);
-});
-
 check('storage: every language has the view written by hand, and the closed line fits its row', () => {
   const keys = Object.keys(en).filter((key) => key.startsWith('set.storage') || key === 'set.group.storage') as (keyof typeof en)[];
   equal(keys.length, 44);
@@ -2238,7 +2164,7 @@ check('shown is true: Settings says a running reply keeps its access, and that o
 
 check('settings search: the registry matches the rows on every page, results open the row and Escape clears before it leaves', async () => {
   // Rows that exist only in some states, or that sit inside a closed fold or a list of the person's own items.
-  const sometimes = new Set(['set-tour', 'set-place', 'set-awake', 'set-autostart', 'set-auto-learned', 'set-voice-language', 'set-voice-mic', 'set-voice-model', 'set-voice-words', 'set-contrast', 'set-locked', 'set-file']);
+  const sometimes = new Set(['set-tour', 'set-awake', 'set-autostart', 'set-auto-learned', 'set-voice-language', 'set-voice-mic', 'set-voice-model', 'set-voice-words', 'set-contrast', 'set-locked', 'set-file']);
   const inside = /^set-(mcp|storage-(?!location$)|voice-kit|global-memory-|codex|hooks-)/;
   const originalLanguage = 'en';
   try {

@@ -12,7 +12,7 @@
 // The download is written to a new temporary folder as it arrives and never sits in memory. Its signature is checked before
 // it is kept (`release.ts`) and its hash again right before it runs.
 import { spawn } from 'node:child_process';
-import { access, mkdir, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
+import { access, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -49,8 +49,6 @@ export interface UpdateHost {
   /** The installed `faber.exe`. */
   exe: string;
   dataDir: string;
-  /** Where updates are downloaded, for a person who chose Faber's place; undefined: the system's temporary folder. */
-  downloads?: string | undefined;
   packaged: boolean;
   hidden: boolean;
   /** `FABER_DATA_DIR` was set: a test. */
@@ -183,9 +181,7 @@ export function createUpdater(host: UpdateHost): Updater {
   const leaving = () => gate.installing || stage.phase === 'installing';
 
   const fetchRelease = async (release: Release): Promise<void> => {
-    const into = host.downloads ?? tmpdir();
-    await mkdir(into, { recursive: true });
-    const folder = await mkdtemp(path.join(into, `${FOLDER}${release.version.replace(/[^A-Za-z0-9.-]/g, '_')}-`));
+    const folder = await mkdtemp(path.join(tmpdir(), `${FOLDER}${release.version.replace(/[^A-Za-z0-9.-]/g, '_')}-`));
     try {
       const meter = createMeter();
       // A kept update stays on offer while a newer one arrives.
@@ -413,7 +409,6 @@ export function createUpdater(host: UpdateHost): Updater {
         return;
       }
       await sweep();
-      if (host.downloads !== undefined) await sweep(host.downloads);
       let next = 0;
       let previews: boolean | undefined;
       while (!signal.aborted) {

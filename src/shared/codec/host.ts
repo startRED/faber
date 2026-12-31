@@ -1,6 +1,6 @@
 // How the shapes of ../host.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, orNull, pathSet, req, some, str, struct, u64, word } from './codec.ts';
-import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, OwnSkillRow, OwnSkillVersion, PageError, PlacePlan, PlaceStatus, PluginPartRow, Plural, PreparedReplacement, ProblemReport, RemovedSkill, SavedSettings, SetupProgressEvent, ShellTexts, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
+import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, OwnSkillRow, OwnSkillVersion, PageError, PluginPartRow, Plural, PreparedReplacement, ProblemReport, RemovedSkill, SavedSettings, SetupProgressEvent, ShellTexts, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
 import { area, backgroundList, choice, modelProfile, project, quotaReading, role, runningList, settings, status, summary, toolBreak, vendor, vendorUsage } from './model.ts';
 import { chatGroup } from './store.ts';
 import { pluginPartKind, replacementPlan, storageMoveOutcome, toolRuntime, toolTier, uncleanExit } from './projects.ts';
@@ -153,23 +153,6 @@ export const storageMove: Codec<StorageMove> = struct<StorageMove>({
   oldBytes: nullable(u64),
   heldBytes: opt(u64),
   last: nullable(storageMoveOutcome),
-});
-
-export const placeStatus: Codec<PlaceStatus> = struct<PlaceStatus>({
-  folder: req(str),
-  custom: req(bool),
-  movable: req(bool),
-  program: nullable(str),
-  old: req(list(struct<PlaceStatus['old'][number]>({ folder: req(str), bytes: req(u64) }))),
-  last: nullable(struct<NonNullable<PlaceStatus['last']>>({ at: req(u64), stopped: nullable(str), detail: nullable(str) })),
-});
-
-export const placePlan: Codec<PlacePlan> = struct<PlacePlan>({
-  folder: req(str),
-  files: req(u64),
-  bytes: req(u64),
-  free: req(u64),
-  enough: req(bool),
 });
 
 export const storageMoveProgress: Codec<StorageMoveProgress> = struct<StorageMoveProgress>({

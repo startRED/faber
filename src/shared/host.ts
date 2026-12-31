@@ -186,30 +186,6 @@ export interface StorageMove {
   last: StorageMoveOutcome | null;
 }
 
-/** Where Faber is and what waits there, for Storage. */
-export interface PlaceStatus {
-  /** The folder that holds everything of Faber's; for the usual place its data folder. */
-  folder: string;
-  /** The person chose it. */
-  custom: boolean;
-  /** Whether this Faber can be moved: an installed one, or one that runs from its sources on the usual data. */
-  movable: boolean;
-  /** The installed program's folder; null when nothing of it can go along. */
-  program: string | null;
-  /** The old places not deleted yet. */
-  old: { folder: string; bytes: number }[];
-  /** How the last move ended, until the next one. */
-  last: { at: number; stopped: string | null; detail: string | null } | null;
-}
-/** What a move takes and whether it fits. */
-export interface PlacePlan {
-  folder: string;
-  files: number;
-  bytes: number;
-  free: number;
-  enough: boolean;
-}
-
 /** A move's progress for the screen while Faber starts: item `number` of `total`, `copied` of its `bytes`. */
 export interface StorageMoveProgress {
   number: number;

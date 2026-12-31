@@ -1,7 +1,6 @@
 // Names of places, compared as text: nothing here opens a file. Every check brings a path to one form first (`normal`), so
 // that a spelling cannot slip past a rule written for another.
 import { byteLength } from '../../lib/text.ts';
-import { PLACE_FILE } from '../../lib/place.ts';
 import { CHOICE_FILE, LOCAL_MODELS_FILE } from './ports.ts';
 import { WINDOWS, parts } from './path.ts';
 import { asciiLower, bare, sameAscii, splitOnce, trimEndOf, trimStartOf } from './text.ts';
@@ -16,9 +15,9 @@ export const environment: Var = (name) => process.env[name] ?? null;
 const CREDENTIAL_FOLDERS: readonly string[] = ['.ssh', '.aws', '.claude', '.codex', '.gemini', '.docker', '.azure', '.kube'];
 const CREDENTIAL_FILES: readonly string[] = ['.claude.json', '.credentials.json', '.git-credentials', '.npmrc', 'hosts.yml'];
 
-/** Faber's records of the person's decisions, including the storage choice beside the profile, the file that says where Faber is and the
- * program that runs local models. Their names are distinct enough to refuse agent writes and commands naming them in every mode. */
-export const FABER_RECORDS: readonly string[] = ['decisions-kept.json', 'faber-trust', CHOICE_FILE, PLACE_FILE, LOCAL_MODELS_FILE];
+/** Faber's records of the person's decisions, including the storage choice beside the profile and the program that runs local
+ * models. Their names are distinct enough to refuse agent writes and commands naming them in every mode. */
+export const FABER_RECORDS: readonly string[] = ['decisions-kept.json', 'faber-trust', CHOICE_FILE, LOCAL_MODELS_FILE];
 export const ENGINE_NOTES: readonly string[] = ['taste.md', 'lessons.md'];
 
 /** A variable the CLIs document for moving their sign-in somewhere else: the variable, whether it names a file, and the

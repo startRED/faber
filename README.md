@@ -188,10 +188,7 @@ order:
 3. Look inside `copies` in `%APPDATA%\Faber` and in each folder on that list, and keep what you need. Then delete each
    `Faber-storage` folder on the list. Models you downloaded to another folder stay in it, unless you delete them
    yourself: `%APPDATA%\Faber\local-models.json` names it after `folder`.
-4. If `%APPDATA%` has a `Faber-place.json`, you moved Faber: `data` in it says where, unless that is `%APPDATA%\Faber` again. What the first three rows
-   below hold is then in the folder above that one (`D:\\Faber\\data` in it means the folder `D:\Faber`): keep what you need, delete
-   that folder and then the file.
-5. With Faber uninstalled, delete these four, then empty the Recycle Bin. For the last one, type `%LOCALAPPDATA%` in the
+4. With Faber uninstalled, delete these four, then empty the Recycle Bin. For the last one, type `%LOCALAPPDATA%` in the
    address bar; if you ticked the box, it is already gone. If only one of the first two is left, a new install of Faber
    does not open.
 

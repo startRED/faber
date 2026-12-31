@@ -52,7 +52,7 @@ const lstatOk = (path: string): Promise<boolean> => lstat(path).then(() => true,
 const accepted = (path: string): Promise<boolean> => realPath(path).then(() => true, () => false);
 
 /** A folder inside a git work tree or another storage folder is refused: what cleans those would take the copies along. */
-export async function insideRepositoryOrStorage(folder: string): Promise<boolean> {
+async function insideRepositoryOrStorage(folder: string): Promise<boolean> {
   for (let dir = folder; ; dir = dirname(dir)) {
     if (basename(dir) === 'Faber-storage' || (await lstatOk(join(dir, '.git')))) return true;
     if (dirname(dir) === dir) return false;

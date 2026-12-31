@@ -108,8 +108,6 @@ export const APP = ['src/desktop/start.js', 'src/host/main.js', 'src/worker/entr
 export const CLI = 'src/cli/main.js';
 /** What the test edition's uninstaller runs. */
 export const EDITION_REMOVE = 'src/edition_remove.js';
-/** What the installer runs to write down the place the person chose, and the uninstaller to clear it. */
-export const PLACE_CHOICE = 'src/place_choice.js';
 /** Windows' name for a Faber packed under another name, in its shortcuts and its windows. */
 const bundleOf = (product) => `io.github.startred.faber.${product.toLowerCase()}`;
 /** The packages the engine uses, and what of them runs. */
@@ -243,7 +241,7 @@ export async function dist({ version, product = 'Faber', edition = false, key, i
   copyFileSync(path.join(root, ADDON, 'win32-x64/faber-native.node'), path.join(app, 'resources/faber-native.node'));
   // The command line runs from plain files (installer/cli/faber.c says why): only the scripts it needs.
   const cli = path.join(app, 'resources/cli');
-  const own = packedFor([CLI, edition ? EDITION_REMOVE : PLACE_CHOICE], staged);
+  const own = packedFor(edition ? [CLI, EDITION_REMOVE] : [CLI], staged);
   for (const file of ['package.json', ...own]) {
     mkdirSync(path.dirname(path.join(cli, file)), { recursive: true });
     copyFileSync(path.join(staged, file), path.join(cli, file));

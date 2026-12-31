@@ -8,7 +8,7 @@
 .store-move > :where(:not(:first-child)) { border-top: 1px solid var(--line); }
 .store-move .btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .store-ask { display: grid; gap: 10px; padding: 10px 16px 12px; }
-.store-ask > p { margin: 0; overflow-wrap: anywhere; }
+.store-ask > p { margin: 0; }
 .store-ask-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .store-copies > .store-note { padding-top: 0; }
 .store-copies > .store-list, .store-head + .store-note { padding-top: 8px; }

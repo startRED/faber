@@ -26,7 +26,6 @@ import { createViews } from './pane/views.ts';
 import { systemProxy } from './proxy.ts';
 import * as refusal from './refusal.ts';
 import { opensOutside } from '../shared/opens.ts';
-import { defaultData, layoutOf, localFolderOf, roamingFolder, settled } from '../lib/place.ts';
 import { ownPlace } from '../lib/priority.ts';
 import { answerTo, commitOf, dataFolder, frameColor, isScreen, keptArgs, profileFolder, revealed, startupFailed } from './rules.ts';
 import { BLANK, installScreen, registerSchemes, serveScreen } from './screen.ts';
@@ -77,12 +76,10 @@ if (edition) {
     process.exit(1);
   }
 }
-const configFolder = roamingFolder(process.env, app.getPath('appData')) ?? app.getPath('appData');
-const localFolder = localFolderOf(process.env);
-const dataDir = dataFolder(process.env, configFolder);
-const layout = layoutOf(dataDir, configFolder, localFolder);
+const dataDir = dataFolder(process.env, app.getPath('appData'));
 mkdirSync(dataDir, { recursive: true });
-const profile = profileFolder(process.env, layout);
+const localFolder = process.env.LOCALAPPDATA ?? path.join(app.getPath('appData'), '..', 'Local');
+const profile = profileFolder(process.env, localFolder);
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // A second launch brings the open window forward. Runs with their own data folder (tests) stay separate. Which Faber is open is
@@ -182,10 +179,9 @@ const updates = desktopUpdates({
   version: app.getVersion(),
   exe: process.execPath,
   dataDir,
-  downloads: layout.updates,
   packaged: app.isPackaged,
   hidden: testmode.hidden,
-  customData: !!(process.env.FABER_DATA_DIR || process.env.FABER_PLACE_DIR),
+  customData: !!process.env.FABER_DATA_DIR,
   fetch: fetchUpdate,
   previews: () => settings.previews === true,
   engine: () => engine?.link ?? null,
@@ -270,7 +266,6 @@ function openLink(url: string): Promise<void> | void {
 /** A dialog over the main window. One that could not run counts as cancelled. */
 async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null, name?: string): Promise<{ path: string | null }> {
   const parent = window.current();
-  if (mode === 'folder' && testmode.pickedFolder) return { path: testmode.pickedFolder };
   if (testmode.hidden) throw new Error('error.host.noWindow');
   const filters = filter ? [filter] : [];
   try {
@@ -311,7 +306,7 @@ async function waitForOlder(): Promise<void> {
 
 /** Makes sure that no 2.0 has this data or will open it; answers why this Faber cannot. */
 async function alone(): Promise<refusal.Refusal | null> {
-  if (edition || !sharedWith2(process.platform, dataDir, defaultData(app.getPath('appData')))) return null;
+  if (edition || !sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) return null;
   try {
     place = await holdPlace({ id: BUNDLE, front: comeForward, hears: app.whenReady() });
   } catch (error) {
@@ -559,7 +554,7 @@ void ready.then(async () => {
   }
   if (edition) {
     const words = editionWords(app.getPreferredSystemLanguages()[0] ?? '');
-    const from = dataFolder({}, configFolder);
+    const from = path.join(app.getPath('appData'), 'Faber');
     const go = await firstStart({
       edition, data: dataDir, from, installed: installedPlaces(process.env, app.getPath('appData')), words, hidden: testmode.hidden,
       log: (stage, detail) => log(dataDir, stage, detail),
@@ -580,7 +575,7 @@ void ready.then(async () => {
       test: testmode.sandboxed,
       version: app.getVersion(),
       commit: COMMIT,
-      installedDataDir: testmode.sandboxed || edition ? null : dataFolder({}, configFolder),
+      installedDataDir: testmode.sandboxed || edition ? null : path.join(app.getPath('appData'), 'Faber'),
       languages: app.getPreferredSystemLanguages(),
       windowsPid: process.pid,
     },
@@ -610,8 +605,6 @@ void ready.then(async () => {
     });
   }
   opened = true;
-  // From its first files on, the place the installer was told is one that may be missed.
-  if (!process.env.FABER_DATA_DIR) void engineUp.promise.then((up) => (up ? settled(configFolder) : undefined)).catch((error: unknown) => log(dataDir, 'place', String(error)));
   const asked = wanted;
   wanted = false;
   // In the tray no screen paints: the engine is what tells that this version works.

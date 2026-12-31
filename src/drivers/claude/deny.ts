@@ -38,8 +38,6 @@ const RECORD_RULES = [
   'Edit(//**/faber-trust/**)',
   'Edit(//**/Faber-storage.json)',
   'Write(//**/Faber-storage.json)',
-  'Edit(//**/Faber-place.json)',
-  'Write(//**/Faber-place.json)',
   'Edit(//**/local-models.json)',
   'Edit(//**/taste.md)',
   'Edit(//**/lessons.md)',

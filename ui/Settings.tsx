@@ -21,7 +21,6 @@ import { findSettings, type SettingsRow } from './settings-index.ts';
 import { GROUPS, type Section, SECTIONS } from './settings-sections.ts';
 import { ReportProblem } from './ReportProblem.tsx';
 import { testEdition } from './shell.ts';
-import { FaberPlace } from './Place.tsx';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
 import type { Quotas } from './sidebar.ts';
 import './settings.css';
@@ -395,7 +394,7 @@ export function Settings(props: Props) {
               </Show>
             </Group>
             <Group title={t('set.group.storage')}>
-              <FaberPlace>{(movable) => <StorageLocation only={movable()} />}</FaberPlace>
+              <StorageLocation />
             </Group>
           </Match>
           {/* About is not on the boards: it keeps what General had beyond them (the version, the tutorial, a report, the space used). */}

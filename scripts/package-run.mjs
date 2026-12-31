@@ -62,17 +62,14 @@ export const closeWindow = (pid) => `$window = Get-Process -Id ${pid}; $asked = 
   while (-not $window.CloseMainWindow()) { if ($window.HasExited -or $asked -ge 600) { throw 'It has no window to close' }; $asked++; Start-Sleep -Milliseconds 50; $window.Refresh() }`;
 
 /** What the windows of process `pid` show, one element a line, as Windows tells a screen reader: `Button: Settings | Settings
- * (Ctrl ,) · v2.1.0`. With `press`, also presses the first button whose name begins so, or the `Last` one, and answers null when there is none. */
-export function onScreen(pid, press, which = 'First') {
+ * (Ctrl ,) · v2.1.0`. With `press`, also presses the first button whose name begins so and answers null when there is none. */
+export function onScreen(pid, press) {
   const text = powershell(`Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $a = [Windows.Automation.AutomationElement];
     $mine = New-Object Windows.Automation.PropertyCondition($a::ProcessIdProperty, ${pid});
     $all = foreach ($w in $a::RootElement.FindAll('Children', $mine)) { $w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) };
     ${press === undefined ? '' : `$press = '${press.replaceAll("'", "''")}';
-    $button = $all | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name.StartsWith($press) } | Select-Object -${which} 1;
-    if (-not $button) { 'none to press'; return }; $how = $null;
-    # Windows offers "expand" in place of "press" for a button that opens a panel (aria-expanded).
-    if ($button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$how)) { $how.Invoke() }
-    else { $button.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() };`}
+    $button = $all | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name.StartsWith($press) } | Select-Object -First 1;
+    if (-not $button) { 'none to press'; return }; $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();`}
     $all | ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName.Replace('ControlType.', '')): $($_.Current.Name) | $($_.Current.HelpText)" } catch { } }`);
   const lines = text.split(/\r?\n/).filter(Boolean);
   return lines[0] === 'none to press' ? null : lines;
