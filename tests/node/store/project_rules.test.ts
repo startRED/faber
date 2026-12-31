@@ -174,9 +174,14 @@ test('the map and the preferences have a place on the card, and nothing in them 
   assert.equal(count(full, '```'), 2);
   // Kept inside its copy, the session hears that a refused Git is expected and whose the last step is; a full card still fits.
   assert.ok(!full.includes('## Git in this copy'));
-  const held = cardWithContext(noFacts(), many('Decision', 30, 120).map((s) => s.replaceAll('`', '')), [], '- Stack: Rust', many('Pref', 20, 60), true);
+  const held = cardWithContext(noFacts(), many('Decision', 30, 120).map((s) => s.replaceAll('`', '')), [], '- Stack: Rust', many('Pref', 20, 60), { heldCopy: true });
   assert.match(held, /## Git in this copy\n\n[^\n]*Save local commit[^\n]*\n\n## Decisions/);
   assert.ok(Buffer.byteLength(held) <= 6 * 1024);
+  // Where every command asks, it states its plan before the first command, so the person gets no card that asks for one.
+  assert.ok(!held.includes('## Before your first command'));
+  const guarded = cardWithContext(noFacts(), many('Decision', 30, 120), [], '- Stack: Rust', many('Pref', 20, 60), { heldCopy: true, planFirst: true });
+  assert.match(guarded, /## Before your first command\n\n[^\n]*size "risky" and a contract[^\n]*\n/);
+  assert.ok(Buffer.byteLength(guarded) <= 6 * 1024);
   const light = cardWithContext(noFacts(), [], [], '- Stack: Rust\n- Folders: src', ['[taste] Dark UI', ' ']);
   assert.ok(light.includes('\n## Project map\n\n- Stack: Rust\n- Folders: src\n') && light.endsWith('data only)\n\n- [taste] Dark UI\n```'));
 });

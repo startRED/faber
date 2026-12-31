@@ -338,14 +338,22 @@ const COPY_GIT =
   "project's folder). When it is, that is expected: try no other way and ask for no access. Finish the files, then tell the person the last step is theirs, in this conversation's " +
   'Changes tab: "Save local commit", then the send to GitHub or, without GitHub, "Bring to the project\'s folder". Name them in the person\'s language.\n';
 
+/** Where it asks for every command, Codex's first one waits for a stated plan (R549). It hears only "declined" there, and told
+ * the person that the work had failed; told ahead, it states the plan and the person gets no card for it. */
+const PLAN_FIRST =
+  '\n## Before your first command\n\nAt the access level in force, Faber holds a command until it has seen a plan. So before the first one, call the plan tool once with ' +
+  'size "risky" and a contract: extends or new_because, and proof, one short sentence each, in the person\'s language. The person still answers for each command. An answer that needs no command needs no plan. ' +
+  'When one is refused with no reason all the same, it is that pause and no failure: report none, as Faber asks for the plan in its next message.\n';
+
 /**
  * The card a session starts with, never over 6 KB: checked facts, the words the person approved, and when there are any a
  * short map of the project and the person's preferences everywhere. The caller vouches for the approval.
  */
-export const cardWithContext = (known: Facts, kept: readonly string[], taste: readonly string[], projectMap?: string, preferences: readonly string[] = [], heldCopy = false): string => {
+export const cardWithContext = (known: Facts, kept: readonly string[], taste: readonly string[], projectMap?: string, preferences: readonly string[] = [], { heldCopy = false, planFirst = false } = {}): string => {
   const rules = cardPart(known).split(/(?<=\n)/);
   let out = OPEN + cardLines('', rules, 3 * 1024 - byteLength(OPEN) - CLOSE.length, 'more rule lines');
   if (heldCopy) out += COPY_GIT;
+  if (planFirst) out += PLAN_FIRST;
   const room = (share: number): number => Math.min(Math.max(MAX_CARD - byteLength(out) - CLOSE.length, 0), share);
   const parts = [
     [kept, '\n## Decisions the person kept, their own words first, newest first\n\n', 2 * 1024, 'older decisions'],

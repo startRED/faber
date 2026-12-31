@@ -76,6 +76,7 @@ export async function projectsBench({ seed, more = {}, leaves = [], around = {},
     {
       conversations,
       projects,
+      approvals: fixed({ mode: (id: string) => engine.services.conversations.get(id)?.access?.level ?? 'dontAsk' }),
       turns: fixed({
         busy: (id: string) => working.has(id),
         current: (id: string) => (working.has(id) ? { conversation: id, reply: 'r', sid: 1 } : undefined),

@@ -131,6 +131,17 @@ test('only approved taste reaches the project start card', async () => {
   assert.doesNotMatch(card.text ?? '', /Unreviewed/);
 });
 
+test('only Codex, where it asks for every command, hears of the plan before its first one', async () => {
+  const b = await projectsBench();
+  const { id } = await b.projects.openFolder(b.folder('site'));
+  const hears = async (vendor: 'claude' | 'codex', permissions: 'ask' | 'auto'): Promise<boolean> => {
+    const one = inProject(b, id);
+    b.s.conversations.edit(one, 'projects', (c) => void Object.assign(c, { access: { level: permissions, epoch: 'e', revision: 'r' }, choice: { vendor, model: 'default' } }));
+    return (await b.projects.startCard(one)).text?.includes('## Before your first command') ?? false;
+  };
+  assert.deepEqual([await hears('codex', 'ask'), await hears('codex', 'auto'), await hears('claude', 'ask')], [true, false, false]);
+});
+
 test('a session starts with the facts of the project and what the person kept, and its rules file is made again', async () => {
   const b = await projectsBench();
   const path = b.folder('site', { 'package.json': '{"description":"A bakery","dependencies":{"three":"1"}}', 'AGENTS.md': PROOF, '.faber/decisions.md': '- Bread is sold by weight. [by person]\n' });
