@@ -461,6 +461,21 @@ check('show view: a drawing that broke says so and offers to ask for a fix, a go
   } finally { view.close(); box.stop(); }
 });
 
+check('show view: a drawing of plain shapes in any colour is a drawing, one nobody can see is not', async () => {
+  // The last number of a colour is how clear it is only when it has four: red and black end in 0 too.
+  const nothing = ['nothing visible was drawn'];
+  for (const [colour, trouble] of [['red', []], ['black', []], ['transparent', nothing], ['color(srgb 1 0 0 / 0)', nothing]] as const) {
+    let said: string[] | undefined;
+    const listen = ({ data }: MessageEvent) => { if (data?.type === 'faber-view-trouble' && data.ready) said = data.trouble; };
+    window.addEventListener('message', listen);
+    const view = mount([reply('a', [draw('1', 'shape', `<div style="height:20px;background:${colour}"></div>`)])]);
+    try {
+      await until(() => said, `the ${colour} drawing says how it came out`);
+      deepEqual(said, trouble);
+    } finally { window.removeEventListener('message', listen); view.close(); }
+  }
+});
+
 check('show view: what a broken drawing says of itself stays while the conversation changes around it', async () => {
   const first = reply('a', [draw('1', 'broken', '<p>Here</p><script>nope()</script>')]);
   const view = mount([first]);

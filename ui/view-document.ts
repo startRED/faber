@@ -69,7 +69,7 @@ const HELPER = `(() => {
     for (const link of document.querySelectorAll('link[rel~="stylesheet"][href]')) if (!link.sheet) missing(link);
     const painted = (el) => {
       const style = getComputedStyle(el), box = el.getBoundingClientRect();
-      return box.width * box.height > 0 && (style.backgroundImage !== 'none' || !/, 0\\)$|transparent/.test(style.backgroundColor) || parseFloat(style.borderTopWidth) > 0);
+      return box.width * box.height > 0 && (style.backgroundImage !== 'none' || !/^rgba\\(.*, 0\\)$|\\/ 0\\)$/.test(style.backgroundColor) || parseFloat(style.borderTopWidth) > 0);
     };
     if (!page.innerText.trim() && !page.querySelector('svg *, canvas, img, video, input, button, select, textarea')
       && ![...page.querySelectorAll('*')].slice(0, 300).some(painted)) trouble('nothing visible was drawn');
