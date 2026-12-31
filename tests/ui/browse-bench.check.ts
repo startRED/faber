@@ -96,6 +96,90 @@ check('browser reads: a long page with few controls repeats as a short diff, and
     ok(tokens(only.view) * 4 < a.spent[0]!, 'and far smaller');
   }));
 
+check('browser reads: a long page is read to its end in further reads, and nothing not given is called unchanged', () =>
+  onBench(`<a href="#x">Go</a>${Array.from({ length: 4000 }, (_, i) => `<p>Line ${i} of a page far longer than one answer</p>`).join('')}<p>${'word '.repeat(12000)}</p><p>The very end</p>`, (root) => {
+    const a = agent(root);
+    const seen = new Set<string>();
+    let reads = 0;
+    for (let view = ''; reads < 40 && !view.startsWith('Nothing changed'); reads++) {
+      view = a.read().view;
+      ok(view.length <= 24000, `${view.length} characters in one answer`);
+      const last = view.split('\n').at(-1)!;
+      equal(/more text lines .* `read` again/.test(last), !seen.has('The very end') && !view.includes('\nThe very end'), last);
+      for (const l of view.split('\n')) if (/^(Line|The very)/.test(l)) { ok(!seen.has(l), `given twice: ${l}`); seen.add(l); }
+    }
+    equal(seen.size, 4001);
+    // Many new lines at once: the ones only counted come with the next read.
+    root.insertAdjacentHTML('beforeend', Array.from({ length: 100 }, (_, i) => `<p>News ${i}</p>`).join(''));
+    ok(!a.read().view.includes('News 99') && a.read().view.includes('News 99'));
+    equal(a.read().view, 'Nothing changed since your last read.');
+  }));
+
+check('browser reads: a key or a card number is never cut in two by the end of an answer', () => {
+  const key = ['-----BEGIN PRI\ufeffVATE\u200b\u00a0KEY-----', ...Array.from({ length: 30 }, (_, i) => `keypart${i}`), '-----END PRIVATE KEY-----'];
+  const card = ['4111', '1111', '1111', '1111'];
+  // As pages write them: odd spaces and invisible characters in the first line, prices right under the card.
+  const both = [...key, 'Card', ...card, ...Array.from({ length: 25 }, () => '25.00'), 'Thanks'];
+  // The end of the first answer falls on every line of them in turn.
+  return onBench('<pre></pre>', (root) => {
+    const pre = root.querySelector('pre')!;
+    let split = 0;
+    for (let before = 0; before < 100; before++) {
+      pre.textContent = [...Array.from({ length: 355 }, () => 'x'.repeat(64)), 'z'.repeat(before * 5 + 1), ...both, ...Array.from({ length: 100 }, () => 'y'.repeat(60))].join('\n');
+      const a = agent(root);
+      const answers = [a.read().view, a.read().view, a.read().view];
+      ok(!answers.some((view) => view.includes('keypart')), `a part of the key is shown at ${before}`);
+      const digits = answers.map((view) => view.split('\n').filter((l) => /^\d{4}$/.test(l)).length);
+      equal(Math.max(...digits), 4, `the card is split ${digits.join(' + ')} at ${before}`);
+      if (answers[0]!.includes('[private key hidden]') && !answers[0]!.includes('Thanks')) split++;
+    }
+    ok(split >= 4, `${split} answers ended near them`);
+  });
+});
+
+check('browser reads: a number holds on a page whose address ends in a fragment, and not once that changed', () =>
+  onBench('<button>Go on</button><p>Text</p>', (root) => {
+    const before = location.href;
+    try {
+      for (const long of ['', 'x'.repeat(5000)]) {
+        history.replaceState(history.state, '', `#/one${long}`);
+        const a = agent(root);
+        const go = a.refOf(a.read().view, 'button', 'Go on');
+        equal(a.click(go).ok, true);
+        ok(a.read().diff, 'the same page, read again');
+        history.replaceState(history.state, '', `#/two${long}`);
+        deepEqual([a.click(go).ok, a.click(go).why], [false, 'moved']);
+      }
+    } finally { history.replaceState(history.state, '', before); }
+  }));
+
+check('browser reads: a token in a line longer than a piece stays whole, and a page made to stall the read does not', () =>
+  onBench('<p></p>', (root) => {
+    const p = root.querySelector('p')!;
+    const read = (text: string) => { p.textContent = text; return agent(root).read().view.split('\n'); };
+    const token = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    for (const before of [1950, 1960, 1970, 1980, 1990]) {
+      ok(read(`${'x '.repeat(before / 2)}${token.slice(0, 12)}\u200b${token.slice(12)} end`).some((l) => l.includes(token)), `cut in two after ${before}`);
+      ok(read(`{"a":"${'x'.repeat(before)}","b":"${token}","c":"${'y'.repeat(900)}"}`).some((l) => l.includes(token)), `cut in two in a line with no space after ${before}`);
+    }
+    ok(!read(`${'a-'.repeat(990)}${token} end`).join().includes('ghp_'), 'a word longer than a piece is left out');
+    p.style.whiteSpace = 'pre';
+    ok(read('-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\nKeep your PRIVATE KEY safe.\n----------\nThe rest').includes('The rest'), 'a public key hides nothing');
+    const start = performance.now();
+    read(`-----BEGIN ${'PRIVATE KEY '.repeat(40_000)}`);
+    read(`${'x'.repeat(1998)} `.repeat(500));
+    ok(performance.now() - start < 1000, `${Math.round(performance.now() - start)} ms`);
+  }));
+
+check('browser reads: a heading stays above its text when a link reads the same, and a secret in one does not', () =>
+  onBench('<ul><li><a href="#join">path.join()</a></li></ul><h2 id="join">path.join() <a href="#join">#</a></h2><h3><a href="#sep">path.sep</a></h3><p>Joins the parts.</p><h2 contenteditable="true" autocomplete="one-time-code" aria-label="Code">481516</h2>', (root) => {
+    const heading = root.querySelector('h2')!;
+    (heading.firstElementChild as HTMLElement).style.display = 'block';
+    const text = agent(root).read().view.split('\nText:\n')[1]!;
+    ok(text.includes('path.join()\npath.sep\nJoins the parts.'), text);
+    ok(!text.includes('#') && !text.includes('481516'), text);
+  }));
+
 check('browser reads: a number only ever reaches the control it was given for, and one that went is refused', () =>
   onBench(shop, (root) => {
     const a = agent(root);

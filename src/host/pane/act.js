@@ -281,10 +281,13 @@ export default (request) => {
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
     return h >>> 0;
   };
-  const MAX_LINES = 3000;
+  // What the memo of a page may weigh, under `MAX_MEMO` in rules.ts: past that it is forgotten and a long page would begin again.
+  const MEMO_ROOM = 185000;
+  // The page's address as the memo keeps it: a very long one by its start and its hash.
+  const address = location.href.length > 4000 ? `${location.href.slice(0, 4000)}~${hash(location.href)}` : location.href;
   const view = () => {
     const before = request.memo && typeof request.memo === 'object' ? request.memo : {};
-    const same = typeof before.href === 'string' && before.href.split('#')[0] === location.href.split('#')[0] && before.refs && typeof before.refs === 'object';
+    const same = typeof before.href === 'string' && before.href.split('#')[0] === address.split('#')[0] && before.refs && typeof before.refs === 'object';
     const refs = same ? before.refs : {};
     let next = Number.isInteger(before.next) && before.next > 0 ? before.next : 1;
     const listed = [];
@@ -303,17 +306,29 @@ export default (request) => {
       size += c.text.length + 8;
       listed.push(c);
     }
+    // A control's words are not said twice, but a heading stays above its text though a link reads the same.
+    const heads = new Set(all('h1, h2, h3, h4, h5, h6, [role=heading]', request.within || document).map((e) => String(e.innerText || '').split('\n').map(flat).find((l) => /[\p{L}\p{N}]/u.test(l))));
     // A custom box that holds a secret is a control, never text: its words do not come back as a line either.
-    const names = new Set([...listed.map((c) => c.name), ...all('[contenteditable], [role=textbox]', request.within || document).filter((e) => isSecret(e) || isCard(e)).map((e) => flat(e.textContent))]);
+    const names = new Set([...listed.map((c) => c.name).filter((n) => !heads.has(n)), ...all('[contenteditable], [role=textbox]', request.within || document).filter((e) => isSecret(e) || isCard(e)).map((e) => flat(e.textContent))]);
     const scope = request.within || document.body;
-    const lines = (scope ? String(scope.innerText || '') : '')
+    // The host hides secrets answer by answer (`mask.ts`), and half of one would not read as a secret. So a private key, and
+    // any word too long for a piece, goes here, without the invisible characters that `mask.ts` drops too.
+    const whole = (scope ? String(scope.innerText || '') : '')
       .split('\n')
-      .map((l) => l.replace(/\s+/g, ' ').trim())
-      .filter((l) => l && !names.has(l))
-      .slice(0, MAX_LINES);
+      .filter((l) => !names.has(flat(l)))
+      .map((l) => flat(l.replace(/[\u{200b}-\u{200f}\u{ad}\u{2060}\u{feff}\u{202a}-\u{202e}\u{e0000}-\u{e007f}]/gu, '')))
+      .join('\n')
+      .replace(/-----BEGIN (?:(?!-----)[^]){0,100}?PRIVATE KEY(?:(?!-----)[^]){0,100}?-----[^]*?(?:-----END [^]{0,100}?-----|$)/g, '[private key hidden]')
+      .replace(/(?<![\w.+/-])[\w.+/-]{1999,}/g, '[a very long code is left out]')
+      .split('\n')
+      // A line longer than an answer would never be given: it goes in pieces, never cut inside a word or a token.
+      .flatMap((l) => l.match(/.{0,1999}(?:[^\w.+/-]|$)/gu).map(flat))
+      .filter(Boolean);
+    const weight = new TextEncoder().encode(JSON.stringify([address, fresh])).length;
+    const lines = whole.slice(0, Math.max(1000, Math.floor((MEMO_ROOM - weight) / 11)));
+    const hashes = lines.map(hash);
     const seenControls = {};
     for (const c of listed) seenControls[c.n] = hash(c.text);
-    const memo = { href: location.href, next, refs: fresh, c: seenControls, t: request.controls ? (same ? before.t : undefined) : lines.map(hash) };
     // What changed since the read before, when it was this same page: the controls whose line differs or are new, the numbers
     // that went, the text lines that are new and how many went.
     const changed = same && before.c ? listed.filter((c) => before.c[c.n] !== seenControls[c.n]) : listed;
@@ -321,34 +336,54 @@ export default (request) => {
     const left = new Map();
     if (same && Array.isArray(before.t)) for (const h of before.t) left.set(h, (left.get(h) || 0) + 1);
     const added = [];
-    for (const l of lines) {
-      const h = hash(l);
+    hashes.forEach((h, i) => {
       if (left.get(h) > 0) left.set(h, left.get(h) - 1);
-      else added.push(l);
-    }
+      else added.push(i);
+    });
     const dropped = [...left.values()].reduce((a, b) => a + b, 0);
     // A look at the controls alone never says what the text did, so the text it did not show stays news for the next read.
     const text = Array.isArray(before.t) && !request.controls;
-    const total = listed.length + (request.controls ? 0 : lines.length);
-    const diffed = same && before.c && (text || request.controls) && changed.length + gone.length + (text ? added.length + dropped : 0) < total * 0.6;
+    // After an answer that did not hold all the text, what is left of it is no change: the agent is reading on.
+    const more = same && before.more === true;
+    const total = listed.length + (request.controls ? 0 : more ? before.t.length : lines.length);
+    const diffed = same && before.c && (text || request.controls) && changed.length + gone.length + (text ? (more ? 0 : added.length) + dropped : 0) < total * 0.6;
+    const max = Number.isInteger(request.max) && request.max > 0 ? request.max : 24001;
     const out = [];
+    // The lines that fit in this answer; the others are not in the memo, so the next read gives them.
+    const waiting = new Set();
+    const give = (title, wanted, most) => {
+      let room = max - 400 - out.join('\n').length;
+      let n = 0;
+      while (n < wanted.length && n < most && (room -= lines[wanted[n]].length + 1) > 0) n++;
+      // Digits on lines of their own may be one card number: it stays in one answer, so it is hidden whole.
+      const fits = n;
+      while (n > 0 && n < wanted.length && /\d\W*$/.test(lines[wanted[n - 1]]) && /^\W*\d/.test(lines[wanted[n]])) n--;
+      // An answer that is digits alone still goes on.
+      n = n || fits;
+      if (n) out.push(title, ...wanted.slice(0, n).map((i) => lines[i]));
+      for (const i of wanted.slice(n)) waiting.add(i);
+      if (waiting.size) out.push(`(${waiting.size} more text lines are not here yet. To go on, use \`read\` again; scrolling is not needed.)`);
+      else if (whole.length > lines.length) out.push(`(The page goes on: only its first ${lines.length} text lines can be read.)`);
+    };
     if (diffed) {
       if (!changed.length && !gone.length && !(text && (added.length || dropped))) out.push(text ? 'Nothing changed since your last read.' : 'No control changed since your last read.');
       else {
         out.push(`Same page as your last read: only the changes follow, and every number holds. Unchanged: ${listed.length - changed.length} controls${text ? `, ${lines.length - added.length} text lines` : ''}.`);
+        // One that is only counted is still news for the next read.
+        for (const c of changed.slice(60)) delete seenControls[c.n];
         if (changed.length) out.push('Controls new or changed:', ...changed.slice(0, 60).map((c) => `[${c.n}] ${c.text}`), ...(changed.length > 60 ? [`(${changed.length - 60} more)`] : []));
         if (gone.length) out.push(`Controls gone: ${gone.slice(0, 40).join(', ')}${gone.length > 40 ? ` and ${gone.length - 40} more` : ''}.`);
-        if (added.length && text) out.push('Text new:', ...added.slice(0, 80));
-        if (added.length > 80 && text) out.push(`(${added.length - 80} more new lines)`);
         if (dropped && text) out.push(`Text gone: ${dropped} lines.`);
+        if (added.length && text) give(more ? 'Text, going on from your last read:' : 'Text new:', added, more ? Infinity : 80);
       }
     } else {
       out.push(listed.length ? 'Controls (click or type by `ref`, the number in brackets; a number holds while its control keeps its role and name):' : 'Controls: none on view.');
       for (const c of listed) out.push(`[${c.n}] ${c.text}`);
       if (hidden) out.push(`(${hidden} more controls not listed; scroll or open the part you need.)`);
-      if (!request.controls && lines.length) out.push('Text:', ...lines);
+      if (!request.controls && lines.length) give('Text:', [...lines.keys()], Infinity);
     }
-    const max = Number.isInteger(request.max) && request.max > 0 ? request.max : 24001;
+    const kept = request.controls ? (same ? { t: before.t, more: before.more } : {}) : { t: hashes.filter((_, i) => !waiting.has(i)), more: waiting.size > 0 };
+    const memo = { href: address, next, refs: fresh, c: seenControls, ...kept };
     return { view: out.join('\n').slice(0, max), memo, diff: Boolean(diffed) };
   };
   // The control a number stands for on this page, or why none: a number that is not in the last read, or one whose control
@@ -356,7 +391,7 @@ export default (request) => {
   const byRef = () => {
     const memo = request.memo;
     if (!memo || typeof memo.href !== 'string' || !memo.refs) return { why: 'noref' };
-    if (strip(memo.href) !== strip(location.href)) return { why: 'moved', seen: [location.hostname] };
+    if (strip(memo.href) !== strip(address)) return { why: 'moved', seen: [location.hostname] };
     const key = Object.keys(memo.refs).find((k) => memo.refs[k] === request.ref);
     const hit = key && controls().find((c) => c.key === key);
     return hit ? { one: hit.el, role: hit.role } : { why: 'ref' };
