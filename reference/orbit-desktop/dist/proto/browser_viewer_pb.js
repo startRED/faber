@@ -2,7 +2,7 @@
 // Copyright Exafunction, Inc.
 //
 // Payload messages of the "browser_viewer" actuator type, carried as
-// meridian.protobuf.Any in the ActuatorService envelope
+// google.protobuf.Any in the ActuatorService envelope
 // (third_party/jetski/actuator_pb/actuator.proto). The viewer reaches the
 // Language Server over the authenticated remote-control channel via
 // BrowserViewerService; WebRTC media travels peer to peer (or via TURN)

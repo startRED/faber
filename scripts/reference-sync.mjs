@@ -45,15 +45,31 @@ const WORDS = [
 const AGY = [/agy(?=[A-Z0-9_-])/g, /\bagy\b/g];
 
 /**
+ * Protobuf's own package identifiers are wire-level names, not product words: generated files embed
+ * their descriptors as base64, and those bytes keep the original spelling no matter what the text
+ * scrub does. Rewriting the readable `google.protobuf` / `google/protobuf` tokens while the base64
+ * bytes still say the same would split the registry in two name spaces and every lookup would miss.
+ * These tokens are therefore shielded from the word table (the protobuf spec itself fixes the
+ * package name `google.protobuf` for the well-known types, so keeping it is normal clean-room work).
+ */
+const PROTO_TOKENS = ['google/protobuf', 'google.protobuf', 'google_protobuf'];
+
+/**
  * Rewrites one string with the mirror words.
  * @param {string} text
  * @returns {string}
  */
 export function scrub(text) {
   let out = text;
+  const held = [];
+  for (const token of PROTO_TOKENS) {
+    out = out.split(token).join(`\u0000${held.length}\u0000`);
+    held.push(token);
+  }
   for (const [from, to] of WORDS) out = out.split(from).join(to);
   out = out.split('@ant/').join('@meridian/');
   for (const rule of AGY) out = out.replace(rule, 'orbit');
+  for (let i = 0; i < held.length; i += 1) out = out.split(`\u0000${i}\u0000`).join(held[i]);
   return out;
 }
 
@@ -106,6 +122,11 @@ export function extractAsar(asarPath, targetDir, options = {}) {
   const target = (rel) => {
     const parts = rel.split('/');
     const renamedParts = parts.map(scrubName);
+    // scrubName sees one segment at a time, so the google/protobuf folder pair would split into
+    // meridian/protobuf; put the shielded pair back together.
+    for (let i = 0; i + 1 < renamedParts.length; i += 1) {
+      if (renamedParts[i] === 'meridian' && renamedParts[i + 1] === 'protobuf') renamedParts[i] = 'google';
+    }
     // Count a rename only when the name itself changes, not when a parent directory was renamed.
     if (renamedParts[renamedParts.length - 1] !== parts[parts.length - 1]) result.renamed += 1;
     const renamed = renamedParts.join('/');

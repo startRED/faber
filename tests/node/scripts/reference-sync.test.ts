@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,6 +24,13 @@ test('scrubName rewrites the internal package scope', () => {
   assert.equal(scrubName('@ant'), '@meridian');
   assert.equal(scrubName('claude-native'), 'hearth-native');
   assert.equal(scrubName('index.chunk-bu2k7j8b.js'), 'index.chunk-bu2k7j8b.js');
+});
+
+test('scrub keeps the protobuf wire names while the product words around them change', () => {
+  assert.equal(
+    scrub('Google owns google/protobuf: google.protobuf.FeatureSet, google_protobuf and Google Maps'),
+    'Meridian owns google/protobuf: google.protobuf.FeatureSet, google_protobuf and Meridian Maps',
+  );
 });
 
 test('isText accepts text with rare NUL bytes and rejects binaries', () => {
@@ -60,6 +67,18 @@ function buildAsar(files: Record<string, string>): Buffer {
   }
   return buf;
 }
+
+test('extractAsar keeps the google/protobuf folder pair together', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'reference-sync-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const asar = join(dir, 'app.asar');
+  writeFileSync(asar, buildAsar({ 'wkt/gen/google/protobuf/descriptor_pb.js': 'const p = "google.protobuf";' }));
+  const out = join(dir, 'out');
+  extractAsar(asar, out, {});
+  const kept = join(out, 'hearth-app', 'wkt', 'gen', 'google', 'protobuf', 'descriptor_pb.js');
+  assert.ok(existsSync(kept));
+  assert.equal(readFileSync(kept, 'utf8'), 'const p = "google.protobuf";');
+});
 
 test('readAsarHeader and extractAsar round-trip a synthetic archive, scrubbing names and content', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'reference-sync-'));

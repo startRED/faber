@@ -37,6 +37,12 @@ company's own family names.
 - Hash fragments inside asset file names (`index.chunk-bu2k7j8b.js`): they are content hashes, not words.
 - The V8 cache of the first app (`compile-cache/`) is dropped on purpose: it is a regenerable cache, not
   source.
+- The protobuf wire names (`google/protobuf`, `google.protobuf`, `google_protobuf`) stay as they are:
+  they are the protobuf spec's own package identifiers, and the base64-embedded descriptors in the
+  generated files keep that spelling no matter what the text scrub does. Rewriting them split the
+  registry in two name spaces and the second app stopped at launch; keeping them is normal clean-room
+  work because the spec fixes them. The `google/protobuf` folder pair is put back together after the
+  per-segment renaming for the same reason.
 
 ## Refreshing the mirror
 
