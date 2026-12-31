@@ -3714,6 +3714,7 @@ export const de: Messages = {
   'reason.fail.cliTooOld': 'Die KI hat angehalten, weil Claude Code auf diesem PC zu alt für dieses Modell ist. Führ zum Aktualisieren „claude update“ in einem Terminal aus und schick dann eine Nachricht. Wähl bis dahin ein älteres Modell.',
   'reason.fail.contextFull': 'Die KI hat angehalten, weil diese Unterhaltung zu lang ist, um sie ganz zu lesen. Beginne eine neue Unterhaltung, um weiterzumachen.',
   'reason.fail.refilled': 'Die KI hat angehalten, weil die gelesenen Dateien die Unterhaltung nach jeder Zusammenfassung gleich wieder gefüllt haben. Schick „weiter“, damit sie bei der letzten Zusammenfassung weitermacht, oder bitte um weniger Dateien auf einmal.',
+  'reason.fail.memory': 'Die KI hat angehalten, weil auf diesem PC kein Arbeitsspeicher mehr frei ist: Andere Programme belegen ihn. Schließ eines, das du nicht brauchst, und schick dann eine Nachricht, um weiterzumachen.',
   'reason.silent': "Diese Antwort war 15 Minuten lang still, deshalb hat Faber sie angehalten. Was bis dahin geschrieben war, bleibt erhalten; schick eine Nachricht, um weiterzumachen.",
   'reason.keepGoing.deliveryUnknown': "Selbst weitermachen pausiert: Sieh dir die Nachricht unten in der Warteschlange an und klick dann auf Jetzt senden oder Entfernen.",
   'reason.sharedServiceStopped': "Codex hat nicht mehr reagiert, deshalb hat Faber es geschlossen. Deine Unterhaltung ist gespeichert; schick eine Nachricht, um weiterzumachen.",

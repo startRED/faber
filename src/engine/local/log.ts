@@ -10,6 +10,8 @@ export interface Said {
   /** How fast a whole reply was read and written, from an engine that says both at its end. */
   readonly read?: number;
   readonly write?: number;
+  /** A new process does the work. */
+  readonly again?: true;
 }
 const said = (state: LocalState, progress?: number, speed?: number): Said => ({ state, ...(progress !== undefined && { progress }), ...(speed !== undefined && { speed }) });
 
@@ -32,8 +34,12 @@ function basaltOf(line: string): Said | undefined {
     const [pp, tg] = [/ pp=\S+ [\d.]+s (\d+)t\/s/.exec(line)?.[1], / tg=(\d+) ([\d.]+)t\/s/.exec(line)];
     return { state: 'ready', ...(pp && { read: Number(pp) }), ...(tg && Number(tg[1]) >= 16 && { write: Number(tg[2]) }) };
   }
+  if (line.startsWith('[server] engine running again')) return { state: 'ready', again: true };
   return line.startsWith('[server] model unloaded') ? said('off') : undefined;
 }
+
+/** Whether Basalt refused a request because other programs took this PC's memory since the model was loaded. */
+export const outOfMemory = (line: string): boolean => /^\[server\] error: engine reported RAM (critical|low) /.test(line);
 
 /** What a line says it is doing now; undefined for the lines that say nothing about it. */
 export function stateOf(line: string): Said | undefined {

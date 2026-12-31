@@ -3714,6 +3714,7 @@ export const es: Messages = {
   'reason.fail.cliTooOld': 'La IA se detuvo porque el Claude Code de este PC es demasiado antiguo para este modelo. Para actualizarlo, ejecuta "claude update" en una terminal y envía un mensaje. Mientras tanto, elige un modelo anterior.',
   'reason.fail.contextFull': 'La IA se detuvo porque esta conversación es demasiado larga para que la lea. Empieza una conversación nueva para seguir.',
   'reason.fail.refilled': 'La IA se detuvo porque los archivos que leyó volvieron a llenar la conversación justo después de cada resumen. Envía "continúa" para que siga desde el último resumen, o pide menos archivos a la vez.',
+  'reason.fail.memory': 'La IA se detuvo porque este PC se quedó sin memoria libre: la están usando otros programas. Cierra alguno que no necesites y envía un mensaje para seguir.',
   'reason.silent': "Esta respuesta se quedó en silencio 15 minutos, así que Faber la detuvo. Lo que escribió hasta ahora se conserva; envía un mensaje para seguir.",
   'reason.keepGoing.deliveryUnknown': "Seguir solo está en pausa: revisa el mensaje en cola de abajo y pulsa Enviar ahora o Eliminar.",
   'reason.sharedServiceStopped': "Codex dejó de responder, así que Faber lo cerró. Tu conversación está guardada; envía un mensaje para seguir.",

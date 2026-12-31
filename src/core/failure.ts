@@ -14,7 +14,8 @@ export type Failure =
   | 'rejected' // the service refused the request as it was
   | 'cliTooOld' // only updating the CLI helps
   | 'contextFull'
-  | 'refilled'; // the context filled again right after each summary
+  | 'refilled' // the context filled again right after each summary
+  | 'memory'; // this PC has no memory left for the model that runs on it
 
 export const key = (kind: Failure): string => `reason.fail.${kind}`;
 
@@ -66,8 +67,10 @@ export function fromCodex(info: unknown): Failure | null {
 
 type List = readonly (readonly [Failure, readonly string[]])[];
 
-/** Decided before the plan's limit is looked for: the context's own limit, and a short throttle. */
+/** Decided before the plan's limit is looked for: the context's own limit, a short throttle, and what comes as a plain 500 from
+ * the engine of a model on this PC. */
 const NOT_THE_PLAN: List = [
+  ['memory', ['ram critical (', 'ram low (', 'ram ran out', 'mib ram free']],
   ['refilled', ['autocompact is thrashing']],
   ['contextFull', ['prompt is too long', 'context_length_exceeded', 'input is too long', 'context limit reached']],
   ['rateLimit', ['not your usage limit', 'temporarily limiting requests', 'request rejected (429)', 'rate limit reached']],

@@ -3639,6 +3639,7 @@ export const en = {
   'reason.fail.cliTooOld': 'The AI stopped because Claude Code on this PC is too old for this model. To update it, run "claude update" in a terminal, then send a message. Until then, pick an older model.',
   'reason.fail.contextFull': 'The AI stopped because this conversation is too long for it to read. Start a new conversation to go on.',
   'reason.fail.refilled': 'The AI stopped because the files it read filled this conversation again right after each summary. Send "continue" to go on from the last summary, or ask for fewer files at a time.',
+  'reason.fail.memory': 'The AI stopped because this PC ran out of free memory: other programs are using it. Close one you do not need, then send a message to go on.',
   'reason.silent': "This answer went quiet for 15 minutes, so Faber stopped it. What it wrote so far is kept; send a message to go on.",
   'reason.keepGoing.deliveryUnknown': "Keep going is paused: check the queued message below, then press Send now or Remove.",
   'reason.sharedServiceStopped': "Codex stopped responding, so Faber closed it. Your conversation is saved; send a message to go on.",

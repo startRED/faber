@@ -3711,6 +3711,7 @@ export const ptBR: Messages = {
   'reason.fail.cliTooOld': 'A IA parou porque o Claude Code deste PC é antigo demais para este modelo. Para atualizar, rode "claude update" em um terminal e envie uma mensagem. Até lá, escolha um modelo mais antigo.',
   'reason.fail.contextFull': 'A IA parou porque esta conversa ficou longa demais para ela ler. Comece uma conversa nova para continuar.',
   'reason.fail.refilled': 'A IA parou porque os arquivos que ela leu encheram a conversa de novo logo depois de cada resumo. Mande "continue" para ela seguir do último resumo, ou peça menos arquivos por vez.',
+  'reason.fail.memory': 'A IA parou porque a memória deste PC acabou: outros programas estão usando. Feche algum que não precise e envie uma mensagem para continuar.',
   'reason.silent': "Esta resposta ficou 15 minutos em silêncio, então o Faber a parou. O que ela escreveu até aqui foi mantido; envie uma mensagem para continuar.",
   'reason.keepGoing.deliveryUnknown': "Continuar sozinho está em pausa: confira a mensagem da fila logo abaixo e clique em Enviar agora ou Remover.",
   'reason.sharedServiceStopped': "O Codex parou de responder, então o Faber o fechou. Sua conversa está salva; envie uma mensagem para continuar.",

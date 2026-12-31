@@ -22,7 +22,7 @@ import { agentEnvironment, argumentsOf, environment } from '../../store/local_mo
 import type { Runner } from '../../store/local_models/pc.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { type Answered, type Asked, askServer } from './ask.ts';
-import { type Said, speedOf, stateOf } from './log.ts';
+import { outOfMemory, type Said, speedOf, stateOf } from './log.ts';
 
 /** The characters of the engine's log that a failed start shows. */
 const TAIL = 600;
@@ -30,6 +30,8 @@ const LONGEST_LINE = 64 * 1024;
 /** How often a server that is loading is asked whether it is done, and how often one that fell asleep under a reply is looked at. */
 const LOOK_MS = 500;
 const ASLEEP_LOOK_MS = 60_000;
+/** How long an engine short of memory may take to end the request it refused, before it is asked no more to let go. */
+const LET_GO_MS = 30_000;
 /** How often the system is asked whether the program listens already. */
 const LISTENS_LOOK_MS = 150;
 
@@ -82,6 +84,8 @@ export interface Served {
   /** The system said that the program itself listens on the port. Nothing is sent there before. */
   held: boolean;
   asleep: boolean;
+  /** Other programs took the memory it counted on: it lets go of the model and loads it again at the size that fits. */
+  resizing: boolean;
   loaded: boolean;
   readonly waiting: Waiting[];
   /** The conversations it was started or kept for, each with the reply that asked: their agents open a little later. */
@@ -164,26 +168,49 @@ export const localServer = (s: Services, parts: ServerParts) => {
     if (busy()) s.clock.after(ASLEEP_LOOK_MS, () => endAsleep(served));
     else stop();
   };
-  const said = (served: Served, { state, progress, speed, read, write }: Said): void => {
+  /** Basalt measures the free memory only while it loads, and refuses every request once other programs took it. The CLI asks
+   * again for over two minutes: without the model in the way, its next request loads one that fits, in the same reply. */
+  const resize = (served: Served): void => {
+    if (current !== served || served.resizing) return;
+    served.resizing = true;
+    s.log('other programs took the memory of the model on this PC: it is loaded again at the size that fits');
+    const letGo = (left: number): void => {
+      if (current !== served || !served.resizing) return;
+      if (left <= 0) return void (served.resizing = false);
+      void parts.ask({ port: served.port, path: '/v1/unload', key: served.key, body: {}, withinMs: LET_GO_MS }).then(({ status }) => status === 200, () => false).then((done) => {
+        // Busy: the request it refused has not ended yet.
+        if (!done) s.clock.after(LOOK_MS, () => letGo(left - LOOK_MS));
+      });
+    };
+    letGo(LET_GO_MS);
+  };
+  const lowerAll = (served: Served): void => {
+    // Basalt 0.12.0 starts the process that does the work at normal priority, whatever its own is.
+    try {
+      for (const { pid } of served.child?.tree.members() ?? []) parts.lower(pid);
+    } catch (error) {
+      s.log(`the model's processes keep their priority: ${String(error)}`);
+    }
+  };
+  const said = (served: Served, { state, progress, speed, read, write, again }: Said): void => {
     if (current !== served) return;
     if (state !== 'loading' && state !== 'off' && !served.loaded) {
       served.loaded = true;
       served.settle(true);
       served.waiting.splice(0).forEach(release);
-      // Basalt 0.12.0 starts the process that does the work at normal priority, whatever its own is.
-      try {
-        for (const { pid } of served.child?.tree.members() ?? []) parts.lower(pid);
-      } catch (error) {
-        s.log(`the model's processes keep their priority: ${String(error)}`);
-      }
+      lowerAll(served);
     }
     const already = served.asleep;
     served.asleep = state === 'off';
+    const { progress: _, ...rest } = served.status;
     if (served.asleep) {
+      if (served.resizing) now(served, { ...rest, state: 'loading' });
       if (!already) endAsleep(served);
       return;
     }
-    const { progress: _, ...rest } = served.status;
+    if (again) lowerAll(served);
+    // Back, or the memory was there again before it let go.
+    if (again || state === 'reading' || state === 'writing') served.resizing = false;
     now(served, {
       ...rest,
       state,
@@ -198,6 +225,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
   };
   /** One line of its log. How fast the step that just ended was, all of it, is said nowhere else for a short one. */
   const heard = (served: Served, line: string): void => {
+    if (outOfMemory(line)) return resize(served);
     const state = stateOf(line);
     if (state) return said(served, state);
     const timed = speedOf(line);
@@ -305,7 +333,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     let settle: Served['settle'] = () => {};
     const ready = new Promise<boolean>((resolve) => void (settle = resolve));
     const served: Served = {
-      number: ++lastNumber, model, program: runner.program, port: 0, held: false, asleep: false, loaded: false, waiting: [], claims: new Map(), started: Promise.resolve(), ready, settle,
+      number: ++lastNumber, model, program: runner.program, port: 0, held: false, asleep: false, resizing: false, loaded: false, waiting: [], claims: new Map(), started: Promise.resolve(), ready, settle,
       // Only in the environment of the two programs, never on a command line or in the log.
       key: randomBytes(16).toString('hex'),
       status: { id: model.id, state: 'loading' },

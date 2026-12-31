@@ -125,7 +125,7 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
 
 ## Why a turn was cut
 
-Three endings read alike and are acted on apart. `src/core/failure.ts` is the one recogniser, for the drivers and the
+Four endings read alike and are acted on apart. `src/core/failure.ts` is the one recogniser, for the drivers and the
 recovery:
 
 - **The plan's limit** (session, weekly, monthly spend) moves the work or waits, until the reset the CLI's own event gave. A
@@ -136,6 +136,8 @@ recovery:
   same session, up to five times: after 2, 4, 8, 16 and 30 seconds, or 5, 15, 60, 120 and 300 for a connection. Stop ends the
   wait. A process about to be replaced, an account billed per use and a model on this PC are not retried. A message sent
   meanwhile goes out after the retry (`src/engine/overload.ts`).
+- **No memory left on this PC** for a model that runs on it comes as a plain 500: it is no busy service, so the line says to close
+  a program (`reason.fail.memory`).
 
 A Claude Code too old for the model (`reason.fail.cliTooOld`) says how to update it, since no other message would pass. The
 process that failed closes with the reply, and one that got ready while the person typed is dropped once Claude Code changed on

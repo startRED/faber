@@ -3714,6 +3714,7 @@ export const fr: Messages = {
   'reason.fail.cliTooOld': 'L’IA s’est arrêtée, car le Claude Code de ce PC est trop ancien pour ce modèle. Pour le mettre à jour, lancez « claude update » dans un terminal, puis envoyez un message. En attendant, choisissez un modèle plus ancien.',
   'reason.fail.contextFull': 'L’IA s’est arrêtée, car cette conversation est trop longue pour qu’elle la lise. Commencez une nouvelle conversation pour continuer.',
   'reason.fail.refilled': 'L’IA s’est arrêtée, car les fichiers qu’elle a lus ont de nouveau rempli la conversation juste après chaque résumé. Envoyez « continue » pour qu’elle reprenne au dernier résumé, ou demandez moins de fichiers à la fois.',
+  'reason.fail.memory': 'L’IA s’est arrêtée, car ce PC n’a plus de mémoire libre : d’autres programmes l’utilisent. Fermez-en un dont vous n’avez pas besoin, puis envoyez un message pour continuer.',
   'reason.silent': "Cette réponse est restée muette pendant 15 minutes, alors Faber l’a arrêtée. Ce qu’elle avait écrit est conservé ; envoyez un message pour continuer.",
   'reason.keepGoing.deliveryUnknown': "Continuer seul est en pause : vérifiez le message en attente ci-dessous, puis cliquez sur Envoyer maintenant ou Retirer.",
   'reason.sharedServiceStopped': "Codex ne répondait plus, Faber l’a donc fermé. Votre conversation est enregistrée ; envoyez un message pour poursuivre.",

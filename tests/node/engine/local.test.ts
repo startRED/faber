@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
-import { speedOf, stateOf } from '../../../src/engine/local/log.ts';
+import { outOfMemory, speedOf, stateOf } from '../../../src/engine/local/log.ts';
 import { unlisted } from '../../../src/engine/local/found.ts';
 import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
@@ -14,6 +14,8 @@ import { temporaryFolder } from '../temp.ts';
 import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
 const plain = withDesk.bind(null, {});
+// What Basalt 0.12.0 said on 2026-12-31 while other programs filled the PC.
+const NO_ROOM = '[server] error: engine reported RAM critical (510 MiB free < 1024 MiB hard floor): request stopped; other programs took 4864 MiB since the engine was ready';
 const turn = (text: string): UserTurn => ({ text }) as UserTurn;
 
 test('new model files are told by name four folders deep, and a folder that holds a whole disk is left to the worker', async () => {
@@ -51,6 +53,10 @@ test('the log of the other engine says it too', () => {
   assert.deepEqual(stateOf('[server] s1 done  pp=246/0c  tg=7 24396.8t/s  ttft=0.0s  end=length'), { state: 'ready' }, 'a few tokens say nothing about the speed');
   assert.deepEqual(stateOf('[server] model unloaded after 600 s idle, the next request loads it'), { state: 'off' });
   assert.equal(stateOf('[server] ready    http://127.0.0.1:18099/v1  openai+anthropic'), undefined, 'it listens before the model is loaded');
+  assert.deepEqual(stateOf('[server] engine running again'), { state: 'ready', again: true });
+  assert.ok(outOfMemory(NO_ROOM));
+  assert.ok(outOfMemory('[server] error: engine reported RAM low (1371 MiB free < 2048 MiB guard): request stopped'));
+  assert.ok(!outOfMemory('[server] error: engine reported a CUDA error'));
 });
 
 test('a .basalt file runs on the program chosen for it, beside the engine of the others', plain(async (desk) => {
@@ -319,6 +325,51 @@ test('a helper asked for by an agent of this PC keeps its server after the reply
   desk.clock.tick(60_000);
   assert.deepEqual([server!.ended, desk.retired], [true, ['c']]);
 }));
+
+test('a model left without memory is loaded again at the size that fits, under the same reply', async () => {
+  const asked: { path: string; key?: string }[] = [];
+  const lowered: number[] = [];
+  let status = 409;
+  const parts = { lower: (pid: number) => void lowered.push(pid), ask: async ({ path: at, key }: { path: string; key?: string }) => (asked.push({ path: at, ...(key !== undefined && { key }) }), { status, text: '{}' }) };
+  await withDesk({ parts }, async (desk) => {
+    const run = await desk.port.serve('a', desk.model('first').id);
+    desk.conversation('c', true);
+    const [server] = desk.starts;
+    server!.log('x model loaded');
+    await until('it is loaded', () => desk.states().at(-1) === 'ready');
+    asked.length = 0;
+    server!.log(NO_ROOM);
+    server!.log('[server] s1 done  input=246  pp=?/?c  tg=0  end=error');
+    server!.log(NO_ROOM);
+    await until('it is asked to let go', () => asked.length > 0);
+    await new Promise((done) => setTimeout(done, 5));
+    assert.deepEqual(asked, [{ path: '/v1/unload', key: desk.port.environment(run)['ANTHROPIC_AUTH_TOKEN'] }], 'once, however often the reply knocks');
+    status = 200;
+    desk.clock.tick(500);
+    await until('one that was still busy is asked again', () => asked.length === 2);
+    server!.log('[server] model unloaded, the next request loads it');
+    await until('the screen says why it waits', () => desk.states().at(-1) === 'loading');
+    desk.clock.tick(60_000);
+    assert.deepEqual([server!.ended, desk.retired], [false, []], 'the reply goes on in the same server');
+    server!.log('[server] engine running again');
+    await until('it is back', () => desk.states().at(-1) === 'ready');
+    assert.deepEqual([lowered, desk.starts.length], [[PID, PID], 1], 'the new process came at normal priority too');
+    desk.clock.tick(5_000);
+    assert.equal(asked.length, 2);
+    // Its process died before it was asked: nothing is said to be let go of, only that another one runs.
+    server!.log(NO_ROOM);
+    await until('the next time it lets go again', () => asked.length === 3);
+    server!.log('[server] engine running again');
+    await until('that one is put below normal too', () => lowered.length === 3);
+    server!.log(NO_ROOM);
+    await until('and one that finds no room is asked again', () => asked.length === 4);
+    server!.log('[server] model unloaded, the next request loads it');
+    await until('it waits for the reply', () => desk.states().at(-1) === 'loading');
+    desk.working.clear();
+    desk.clock.tick(60_000);
+    assert.deepEqual([server!.ended, desk.states().at(-1)], [true, 'off'], 'the reply ended meanwhile: nobody will load it');
+  })();
+});
 
 test('a server that dies ends the reply that waited, and says what it said', plain(async (desk) => {
   const model = desk.model('first');
