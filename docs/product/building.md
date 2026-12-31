@@ -8,6 +8,7 @@ evidence are still needed before a candidate can authorize installation.
 
 Plans carry a small, normal or risky size that never drops automatically. The engine classifies received permission
 requests before approving them, raises the size at a boundary and holds the request for a contract covering that size.
+Full access skips this check: only Antigravity asks there, and the other two never do (R644).
 The question defaults to stating the contract; the original permission decision still applies afterwards. This layer
 sees approval requests only, as described in [recording qualification](../dev/plan-boundary-qualification.md).
 

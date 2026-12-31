@@ -23,12 +23,10 @@ import { publication } from './parked/reading.ts';
 
 /** How long the sessions have, in all, to confirm one answer. */
 const ACK_WAIT = 5_000;
-/** The engine's own answer to a held plan step is tried once more after this. */
-const RETURN_AGAIN = 600_000;
 export const UNDELIVERED = 'error.permission.undelivered';
 
-export const CONTRACT =
-  'Faber held this action for the plan contract. State size and contract (extends or new_because, and proof) with the plan tool, then retry. This does not grant permission for the action.';
+const CONTRACT =
+  'Faber held this action for the plan contract. State size and contract (extends or new_because, and proof) with the plan tool, then ask for the same action again: the no it got was this pause, not a refusal. This does not grant permission for the action.';
 const QUESTION = 'AskUserQuestion';
 const PLAN = 'ExitPlanMode';
 const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;
@@ -100,8 +98,6 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const deciding = new Map<string, Map<string, Permission>>();
   /** Those answered yes by a rule, until the session confirms it: one the CLI takes back meanwhile never becomes a card. */
   const passing = new Map<string, Set<string>>();
-  /** The reply whose missing plan contract already went back to the agent. */
-  const returned = new Map<string, { readonly reply: string; cancel?: () => void }>();
 
   /** The process that runs this very reply now. */
   const sessionOf = (id: string, reply: string): { readonly turn: TurnRef; readonly live: LiveSession } | undefined => {
@@ -287,61 +283,16 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
 
   // ---- Steps the plan must cover ----
 
-  const isContract = (wake: { readonly why: string } | undefined): boolean => wake?.why === 'wake.planContract';
-  /** The agent was not told yet since the person last spoke. */
-  const mayReturn = (id: string, reply: string): boolean => {
-    const c = s.conversations.get(id);
-    if (!c || returned.get(id)?.reply === reply || c.queued?.some((q) => isContract(q.wake))) return false;
-    const since = c.messages.findLastIndex((m) => m.role === 'user' && m.wake === undefined);
-    return !c.messages.slice(since + 1).some((m) => isContract(m.wake));
-  };
-  /**
-   * In Full access nobody watches: the missing planning goes back to the agent by itself, once for each turn. The delivery is
-   * watched, and no grant is remembered.
-   */
-  const returnContract = async ({ conversation: id, reply, sid }: TurnRef, request: string, retry: boolean): Promise<void> => {
-    const tryAgain = (): void => {
-      if (!retry || !runs(id, sid)) return;
-      const cancel = s.clock.after(RETURN_AGAIN, () => {
-        const turn = runs(id, sid);
-        const known = turn && cards.known(id, turn.reply, request);
-        if (known && s.sessions.live(id)?.permissions === 'dontAsk' && isBoundary(known.card)) void returnContract(turn, request, false);
-      });
-      returned.set(id, { reply, cancel });
-    };
-    const mark = { reply };
-    returned.get(id)?.cancel?.();
-    returned.set(id, mark);
-    let handed;
-    try {
-      if (!sessionOf(id, reply)) throw stale();
-      const card = cards.known(id, reply, request);
-      await sayContract(id, card);
-      handed = prepare(id, card, null, { allow: true, always: false });
-    } catch {
-      if (returned.get(id) === mark) returned.delete(id);
-      return tryAgain();
-    }
-    const results = await delivered(handed.answers);
-    try {
-      settle(id, handed, results);
-    } catch {
-      // No word at all can mean that it did reach the agent: only a failed write is tried again.
-      if (results[0]?.[1] === 'writeFailed') tryAgain();
-    }
-  };
   /** The action waits for the plan: its card asks for the contract. */
   const held = (turn: TurnRef, { requestId, tool, input }: Permission, folder: string | null): boolean => {
-    const { conversation: id, reply } = turn;
+    const { conversation: id } = turn;
     if (isQuestion(tool) || planDemand(s, id, tool, input, folder)[0] === 'small') return false;
     if (!s.plans.holds(id, { requestId, tool, input })) return false;
     const card = {
       planBoundary: { tool, input },
       questions: [{ question: 'plan.contractQuestion', header: 'plan.label', multiSelect: false, options: [{ label: 'plan.stateContract', description: 'plan.contractDefault' }] }],
     };
-    const automatic = s.sessions.live(id)?.permissions === 'dontAsk' && mayReturn(id, reply);
     cards.put(turn, { requestId, tool: QUESTION, input: card, askedAt: s.clock.now() }, undefined);
-    if (automatic) void returnContract(turn, requestId, true);
     return true;
   };
 
@@ -463,15 +414,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     },
     over(id) {
       deciding.get(id)?.clear();
-      returned.get(id)?.cancel?.();
-      returned.delete(id);
       cards.over(id);
     },
     gone(id) {
       deciding.delete(id);
       passing.delete(id);
-      returned.get(id)?.cancel?.();
-      returned.delete(id);
       cards.gone(id);
     },
   };

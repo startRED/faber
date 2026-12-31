@@ -49,9 +49,10 @@ const READS = new Set(['Read', 'Grep', 'Glob', 'LS']);
  * What an action asks of the plan, which only a project has. A model on this PC has no tool to state one with, so nothing
  * waits for it: what it asks goes to the person's card. A plan says what will change, so opening a file outside the folder
  * asks for none: a reviewer sent to look at pictures there was held at the first one. Sign-ins and Faber's data still do.
+ * Full access asks for none either: it runs without asking, and Antigravity, alone in asking there, took the pause for a no.
  */
 export const planDemand = (s: Services, id: string, tool: string, input: unknown, folder: string | null): Demand => {
-  if (onThisPc(s, id) || s.conversations.get(id)?.area !== 'project') return ['small', null];
+  if (onThisPc(s, id) || s.sessions.live(id)?.permissions === 'dontAsk' || s.conversations.get(id)?.area !== 'project') return ['small', null];
   const demand = boundary(s, id, tool, input, folder);
   return READS.has(tool) && demand[0] === 'normal' && demand[1] === 'outside' ? ['small', null] : demand;
 };

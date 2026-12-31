@@ -2,12 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Delivery } from '../../../src/contract/driver.ts';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import type { Message, Permission, Settings } from '../../../src/shared/model.ts';
-import type { SendRequest } from '../../../src/shared/engine.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
-import { standIns } from './support/modules.ts';
 
 const root = temporaryFolder('plan-defaults');
 let desks = 0;
@@ -80,20 +77,4 @@ test('Keep going turned on behind a Codex plan card waits for the person and sta
   await settled();
   const c = d.s.conversations.get(id)!;
   assert.deepEqual([c.keepGoing, c.messages.length, d.commands.length, d.lastOf(id).wrapUp?.answered], [undefined, 2, 0, undefined]);
-});
-
-test('a plan contract that could not be written is said again without answering the question the agent asked', async () => {
-  const holding: ModuleFactory<'plans'> = (s) => ({ port: { ...(standIns.plans as ModuleFactory<'plans'>)(s).port, holds: () => true } });
-  const d = await deskOf({ replaced: { plans: holding } });
-  const { id } = await d.working('project');
-  await d.asks(id, 'agent', 'AskUserQuestion', { questions: [{ question: 'Which?', options: ['a'] }] });
-  d.script.delivery = 'writeFailed';
-  await d.asks(id, 'contract', 'Bash', { command: 'rm -rf src' });
-  await until(() => d.heard.length === 1);
-  await settled();
-  d.script.delivery = 'delivered';
-  d.clock.tick(600_000);
-  await until(() => d.heard.length === 2);
-  await settled();
-  assert.deepEqual([d.answers(), d.waiting(id)], [['contract:no', 'contract:no'], ['agent']]);
 });

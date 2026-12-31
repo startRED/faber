@@ -5,7 +5,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { LiveSession, ModuleFactory } from '../../../src/contract/ports.ts';
-import { CONTRACT } from '../../../src/engine/answer.ts';
 import type { PermissionMode, Settings } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { covered, type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
@@ -129,30 +128,6 @@ test('an action the plan no longer covers is not allowed by its card, nor with t
   await answer(d, id, turn.reply, 'near', true, true);
   assert.ok(!d.answers().includes('far:yes'));
   assert.equal(await answer(d, id, turn.reply, 'far', false), 'ok', 'a no needs no plan');
-});
-
-test('in Full access the missing contract goes back to the agent once a turn, and again after a write that failed', async () => {
-  const { d } = await planned({ settings: {} });
-  const { id } = await d.working('project');
-  await d.asks(id, 'one', 'Bash', rm);
-  await until(() => d.waiting(id).length === 0);
-  assert.deepEqual(d.heard.map(({ id: request, allow, reply }) => [request, allow, reply]), [['one', false, { planContract: CONTRACT }]]);
-  await d.asks(id, 'two', 'Bash', rm);
-  await settled();
-  assert.deepEqual(d.waiting(id), ['two'], 'the second one waits for the person');
-  assert.equal(d.heard.length, 1);
-
-  const failed = (await planned({ settings: {} })).d;
-  const again = await failed.working('project');
-  failed.script.delivery = 'writeFailed';
-  await failed.asks(again.id, 'one', 'Bash', rm);
-  await until(() => failed.heard.length === 1);
-  await settled();
-  assert.deepEqual(failed.waiting(again.id), ['one']);
-  failed.script.delivery = 'delivered';
-  failed.clock.tick(600_000);
-  await until(() => failed.heard.length === 2 && failed.waiting(again.id).length === 0);
-  assert.deepEqual([failed.answers(), failed.waiting(again.id)], [['one:no', 'one:no'], []]);
 });
 
 test('after Stop no rule answers yes, before the CLI hears of it', async () => {
@@ -517,21 +492,6 @@ test('a click counts when a message joins the turn while the folder is read, and
   assert.equal(d.s.conversations.get(id)?.allowAlways, undefined);
 });
 
-test('in Full access a contract whose write failed goes back again after a message joined the turn', async () => {
-  const { d } = await planned({ settings: {} });
-  const { id } = await d.working('project');
-  d.script.delivery = 'writeFailed';
-  await d.asks(id, 'one', 'Bash', rm);
-  await until(() => d.heard.length === 1);
-  await settled();
-  const now = await joins(d, id);
-  assert.deepEqual(d.waiting(id, now), ['one']);
-  d.script.delivery = 'delivered';
-  d.clock.tick(600_000);
-  await until(() => d.heard.length === 2 && d.waiting(id, now).length === 0);
-  assert.deepEqual([d.answers(), d.waiting(id, now)], [['one:no', 'one:no'], []]);
-});
-
 test('a card of Faber’s own, or of a process that was replaced, does not follow a message into the new reply', async () => {
   const d = await desk();
   const { id, turn } = await d.working('project', covered);
@@ -673,16 +633,11 @@ test('a yes by a rule that was not written becomes a card on the reply the turn 
   }
 });
 
-test('a contract whose write failed is not sent back again once the level asks the person', async () => {
+test('in Full access a command runs at once, whatever the plan covers, and it raises no plan', async () => {
   const { d } = await planned({ settings: {} });
   const { id } = await d.working('project');
-  d.script.delivery = 'writeFailed';
   await d.asks(id, 'one', 'Bash', rm);
-  await until(() => d.heard.length === 1);
-  await settled();
-  replaceSession(d, id, { permissions: 'ask' });
-  d.script.delivery = 'delivered';
-  d.clock.tick(600_000);
-  await settled();
-  assert.deepEqual([d.answers(), d.waiting(id)], [['one:no'], ['one']]);
+  await d.asks(id, 'two', 'Bash', { command: 'git status' });
+  await until(() => d.answers().length === 2);
+  assert.deepEqual([d.answers(), d.waiting(id), d.s.conversations.get(id)?.plan], [['one:yes', 'two:yes'], [], undefined]);
 });
