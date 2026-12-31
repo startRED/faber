@@ -662,6 +662,7 @@ check('catalog updates: a failed item stays selected with its retry and the othe
     equal(view.store[1].status, 'error.tools.update');
     deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['ponytail'], 'only the failed item is still waiting');
     equal(view.root.querySelector<HTMLInputElement>('.catalog-pick')?.checked, true, 'and it stays selected');
+    equal(getComputedStyle(view.root.querySelector('.catalog-row .catalog-icon')!).visibility, 'hidden', 'the tick takes the picture\'s place, with nothing of it left under the box');
     api.toolsReplace = replace;
     await tap(button(view.root, 'catalog.retry')); await tick();
     equal(view.store[1].status, undefined);
