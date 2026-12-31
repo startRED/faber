@@ -88,6 +88,7 @@ export class FakeProcess implements DriverProcess {
   readonly failures: ('refuse' | 'tear')[] = [];
   refuseWords: string | undefined;
   descendants?: () => readonly ProcessIdentity[];
+  working?: DriverProcess['working'];
   named?: () => Promise<void>;
   /** What `kill` answers. */
   confirms: () => boolean = () => true;

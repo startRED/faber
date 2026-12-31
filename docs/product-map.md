@@ -458,7 +458,7 @@ Idle Codex conversations waiting on the same process tree share a timer sample a
 On Windows the sample verifies process identity within the owned job, using the process IDs returned by the job itself.
 The shared Codex connection keeps masking conversation tokens after close and skips per-token work on ordinary lines.
 When a Codex conversation closes while the service stays open, its drained thread can unload while peers keep working.
-On Codex 0.166.0 and later, a saved conversation with no outstanding work or goal can unload after two idle minutes, including when it is the last open thread. A runtime that has used an MCP tool stays open to preserve its state. Sending again resumes saved history. Checks: `tests/node/engine/`, `tests/node/drivers/`.
+On Codex 0.166.0 and later, a saved conversation with no outstanding work or goal can unload after two idle minutes, including when it is the last open thread. A runtime that has used an MCP tool stays open to preserve its state; tool servers it only has open do not keep it. A Claude Code conversation closes with its tool servers after two idle minutes, once they were open for ten, and ten minutes later when it used one. Sending again resumes saved history. Checks: `tests/node/engine/`, `tests/node/drivers/`.
 On Codex 0.166.0 and later, resuming a saved conversation asks for metadata without sending its saved turns back to Faber.
 Shared service health checks count only protocol messages from the service, including a reply that a method is unavailable.
 Closing the last conversation preserves openings already queued on that connection and stops the idle service once its queue drains.

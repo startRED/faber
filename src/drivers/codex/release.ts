@@ -2,7 +2,7 @@
 // and when an open one rests. Letting go proves nothing about processes, so the folder is handed back only once the server
 // says the runtime is gone and nothing of it still writes.
 import { at, has, str } from '../json.ts';
-import { forget, HEALTH_GRACE, now, ownsProcess, publish, refreshWriters, removeThread, write } from './service.ts';
+import { forget, HEALTH_GRACE, leftBehind, now, ownsProcess, publish, refreshWriters, removeThread, write } from './service.ts';
 import type { Service, Waiting } from './service.ts';
 import { forgetSubagents } from './subagents.ts';
 import { canLeave, drained, readyToRest } from './thread.ts';
@@ -106,7 +106,7 @@ export const nextRecheck = (svc: Service): number | undefined => {
 /** Closed conversations with nothing left running leave the server, and the engine hears that their writers ended. */
 export const leaveClosed = (svc: Service): void => {
   for (const t of [...svc.threads.values()]) {
-    if (!canLeave(t, svc.subagents, ownsProcess(svc))) continue;
+    if (!canLeave(t, svc.subagents, ownsProcess(svc), () => leftBehind(svc))) continue;
     const opening = [...svc.waiting.values()].some(
       (w) => ((w.for === 'thread' && w.by !== undefined) || w.for === 'forkTail') && w.key === t.key,
     );
@@ -127,7 +127,7 @@ export const restThread = async (svc: Service, key: number, release: IdleThreadR
   const t = svc.threads.get(key);
   const asked = [...svc.waiting.values()].some((w) => w.for === 'idleGoal' && w.key === key);
   const allowed = svc.greeting.releases && !svc.options.userHooks && !asked && svc.byId.get(release.thread) === key;
-  if (!t || !allowed || !readyToRest(t, svc.subagents, release.thread)) return;
+  if (!t || !allowed || !readyToRest(t, svc.subagents, release.thread, () => leftBehind(svc))) return;
   svc.nextId += 1;
   const id = svc.nextId;
   const sent = await write(svc, { id, method: 'thread/goal/get', params: { threadId: release.thread } });
@@ -155,7 +155,7 @@ export const restAnswered = (svc: Service, w: Extract<Waiting, { for: 'idleGoal'
   refreshWriters(svc, w.key);
   const t = svc.threads.get(w.key);
   const { thread } = w.release;
-  if (!safe || !t || svc.byId.get(thread) !== w.key || !readyToRest(t, svc.subagents, thread) || !w.release.accept()) return;
+  if (!safe || !t || svc.byId.get(thread) !== w.key || !readyToRest(t, svc.subagents, thread, () => leftBehind(svc)) || !w.release.accept()) return;
   t.end.closing = true;
   t.end.release = { kind: 'onIdle' };
   t.identity?.identity.revoke();

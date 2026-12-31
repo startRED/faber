@@ -121,7 +121,10 @@ and measures private working sets rather than the private commit measured in the
 On 0.166.0 and later, Faber can passively unsubscribe a saved conversation after two idle minutes. Both the engine and
 the driver must agree that work has drained. The driver checks the native goal, and retries one failed check. A new
 turn invalidates an earlier check. Temporary threads, outstanding goals, threads that called an MCP tool, and threads
-with possible leftover children after local commands or hooks stay loaded. Servers with user hooks explicitly enabled
+with possible leftover children after local commands or hooks stay loaded. The person's own tool servers under the shared
+process are no such children: Codex starts them without a shell, unlike its commands (`src/drivers/tool_servers.ts`), so
+a shell, a Codex program, a process whose parent ended and one that could not be read are the leftovers. A server that
+Windows can only start through `cmd.exe` (one given as `npx`) looks like a command, so it still keeps such threads loaded. Servers with user hooks explicitly enabled
 by Faber also stay loaded. The next message opens the same saved thread.
 
 If the close notice is lost, Faber checks once more automatically and again on demand. If only retired threads remain

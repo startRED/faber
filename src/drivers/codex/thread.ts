@@ -243,20 +243,21 @@ export const drained = (t: Thread, subagents: Subagents): boolean => {
 };
 
 /** A closed conversation whose folder can be handed back. */
-export const canLeave = (t: Thread, subagents: Subagents, ownsServer: boolean): boolean =>
+export const canLeave = (t: Thread, subagents: Subagents, ownsServer: boolean, leftBehind: () => boolean): boolean =>
   t.end.closing &&
   !['unconfirmedOpen', 'lateOpen', 'onIdle', 'pending'].includes(t.end.release.kind) &&
   drained(t, subagents) &&
-  (!ownsServer || (t.id !== undefined && !t.writers.tree));
+  // The servers of its own runtime go with it, and those of its peers are no reason to hold its folder. One it used may have a job.
+  (!ownsServer || (t.id !== undefined && (!t.writers.tree || (t.end.release.kind === 'unloaded' && !t.writers.mcpUsed && !leftBehind()))));
 
 /** An open conversation whose native thread can unload until its next message. */
-export const readyToRest = (t: Thread, subagents: Subagents, id: string): boolean =>
+export const readyToRest = (t: Thread, subagents: Subagents, id: string, leftBehind: () => boolean): boolean =>
   !t.end.closing &&
   t.end.release.kind === 'keep' &&
   !t.writers.mcpUsed &&
-  !(t.writers.tree && t.writers.processToolsUsed) &&
   t.id === id &&
   t.turn.queued.length === 0 &&
   t.turn.compact.kind === 'none' &&
   t.asks.approvals.size === 0 &&
-  drained(t, subagents);
+  drained(t, subagents) &&
+  !(t.writers.tree && t.writers.processToolsUsed && leftBehind());

@@ -4,9 +4,10 @@ import { win32 } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { named } from '../lib/slow.ts';
-import type { NativeChild, ProcessApi, ProcessIdentity } from '../native/types.ts';
+import type { NativeChild, ProcessApi, ProcessIdentity, ProcessProgram } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, STDERR_KEPT, WriteError } from './process.ts';
 import { systemTimers, type Timers, within } from './runner.ts';
+import { type Known, type Since, toolServers } from './tool_servers.ts';
 
 /** The part of a native child this file uses. */
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
@@ -66,11 +67,15 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
 let tail: Promise<void> | undefined;
 const workersOf = (child: Child, program: Program | undefined, timers: Pick<Timers, 'after'>, script?: string) => {
   const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
-  const known = new Map<string, 'idle' | 'writer'>();
+  const known = new Map<string, Known & { readonly idle: boolean }>();
   const pending = new Map<string, PromiseWithResolvers<void>>();
-  const idle = async (one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<boolean | undefined> => {
+  const identify = async (one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<(Known & { readonly idle: boolean }) | undefined> => {
     const info = await program?.(one, undefined, script ?? '');
     if (!info || !win32.isAbsolute(info.path)) return undefined;
+    const waits = await idle(one, job, info);
+    return waits === undefined ? undefined : { parent: info.parent, image: win32.basename(info.path).toLowerCase(), idle: waits };
+  };
+  const idle = async (one: ProcessIdentity, job: PromiseWithResolvers<void>, info: ProcessProgram): Promise<boolean | undefined> => {
     const root = child.tree.root;
     if (!root.created || info.parent !== root.pid || one.created < root.created) return false;
     const { matches: systemConsole } = info;
@@ -85,10 +90,10 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
   };
   const lookup = async (id: string, one: ProcessIdentity, job: PromiseWithResolvers<void>): Promise<void> => {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const verified = await idle(one, job).catch(() => undefined);
+      const verified = await identify(one, job).catch(() => undefined);
       if (pending.get(id) !== job) return;
       if (verified === undefined) continue;
-      known.set(id, verified ? 'idle' : 'writer');
+      known.set(id, verified);
       break;
     }
     pending.delete(id);
@@ -98,7 +103,7 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
     pending.get(id)?.resolve();
     pending.delete(id);
   };
-  const list = (): readonly ProcessIdentity[] => {
+  const look = (): readonly ProcessIdentity[] => {
     const all = child.tree.descendants();
     if (process.platform !== 'win32' || !program) return all;
     const members = new Map(all.map((one) => [key(one), one]));
@@ -120,7 +125,14 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
         if (tail === last) tail = undefined;
       });
     }
-    return all.filter((member) => known.get(key(member)) !== 'idle');
+    return all;
+  };
+  const waits = (one: ProcessIdentity): boolean => known.get(key(one))?.idle === true;
+  const list = (): readonly ProcessIdentity[] => look().filter((one) => !waits(one));
+  const work = (since?: Since): readonly ProcessIdentity[] => {
+    const all = look();
+    const serves = toolServers(child.tree.root, all, (one) => known.get(key(one)), since);
+    return all.filter((one) => !waits(one) && !serves(one));
   };
   const named = async (): Promise<void> => {
     try {
@@ -134,7 +146,7 @@ const workersOf = (child: Child, program: Program | undefined, timers: Pick<Time
     }
   };
   return {
-    list, named,
+    list, work, named,
     close() {
       for (const id of pending.keys()) forget(id);
     },
@@ -268,6 +280,7 @@ export const driverProcess = (
     },
     ended: async () => ({ code: await code, stderr }),
     descendants: () => (gone ? [] : workers.list()),
+    working: (since) => (gone ? [] : workers.work(since)),
     named: async () => (gone ? undefined : workers.named()),
     tree: child.tree,
   };

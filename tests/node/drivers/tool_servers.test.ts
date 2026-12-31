@@ -1,0 +1,150 @@
+// The person's own tool servers run for as long as the CLI does. They are told from what its commands left behind, and any
+// process that could be either counts as work.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { driverProcess } from '../../../src/drivers/native_process.ts';
+import type { ProcessIdentity } from '../../../src/drivers/process.ts';
+import { type Known, type Since, toolServers } from '../../../src/drivers/tool_servers.ts';
+import { launch, play } from './claude_support.ts';
+import { bench, conversation, FakeTree, flush, greet, turnEnded, work } from './codex-wire.ts';
+import { type Loose, settle } from './replay.ts';
+import { threadOf } from './codex-rules.ts';
+
+const NOW = 1_800_000_000_000;
+/** The clock of Windows, at so many seconds after `NOW`. */
+const at = (seconds: number): bigint => BigInt(NOW + seconds * 1_000) * 10_000n + 116_444_736_000_000_000n;
+const root: ProcessIdentity = { pid: 1, created: at(0) };
+type Row = readonly [pid: number, parent: number, image: string, seconds: number];
+const left = (rows: readonly Row[], since?: Since): number[] => {
+  const known = new Map<number, Known>(rows.filter(([, , image]) => image).map(([pid, parent, image]) => [pid, { parent, image }]));
+  const all = rows.map(([pid, , , seconds]) => ({ pid, created: at(seconds) }));
+  const serves = toolServers(root, all, ({ pid }) => known.get(pid), since);
+  return all.filter((one) => !serves(one)).map(({ pid }) => pid);
+};
+const since = (spoke?: number, called?: number, now = 700): Since => ({
+  now: NOW + now * 1_000,
+  spoke: spoke === undefined ? undefined : NOW + spoke * 1_000,
+  called: called === undefined ? undefined : NOW + called * 1_000,
+});
+
+test('servers a CLI opened before its agent spoke are no work, with all they started until one is used', () => {
+  const servers: Row[] = [[2, 1, 'python.exe', 1], [3, 2, 'python.exe', 1], [4, 1, 'cmd.exe', 1], [5, 4, 'node.exe', 1], [6, 5, 'cmd.exe', 16], [7, 6, 'node.exe', 16]];
+  assert.deepEqual(left(servers, since()), []);
+  assert.deepEqual(left(servers, since(5)), [], 'a server that was slow to start');
+  assert.deepEqual(left(servers, since(5, 10)), [6, 7], 'after a call it may be the job a server was given');
+  assert.deepEqual(left(servers, since(5, undefined, 600)), servers.map(([pid]) => pid), 'until then any may be a hook the CLI started without a shell');
+  assert.deepEqual(left([...servers, [8, 3, 'node.exe', 62]], since(65)), [8], 'a hook may have given a server that job');
+  assert.deepEqual(left([[2, 1, 'python.exe', 1], [3, 1, 'node.exe', 6], [4, 3, 'node.exe', 7]], since(5)), [3, 4], 'what began after the first word');
+});
+
+test('a shell, a program that could not be read and one whose parent ended stay work', () => {
+  for (const shell of ['bash.exe', 'powershell.exe', 'pwsh.exe', 'claude.exe']) assert.deepEqual(left([[2, 1, shell, 1], [3, 2, 'node.exe', 1]], since(5)), [2, 3], shell);
+  assert.deepEqual(left([[2, 1, '', 1], [3, 2, 'node.exe', 1], [4, 99, 'node.exe', 1]], since(5)), [2, 3, 4]);
+  assert.deepEqual(left([[2, 1, 'node.exe', 4], [3, 2, 'node.exe', 1]], since(5)), [3], 'the number of its parent went to another');
+  assert.deepEqual(left([[2, 3, 'node.exe', 1], [3, 2, 'node.exe', 1]], since(5)), [2, 3], 'no way up to the CLI');
+});
+
+test('the shared Codex server starts servers at any time, and its commands through a shell', () => {
+  const servers: Row[] = [[2, 1, 'node.exe', 1], [3, 2, 'studiomcp.exe', 2], [4, 1, 'uvx.exe', 900], [5, 4, 'uv.exe', 900], [6, 1, 'codex-code-mode-host.exe', 9], [7, 6, 'conhost.exe', 9]];
+  assert.deepEqual(left(servers), []);
+  const rest: Row[] = [[8, 1, 'powershell.exe', 5], [9, 8, 'node.exe', 5], [10, 77, 'node.exe', 5], [11, 1, 'codex.exe', 5], [12, 1, 'codex-command-runner.exe', 5], [13, 1, 'cmd.exe', 5]];
+  assert.deepEqual(left([...servers, ...rest]), [8, 9, 10, 11, 12, 13]);
+});
+
+test('a process counts as work until it is known, and only for who asks without the servers', { skip: process.platform !== 'win32' }, async () => {
+  const one = { pid: 2, created: at(1) };
+  const cli = driverProcess(
+    { tree: { root, descendants: () => [one] }, stdin: { on() {} }, stderr: { on() {}, setEncoding() {} }, exited: Promise.resolve(0) } as never,
+    async () => ({ parent: 1, path: 'C:\\tools\\node.exe', searchServer: false, matches: false }),
+  );
+  assert.deepEqual(cli.working?.(since()), [one]);
+  await settle();
+  assert.deepEqual(cli.working?.(since()), []);
+  assert.deepEqual(cli.descendants?.(), [one]);
+});
+
+const uses = (name: string): Loose => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: name, name, input: {} }] } });
+const result = { type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, usage: {} };
+test('a Claude conversation is free with its servers open, but keeps one it used for ten minutes', async () => {
+  for (const [name, held] of [['Read', false], ['mcp__faber__map', false], ['mcp__blender__run', true]] as const) {
+    const { process, session, heard, clock } = play(launch('project', { userHooks: true }));
+    const server = { pid: 7, created: 1n };
+    const asked: (Since | undefined)[] = [];
+    process.descendants = () => [server];
+    process.working = (when) => {
+      asked.push(when);
+      return [];
+    };
+    await process.read();
+    session.send({ text: 'go' });
+    await process.read();
+    process.say(uses(name));
+    process.say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: name, content: 'ok' }] } });
+    process.say(result);
+    await heard.until('done');
+    await settle();
+    const last = () => heard.of('writers').at(-1);
+    assert.deepEqual([last()?.active, last()?.unknown], held ? [['process-tree:7'], true] : [[], false], name);
+    await clock.advance(10 * 60_000);
+    await clock.advance(1_000);
+    assert.deepEqual([last()?.active, last()?.unknown], [[], false], name);
+    const { spoke, called } = asked.at(-1) ?? {};
+    assert.ok(spoke !== undefined && (called !== undefined) === held, name);
+  }
+});
+
+test('a Codex conversation that ran a command rests with tool servers open, and leaves although a peer has its own', async () => {
+  for (const leftover of [true, false]) {
+    const tree = new FakeTree();
+    const b = bench({ area: 'project' }, tree);
+    let behind = leftover;
+    Object.assign(b.wire, { working: () => (behind ? [{ pid: 2, created: 1n }] : []) });
+    await greet(b.wire, 'faber/0.166.0');
+    const a = await conversation(b, 'a', threadOf());
+    await conversation(b, 'peer', threadOf());
+    await work(b.wire, a, 'a');
+    tree.workers = 2;
+    b.wire.emit({ method: 'item/completed', params: { threadId: 'a', turnId: 'a', item: { id: 'shell', type: 'commandExecution', status: 'completed', exitCode: 0 } } });
+    b.wire.emit(turnEnded('a', 'a'));
+    await flush();
+    a.session.releaseIdle('a', (ready) => ready);
+    await flush();
+    if (leftover) {
+      await b.wire.quiet('what a command left behind keeps it');
+      continue;
+    }
+    b.wire.reply(await b.wire.expect('thread/goal/get'), { goal: null });
+    b.wire.reply(await b.wire.expect('thread/unsubscribe'), { status: 'unsubscribed' });
+    await flush();
+    assert.deepEqual(a.heard.exits, [], 'its runtime is not known to be gone');
+    behind = true;
+    b.wire.emit({ method: 'thread/closed', params: { threadId: 'a' } });
+    await flush();
+    assert.deepEqual(a.heard.exits, [], 'something may still write');
+    behind = false;
+    await b.clock.advance(2_000);
+    assert.deepEqual(a.heard.exits, [true]);
+  }
+});
+
+test('a closed Codex conversation that used a tool server holds its folder while any program runs under the server', async () => {
+  const tree = new FakeTree();
+  const b = bench({ area: 'project' }, tree);
+  Object.assign(b.wire, { working: () => [] });
+  await greet(b.wire, 'faber/0.166.0');
+  const a = await conversation(b, 'a', threadOf());
+  await conversation(b, 'peer', threadOf());
+  await work(b.wire, a, 'a');
+  tree.workers = 2;
+  b.wire.emit({ method: 'item/completed', params: { threadId: 'a', turnId: 'a', item: { id: 'call', type: 'mcpToolCall', server: 'blender', tool: 'run', status: 'completed' } } });
+  b.wire.emit(turnEnded('a', 'a'));
+  await flush();
+  a.session.close();
+  b.wire.reply(await b.wire.expect('thread/unsubscribe'), { status: 'unsubscribed' });
+  b.wire.emit({ method: 'thread/closed', params: { threadId: 'a' } });
+  await b.clock.advance(2_000);
+  assert.deepEqual(a.heard.exits, []);
+  tree.workers = 0;
+  await b.clock.advance(2_000);
+  assert.deepEqual(a.heard.exits, [true]);
+});

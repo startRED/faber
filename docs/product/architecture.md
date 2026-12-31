@@ -57,7 +57,10 @@ Native addon (native/ over winproc/): process jobs, process identity and program
   conversations. So Faber never starts it when the window opens (the
   first keystroke starts it, and only the first message of a project or a chosen folder waits to be sent: a start may
   write there, and undo must know the files as they were) and closes it after two idle
-  minutes; the next turn resumes the same session. Codex conversations share a warm app-server per area, hooks choice
+  minutes; the next turn resumes the same session. The person's own tool servers never end by themselves, so they do not
+  count as work (`src/drivers/tool_servers.ts`) once open for ten minutes, the longest a hook that looks like one may run. A
+  server the agent used stays ten minutes more, and what one started later, a browser or a job, holds the conversation open. Until 2026-12-31 they counted, and with four servers each
+  finished conversation kept about 1 GB for as long as Faber was open. Codex conversations share a warm app-server per area, hooks choice
   and permission mode. Each thread receives its own revocable channel token through its shell environment configuration;
   the process receives no conversation identity. Resumes unsubscribe first so a loaded idle thread applies the new token.
   The first live thread takes over its prepared server without closing it, even when effort or the selected kit changes.

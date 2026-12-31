@@ -3,7 +3,7 @@
 import type { DoneEvent, EngineEvent, EventSink, Reply, SessionCommand, UserTurn } from '../contract.ts';
 import { writerExitDetail } from '../helper.ts';
 import { at, list, parse, str, text } from '../json.ts';
-import type { ProcessIdentity } from '../process.ts';
+import type { DriverProcess, ProcessIdentity } from '../process.ts';
 import { dropCommand, type Input, type Machine } from '../runner.ts';
 import { type Steps, Wire } from '../steps.ts';
 import { take } from '../text.ts';
@@ -28,6 +28,7 @@ import { allow, COMPACT_FOCUS, controlError, controlRequest, controlSuccess, den
 import { type ClaudeLaunch, lasting } from './launch.ts';
 import { QuietSearch } from './quiet_search.ts';
 import { messageStarts, parseClaudeMessage, seenClaude } from './reader.ts';
+import { ServerUse } from './server_use.ts';
 import { answer as answerHook, initialize, REGISTER, type Shorten } from './test_runs.ts';
 import { contextParts } from './usage.ts';
 import { Writers } from './writers.ts';
@@ -52,6 +53,7 @@ export interface DriverParts {
   readonly parking: boolean;
   /** Absent when no process is owned (a recording). */
   readonly descendants?: () => readonly ProcessIdentity[];
+  readonly working?: DriverProcess['working'];
   readonly named?: () => Promise<void>;
   readonly clock: Clock;
   readonly emit: EventSink;
@@ -88,6 +90,7 @@ export class ClaudeDriver implements Machine<Later> {
   readonly #output: CommandOutput;
   readonly #apps: Apps;
   readonly #search = new QuietSearch();
+  readonly #servers = new ServerUse();
   /** Calls of Faber's own tools waiting for their report: the call's id to the request that carried it. */
   readonly #calls = new Map<string, { readonly request: string; readonly rpc: unknown }>();
   /** Turns sent while the one before was being stopped. */
@@ -283,7 +286,9 @@ export class ClaudeDriver implements Machine<Later> {
   }
   #descendants(): readonly ProcessIdentity[] | undefined {
     try {
-      return this.#parts.descendants?.();
+      const { descendants, working } = this.#parts;
+      const since = this.#servers.since(this.#clock.unix());
+      return working && since ? working(since) : descendants?.();
     } catch {
       return undefined;
     }
@@ -351,6 +356,7 @@ export class ClaudeDriver implements Machine<Later> {
     const subtype = type === 'system' ? str(at(msg, 'subtype')) : undefined;
     const task = subtype === 'task_started' || subtype === 'task_notification';
     this.#writers.observe(msg);
+    this.#servers.observe(msg, this.#clock.unix());
     this.#search.line(msg, this.#writers.busy);
     if (type === 'result' || task || subtype === 'init') {
       this.#checkTree();
@@ -662,7 +668,7 @@ export class ClaudeDriver implements Machine<Later> {
   *#interruptSearch(search: Extract<SessionCommand, { kind: 'interruptQuietSearch' }>['search']): Steps {
     const other = this.#unread.length > 0 || this.#queued.length > 0 || this.#calls.size > 0 || this.#approvals.waiting;
     const working = this.#background.owes || this.#writers.busy || this.#search.out || this.#retiring;
-    // Only a search with nothing else beside it, in a session whose processes are known to be none.
+    // Only a search with nothing else beside it, in a session known to run nothing but the person's own tool servers.
     const alone = !other && !working && this.#watch.active && !this.#stopping && this.#descendants()?.length === 0;
     if (!alone || !search.check('current')) {
       search.check('deferred');

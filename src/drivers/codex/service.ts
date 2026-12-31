@@ -223,6 +223,15 @@ export const treeEmpty = (svc: Service): boolean => {
     return false;
   }
 };
+/** Something a command or a hook started may still run: more than tool servers is left under the server, or nobody can tell. */
+export const leftBehind = (svc: Service): boolean => {
+  const { working, externalDescendants } = svc.process;
+  try {
+    return working ? working().length > 0 || (externalDescendants?.().length ?? 0) > 0 : !treeEmpty(svc);
+  } catch {
+    return true;
+  }
+};
 /** Looks at the server's tree for one conversation, or for all that wait on it. */
 export const refreshWriters = (svc: Service, key?: number): void => {
   const shared = sharedDoubt(svc);

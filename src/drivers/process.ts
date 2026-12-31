@@ -3,6 +3,7 @@
 
 import type { ProcessIdentity, ProcessTree } from '../native/types.ts';
 import { Fail } from '../shared/failure.ts';
+import type { Since } from './tool_servers.ts';
 
 export type { ProcessIdentity };
 
@@ -41,6 +42,8 @@ export interface DriverProcess {
   ended(): Promise<{ readonly code: string; readonly stderr: string }>;
   /** What it started that still runs; throws when that cannot be told. Absent for a recording, which owns no process. */
   readonly descendants?: () => readonly ProcessIdentity[];
+  /** The same without the person's own tool servers, which only wait. `since` is for a CLI that starts them all as it opens. */
+  readonly working?: (since?: Since) => readonly ProcessIdentity[];
   /** Unverified descendants still count after a failed or expired lookup. */
   readonly named?: () => Promise<void>;
   /** Everything it started, as the memory limits read and cap it. Absent for a recording. */
