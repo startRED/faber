@@ -2,7 +2,7 @@
 
 The Catalog has one search field under its two places, "What do you want to do?" with examples in Discover and "Search your
 extras" in the other ([catalog](catalog.md) holds the places, rows and actions). Typing filters at once, on the device, by
-name, job, description and repository: in Discover everything Faber checked, with the kits of that work first, and in Your extras
+name, job, kind, description and repository: in Discover everything Faber checked, with the kits of that work first, and in Your extras
 only what is there, with a way to search the whole Catalog when nothing is. Accents never matter (`ui/find-words.ts`): what holds the whole phrase comes alone; when
 nothing does, the rows with the most and rarest of its words, leaving out the ones that say nothing ("my", "a", "want"),
 so "test my site" finds what tests sites. The heading counts the results and Enter goes to the first one.
@@ -13,7 +13,7 @@ A search in Discover always offers "Create a skill for this", which opens [Creat
 
 ## Public sites
 
-Under the results of a search, one quiet box says that public sites list other extras, that Faber has not checked them and
+When a source is selected, the search stays within it. Otherwise, under the results of a search, one quiet box says that public sites list other extras, that Faber has not checked them and
 cannot install them yet, and that only the typed words are sent. Only its button, "Search public sites", asks: opening the
 Catalog, typing and Enter never reach the network. The host command is `tools_search`, the screen's own: it runs the agent
 tool's `open_search` with its plain-word filter, cache and two-search limit, and only with live web search on in Settings.

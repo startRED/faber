@@ -42,7 +42,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-"Install kit" adds all a kit's extras; or search, or pick a subject or "Ready-made requests", then "Install". "Your extras": "Remove" (with "Undo") and how each skill is used, also per project. "Create skill" and "Customize" write one by hand or with an AI, keeping the original. Agents use `skill_read` and leave changes with `skill_draft`; only the person saves. Nothing updates itself. Tool servers need Node.js and "Full access"; "Add server" adds your own.
+"Install kit" adds its extras. Search by source or subject, then "Install". Read or copy Faber guides. Copy "Ready-made requests" or use in chat. "Your extras": "Remove" (with "Undo") or set skill use per project. "Create skill" and "Customize" work by hand or with AI. Agents use `skill_read` and propose with `skill_draft`. Only the person saves. Updates are manual. Tool servers need Node.js and "Full access". "Add server" adds yours.
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.

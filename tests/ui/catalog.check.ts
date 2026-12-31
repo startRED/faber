@@ -5,6 +5,7 @@ import catalog from '../../src/projects/tools/tools.json';
 import { api, type AppEvent, type AppState, type OpenHit, type ToolInventoryList, type ToolRow, type Vendor } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
+import { asks, CREATE, dropAsk, keepSkill, keptSkill, NEW, setAsks } from '../../ui/skill-draft.ts';
 import { nameWithin } from '../../ui/CatalogKits.tsx';
 import { catalogName, LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 
@@ -121,6 +122,118 @@ async function panel(options: Options = {}) {
   // `leave` and `enter` are the person going to Chat and back: the fixture's engine stays.
   return { root, leave: () => dispose(), enter: async () => { dispose = mount(); await tick(); }, calls, store, publish: () => listener?.({ type: 'catalog' }), close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
 }
+
+async function expandGuide(guide: HTMLDetailsElement) {
+  ok(guide, 'the guide is listed');
+  await tap(guide.querySelector('summary')!);
+  for (let i = 0; !guide.querySelector('pre') && i < 80; i++) await tick();
+  ok(guide.querySelector('pre'), 'the bundled file opened');
+}
+
+check('catalog: source narrows discovery, survives Back and keeps the original of a personal version', async () => {
+  const rows = sample();
+  rows[1].own = { copy: true, name: '', versions: [] };
+  rows[2].repo = 'browser/tools';
+  const view = await panel({ rows, front: true });
+  try {
+    const select = () => view.root.querySelector<HTMLSelectElement>('[data-catalog-source]')!;
+    const choose = async (value: string) => {
+      ok(select(), 'Discover offers a source picker');
+      select().value = value;
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+      await tick();
+    };
+    await choose('repo:fixture');
+    equal(cards(view.root).length, 2);
+    const copy = byId(view.root, 'ponytail');
+    ok(copy.textContent?.includes('fixture/simple') && copy.textContent.includes(t('skill.tag.copy')));
+    await tap(copy);
+    ok(view.root.querySelector('.catalog-meta')?.textContent?.includes('fixture/simple'));
+    await goBack(view.root);
+    equal(select().value, 'repo:fixture');
+    search(view.root, 'MCP'); await tick();
+    equal(cards(view.root).length, 0);
+    ok(view.root.querySelector('[data-catalog-none]'));
+    await choose('');
+    equal(cards(view.root).length, 1);
+    ok(byId(view.root, 'chrome-devtools').textContent?.includes('MCP'));
+    search(view.root, ''); await choose('faber');
+    equal(cards(view.root).length, 0);
+    const guide = view.root.querySelector<HTMLDetailsElement>('[data-catalog-guide="frontend-craft"]')!;
+    ok(guide);
+    for (const element of view.root.querySelectorAll('details[data-catalog-guide]')) {
+      ok(!element.textContent?.includes('catalog.guide.'), 'every guide has a title');
+    }
+    await expandGuide(guide);
+    ok(guide.textContent?.includes('Frontend craft'));
+    await tap(guide.querySelector<HTMLButtonElement>('[data-guide-copy]')!);
+    const body = view.root.querySelector<HTMLTextAreaElement>('[data-skill-field=body]')!;
+    ok(view.root.querySelector<HTMLInputElement>('[data-skill-field=name]')?.value.endsWith('(Faber)'));
+    ok(body.value.startsWith('# Frontend craft'), 'an independent editable skill without the file header');
+    ok(view.root.querySelector<HTMLTextAreaElement>('[data-skill-field=use]')?.value.includes('Use before'));
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-skill-discard]')!);
+    equal(select().value, 'faber');
+    equal(view.root.querySelectorAll('[data-catalog-pipeline]').length, 5);
+    equal(view.calls.search.length, 0);
+    equal(view.calls.install.length, 0);
+  } finally { view.close(); }
+});
+
+check('catalog: guide copies protect the draft in progress and offer a way back to it', async () => {
+  const view = await panel({ front: true });
+  try {
+    search(view.root, 'frontend-craft'); await tick();
+    await expandGuide(view.root.querySelector<HTMLDetailsElement>('[data-catalog-guide="frontend-craft"]')!);
+    const copy = () => view.root.querySelector<HTMLButtonElement>('[data-guide-copy]');
+    setAsks(CREATE, { state: 'working', request: 'another skill' });
+    await tick();
+    ok(copy()?.disabled, 'an AI is still writing');
+    equal(keptSkill(NEW), undefined);
+    dropAsk(CREATE);
+    keepSkill(NEW, { name: 'Existing', use: 'Always', body: 'Precious', base: null, files: {} });
+    await tap(copy()!);
+    equal(keptSkill(NEW)?.body, 'Precious');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-guide-resume]')!);
+    ok(view.root.querySelector('[data-skill-started]')?.textContent?.includes('Existing'));
+  } finally { keepSkill(NEW, undefined); view.close(); }
+});
+
+check('catalog: a ready proposal opens once from a guide, even when storage is full', async () => {
+  const view = await panel({ front: true });
+  const write = Storage.prototype.setItem;
+  try {
+    await place(view.root, 'code');
+    search(view.root, 'frontend-craft'); await tick();
+    const guide = () => view.root.querySelector<HTMLDetailsElement>('[data-catalog-guide="frontend-craft"]')!;
+    await expandGuide(guide());
+    setAsks(CREATE, { state: 'ready', request: 'new', proposal: { name: 'New', body: 'First draft', use: 'when needed', note: '' } });
+    await tick();
+    await tap(guide().querySelector<HTMLButtonElement>('[data-guide-resume]')!);
+    equal(asks[CREATE], undefined, 'the ready proposal was handed to the editor');
+    equal(view.root.querySelector<HTMLTextAreaElement>('[data-skill-field=body]')?.value, 'First draft');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-skill-discard]')!);
+    await expandGuide(guide());
+    Storage.prototype.setItem = () => { throw new Error('full'); };
+    await tap(guide().querySelector<HTMLButtonElement>('[data-guide-copy]')!);
+    ok(view.root.querySelector<HTMLTextAreaElement>('[data-skill-field=body]')?.value.startsWith('# Frontend craft'));
+  } finally { Storage.prototype.setItem = write; keepSkill(NEW, undefined); view.close(); }
+});
+
+check('catalog: a separate ready proposal survives until the manual draft is finished', async () => {
+  const view = await panel({ front: true });
+  try {
+    keepSkill(NEW, { name: 'Manual', use: 'Always', body: 'Mine', files: {}, base: null });
+    setAsks(CREATE, { state: 'ready', request: 'new', proposal: { name: 'AI', body: 'Proposed', use: 'Later', note: '' } });
+    await tick();
+    const read = () => tap(view.root.querySelector<HTMLButtonElement>('[data-skill-ready] button')!);
+    await read();
+    equal(keptSkill(NEW)?.body, 'Mine');
+    equal(asks[CREATE]?.proposal?.body, 'Proposed');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-skill-discard]')!);
+    await read();
+    equal(view.root.querySelector<HTMLTextAreaElement>('[data-skill-field=body]')?.value, 'Proposed');
+  } finally { keepSkill(NEW, undefined); view.close(); }
+});
 
 // Native visual audits reuse this fixture; this module is absent from production builds.
 Object.assign(window, { __faberCatalogReplacementPreview: async () => {
@@ -312,7 +425,7 @@ check('catalog: a card says what the item does and offers one thing to do; its p
   const view = await panel();
   try {
     const card = byId(view.root, 'systematic-debugging');
-    equal(card.textContent, `${catalogName('systematic-debugging')}${t('tools.systematic-debugging.short')}`, 'no source, licence, seal or "not installed" repeated on every card');
+    equal(card.textContent, `${catalogName('systematic-debugging')}${t('catalog.kind.skill')} · fixture/debugging${t('tools.systematic-debugging.short')}`, 'kind and source are visible, while licence and version stay on the page');
     equal(card.parentElement!.querySelectorAll('button:not(.catalog-card)').length, 1, 'one button');
     await tap(card);
     const page = view.root.querySelector('.catalog-page')!.textContent!;

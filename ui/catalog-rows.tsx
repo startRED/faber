@@ -30,6 +30,9 @@ export const isSkill = (row: ToolRow) => !plugin(row) && !row.server && !row.run
 export const written = (row: ToolRow) => !!row.own && !row.own.copy;
 /** The runtime that sees the screen and operates apps: it is a tool server, and the person reads one card before it is on. */
 export const computer = (row: ToolRow) => row.runtime?.capability === 'computer';
+export const kindOf = (row: ToolRow) => row.server || computer(row) ? t('catalog.mcp') : t(plugin(row) ? 'catalog.kind.plugin' : row.runtime ? 'catalog.kind.runtime' : 'catalog.kind.skill');
+/** A personal version keeps the repository of its original, including non-GitHub sources. */
+export const credit = (row: ToolRow) => written(row) ? kindOf(row) : `${kindOf(row)} · ${row.repo}`;
 export const needsNode = (row: ToolRow) => ((row.server && !row.runtime) || row.requiresNode) && row.nodeAvailable === false;
 /** The oldest Node.js a server runs on, where its package asks for more than the others (R552). */
 export const NODE: Record<string, string> = { context7: '24', 'sequential-thinking': '24' };

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import type { ToolRow } from './api.ts';
-import { isSkill, shortOf, unavailable } from './catalog-rows.tsx';
+import { credit, isSkill, shortOf, unavailable } from './catalog-rows.tsx';
 import { Icon, type GlyphName } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { catalogName, t } from './i18n.ts';
@@ -111,7 +111,7 @@ function Pane(props: { kit: Kit; act: KitActions; open: Open; use?: (text: strin
     <div class="kit-pane-body">
     <h3>{t('catalog.kit.learns')}<Show when={able().length > 1}><small>{t('catalog.kit.untick')}</small></Show></h3>
     <ul><For each={props.kit.rows}>{(row) => {
-      const words = () => <span><b>{nameWithin(catalogName(row.id), kitName(props.kit.id))}</b><small>{shortOf(row)}</small></span>;
+      const words = () => <span><b>{nameWithin(catalogName(row.id), kitName(props.kit.id))}</b><small>{shortOf(row)}</small><small class="catalog-credit">{credit(row)}</small></span>;
       return <li data-kit-item={row.id}>
         <Show when={row.installed} fallback={<label><input type="checkbox" class="change-tick" checked={ticked(row)} disabled={!able().includes(row.id) || props.act.held()}
           onChange={(e) => { const on = e.currentTarget.checked; setOut((list) => on ? list.filter((id) => id !== row.id) : [...list, row.id]); }} />{words()}</label>}>

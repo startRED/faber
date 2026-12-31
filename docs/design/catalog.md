@@ -2,8 +2,9 @@
 
 Stageshow's [optional demos](../product/frontend.md#evidence-and-limits) use More controls. The kit stays external.
 
-Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills ride its guide without cards or switches.
-[Roblox pipeline](../product/roblox.md) requests appear in searches and on the Roblox kit's page, and open in a conversation.
+Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills travel with its guide.
+Discover lists these instructions under Made by Faber for reading and copying, without installation or switches.
+[Roblox pipeline](../product/roblox.md) requests appear there too, in searches and on the Roblox kit's page, and open in a conversation.
 
 The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.
 
@@ -34,9 +35,15 @@ repair, versions of theirs whose original changed and proposals AIs left. "In ef
 project. Two folded lines end the list: tools the person connected ([own servers](own-servers.md)) and what each AI already
 has ([sources](#installed-sources-and-limits)); neither is read before it is opened.
 
-A row is a drawing for its job (`ui/Glyphs.tsx`), the name, one sentence on what it does, a tag only for a skill of the
+Discover can narrow a search to a repository owner, personal skills (including versions), or Made by Faber.
+The latter lists the built-in work guides by task. Expanding one loads its bundled text on demand. Edit a copy
+opens an independent new skill in the existing editor, without replacing an unfinished draft or changing the guide.
+The suggested name credits the guide. A copy has no effect until saved and stays a personal skill if renamed.
+A source limits the local results and hides unrelated kits and public directory results.
+
+A row is a drawing for its job (`ui/Glyphs.tsx`), the name, kind and source, one sentence on what it does, a tag only for a skill of the
 person's, and the one thing to do with it: Install, the on/off switch, or how the AI uses a skill (AI chooses, Always, Off).
-Repository, licence, version and access are on its page; a state shows on the row only when it needs something (Node missing,
+Kit previews and personal versions also identify the original repository. Its link, licence, version and access are on the item's page. A state shows on the row only when it needs something (Node missing,
 a repair). The select box shows on hover, keyboard focus, every row once anything is selected, and always without hover. A
 selection survives places, search and pages; Select all shown adds or removes the rows of a list. While anything is selected a
 bar floats at the bottom with the count and only the actions that fit (Install, Turn on, Turn off, Remove, Update, each

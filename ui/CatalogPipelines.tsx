@@ -24,7 +24,7 @@ export function CatalogPipelineRows(props: { visible: readonly Pipeline[]; open:
     <ul class="catalog-rows"><For each={props.visible}>{(pipeline) => <li class="catalog-row">
       <button type="button" class="catalog-card" data-catalog-pipeline={pipeline.id} onClick={(e) => props.open(`pipeline:${pipeline.id}`, e.currentTarget)}>
         <span class="catalog-icon"><Icon name={pipeline.icon} small /></span>
-        <span class="catalog-name">{title(pipeline)}</span><span class="catalog-description">{summary(pipeline)}</span>
+        <span class="catalog-identity"><span class="catalog-name">{title(pipeline)}</span><span class="catalog-credit">{t('brand.name')}</span></span><span class="catalog-description">{summary(pipeline)}</span>
       </button><Icon name="right" small />
     </li>}</For></ul>
   </section>;
@@ -49,7 +49,7 @@ export function CatalogPipelineDetail(props: { pipeline: Pipeline; back: () => v
     <div class="catalog-return"><button type="button" class="btn ghost" onClick={() => props.back()}><Icon name="left" small />{props.backTo}</button></div>
     <header class="catalog-hero">
       <Icon name={props.pipeline.icon} />
-      <div class="catalog-hero-text"><h1 class="display" ref={props.heading} tabindex="-1">{title(props.pipeline)}</h1></div>
+      <div class="catalog-hero-text"><h1 class="display" ref={props.heading} tabindex="-1">{title(props.pipeline)}</h1><p class="catalog-meta">{t('catalog.pipelines')} · {t('brand.name')}</p></div>
     </header>
     <p class="catalog-lead">{summary(props.pipeline)}</p>
     <h2>{t('catalog.pipeline.promptLabel')}</h2>
