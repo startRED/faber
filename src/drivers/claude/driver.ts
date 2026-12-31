@@ -24,6 +24,7 @@ import {
   toolEvent,
   type Tools,
 } from './faber_server.ts';
+import { Handbacks } from './handback.ts';
 import { allow, COMPACT_FOCUS, controlError, controlRequest, controlSuccess, deny, userMessage, wordsOf } from './input.ts';
 import { type ClaudeLaunch, lasting } from './launch.ts';
 import { QuietSearch } from './quiet_search.ts';
@@ -90,6 +91,7 @@ export class ClaudeDriver implements Machine<Later> {
   readonly #output: CommandOutput;
   readonly #apps: Apps;
   readonly #search = new QuietSearch();
+  readonly #handbacks = new Handbacks();
   readonly #servers = new ServerUse();
   /** Calls of Faber's own tools waiting for their report: the call's id to the request that carried it. */
   readonly #calls = new Map<string, { readonly request: string; readonly rpc: unknown }>();
@@ -326,8 +328,9 @@ export class ClaudeDriver implements Machine<Later> {
       this.#emit({ type: 'startReport', seen: seenClaude(msg, this.#asked) });
       this.#asked = undefined;
     }
-    for (const event of parseClaudeMessage(msg)) {
-      yield* this.#event(event, finished);
+    for (const parsed of parseClaudeMessage(msg)) {
+      const event = this.#handbacks.read(parsed);
+      if (event) yield* this.#event(event, finished);
       if (this.#ended) return;
     }
     yield* this.#afterEvents(msg, type, finished);
