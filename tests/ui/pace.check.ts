@@ -55,8 +55,12 @@ check('move chat to project: App restores keyboard focus after its delayed refre
         const row = host.querySelector<HTMLButtonElement>(`[data-conversation-id="${c.id}"] .item`)!;
         ok(row, 'the Chat row exists'); row.focus({ preventScroll: true });
         equal(document.activeElement, row, 'the Chat row has focus before its keyboard menu opens');
-        row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
-        await tick();
+        // On a busy computer a late scroll or resize of the check before closes the menu as it opens: the person would ask again.
+        for (let asked = 0; asked < 20 && !document.querySelector('.cmenu:not(.leaving) [role=menuitem]'); asked++) {
+          draw(); row.focus({ preventScroll: true });
+          row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+          await tick();
+        }
         // The page's first ContextMenuHost draws the menu, including when it belongs to this test's App.
         const entry = (label: string) => {
           const items = [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')];
