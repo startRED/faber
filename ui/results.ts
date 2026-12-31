@@ -60,7 +60,6 @@ export function footResults(results: Results): string[] {
   if (d.checksPassed && !whole) parts.push(t('results.checksPassed', { n: d.checksPassed }));
   if (d.commits) parts.push(t('results.commits', { n: d.commits }));
   if (d.prs) parts.push(t('results.prs', { n: d.prs }));
-  // A file it made is among the changed ones already: "1 file, 1 file made" would count it twice.
-  if (d.artifacts && !d.files) parts.push(t('results.artifacts', { n: d.artifacts }));
+  if (d.artifacts) parts.push(t('results.artifacts', { n: d.artifacts }));
   return parts.length && whole ? [t('foot.conversation', { what: parts.join(', ') })] : parts;
 }
