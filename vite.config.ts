@@ -11,6 +11,10 @@ export default defineConfig({
   plugins: [solid(), {
     name: 'test-build-output',
     apply: 'build',
+    // The standard mark of a folder that can be made again: Faber then does not keep a finished copy for it.
+    generateBundle() {
+      if (this.environment.config.mode === 'test') this.emitFile({ type: 'asset', fileName: 'CACHEDIR.TAG', source: 'Signature: 8a477f597d28d172789f06886806bc55\n' });
+    },
     configResolved(config) {
       if (config.mode !== 'test') return;
       const test = resolve(config.root, '../dist-test');

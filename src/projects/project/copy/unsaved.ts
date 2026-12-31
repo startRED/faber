@@ -1,12 +1,12 @@
 // What only a copy holds: the question asked before any copy goes. A question git cannot answer counts as unsaved.
-import { lstat, open, readdir, stat } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, stat } from 'node:fs/promises';
 import type { WorkCopy } from '../../../shared/model.ts';
 import { inBatches } from '../../../lib/batch.ts';
 import { missing } from '../../../lib/files.ts';
 import { equalsIgnoringAsciiCase, lines } from '../../../lib/text.ts';
 import { exists } from '../../../store/permissions/disk.ts';
 import { join } from '../../../store/permissions/path.ts';
-import { ask, sameFolder, type Executor } from '../git.ts';
+import { ask, sameFolder, validOid, type Executor } from '../git.ts';
 import { isLeaving } from './leaving.ts';
 
 /** The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down. */
@@ -46,7 +46,8 @@ export function rebuilt(entry: string): boolean {
 
 /** Whether the folder is, or holds at any depth, a repository or a work tree of its own: a `dist` that is the checkout of the
  * published pages, a package cloned to be worked on. No build makes that again. What cannot be read counts as one. Links are
- * not followed: deleting leaves what they lead to. */
+ * not followed: deleting leaves what they lead to. `node_modules/.cache` is where tools keep what they throw away, such as the
+ * repositories a test made: looking there kept copies and packages for good. */
 export async function holdsRepository(folder: string): Promise<boolean> {
   if (await lstat(folder).then((found) => found.isSymbolicLink(), () => false)) return false;
   for (const left = [folder]; left.length > 0; ) {
@@ -54,11 +55,17 @@ export async function holdsRepository(folder: string): Promise<boolean> {
     const read = await Promise.all(some.map((at) => readdir(at, { withFileTypes: true }).catch((e: unknown) => (missing(e) ? [] : null))));
     for (const [i, inside] of read.entries()) {
       if (!inside || inside.some(({ name }) => equalsIgnoringAsciiCase(name, '.git'))) return true;
-      for (const entry of inside) if (entry.isDirectory()) left.push(join(some[i] ?? '', entry.name));
+      const at = some[i] ?? '';
+      for (const entry of inside) if (entry.isDirectory() && !(entry.name === '.cache' && at.split(/[\\/]/).at(-1) === 'node_modules')) left.push(join(at, entry.name));
     }
   }
   return false;
 }
+
+const CACHE_SIGN = 'Signature: 8a477f597d28d172789f06886806bc55';
+/** Whether the tool that made the folder says it can make it again, by the standard mark (bford.info/cachedir): Cargo, uv, pytest,
+ * Ruff and others leave it. */
+const saysCache = async (folder: string): Promise<boolean> => readFile(join(folder, 'CACHEDIR.TAG'), 'latin1').then((text) => text.startsWith(CACHE_SIGN), () => false);
 
 const PIECE = 64 * 1024;
 /** Whether both are plain files with the same bytes. One that cannot be read is not the same. */
@@ -113,9 +120,12 @@ export async function onlyHere(git: Executor, copy: WorkCopy, moved = false): Pr
       changed.push(name);
       // A rename's old name follows as an entry of its own.
       if (/[RC]/.test(state)) i++;
-    } else if (rebuilt(name)) {
+      continue;
+    }
+    const cache = name.endsWith('/') && (await saysCache(join(copy.path, name.slice(0, -1))));
+    if (cache || rebuilt(name)) {
       // A build folder may still hold a repository nobody else has. Faber's own logs and scratch are not asked.
-      const build = name.endsWith('/') && BUILD_FOLDERS.includes(name.split('/').at(-2) ?? '');
+      const build = cache || (name.endsWith('/') && BUILD_FOLDERS.includes(name.split('/').at(-2) ?? ''));
       if (build && (await holdsRepository(join(copy.path, name.slice(0, -1))))) ignored.push(name);
     } else if (!(await sameFile(join(copy.path, name), join(copy.root ?? '', name)))) ignored.push(name);
   }
@@ -199,17 +209,64 @@ export async function unsaved(git: Executor, copy: WorkCopy): Promise<Unsaved> {
 const MOST_FILES = 200;
 /** Said in full: the repository's settings may start a program to compare files, trust what it says, or hide a submodule. */
 const COMPARE = ['--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'];
-/** Whether every file the branch changed is the same in `target` as on the branch: so after a merge, a fast-forward and a
- * squash alike. One the person's side changed further is not. */
+const validId = (id: string): boolean => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id);
+interface FileChange {
+  readonly name: string;
+  /** Mode and content on each side; all zeros where there is no file. */
+  readonly from: string;
+  readonly to: string;
+}
+interface Step {
+  /** Empty for what `diff` lists. */
+  readonly commit: string;
+  readonly changes: FileChange[];
+}
+/** What `--raw -z` lists, one step for each commit `log` names before its files. Null for anything else. */
+function stepsOf(list: string | null): Step[] | null {
+  if (list === null) return null;
+  const steps: Step[] = [{ commit: '', changes: [] }];
+  const parts = list.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    // A line ends between a commit's name and its first file.
+    const part = (parts[i] ?? '').replace(/^\n/, '');
+    if (part === '') continue;
+    if (validId(part)) {
+      steps.push({ commit: part, changes: [] });
+      continue;
+    }
+    const [, before, after, from, to] = /^:(\d+) (\d+) (\S+) (\S+) [AMDT]$/.exec(part) ?? [];
+    const name = parts[++i];
+    if (!from || !to || !validId(from) || !validId(to) || !name) return null;
+    steps.at(-1)?.changes.push({ name, from: `${before} ${from}`, to: `${after} ${to}` });
+  }
+  return steps;
+}
+const RAW = ['--raw', '--no-abbrev', '-z', ...COMPARE];
+
+/** Whether every file the branch changed is the same in `target` as on the branch, or was once and none was taken back since:
+ * so after a merge, a fast-forward and a squash alike, and still so once others changed those files further. */
 async function landedIn(git: Executor, root: string, tip: string, target: string): Promise<boolean> {
   if ((await ask(git, root, ['merge-base', '--is-ancestor', tip, target])) !== null) return true;
   const fork = await ask(git, root, ['merge-base', tip, target]);
   if (fork === null) return false;
-  const names = await ask(git, root, ['diff', '--name-only', '-z', ...COMPARE, fork, tip]);
-  const files = names?.split('\0').filter(Boolean);
+  const own = stepsOf(await ask(git, root, ['diff', ...RAW, fork, tip]))?.[0]?.changes;
   // Commits that undo one another change no file, and are nowhere else.
-  if (!files || files.length === 0 || files.length > MOST_FILES) return false;
-  return (await ask(git, root, ['diff', '--quiet', ...COMPARE, target, tip, '--', ...files])) !== null;
+  if (!own || own.length === 0 || own.length > MOST_FILES) return false;
+  const files = own.map(({ name }) => name);
+  if ((await ask(git, root, ['diff', '--quiet', ...COMPARE, target, tip, '--', ...files])) !== null) return true;
+  // The commits `target` itself went through: what a merge brought beside them may have been left out by it.
+  const passed = stepsOf(await ask(git, root, ['log', '--first-parent', '--diff-merges=first-parent', '--reverse', '--no-follow', '--format=%H', ...RAW, `${fork}..${target}`, '--', ...files]));
+  if (!passed) return false;
+  const now = new Map(own.map(({ name, from }) => [name, from]));
+  let landed: string | null = null;
+  for (const { commit, changes } of passed) {
+    for (const { name, to } of changes) now.set(name, to);
+    if (own.every(({ name, to }) => now.get(name) === to)) landed = commit;
+    // Its author has to land it again.
+    else if (own.some(({ name, from }) => now.get(name) === from)) landed = null;
+  }
+  // Taken back once others had written over it, no file is as it was: the revert names the commit.
+  return landed !== null && (await ask(git, root, ['log', '-n', '1', '--format=%H', '--fixed-strings', `--grep=This reverts commit ${landed}`, `${landed}..${target}`])) === '';
 }
 
 /** The copy can go by itself: its HEAD is still on its own branch, that branch's work is in the person's branch or its

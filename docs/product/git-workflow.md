@@ -25,9 +25,12 @@ priority; other platforms use the existing process-group containment without cla
 unsupported tasks and a failed maintenance pass never stop a conversation.
 
 Existing copy-retirement safeguards still apply: only an idle Faber-owned copy whose work is merged and clean is
-automatically retired. Unknown unique work and uncommitted changes stay, and so do files Git ignores: a `.env`, a
-database or a rendered video lives nowhere else and shows in no commit. Three kinds of ignored entry do not keep a copy:
-a build folder (`target`, `node_modules`, `.next`, `dist`, `__pycache__`), Faber's own logs and scratch in `.faber/`,
+automatically retired. Merged means that every file its branch changed is the same in the person's branch or its upstream,
+or was once, since others go on changing the same files. When one of them went back to what it was before the branch, the
+work was taken back and its copy stays, until all of it lands again; a version a merge left out never landed. Unknown unique work and uncommitted changes stay, and so do files Git ignores: a `.env`, a
+database or a rendered video lives nowhere else and shows in no commit. Four kinds of ignored entry do not keep a copy:
+a build folder (`target`, `node_modules`, `.next`, `dist`, `__pycache__`), a folder that carries the standard mark of a
+cache (`CACHEDIR.TAG`, which uv, pytest and Cargo write), Faber's own logs and scratch in `.faber/`,
 and a file the project folder has byte for byte. Faber asks Git with `--untracked-files=all --ignored=matching`, so a
 repository set to hide new files hides nothing here, and a copy Git or Faber cannot read stays. Deleting a conversation
 uses the same check and names a few of the files only its copy has. When changes or commits would go too, the question says

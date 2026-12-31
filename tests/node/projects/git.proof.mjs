@@ -417,6 +417,33 @@ async function keepsWhatOnlyACopyHas() {
   run(site, 'merge', '-q', '--squash', copy.branch);
   run(site, 'commit', '-q', '-m', 'squashed');
   assert.equal(await goes(service, copy), true);
+  // What others did to those files afterwards decides whether it is still landed.
+  run(site, 'tag', 'squashed');
+  const others = (words) => {
+    put(path.join(site, 'src/new.js'), words);
+    run(site, 'add', '-A');
+    run(site, 'commit', '-q', '-m', words.trim());
+  };
+  others('somebody went on from it\n');
+  assert.equal(await goes(service, copy), true, 'work that landed and was changed since is still not only here');
+  run(site, 'revert', '--no-edit', 'HEAD', 'HEAD~1');
+  assert.equal(await goes(service, copy), false, 'work that was taken back is for its author to land again');
+  others('somebody began anew\n');
+  assert.equal(await goes(service, copy), false, 'also once others changed its files after that');
+  run(site, 'reset', '-q', '--hard', 'squashed');
+  const words = readFileSync(path.join(site, 'src/new.js'), 'utf8');
+  others(`${words}${'\n'.repeat(9)}more\n`);
+  run(site, 'commit', '-q', '--allow-empty', '-m', `Revert "squashed"`, '-m', `This reverts commit ${run(site, 'rev-parse', 'squashed').trim()}.`);
+  assert.equal(await goes(service, copy), false, 'a revert that names the commit is enough');
+  run(site, 'config', 'log.diffMerges', 'off');
+  run(site, 'reset', '-q', '--hard', 'squashed~1');
+  run(site, 'merge', '-q', '--no-ff', '-s', 'ours', '-m', 'left out', 'squashed');
+  others('another way\n');
+  assert.equal(await goes(service, copy), false, 'a merge that left the work out did not land it');
+  run(site, 'reset', '-q', '--hard', 'squashed');
+  run(site, 'tag', '-d', 'squashed');
+  run(site, 'config', '--unset', 'log.diffMerges');
+  assert.equal(await goes(service, copy), true);
   put(path.join(copy.path, 'build-notes/mine.txt'), 'ignored, and nowhere else\n');
   assert.equal(await goes(service, copy), false, 'an ignored file that is nobody else’s keeps it');
   rmSync(path.join(copy.path, 'build-notes'), { recursive: true });

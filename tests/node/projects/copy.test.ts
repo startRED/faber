@@ -228,6 +228,12 @@ test('what only the copy holds is told apart from what a branch, the project or 
   assert.deepEqual(await ask(), [false, ['src/lib.rs', '.env', '.venv/'], true, true]);
   git.dirty = false;
   assert.deepEqual(await ask(), [false, ['.env', '.venv/', 'coverage/'], false, true], 'only files git ignores');
+  // A folder says by the standard mark that it can be made again, unless a repository is in it.
+  put(join(copy.path, '.venv/CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n# made by a tool');
+  put(join(copy.path, 'coverage/CACHEDIR.TAG'), 'not the mark');
+  assert.deepEqual((await ask())[1], ['.env', 'coverage/']);
+  put(join(copy.path, '.venv/src/tool/.git/HEAD'));
+  assert.deepEqual((await ask())[1], ['.env', '.venv/', 'coverage/']);
   git.left = '!! .env\0';
   put(join(copy.path, '.env'), 'KEY=new');
   put(join(root, '.env'), 'KEY=old');
@@ -332,7 +338,7 @@ test('a squash lands when each file the branch changed is the same in the person
     if (line.startsWith('merge-base --is')) return false;
     if (line.startsWith('merge-base')) return 'f0f0';
     const full = '--no-renames --no-ext-diff --no-textconv --ignore-submodules=none';
-    if (line.startsWith(`diff --name-only -z ${full} f0f0`)) return files;
+    if (line.startsWith(`diff --raw --no-abbrev -z ${full} f0f0`)) return files.split('\0').filter(Boolean).map((name) => `:100644 100644 ${HEAD} ${LOOSE} M\0${name}\0`).join('');
     if (line.startsWith(`diff --quiet ${full}`)) return args[6] === same && args[8] === '--' && args.slice(9).join('\0') === files.replace(/\0$/, '') ? '' : false;
     return line.startsWith('status') ? '' : HEAD;
   });
@@ -341,6 +347,36 @@ test('a squash lands when each file the branch changed is the same in the person
   assert.equal(await goes(git('neither', 'a\0b\0'), copy), false);
   assert.equal(await goes(git('refs/heads/main', 'a\0'.repeat(201)), copy), false, 'too many files to be sure cheaply');
   assert.equal(await goes(git('refs/heads/main', ''), copy), false, 'commits that undo one another are nowhere else');
+});
+
+test('work that landed still counts once others changed its files, until one of them is taken back', async () => {
+  const { copy } = await setup();
+  const [NONE, OLD, MINE, THEIRS] = ['0', '1', '2', '3'].map((digit) => digit.repeat(40)) as [string, string, string, string];
+  const change = (name: string, from: string, to: string): string => `:${from === NONE ? '000000' : '100644'} ${to === NONE ? '000000' : '100644'} ${from} ${to} ${from === NONE ? 'A' : 'M'}\0${name}\0`;
+  const commit = (...changes: string[]): string => `${HEAD}\0\n${changes.join('')}`;
+  const git = (log: string | false, reverts: string | false = '') => scripted((args) => {
+    const line = args.join(' ');
+    if (line === 'symbolic-ref --quiet HEAD') return `refs/heads/${copy.branch}`;
+    if (line.startsWith('for-each-ref')) return '';
+    if (line.startsWith('merge-base --is') || line.startsWith('diff --quiet')) return false;
+    if (line.startsWith('merge-base')) return 'f0f0';
+    if (line.startsWith('diff --raw')) return change('a', OLD, MINE) + change('b', NONE, MINE);
+    if (line.includes('--grep=')) return line.endsWith(`--grep=This reverts commit ${HEAD} ${HEAD}..refs/heads/main`) ? reverts : false;
+    if (line.startsWith('log')) return /^log --first-parent --diff-merges=first-parent --reverse .* f0f0\.\.refs\/heads\/main -- a b$/.test(line) ? log : false;
+    return line.startsWith('status') ? '' : HEAD;
+  });
+  const lands = commit(change('a', OLD, MINE), change('b', NONE, MINE));
+  const further = commit(change('a', MINE, THEIRS));
+  assert.equal(await goes(git(lands + further), copy), true);
+  assert.equal(await goes(git(commit(change('a', OLD, MINE)) + commit(change('b', NONE, MINE)) + further), copy), true, 'in two commits');
+  assert.equal(await goes(git(commit(change('a', OLD, THEIRS))), copy), false, 'never the same');
+  assert.equal(await goes(git(commit(change('a', OLD, MINE)) + further), copy), false, 'only half of it');
+  const back = commit(change('b', MINE, NONE));
+  assert.equal(await goes(git(lands + back + commit(change('b', NONE, THEIRS))), copy), false, 'taken back, and begun anew by others');
+  assert.equal(await goes(git(lands + back + commit(change('a', MINE, OLD)) + lands + further), copy), true, 'and landed again');
+  for (const answer of [`${LOOSE}\n`, false] as const) assert.equal(await goes(git(lands + further, answer), copy), false, 'a revert names it, or git does not say');
+  assert.equal(await goes(git(commit(change('\na', OLD, MINE), change('b', NONE, MINE))), copy), false, 'a name is taken as it is');
+  for (const answer of [false, '', 'not what git writes\0a\0', `${HEAD}\0\n:100644 100644 abc def M\0a\0`] as const) assert.equal(await goes(git(answer), copy), false, String(answer));
 });
 
 test('a removal takes the copy and its branch, and only from Faber\'s own folder', async () => {
@@ -654,6 +690,13 @@ test('a build folder with a repository in it is somebody’s work, and stays', a
   put(join(copy.path, 'target/debug/cache'));
   assert.deepEqual(await clean(), ['target']);
   assert.ok(existsSync(join(copy.path, 'dist/.git')) && existsSync(join(copy.path, 'node_modules/cloned/.git/HEAD')));
+});
+
+test('a repository a test left in the cache of the packages keeps nothing', async () => {
+  const { copy, clean } = stopped();
+  put(join(copy.path, 'node_modules/.cache/tests/one/.git/HEAD'));
+  put(join(copy.path, 'dist/.cache/.git/HEAD'));
+  assert.deepEqual(await clean(), ['node_modules'], 'only in the packages does the name say so');
 });
 
 test('a cleanup never leaves the copy, nor works in the project itself', async () => {
