@@ -226,7 +226,7 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
     const makes = action === undefined || action === 'publish';
     return { label: say(makes ? 'tool.artifact' : 'tool.tool'), detail: [title, description].find((v): v is string => typeof v === 'string') ?? '' };
   }
-  if (tool.name === 'MakePicture') return { label: say('tool.makePicture'), detail: typeof (tool.input as { path?: unknown } | undefined)?.path === 'string' ? (tool.input as { path: string }).path : '' };
+  if (tool.name === 'MakePicture') return { label: say('tool.makePicture'), detail: typeof (tool.input as { path?: unknown } | undefined)?.path === 'string' ? (tool.input as { path: string }).path.split(/[\\/]/).pop()! : '' };
   // Its own context, and compacting or clearing it, read as what they are, with nothing after.
   const action = tool.name === 'Conversation' ? (tool.input as { action?: unknown } | undefined)?.action : undefined;
   if (action === 'compact' || action === 'clear' || action === 'context') return { label: say(`tool.${action}`), detail: '' };

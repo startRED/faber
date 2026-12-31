@@ -51,8 +51,10 @@ check('steps: what the styles pause stands still, and goes on after', () => move
 check('steps: one on a mark drawn before an element is held too, and one that ends or glides is left alone', async () => {
   await moved('steps-check 400ms steps(4) infinite', '50% { opacity: 0.3; }', async (el) => {
     el.className = 'steps-check-inside';
-    await wait(150);
-    equal(el.getAnimations({ subtree: true }).map((a) => a.playState).join(), 'paused');
+    const states = () => el.getAnimations({ subtree: true }).map((a) => a.playState).join();
+    // A busy computer draws its first frame late.
+    for (let i = 0; i < 100 && states() !== 'paused'; i++) await wait(50);
+    equal(states(), 'paused');
   });
   for (const animation of ['steps-check 5s steps(12)', 'steps-check 5s linear infinite']) {
     await moved(animation, 'to { opacity: 0.5; }', async (el) => {

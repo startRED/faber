@@ -3234,6 +3234,9 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .reply-media-thumb:not([hidden]) { display: block; width: 28px; height: 20px; flex: none; }
 .reply-media-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-sm); }
 .file:has(> .reply-media-shell) { display: block; }
+/* Its row below says the name, beside the size and what to do with it. */
+.file > .reply-media-shell figcaption { display: none; }
+.file > .reply-media-shell + div { margin-top: 10px; }
 .reply-media-dialog { width: min(760px, calc(100vw - 32px)); padding: 12px; color: var(--ink); background: var(--s1); border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .reply-media-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .reply-web-video, .reply-web-notice {

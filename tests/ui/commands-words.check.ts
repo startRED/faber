@@ -112,6 +112,7 @@ check('command words: only looking is told from starting something', () => {
 check('command words: a step uses the words the AI gave when they read in the language of the screen', () => {
   try {
     useLanguage('pt-BR');
+    equal(toolRow({ id: 'm', name: 'MakePicture', input: { path: 'C:\\Users\\ana\\work\\loaf.png' } }).detail, 'loaf.png', 'a picture is named by its file, not by where it is kept');
     const own = toolRow({ id: 'a', name: 'Bash', input: { command: 'jq .notes review.json', description: 'Ler as 19 observações da revisão' } }, true);
     deepEqual(own, { label: 'Ler as 19 observações da revisão', detail: '' });
     equal(toolRow({ id: 'p', name: 'Bash', input: { command: 'npm test && git push origin dev', description: 'Rodar os testes' } }, true).detail, t('step.also.push'), 'its own words never hide that it also sent the work');

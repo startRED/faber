@@ -263,3 +263,11 @@ check('answers: beside an open panel, the card of a made file keeps both buttons
     ok(cost.scrollWidth <= cost.clientWidth && cost.getBoundingClientRect().right <= edge + 0.5, `the cost has ${cost.clientWidth} of ${cost.scrollWidth}`);
   });
 });
+
+check('answers: the card of a picture the AI made says its name once', () => {
+  onPage('<div class="file"><div class="reply-media-shell"><figure><figcaption><span>loaf.png</span></figcaption></figure></div><div><span>loaf.png</span></div></div><div class="md"><div class="reply-media-shell"><figure><figcaption><span>loaf.png</span></figcaption></figure></div></div>', (root) => {
+    const [card, inText] = root.querySelectorAll<HTMLElement>('figcaption');
+    equal(card!.getClientRects().length, 0, 'the row under it has the name');
+    ok(inText!.getClientRects().length > 0, 'one inside the words keeps its caption');
+  });
+});

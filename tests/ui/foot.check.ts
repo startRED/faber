@@ -53,6 +53,9 @@ check('foot: the newest finished reply says what was delivered, whose numbers th
   equal(footText(finished, true, START + 15 * MIN, undefined, results({}, { turns: 1 })), line(...words), 'on a first reply both are the same, so it needs no telling');
   equal(footResults(results({ checksFailed: 1 }, { turns: 1 }))[0], t('results.checksFailed', { n: 1 }), 'a failed check leads the line');
   deepEqual(footResults(results({ checksFailed: 1 })), [t('foot.conversation', { what: whole })], 'a check that failed hours ago does not read as broken work under a later reply');
+  const alone = { checksPassed: 0, commits: 0 };
+  deepEqual(footResults(results({ ...alone, files: 1, artifacts: 1 }, { turns: 1 })), [t('foot.files', { n: 1 })], 'a file it made counts once');
+  deepEqual(footResults(results({ ...alone, files: 0, artifacts: 1 }, { turns: 1 })), [t('results.artifacts', { n: 1 })]);
   deepEqual(footResults(results({ files: 0, checksPassed: 0, commits: 0, answers: 5, concluded: true })), [], 'what the person already sees is not counted for them');
   ok(!footText(finished, true, START + 15 * MIN, undefined, results()).includes(money(2.37)), 'one cost in the row, the reply\'s own');
   equal(footText(finished, false, START + 15 * MIN, undefined, results()), `${t('foot.done')} · ${t('foot.work', { time: '12 min' })}`, 'an older reply shows no words of its own');
