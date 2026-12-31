@@ -22,7 +22,8 @@ const SETTLED = 2000;
 
 export type Target = { kind: 'electron'; main: string } | { kind: 'program'; file: string };
 export type Opened = { page: Page; pid: number; port: number; output: () => string };
-type Live = { child: ChildProcess; seen: Proc[]; output: string; page?: Page };
+type Child = Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode' | 'kill'> & { once(event: 'exit', done: (code: number | null) => void): unknown };
+type Live = { child: Child; seen: Proc[]; output: string; page?: Page };
 
 const parts = (now: Proc[]): string => now.map((p) => `${p.role === 'main' ? p.name : p.role} ${p.privateMb.toFixed(1)}${p.role === 'stand-in' ? ' (not counted)' : ''}`).join(', ');
 
@@ -39,6 +40,8 @@ const runtime = (p: Proc) => /^(msedgewebview2|electron|crashpad)/i.test(p.name)
 export class Ctx {
   readonly sandbox = new Sandbox();
   readonly notes: string[] = [];
+  /** The port of the newest launch, known before its window opens. */
+  lastPort = 0;
   readonly #live: Live[] = [];
   /** The largest memory reading so far, process by process, for a failure to show where it sat. */
   #peak = { mb: 0, parts: '' };
@@ -57,14 +60,14 @@ export class Ctx {
   }
 
   async launch(launch: Launch = {}): Promise<Opened> {
-    const port = await freePort();
+    const port = this.lastPort = await freePort();
     const env = this.sandbox.env(launch, port);
     let program: string;
     let args = launch.args ?? [];
     if (this.target.kind === 'program') program = this.target.file;
     else {
       program = createRequire(import.meta.url)('electron') as string;
-      args = [path.resolve(root, this.target.main), ...args];
+      args = [path.resolve(root, launch.place ? 'src/desktop/start.ts' : this.target.main), ...args];
       env.FABER_TEST_DIST = path.join(root, 'dist-test');
     }
     const child = spawn(program, args, { cwd: this.sandbox.dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -74,6 +77,7 @@ export class Ctx {
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     child.on('error', (error) => keep(Buffer.from(error.message)));
+    if (launch.place) return this.follow(port, () => live.output);
     const deadline = Date.now() + STARTUP;
     for (;;) {
       if (child.exitCode !== null || child.pid === undefined) throw new Error(`the app exited before its window opened (${child.exitCode}). ${live.output}`);
@@ -89,6 +93,33 @@ export class Ctx {
     await live.page.waitReady(deadline);
     await this.#record(live);
     return { page: live.page, pid: child.pid, port, output: () => live.output };
+  }
+
+  /** The app on `port`, whichever process it is by now: one that moves closes and opens again by itself.
+   * `wait`: how long the app may take, after a move too, which ends only when the disk has it all. */
+  async follow(port: number, output: () => string = () => '', wait = STARTUP): Promise<Opened> {
+    const deadline = Date.now() + wait;
+    for (;;) {
+      try {
+        const page = new Page(await Cdp.connect(port));
+        const pid = await Cdp.owner(port);
+        const alive = (): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
+        const child: Child = {
+          pid, signalCode: null, kill: () => process.kill(pid),
+          get exitCode() { return alive() ? null : 0; },
+          once: (_event: 'exit', done: (code: number | null) => void) => { const look = setInterval(() => { if (!alive()) { clearInterval(look); done(0); } }, 50); return look; },
+        };
+        const live: Live = { child, seen: [], output: '', page };
+        await page.cdp.loaded(deadline);
+        await page.waitReady(deadline);
+        this.#live.push(live);
+        await this.#record(live);
+        return { page, pid, port, output };
+      } catch (error) {
+        if (Date.now() >= deadline) throw new Error(`${(error as Error).message}. ${output()}`);
+        await sleep(100);
+      }
+    }
   }
 
   async #record(live: Live): Promise<Proc[]> {

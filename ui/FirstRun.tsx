@@ -9,6 +9,7 @@ import { vendorName } from './models.ts';
 import type { Section } from './Settings.tsx';
 import type { Key } from './locales/en.ts';
 import { Mark } from './Mark.tsx';
+import { FaberPlace } from './Place.tsx';
 import { Setup } from './Setup.tsx';
 
 // The first run (board F01): one screen with no sidebar that asks one question, how much opens beside the chat, and starts the
@@ -20,6 +21,9 @@ const PROFILES: readonly Profile[] = ['chat', 'browser', 'tools'];
 export function StorageQuestion(props: { onDone: () => void; onError: (error: unknown) => void }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
+  // Faber itself goes to the other disk; where it cannot, only new copies and tools do.
+  const [movable, setMovable] = createSignal(false);
+  onMount(() => void api.placeStatus().then((place) => setMovable(place.movable), () => {}));
   const save = async (reset: boolean) => {
     if (busy()) return;
     setBusy(true);
@@ -39,10 +43,11 @@ export function StorageQuestion(props: { onDone: () => void; onError: (error: un
   };
   return (
     <Stage labelledby="first-storage-title">
-      <Title id="first-storage-title" text={t('set.storage.location')} />
-      <p class="sub">{t('first.storage.low')}</p>
+      <Title id="first-storage-title" text={t(movable() ? 'set.place' : 'set.storage.location')} />
+      <p class="sub">{t(movable() ? 'first.place.low' : 'first.storage.low')}</p>
+      <Show when={movable()}><FaberPlace>{() => null}</FaberPlace></Show>
       <div class="setup-card-actions">
-        <button type="button" class="btn" aria-disabled={busy()} onClick={() => void save(false)}>{t('set.storage.change')}</button>
+        <Show when={!movable()}><button type="button" class="btn" aria-disabled={busy()} onClick={() => void save(false)}>{t('set.storage.change')}</button></Show>
         <button type="button" class="btn" aria-disabled={busy()} onClick={() => void save(true)}>{t('first.storage.keep')}</button>
       </div>
       <Show when={error()}>{(failure) => <p class="note err" role="alert">{failureText(failure())}</p>}</Show>

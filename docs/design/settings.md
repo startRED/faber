@@ -50,17 +50,18 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   value if the save fails. R107 applies the same default to Chat. Chat uses its chosen canonical folder
   (fixed before the first message), or private per-conversation scratch; deletion/draft cleanup never removes a chosen
   folder. Projects and Git explains the rule and offers the folder choice.
-- General ends with *Storage* (`ui/StorageUse.tsx`); the size-by-kind fold is in About. "Where new copies and tools go" shows the effective
-  folder, opens the system folder picker with Change and offers Reset to default. A choice applies immediately to new
+- General ends with *Storage*, whose first row, *Where Faber is*, moves Faber to another disk
+  ([what it shows](../dev/place.md#on-the-screen)).
+- *Where new copies and tools go* (`ui/StorageUse.tsx`) is the older choice, shown only to a person who made it, and
+  where Faber cannot move; the size-by-kind fold is in About. It shows the effective folder, opens the folder picker with Change and offers Reset. A choice applies immediately to new
   project copies and catalog installs, including audio runtimes. Existing project copies stay where they were created.
   `Faber-storage.json` beside the main data folder retains the choice. `FABER_DATA_DIR` overrides it. An unavailable
   choice at startup uses the default with a notice. If the record cannot be read, Faber keeps it and finds existing
   external copies through their saved paths. A drive lost during use stops a new copy or download with a notice.
-  On a new installation, Faber asks only when the default drive has under 10 GB free. A folder inside a project (checked
+  First run asks only with under 10 GB free, and moves Faber. A folder inside a project (checked
   when chosen), a link, or a system folder (on Linux also `/run` outside `/run/media`, `/tmp` and `/boot`) is refused. Copies on a
   chosen drive are locked in Git, so making another copy while that drive is away never makes Git forget them.
-  Accepted limits: a CLI in Full Access, or Antigravity (it runs without a sandbox), can change this record and the
-  folder's owner mark like Faber's other records, and the chosen folder keeps the drive's own permissions.
+  Accepted limits: a CLI in Full Access, or Antigravity (no sandbox), can change this record and the folder's owner mark.
 - Storage can show a previously requested tool move, its result and the originals it kept. Faber recovers an interrupted
   move and lets the person cancel a pending one or remove originals. Starting a new move is unavailable in this shell.
 - The move runs in the host at the next start, before the engine exists; each host holds `storage-move/start.lock` for
@@ -80,15 +81,14 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   originals are out of every folder a tool is found in, so removing them needs no lock and cannot reach a running tool.
   The folder is renamed before it is deleted, so a cut removal still shows its size and finishes at the next one.
 - The fold measures the main data folder on opening and "Measure again" (`storage_usage`, bounded, at background priority).
-  It shows total and free space, kinds by size and copies by project, including removed projects and loose copies.
-  Unreadable sizes say "Unknown". A partial scan says sizes may be larger. Loading keeps old figures and announces
+  It shows total and free space, kinds by size and copies by project, removed projects included.
+  Unreadable sizes say "Unknown". A partial scan says sizes may be larger. It announces
   "Measuring…"; failure offers "Try again". Copy cleanup runs automatically and has no button here. Below 600 px the
   bars go under their rows.
 - Reply style is one select row for both AIs in AI and models, before the Codex fold: AI's own way, Short (default, R605), Explained,
   My own words. My own words opens a three-line text field below the row, named by the row's label, limited to 400
   characters. Leaving the field or closing Settings (including Escape while typing) saves trimmed plain text;
-  switching away keeps it for next time. Failed saves restore
-  the saved choice or text. The short line says it applies from the next message in Chat and Projects; the closed "?"
+  switching away keeps it for next time. A failed save restores it. The short line says it applies from the next message in Chat and Projects; the closed "?"
   explains the limit and that a running reply keeps its style. Like a permission change, a reply-style change applies
   from the next turn of an idle conversation, after the running turn otherwise. The existing settings-change path
   closes idle sessions and retires affected Codex servers; running checks, a scheduled compaction and its continuation,

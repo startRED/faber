@@ -63,6 +63,16 @@ names itself in the user's `RunOnce` key, so Windows runs it again at the next s
 the latest installer switches to the other value name because Windows can remove the first after it exits.
 Completed rollback and registration clear both names.
 
+## The data's folder
+
+A first install (no `%APPDATA%\Faber` and no `Faber-place.json`, not an update) has a second folder page, for the data. It
+offers `%APPDATA%\Faber` while the program goes to its usual folder, else `<program's folder>-data`, and refuses a folder that
+holds other things, overlaps the program, or is on a network or FAT disk. One that holds a Faber's data is taken with it: the way
+back after the place file was lost. `/DATA="<folder>"` says it to a silent install. After the swap the installer runs
+`src/place_choice.ts` with the installed program as plain Node, which writes [the place file](place.md); exit code 84 is an
+install whose data stayed at the usual place. An update never asks: Windows' record and the place file already say where
+both are, and the updater downloads into the chosen folder. The uninstaller's box clears the window's folder there too.
+
 ## The window's profile
 
 2.0 keeps unsent text, its attachments and the layout only in its WebView2 profile. The first start copies them before the

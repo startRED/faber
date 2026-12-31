@@ -152,6 +152,33 @@ const settle = async (data: MemoryDirectory, parent: MemoryDirectory, leaf: stri
   return destination;
 };
 
+/**
+ * Writes the record of a data folder whose files were copied from another place, with the chats' folder beside it: a copy has
+ * identities of its own. Only for a caller that made both copies itself; there must be no record.
+ */
+export const adopt = async (dataDir: string, workspaceParent: string, leaf: string): Promise<void> => {
+  const parent = await openMemoryDirectory(workspaceParent);
+  try {
+    const data = await openMemoryDirectory(dataDir);
+    try {
+      let root = await identityOf(parent, leaf);
+      if (root === undefined) {
+        const made = await parent.createUnder(leaf);
+        try {
+          root = await made.identity();
+        } finally {
+          made.close();
+        }
+      }
+      await writeRecord(data, { version: 1, data_parent: await data.identity(), workspace_parent: await parent.identity(), workspace_leaf: leaf, root });
+    } finally {
+      data.close();
+    }
+  } finally {
+    parent.close();
+  }
+};
+
 /** The same, holding the folder until the answer is closed: it is checked again once held, before any work starts in it. */
 export const open = async (dataDir: string, destination: string): Promise<{ path: string; held: MemoryDirectory }> => {
   const [parent, leaf] = [win32.dirname(destination), win32.basename(destination)];

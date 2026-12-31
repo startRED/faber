@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryFolder } from '../temp.ts';
+import { defaultData, layoutOf } from '../../../src/lib/place.ts';
 import { publicHttps } from '../../../src/desktop/address.ts';
 import { keepSpellingHere, NO_DICTIONARIES } from '../../../src/desktop/spelling.ts';
 import { createLink } from '../../../src/desktop/link.ts';
@@ -152,8 +153,9 @@ test('the commit is the one the package was built from', () => {
 });
 
 test("the window's profile is what the uninstaller's box clears, and only that", () => {
-  const local = 'C:\\Users\\ana\\AppData\\Local';
-  const [profile, hidden] = [profileFolder({}, local), profileFolder({ FABER_HIDDEN: '1' }, local)];
+  const [config, local] = ['C:\\Users\\ana\\AppData\\Roaming', 'C:\\Users\\ana\\AppData\\Local'];
+  const layout = layoutOf(defaultData(config), config, local);
+  const [profile, hidden] = [profileFolder({}, layout), profileFolder({ FABER_HIDDEN: '1' }, layout)];
   // The folder as the installer writes it, with the id a real build gives it.
   const id = /BUNDLEID: real \? '([^']+)'/.exec(readFileSync('scripts/dist.mjs', 'utf8'))?.[1] ?? '?';
   const script = readFileSync('installer/windows/faber.nsi', 'utf8');
@@ -165,7 +167,7 @@ test("the window's profile is what the uninstaller's box clears, and only that",
   // Unticked, nothing of it goes: no other line of the script names the folder.
   assert.equal(script.split('LOCALAPPDATA\\${BUNDLEID}').length, 2);
   assert.notEqual(path.basename(profile), 'EBWebView', 'Faber 2.0 reads that as its own');
-  assert.equal(path.dirname(profileFolder({ FABER_DATA_DIR: 'F:/x', FABER_HIDDEN: '1' }, local)), path.normalize('F:/x'));
+  assert.equal(path.dirname(profileFolder({ FABER_DATA_DIR: 'F:/x', FABER_HIDDEN: '1' }, layout)), path.normalize('F:/x'));
 });
 
 test('only the microphone and the clipboard, and only for the screen', () => {

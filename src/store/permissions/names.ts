@@ -12,6 +12,7 @@ import {
   ENGINE_NOTES, FABER_RECORDS, absolute, claudeRulePath, credentialPiece, environment, folded, fromTop, inside, insideAny, normal, onDriveOf, onThisPc, pieceName, recordPiece, relocatedCredentials, relocatedSignIns,
   resolve, unified, type Var,
 } from './places.ts';
+import { placeFile } from '../../lib/place.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
 import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, readings, textField, trimEndOf, unspaced } from './text.ts';
 import { READS, SHELLS, programOf, words } from './words.ts';
@@ -257,12 +258,13 @@ function namesOne(tool: string, input: unknown, here: string | null, roots: read
   return names(pathFields(input), here, roots, true);
 }
 
-/** The Stores, and the storage choice beside each profile (outside its roots): a path check also catches the choice's short
- * name or a link to it. Empty while no Store is open. */
+/** The Stores, the storage choice beside each profile (outside its roots) and the file that says where Faber is: a path check
+ * also catches a short name of these files or a link to them. Empty while no Store is open. */
 function writeRoots(): string[] {
   const stores = storeRoots();
   const roots = stores.dataRoots().map(normal);
-  return roots.length ? [...roots, ...stores.profileDataRoots().map((data) => normal(besideIt(data, CHOICE_FILE)))] : [];
+  const place = placeFile(process.env);
+  return roots.length ? [...roots, ...stores.profileDataRoots().map((data) => normal(besideIt(data, CHOICE_FILE))), ...(place === undefined ? [] : [normal(place)])] : [];
 }
 
 /** File reads remain available; requests naming approval records or engine-owned notes are refused in every mode.

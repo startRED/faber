@@ -12,7 +12,8 @@ import type { Key } from './locales/en.ts';
 type Kind = keyof StorageUsage['byKind'];
 const KINDS: Kind[] = ['copies', 'reports', 'tools', 'rewind', 'helperTranscripts', 'conversations', 'rest'];
 
-export function StorageLocation() {
+/** `only`: Faber itself can go to another disk, so this older choice shows only to who made it. */
+export function StorageLocation(props: { only?: boolean }) {
   const [choice, setChoice] = createSignal<StorageChoice>();
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
@@ -31,6 +32,7 @@ export function StorageLocation() {
     }
   };
   return (
+    <Show when={!props.only || choice()?.custom || choice()?.notice || error()}>
     <div class="storage-location" aria-busy={busy()}>
       <Opt id="set-storage-location" label={t('set.storage.location')} hint={choice()?.folder} more={t('set.storage.locationMore')}>
         <button type="button" class="btn" aria-disabled={busy() || !choice() || choice()?.locked} onClick={() => {
@@ -44,6 +46,7 @@ export function StorageLocation() {
       <Show when={error()}>{(failure) => <p class="note err store-note" role="alert">{failureText(failure())}</p>}</Show>
       <ToolMove choice={choice} />
     </div>
+    </Show>
   );
 }
 

@@ -4,6 +4,7 @@
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { readPlace } from './lib/place.ts';
 
 export interface Edition {
   /** The name of its window, folder and shortcuts. */
@@ -34,6 +35,15 @@ function storageOf(roaming: string): string[] {
   }
 }
 
+/** Where the person moved the installed Faber to, with its window's profile and its program, and the old places it still knows. */
+function placeOf(roaming: string): string[] {
+  const found = readPlace(roaming);
+  if (found.at !== 'saved') return [];
+  const { data, program, move, old } = found.file;
+  return [data, move?.data].filter((folder) => folder !== undefined).flatMap((folder) => [folder, path.join(path.dirname(folder), `${path.basename(folder)}-chat-work`)])
+    .concat(path.basename(data) === 'data' ? [path.dirname(data)] : [], program ?? [], old?.flatMap(({ paths }) => paths) ?? []);
+}
+
 /** Everything of the installed Faber: its data, the chats' files beside it, its storage on other drives and its window's
  * profile. `config` is what Windows itself calls the folder of the applications' data; a variable may say another, and then
  * both count. */
@@ -41,7 +51,7 @@ export function installedPlaces(env: Env, config?: string): string[] {
   const roaming = new Set([config, env.APPDATA, path.join(homedir(), 'AppData', 'Roaming')].filter((folder) => folder !== undefined && folder !== ''));
   const local = new Set([env.LOCALAPPDATA, path.join(homedir(), 'AppData', 'Local')].filter((folder) => folder !== undefined && folder !== ''));
   return [
-    ...[...roaming].flatMap((folder) => [path.join(folder as string, 'Faber'), path.join(folder as string, 'Faber-chat-work'), ...storageOf(folder as string)]),
+    ...[...roaming].flatMap((folder) => [path.join(folder as string, 'Faber'), path.join(folder as string, 'Faber-chat-work'), ...storageOf(folder as string), ...placeOf(folder as string)]),
     ...[...local].map((folder) => path.join(folder as string, 'io.github.startred.faber')),
   ];
 }
