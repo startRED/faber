@@ -161,6 +161,46 @@ check('composer: beside an open panel the choices wrap, and dictation and Send s
   } finally { dispose(); root.remove(); }
 });
 
+check('composer: a paste that brings words and a picture of them keeps the words; a picture alone attaches', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  delegateEvents(['paste']);
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root);
+  try {
+    const paste = async (words: string) => {
+      const data = new DataTransfer();
+      data.items.add(new File([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+      if (words) data.setData('text/plain', words);
+      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      root.querySelector('textarea')!.dispatchEvent(event);
+      for (let tries = 0; tries < 20; tries++) await frames();
+      return { taken: event.defaultPrevented, pictures: root.querySelectorAll('.attach-row .thumb-x').length };
+    };
+    deepEqual(await paste('Name\tTotal'), { taken: false, pictures: 0 }, 'the words paste as words');
+    deepEqual(await paste(''), { taken: true, pictures: 1 }, 'a copied picture attaches');
+  } finally { dispose(); root.remove(); }
+});
+
+check('composer: a temporary chat takes what a reply or the browser sends to the box, with nothing kept', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '', temporary: true, conversationId: 'private',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root);
+  try {
+    for (let tries = 0; tries < 5; tries++) await frames();
+    document.dispatchEvent(new CustomEvent('faber:piece-fill', { detail: { conversationId: 'private', text: 'Plan: the small one' } }));
+    equal(root.querySelector('textarea')!.value, 'Plan: the small one');
+    const picked = { conversationId: 'private', name: 'button', block: 'the Save button' };
+    document.dispatchEvent(new CustomEvent('faber:page-pick', { detail: picked }));
+    ok((picked as { taken?: boolean }).taken, 'the pick is taken');
+  } finally { dispose(); root.remove(); }
+});
+
 check('composer: Escape is handled by Stop confirmation before the containing surface', () => {
   const host = document.createElement('div');
   document.body.append(host);

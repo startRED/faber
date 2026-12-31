@@ -2172,6 +2172,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       <Composer
         draftKey={temporary() ? undefined : composerKey()}
         temporary={temporary()}
+        conversationId={place().id}
         vendors={state().vendors}
         options={options()}
         choice={picked()}
@@ -2672,7 +2673,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   <span class="crumb-project" data-tauri-drag-region>{groupForChat()?.name}</span>
                 </Show>
                 <span class="sep" aria-hidden="true" data-tauri-drag-region>/</span>
-                <b data-tauri-drag-region>{place().id ? title() ?? '' : groupPage()?.name ?? t('crumb.new')}</b>
+                <b data-tauri-drag-region>{place().id ? (temporary() ? t('chat.temporary') : title() ?? '') : groupPage()?.name ?? t('crumb.new')}</b>
               </Match>
             </Switch>
           </div>

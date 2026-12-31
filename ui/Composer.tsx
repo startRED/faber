@@ -74,6 +74,8 @@ interface Props {
   onReady?: (fill: (text: string, add?: boolean) => void) => void;
   /** Names this box's unsent text in storage; the text comes back after a restart. */
   draftKey?: string;
+  /** The conversation the box writes to when nothing of it is kept (a temporary chat has no `draftKey`). */
+  conversationId?: string;
   /** `@` lists the working folder's entries that match what follows it (parity T4); absent where there is no folder yet. */
   onMention?: (query: string) => Promise<Mention[]>;
   /** `/` lists this conversation's agent commands, or the chosen agents' last reported lists for a new conversation. */
@@ -547,7 +549,7 @@ export function Composer(props: Props) {
   };
   const fillPiece = (event: Event) => {
     const detail = (event as CustomEvent<{ conversationId: string; text: string }>).detail;
-    if (!detail || detail.conversationId !== props.draftKey || typeof detail.text !== 'string') return;
+    if (!detail || detail.conversationId !== (props.draftKey ?? props.conversationId) || typeof detail.text !== 'string') return;
     editDraft((current) => ({ ...current, text: current.text ? `${current.text}\n\n${detail.text}` : detail.text }));
     field?.focus();
   };
@@ -557,7 +559,7 @@ export function Composer(props: Props) {
   // the message, with a thumbnail that takes them out again, and its picture beside them when it has one.
   const takePick = (event: Event) => {
     const detail = (event as CustomEvent<PagePick>).detail;
-    if (!detail || detail.conversationId !== props.draftKey || typeof detail.block !== 'string' || !alive || !attachmentsReady() || props.locked) return;
+    if (!detail || detail.conversationId !== (props.draftKey ?? props.conversationId) || typeof detail.block !== 'string' || !alive || !attachmentsReady() || props.locked) return;
     // The message's attachment limit holds when the pick comes in, not only at Send: one over it is refused, and said so.
     // Two bytes more for the blank line that separates it from words already in the draft.
     const size = new TextEncoder().encode(detail.block).length + (draft().text ? 2 : 0) + (detail.image ? Math.ceil(detail.image.base64.length / 4) * 3 : 0);
@@ -1184,7 +1186,8 @@ export function Composer(props: Props) {
         onClick={(e) => lookForMention(e.currentTarget)}
         onPaste={(e) => {
           const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
-          if (images.length) {
+          // Cells or a passage copied from an office program bring a picture of themselves too: the words are what was meant.
+          if (images.length && !e.clipboardData?.getData('text/plain')) {
             e.preventDefault();
             void add(images);
           }

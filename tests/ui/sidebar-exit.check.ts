@@ -131,6 +131,7 @@ check('t520: switching conversations awaits temporary deletion and keeps its dra
     root.querySelector<HTMLButtonElement>('[data-conversation-id="ordinary-temp-proof"] .item')!.click();
     await frames(3);
     equal(closes, 1, 'even a destination with an id must await close');
+    ok(root.querySelector('.crumb b')?.textContent === t('chat.temporary'), 'the top bar names the temporary chat');
     ok(root.querySelector('[data-temporary-chat]'), 'the private screen remains while deletion waits');
     reject({ key: 'error.chat.deleteFailed' }); await frames(3);
     ok(records.has(id) && root.querySelector('[data-temporary-chat]'), 'failed deletion keeps the private conversation');
