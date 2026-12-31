@@ -88,6 +88,11 @@ test('Chat is lean and guarded projects keep only the person settings, without h
   assert.equal(count(argsOf(launch('chat', { temporary: true })), '--no-session-persistence'), 1);
 });
 
+test('Claude Code writes the draft of a plan where it may, so the card has a plan to show', () => {
+  // Its own place, `~/.claude/plans`, is denied with the sign-ins beside it. Full access denies only the sign-in files.
+  for (const permissions of GUARDED) assert.equal(settingsOf(argsOf(launch('project', { permissions }))).plansDirectory, '.faber/verify/plans');
+});
+
 test("a project's own settings load only in the project sessions cleared to", () => {
   const tuning = { projectSettings: true };
   const sources = (args: readonly string[]): string | undefined => after(args, '--setting-sources');

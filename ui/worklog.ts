@@ -65,6 +65,7 @@ const KINDS: Record<string, Key> = {
   Review: 'review.kind',
   Task: 'tool.agent',
   TodoWrite: 'tool.plan',
+  ExitPlanMode: 'tool.showPlan',
   AskUserQuestion: 'tool.ask',
   // The larger-version offer is a question to the person, shown as the card it draws.
   OfferBigger: 'tool.ask',
@@ -92,6 +93,7 @@ const PAST: Partial<Record<Key, Key>> = {
   'tool.skill': 'step.skill',
   'tool.toolSearch': 'step.toolSearch',
   'tool.plan': 'step.plan',
+  'tool.showPlan': 'step.showPlan',
   'tool.verify': 'step.verify',
   'tool.verifyFull': 'step.verifyFull',
   'tool.map': 'step.map',

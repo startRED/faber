@@ -13,6 +13,7 @@ import type { Approvals, LiveSession, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Permission, PermissionMode } from '../shared/model.ts';
+import { keepOutOfGit } from '../projects/verify/log.ts';
 import { type Landing, touchesCredentials, touchesSignIn } from '../store/permissions.ts';
 import { join } from '../store/permissions/path.ts';
 import type { Levels } from './approvals/access.ts';
@@ -371,7 +372,10 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       return deny();
     }
     // Nothing on the disk decides a question. Its card comes at once: Codex ends the turn in the same breath as its plan.
-    if (isQuestion(tool)) return decide(turn, live, request, null, false, NOWHERE);
+    if (isQuestion(tool)) {
+      if (tool === PLAN && live.vendor === 'claude') void keepOutOfGit(live.folder);
+      return decide(turn, live, request, null, false, NOWHERE);
+    }
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
     // Before the check, which may take a while: a link that changes meanwhile must not pass for the place it judged. The card

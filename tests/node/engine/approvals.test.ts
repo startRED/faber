@@ -4,7 +4,7 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
-import { mkdirSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -887,6 +887,16 @@ test('two clicks on the plan contract say it once to an AI that hears only the d
 // ---- Plans ----
 
 const approve = (d: D, id: string, turnId: string, requestId: string, mode: PermissionMode | null, plan: string | null = null) => keyOf(d.call('approve_plan', { id, turnId, requestId, mode, plan }));
+
+test("the draft of Claude Code's plan stays out of the project's changes", async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id } = await d.working();
+  const folder = d.s.sessions.live(id)!.folder;
+  mkdirSync(join(folder, '.faber/verify/plans'), { recursive: true });
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Check the parser.' });
+  const ignore = join(folder, '.faber/verify/.gitignore');
+  await until(() => existsSync(ignore) && readFileSync(ignore, 'utf8') === '*\n');
+});
 
 test('a Codex plan that arrives with the end of its turn keeps its card', async () => {
   const d = await desk({ vendor: 'codex', settings: { permissions: 'plan' } });

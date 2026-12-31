@@ -12,8 +12,9 @@ import { hasPages } from './artifact.ts';
 import { toolLabel } from './faber_server.ts';
 import { promptTokens, resultEvents } from './usage.ts';
 
-/** How a refused approval comes back as the tool's error: the text Faber answers with, and the older wording of the recordings. */
-export const DECLINED = ['The user declined.', 'The user denied', 'Faber held this action'] as const;
+/** How a step that never ran comes back as the tool's error: the texts Faber answers with, the older wording of the recordings,
+ * and the CLI's own for one still waiting when its turn was stopped, as the card of a plan the person then approved. */
+export const DECLINED = ['The user declined.', 'The user denied', 'Faber held this action', "The user doesn't want to proceed with this tool use."] as const;
 
 /** The built-in commands that would change what Faber controls, manage the CLI or spend money. */
 const DENIED = new Set([

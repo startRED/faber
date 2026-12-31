@@ -464,11 +464,14 @@ export function provesCheck(tool: Called & { output?: string }): boolean {
   return provenSegments(line, tool.output ?? null)?.some((words) => runsProvenCheck(words, 0)) ?? false;
 }
 
-/** The paths a file-editing tool touched: Claude's `file_path`, Codex's `changes` (a list of `{path}`, or keyed by path). */
+/** Where Claude Code writes the plan its card shows. Its own place, in `~/.claude`, is closed to it with the sign-ins there. */
+export const PLAN_DRAFTS = '.faber/verify/plans';
+
+/** The paths a file-editing tool touched, but a draft of a plan, which changes nothing of the person's: Claude's `file_path`, Codex's `changes` (a list of `{path}`, or keyed by path). */
 export function edited(tool: Called): string[] {
   if (tool.name === 'Edit' || tool.name === 'Write' || tool.name === 'MultiEdit') {
     const path = text(field(tool.input, 'file_path'));
-    return path === null ? [] : [path];
+    return path === null || path.replaceAll('\\', '/').split(`/${PLAN_DRAFTS}/`)[1]?.includes('/') === false ? [] : [path];
   }
   if (tool.name !== 'fileChange') return [];
   if (Array.isArray(tool.input)) return tool.input.flatMap((change: unknown) => text(field(change, 'path')) ?? []);

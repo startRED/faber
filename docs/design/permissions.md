@@ -122,7 +122,7 @@ nothing and a timeout or read error stops the start. The next start retries.
   the answer covers that one run. A command that asks to leave the sandbox on its first try carries no such mark and still
   follows the ordinary grant. Full access has no sandbox, so nothing changes there.
   No mode promises zero execution: Ask lets plain reads through, Plan lets read-only commands through, and Accept edits lets
-  Codex run commands inside the working folder. Leaving Claude's plan mode names `default` for the session. Settings that cannot
+  Codex run commands inside the working folder. Leaving Claude's plan mode names `default` for the session. Its plan is drafted in `.faber/verify/plans`: `~/.claude` is closed to it. Settings that cannot
   be read start in Ask, not Full access (a missing file still means Full access). Every isolated or internal Codex thread has
   `web_search` disabled. Credential-folder denies hold for Claude's file tools in every mode. For Codex Chat they are not
   applied yet: permission profiles that extend `:workspace` or `:read-only` could carry them on compatible backends, and that is

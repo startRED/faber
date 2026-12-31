@@ -3033,7 +3033,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                     area: createMemo(() => c().area),
                                     earlier: createMemo(() => c().earlier),
                                     temporary: createMemo(() => c().temporary),
-                                    workingFolder: createMemo(() => c().workingFolder),
+                                    // What a step names is told from the folder the AI works in: a chat's own, a project's copy or the project itself.
+                                    workingFolder: createMemo(() => c().workingFolder ?? c().copy?.path ?? state().projects.find((project) => project.id === c().projectId)?.path),
                                     plan: createMemo(() => c().plan),
                                   };
                                   return (<>

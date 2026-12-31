@@ -512,3 +512,20 @@ check('project conversation: a copy read before git made it is read again when t
     equal(app.host.querySelector('.working-copy'), null, 'a folder that got no copy is not called one');
   } finally { app.close(); }
 });
+
+check('projects: a step names a file from the folder the AI works in, never by the inner name of its copy', async () => {
+  useLanguage('en');
+  const project = { id: 'p', name: 'bakery', path: 'C:/work/bakery' } as Project;
+  const id = '28803fb9-f8bb-409a-a8e2-324dd1c34b81';
+  for (const [copy, folder] of [[{ path: `C:/data/copies/${id}`, branch: 'faber/named' }, `C:\\data\\copies\\${id}`], [undefined, 'C:\\work\\bakery']] as const) {
+    const talk = {
+      id, title: 'Contact', area: 'project', projectId: 'p', copy,
+      messages: [{ id: 'm', role: 'assistant', at: 1, status: 'streaming', text: '', tools: [{ id: 't', name: 'Read', input: { file_path: `${folder}\\contact.txt` }, ok: true }] }],
+    } as unknown as Conversation;
+    const app = await appWith(['claude'], talk, {}, [project]);
+    try {
+      const words = app.host.querySelector<HTMLElement>('.thread')!.textContent!;
+      ok(words.includes('contact.txt') && !words.includes(id) && !words.includes('bakery/'), words);
+    } finally { app.close(); }
+  }
+});

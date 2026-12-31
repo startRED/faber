@@ -69,6 +69,11 @@ async function room(folder: string, name: string): Promise<string | undefined> {
   return join(dir, name);
 }
 
+/** Has git ignore Faber's folder in a project when a CLI wrote there before Faber did. */
+export const keepOutOfGit = async (folder: string): Promise<void> => {
+  if (await lstat(join(folder, '.faber/verify')).then((own) => own.isDirectory(), () => false)) await room(folder, '').catch(() => undefined);
+};
+
 function over(file: FileHandle, limit: number): Log {
   let left = limit;
   let whole = true;

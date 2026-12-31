@@ -90,6 +90,7 @@ check('approve-plan: a tool-only plan is safe Markdown in the card and detail in
     equal(getComputedStyle(root.querySelector('.plan-approval .md')!).display, 'block', 'the plan keeps the reply’s block layout');
     equal(root.querySelector('.md [onclick]'), null, 'the same Markdown sanitizer as replies protects tool input');
     equal(toolRow({ id: 'request', name: 'ExitPlanMode', input: { plan } }).detail, plan);
+    equal(toolRow({ id: 'request', name: 'ExitPlanMode', input: { plan } }, true).label, t('step.showPlan'), 'never the name of the call');
   } finally { dispose(); root.remove(); }
 });
 

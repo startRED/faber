@@ -260,6 +260,9 @@ test('receipts and file tools are read from each shape', () => {
   assert.equal(native('pwsh -File x.ps1'), null);
   assert.equal(native('pwsh'), null);
   assert.deepEqual(n.edited({ name: 'fileChange', input: { 'b.rs': {}, 'a.rs': {} } }), ['a.rs', 'b.rs']);
+  assert.deepEqual(n.edited({ name: 'Write', input: { file_path: 'F:\\app\\.faber\\verify\\plans\\a-plan.md' } }), [], 'the draft of a plan changes nothing');
+  const around = '/app/.faber/verify/plans/../../../src/a.ts';
+  assert.deepEqual(n.edited({ name: 'Write', input: { file_path: around } }), [around], 'a path that only passes by there counts');
   assert.ok(n.isSource('A.RS'));
   assert.equal(n.isSource('a.\u212At'), false, 'only ASCII case is ignored');
   assert.ok(n.provesCheck({ name: 'Bash', input: { command: 'cd x && npm test' } }));

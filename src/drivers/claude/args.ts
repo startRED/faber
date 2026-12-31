@@ -3,6 +3,7 @@
 // one. Full access bypasses approvals, keeps the person's integrations and only denies the sign-in files. Isolated disables
 // startup integrations and routes tools to Faber's working-folder policy, and a question of Faber's own has no tools at all.
 import { join } from 'node:path';
+import { PLAN_DRAFTS } from '../../core/nudge.ts';
 import { theirNames } from '../../core/own_servers.ts';
 import { EFFORT } from '../../core/router.ts';
 import { guarded, type NativePoint, type Permissions } from '../contract.ts';
@@ -50,6 +51,8 @@ interface Settings {
   env?: Record<string, string>;
   disableAllHooks?: true;
   skipWebFetchPreflight?: true;
+  /** Inside the folder the conversation works in, or the CLI goes back to its own place without a word. */
+  plansDirectory?: string;
 }
 
 /**
@@ -178,6 +181,7 @@ const guardedSettings = (launch: ClaudeLaunch, world: ClaudeWorld, own: readonly
     ],
     {
       permissions: { deny, ask: ['Bash', 'PowerShell', ...(projectSettings ? planted : [])] },
+      plansDirectory: PLAN_DRAFTS,
       sandbox: { autoAllowBashIfSandboxed: false },
       disableAllHooks: true,
       ...(world.windows && { env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } }),
