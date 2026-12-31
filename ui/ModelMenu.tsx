@@ -90,7 +90,8 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       if (!panel) return;
       const anchor = props.conversation && trigger.closest('.composer');
       const box = (anchor || trigger).getBoundingClientRect();
-      const limit = props.conversation ? 402 : 360;
+      // Four models with a line about each, two of them on two lines, and the effort row: nothing starts cut off.
+      const limit = props.conversation ? 460 : 360;
       if (anchor) panel.style.width = `${box.width}px`;
       const below = innerHeight - box.bottom - 14;
       // Opening upward stays under the top bar: the menu belongs to the stage, not to the window.

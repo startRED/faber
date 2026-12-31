@@ -27,7 +27,7 @@ const patch = [
 let conversations = 0;
 type Spies = { saved: Parameters<typeof api.commitLocal>[]; asked: string[][]; onSaved: number };
 /** Mounts the Changes pane with the commit calls replaced; `restore` puts the real ones back. */
-async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[]; github?: boolean; onSend?: () => void } = {}) {
+async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[]; github?: boolean | Promise<boolean>; onSend?: () => void } = {}) {
   useLanguage('en');
   const id = options.id ?? `conv-${++conversations}`;
   const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch, commitGitHub: api.commitGitHub };
@@ -375,6 +375,19 @@ check('commit from changes: with no GitHub remote nothing offers to send there, 
     await settle();
     deepEqual([sent, spies.saved.length], [0, 1]);
   } finally { restore(); }
+  let found!: (there: boolean) => void;
+  const early = await mount({ github: new Promise<boolean>((tell) => { found = tell; }), onSend: () => { sent++; } });
+  try {
+    const box = early.host.querySelector<HTMLInputElement>('.commit-box input')!;
+    ctrlEnter(box);
+    await settle();
+    deepEqual([sent, early.spies.saved.length], [0, 0], 'before GitHub is found the shortcut saves nothing in its place');
+    found(true);
+    await settle();
+    ctrlEnter(box);
+    equal(sent, 1);
+    sent = 0;
+  } finally { early.restore(); }
   const hosted = await mount({ onSend: () => { sent++; } });
   try {
     hosted.host.querySelector<HTMLButtonElement>('.commit-github button')!.click();

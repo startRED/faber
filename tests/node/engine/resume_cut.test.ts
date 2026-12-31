@@ -253,11 +253,11 @@ test('a request closed before any CLI read it goes on with its words, its file a
   assert.match(turn?.text ?? '', /PAINT THE GATE RED\n\[attached file: attachments\/[^\]]+\.pdf\]\n\[1 image\(s\) sent here are attached to this message\]/);
 });
 
-test('a picture meant for a model on this PC never goes to another by itself', () => {
+test('a picture goes by itself only to where it was meant: this PC or an account', () => {
   const picture = { mediaType: 'image/png', base64: 'AAAA' };
   const said = (vendor: Vendor): Message[] => [{ ...newMessage('q', 'user', 'Look', 1), images: [picture] }, { ...newMessage('a', 'assistant', '', 2), vendor, status: 'stopped' }];
   const never = (): boolean => false;
-  for (const [from, to, goes] of [['local', 'claude', false], ['local', 'local', true], ['claude', 'codex', true]] as const) {
+  for (const [from, to, goes] of [['local', 'claude', false], ['claude', 'local', false], ['local', 'local', true], ['claude', 'codex', true]] as const) {
     assert.equal(missedPictures(said(from), to, never).length, goes ? 1 : 0, `${from} to ${to}`);
     assert.ok(withMissed(said(from), 'Go on', to, never, String).includes(goes ? 'attached to this message' : 'not included'), `${from} to ${to}`);
   }

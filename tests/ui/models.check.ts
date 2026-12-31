@@ -218,6 +218,9 @@ check('models: every row names its exact version, says what it is for and shows 
     p('claude-sonnet-5-6', 'medium', 49, 530, 0.73), p('claude-haiku-5-5', 'medium', 22, 306, 0.46)]);
   const root = document.createElement('div');
   document.body.append(root);
+  // As the message box of a conversation: its foot, at the width that wraps the longest line of a model.
+  root.className = 'composer';
+  root.style.cssText = 'position: fixed; left: 0; bottom: 0; width: 760px';
   const [choice, setChoice] = createSignal<Choice>({ vendor: 'claude', model: 'opus', effort: 'medium' });
   const conversation = { id: 'c', vendors: ['claude' as const, 'codex' as const], openAccounts: () => {} };
   const options = modelOptions(['claude']);
@@ -234,6 +237,8 @@ check('models: every row names its exact version, says what it is for and shows 
     root.querySelector<HTMLButtonElement>('.model-group.claude')!.click();
     const rows = () => [...root.querySelectorAll<HTMLElement>('.model-content .model-option')];
     equal(rows().length, 4);
+    const menu = root.querySelector<HTMLElement>('.model-menu')!;
+    deepEqual([menu.scrollTop, menu.scrollHeight - menu.clientHeight], [0, 0], 'four models fit whole: the search and Auto are not cut off');
     deepEqual(rows().map((row) => /Fable|Opus|Sonnet|Haiku/.exec(row.textContent!)![0]), ['Opus', 'Fable', 'Sonnet', 'Haiku'], 'the smartest comes first');
     ok(rows()[0]!.textContent!.startsWith('Claude Opus 5.6'));
     const iq = () => rows()[0]!.querySelector('.model-bars b')!.textContent;

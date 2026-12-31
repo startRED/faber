@@ -51,9 +51,10 @@ export const missedBefore = (said: readonly Message[], vendor: Vendor, reached: 
   }
   return missed;
 };
-/** Those whose pictures go along with this message. One meant for a model on this PC never leaves it by itself. */
+/** Those whose pictures go along with this message: only to where they were meant, as one for a model on this PC never leaves it
+ * by itself and such a model may see none. */
 export const missedPictures = (said: readonly Message[], vendor: Vendor, reached: Reached): readonly Message[] =>
-  missedBefore(said, vendor, reached).flatMap(([m, reply]) => (reply.vendor === 'local' && vendor !== 'local' ? [] : [m]));
+  missedBefore(said, vendor, reached).flatMap(([m, reply]) => ((reply.vendor === 'local') === (vendor === 'local') ? [m] : []));
 /** The words with those, their pictures going along with this message. */
 export const withMissed = (said: readonly Message[], text: string, vendor: Vendor, reached: Reached, place: (file: string) => string): string => {
   const along = missedPictures(said, vendor, reached);

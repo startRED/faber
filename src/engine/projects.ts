@@ -115,7 +115,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     await needs().stopApps(id);
     await projectsFile(s).change(async (all) => {
       if (!all.some((p) => p.id === id)) throw notFound();
-      const gone = all.filter((p) => p.id === id).map(({ name, path, separateCopies, disabledMcpServers }) => ({ id, name, path, separateCopies, ...(disabledMcpServers && { disabledMcpServers }) }));
+      const gone = all.filter((p) => p.id === id).map(({ name, path, separateCopies, disabledMcpServers, limits, paused }) => ({ id, name, path, separateCopies, ...(disabledMcpServers && { disabledMcpServers }), ...(limits && { limits }), ...(paused && { paused }) }));
       // Not worth refusing the removal over: without it the folder comes back as a new project.
       const before = (await removedIn(s)).filter((p) => p.id !== id);
       await s.store.writeJson(REMOVED, [...gone, ...before].slice(0, MAX_REMOVED)).catch(() => s.log('the removed project could not be remembered'));

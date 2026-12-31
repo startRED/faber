@@ -38,6 +38,8 @@ export function CommitBox(props: {
   onOpen: () => void; onSaved: (line: string) => void;
   /** "Revisar envio ao GitHub": asks the conversation's AI to prepare the pull request, and waits for the person. */
   onSend?: () => void;
+  /** Whether there is a GitHub to send to is still being read: the shortcut waits for it. */
+  finding?: boolean;
 }) {
   const box = () => keptFor(props.id)[0]();
   const keep = (part: Partial<Kept>) => keptFor(props.id)[1](part);
@@ -96,6 +98,7 @@ export function CommitBox(props: {
   const keys = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
+    if (props.finding) return;
     if (props.onSend) props.onSend();
     else void save();
   };

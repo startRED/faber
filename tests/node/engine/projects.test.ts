@@ -623,12 +623,12 @@ test('a folder added again after its project was removed is the same project, so
   const b = await projectsBench();
   const path = b.folder('site');
   const { id } = await b.projects.openFolder(path);
-  await b.projects.edit(id, (p) => ({ ...p, separateCopies: false, disabledMcpServers: ['m'], starts: { choice: { vendor: 'claude' }, access: 'dontAsk' }, appStamp: 'x' }));
+  await b.projects.edit(id, (p) => ({ ...p, separateCopies: false, disabledMcpServers: ['m'], limits: { requirePublishApproval: true }, paused: true, starts: { choice: { vendor: 'claude' }, access: 'dontAsk' }, appStamp: 'x' }));
   await b.ask('remove_project', { id });
   const other = await b.projects.openFolder(b.folder('other'));
   assert.notEqual(other.id, id, 'another folder is another project');
   const back = await b.projects.openFolder(path);
-  assert.deepEqual(back, { id, name: 'site', path, separateCopies: false, disabledMcpServers: ['m'], state: 'present', repository: back.repository }, 'and what the person allowed there is asked again');
+  assert.deepEqual(back, { id, name: 'site', path, separateCopies: false, disabledMcpServers: ['m'], limits: { requirePublishApproval: true }, paused: true, state: 'present', repository: back.repository }, 'its limits hold, and what the person allowed there is asked again');
 });
 
 test('a moved project gets its new folder and keeps everything else', async () => {
