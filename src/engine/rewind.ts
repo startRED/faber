@@ -440,8 +440,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       if (why) throw why;
       if (lost) apart.add(id);
     },
-    writers(conversation, sid, active, unknown, recheck, folder) {
-      writers.reported(conversation, sid, active, unknown, recheck, folder);
+    writers(conversation, sid, active, unknown, recheck, folder, onlyServers) {
+      writers.reported(conversation, sid, active, unknown, recheck, folder, onlyServers);
       seal(conversation);
     },
     writing: writers.writing,

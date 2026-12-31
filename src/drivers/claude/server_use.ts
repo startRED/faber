@@ -21,6 +21,10 @@ export class ServerUse {
     this.#called ??= now - HEARD_LATE_MS;
     this.#last = now;
   }
+  /** The same when only the files matter, where a server that was just used is at rest too. */
+  forFiles(now: number): Since {
+    return { now, spoke: this.#spoke, called: this.#called, forFiles: true };
+  }
   /** What tells the servers from work now. Undefined while one counts as work itself. */
   since(now: number): Since | undefined {
     return this.#last !== undefined && now - this.#last < KEPT_MS ? undefined : { now, spoke: this.#spoke, called: this.#called };

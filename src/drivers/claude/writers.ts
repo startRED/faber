@@ -21,9 +21,11 @@ export class Writers {
   #lost = false;
   #tree: readonly ProcessIdentity[] = [];
   #treeUnknown = false;
+  #onlyServers = false;
 
   /** `undefined`: the processes could not be listed, which is never "none". */
-  observeTree(members: readonly ProcessIdentity[] | undefined): void {
+  observeTree(members: readonly ProcessIdentity[] | undefined, onlyServers = false): void {
+    this.#onlyServers = members !== undefined && members.length > 0 && onlyServers;
     if (members) this.#tree = members;
     this.#treeUnknown = members === undefined;
     if (!this.treePending) this.#settle();
@@ -59,7 +61,7 @@ export class Writers {
     this.#background.clear();
     this.#tasks.clear();
     this.#tree = [];
-    this.#interrupted = this.#lost = this.#treeUnknown = false;
+    this.#interrupted = this.#lost = this.#treeUnknown = this.#onlyServers = false;
   }
   snapshot(recheck?: () => Promise<void>): EngineEvent {
     return {
@@ -71,6 +73,7 @@ export class Writers {
         ...this.#tree.map((member) => `process-tree:${member.pid}`),
       ],
       unknown: this.#lost || this.#interrupted || this.treePending,
+      ...(this.#onlyServers && !this.#lost && !this.#interrupted && this.#calls.size === 0 && this.#tasks.size === 0 && { onlyServers: true }),
     };
   }
 

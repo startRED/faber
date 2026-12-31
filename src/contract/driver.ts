@@ -319,7 +319,7 @@ export type EngineEvent =
   /** This session has ended; `confirmed`: every process it owns is known to have stopped. */
   | { readonly type: 'writerExit'; readonly confirmed: boolean }
   /** The writers this session still owns, work that outlives its main turn included. */
-  | { readonly type: 'writers'; readonly active: readonly string[]; readonly unknown: boolean; readonly recheck?: () => Promise<void> }
+  | { readonly type: 'writers'; readonly active: readonly string[]; readonly unknown: boolean; readonly recheck?: () => Promise<void>; /** What is left is only what looks like the person's own tool servers. */ readonly onlyServers?: boolean }
   /** The last native entry or completed turn: only a point to go on from. */
   | { readonly type: 'cursor'; readonly entry?: string; readonly turn?: string }
   | { readonly type: 'commands'; readonly commands: readonly AdvertisedCommand[] }

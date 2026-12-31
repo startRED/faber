@@ -698,7 +698,7 @@ export interface Changes {
   /** A rewind reads or writes the folder: nothing else may start there. */
   blocked(conversation: string): boolean;
   /** Writers of a session, as its driver reports them. */
-  writers(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>, folder?: string): void;
+  writers(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>, folder?: string, onlyServers?: boolean): void;
   writing(conversation: string): boolean;
   /** Text of what the person undid since the last turn, added once to the next one. */
   notice(conversation: string): string | null;

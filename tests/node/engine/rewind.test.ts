@@ -248,6 +248,23 @@ test('a process the AI left behind holds the files back; an AI that only waits f
   assert.equal(desk.read('a.txt'), 'before');
 });
 
+test("the person's own tool servers left open hold no point open and no way back", async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  const { id } = await desk.working('project');
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.port.writers(id, sidOf(desk, id), ['process-tree:99'], true, undefined, undefined, true);
+  desk.write('a.txt', 'after');
+  desk.done(id);
+  await desk.sealed(id);
+  assert.equal(desk.port.writing(id), true, 'its CLI is still not one to end');
+  const message = desk.s.conversations.get(id)?.messages[0]?.id ?? '';
+  const { running, conflicts } = await desk.preview(id, message);
+  assert.deepEqual([running, conflicts], [[], 0]);
+  assert.equal(await keyOf(desk.restore(id, message)), 'ok');
+  assert.equal(desk.read('a.txt'), 'before');
+});
+
 const recordingAuthors = (suspected: boolean[]): Promise<Bench> => bench({
   open: async (options) => {
     const thread = await openHistory(options);

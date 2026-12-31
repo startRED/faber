@@ -13,6 +13,10 @@ export interface Since {
   readonly now: number;
   readonly spoke: number | undefined;
   readonly called: number | undefined;
+  /** Only whether the files may be noted or put back, which waits for no hook that only looks like a server: ending the CLI
+   * would cut it. A job a server started still counts, as it may write in the middle of the next turn.
+   * Accepted: a startup hook that outlives the whole reply passes for one, and going back may end it. */
+  readonly forFiles?: true;
 }
 
 /** The commands of an agent go through one of these. */
@@ -34,7 +38,7 @@ const OPENING_MS = 60_000;
  */
 const startedByCli = (one: ProcessIdentity, image: string, since: Since | undefined): boolean => {
   if (since) {
-    const old = one.created < born(since.spoke ?? since.now) && one.created <= born(since.now - HOOK_MS);
+    const old = one.created < born(since.spoke ?? since.now) && (since.forFiles || one.created <= born(since.now - HOOK_MS));
     return old && (image === 'cmd.exe' || !SHELLS.has(image)) && !image.startsWith('claude');
   }
   return !SHELLS.has(image) && (!image.startsWith('codex') || image === 'codex-code-mode-host.exe');

@@ -37,6 +37,14 @@ test('servers a CLI opened before its agent spoke are no work, with all they sta
   assert.deepEqual(left([[2, 1, 'python.exe', 1], [3, 1, 'node.exe', 6], [4, 3, 'node.exe', 7]], since(5)), [3, 4], 'what began after the first word');
 });
 
+test('for the files alone a server is told at once, used or not, and its jobs and any command still count', () => {
+  const files = (spoke: number): Since => ({ ...since(spoke, 10, 30), forFiles: true });
+  assert.deepEqual(left([[2, 1, 'python.exe', 1], [3, 2, 'python.exe', 1], [4, 1, 'cmd.exe', 1], [5, 4, 'node.exe', 9]], files(5)), []);
+  assert.deepEqual(left([[2, 1, 'python.exe', 1], [3, 2, 'powershell.exe', 20]], files(5)), [3], 'a job it was given');
+  assert.deepEqual(left([[2, 1, 'python.exe', 1], [3, 2, 'node.exe', 90]], { ...files(5), called: undefined }), [3], 'a job a hook gave it');
+  assert.deepEqual(left([[2, 1, 'bash.exe', 1], [3, 2, 'node.exe', 1], [4, 1, 'node.exe', 6], [5, 99, 'node.exe', 1]], files(5)), [2, 3, 4, 5]);
+});
+
 test('a shell, a program that could not be read and one whose parent ended stay work', () => {
   for (const shell of ['bash.exe', 'powershell.exe', 'pwsh.exe', 'claude.exe']) assert.deepEqual(left([[2, 1, shell, 1], [3, 2, 'node.exe', 1]], since(5)), [2, 3], shell);
   assert.deepEqual(left([[2, 1, '', 1], [3, 2, 'node.exe', 1], [4, 99, 'node.exe', 1]], since(5)), [2, 3, 4]);
@@ -70,10 +78,12 @@ test('a Claude conversation is free with its servers open, but keeps one it used
     const { process, session, heard, clock } = play(launch('project', { userHooks: true }));
     const server = { pid: 7, created: 1n };
     const asked: (Since | undefined)[] = [];
+    let command = false;
     process.descendants = () => [server];
     process.working = (when) => {
+      if (when?.forFiles) return command ? [server] : [];
       asked.push(when);
-      return [];
+      return command ? [server] : [];
     };
     await process.read();
     session.send({ text: 'go' });
@@ -85,6 +95,13 @@ test('a Claude conversation is free with its servers open, but keeps one it used
     await settle();
     const last = () => heard.of('writers').at(-1);
     assert.deepEqual([last()?.active, last()?.unknown], held ? [['process-tree:7'], true] : [[], false], name);
+    assert.equal(last()?.onlyServers, held || undefined, `${name} holds no files`);
+    if (held) {
+      command = true;
+      await clock.advance(1_000);
+      assert.equal(last()?.onlyServers, undefined, 'what a command left may still write');
+      command = false;
+    }
     await clock.advance(10 * 60_000);
     await clock.advance(1_000);
     assert.deepEqual([last()?.active, last()?.unknown], [[], false], name);

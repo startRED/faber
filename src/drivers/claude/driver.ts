@@ -283,7 +283,7 @@ export class ClaudeDriver implements Machine<Later> {
   }
   /** What the session's processes are doing, asked again in a while when any still runs. */
   #checkTree(): void {
-    if (this.#parts.descendants) this.#writers.observeTree(this.#descendants());
+    if (this.#parts.descendants) this.#writers.observeTree(this.#descendants(), this.#onlyServers());
     this.#treeCheck = this.#writers.treePending ? this.#clock.now() + TREE_CHECK : undefined;
   }
   #descendants(): readonly ProcessIdentity[] | undefined {
@@ -293,6 +293,14 @@ export class ClaudeDriver implements Machine<Later> {
       return working && since ? working(since) : descendants?.();
     } catch {
       return undefined;
+    }
+  }
+
+  #onlyServers(): boolean {
+    try {
+      return this.#parts.working?.(this.#servers.forFiles(this.#clock.unix())).length === 0;
+    } catch {
+      return false;
     }
   }
 

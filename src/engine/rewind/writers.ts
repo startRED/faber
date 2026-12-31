@@ -13,6 +13,9 @@ interface Session {
   readonly folder: string | null;
   active: readonly string[];
   unknown: boolean;
+  /** Nothing of it is left but what looks like the person's own tool servers. They never end while its CLI is open, and what one
+   * writes later shows as a change of nobody's, so they hold no point open and no way back. */
+  onlyServers?: boolean | undefined;
   recheck?: () => Promise<void>;
   /** Its conversation let it go; its processes may still be ending. Over once they ended. */
   closing?: PromiseWithResolvers<void>;
@@ -56,8 +59,10 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
     const reported = new Set<string>();
     let unknown = false;
     for (const session of ownSessions(id)) {
-      for (const writer of session.active) reported.add(writer);
-      unknown ||= session.unknown;
+      if (!session.onlyServers) {
+        for (const writer of session.active) reported.add(writer);
+        unknown ||= session.unknown;
+      }
       if (session.closing) reported.add('session-closing');
       const starts = !others && starting(id, session);
       if (starts) reported.add('startup');
@@ -181,10 +186,11 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       sessionOf(conversation, sid);
       observe(conversation);
     },
-    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>, folder?: string): void {
+    reported(conversation: string, sid: number, active: readonly string[], unknown: boolean, recheck?: () => Promise<void>, folder?: string, onlyServers?: boolean): void {
       const session = sessionOf(conversation, sid, folder);
       session.active = [...active];
       session.unknown = unknown;
+      session.onlyServers = onlyServers;
       // An empty tree can grow again. Only a live session can offer another look.
       if (recheck && !session.closing && !session.ended) session.recheck = recheck;
       else if (unknown) delete session.recheck;
@@ -207,7 +213,7 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       session?.closing?.resolve();
       if (session && s.sessions.live(conversation)?.sid === sid) {
         delete session.recheck;
-        Object.assign(session, { active: [], unknown: false, ended: true });
+        Object.assign(session, { active: [], unknown: false, onlyServers: false, ended: true });
       } else sessions.delete(keyOf(conversation, sid));
       observe(conversation);
     },
