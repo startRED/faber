@@ -27,6 +27,11 @@ the first that applies:
    `*` when missing). Never use the person's own browser profile. Keep the pages and scripts in `<look>` until the
    request is concluded, so a late fix is checked again with the same commands; delete `<look>/profile` when finished.
 
+Changed how it looks? The person sees the pictures too: `<look>/before.png` from before the first edit (later, from the
+version git holds) beside `<look>/after.png`, same size, from after the last one. Draw them in the reply with `show_view`
+when offered (`<img src=".faber/verify/look/before.png" alt="..." style="width:100%">`), else as pictures on their own
+lines. A new page shows its after alone.
+
 Inspect both images through the bottom of the page. Check each requested element, clipping, overlaps, gaps, and phone
 text under 14px, including drawings. Does the desktop layout use the available width? Fix visible defects and look again
 after every edit. Two rounds suffice unless a defect remains. If a capture looks wrong, verify the running layout.
@@ -158,7 +163,4 @@ to publish, install or send anything.
 - [WAI keyboard patterns](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 - [Target size and its exceptions](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
-- [INP measurement](https://web.dev/articles/inp)
-- [Rendering pipeline](https://web.dev/articles/rendering-performance)
-- [GOV.UK error summary](https://design-system.service.gov.uk/components/error-summary/)
 - [Sara Soueidan on focus indicators](https://www.sarasoueidan.com/blog/focus-indicators/)

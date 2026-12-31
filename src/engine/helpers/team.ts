@@ -152,8 +152,13 @@ export const team = (crew: Crew, note: (run: Run, id: string, text: string) => b
     if (act !== 'tell') return reply(false, 'Use who, ask or tell; only one question may wait. Decide yourself.');
     const to = asText(field(input, 'to'));
     if (to === 'lead') {
-      if (!tellLead(run, text)) return reply(false, 'Not sent: the lead reads nothing before your report now, so put this there and go on. Use ask only when you cannot go on without an answer.');
       run.sent += 1;
+      if (!tellLead(run, text)) {
+        // Kept with the report, so a helper cut off before writing one still leaves what it found.
+        run.notes.push(text);
+        record.message(conversation, [call, 'lead'], 'tell', text);
+        return reply(true, 'Kept: the lead reads it with your report, not before. Go on. Use ask only when you cannot go on without an answer.');
+      }
       return reply(true, 'The lead gets your note at its next step. Go on, and still say it in your report.');
     }
     const mate = to === null ? undefined : target(conversation, to);

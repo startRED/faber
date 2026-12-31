@@ -15,8 +15,8 @@ English log gets Portuguese), one for the answer's shape and normal-use controls
 them an English screen with a person writing Portuguese, and the reverse: the person's words win). A case with a
 screen language gets the words Faber builds for that screen. Silence about what still runs has no case: `claude -p` waits for a
 background command before it answers, and one `codex exec` turn cannot start one, so no single headless turn shows it. Each
-case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v29.json`, frozen before R642;
-`persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
+case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v30.json`, frozen before R643 with
+the drawing tools; `persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
 by itself), on the same model,
 each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A project lead's cases
 (`scripts/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
@@ -24,7 +24,9 @@ each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A p
 mistake named, a plan whose steps name files, a table as a piece, a page looked at after its last edit), one for a
 sentence cut as a repeat, and five for what went wrong in real use (R642): a question answered with no change, work told as
 delivered while the copy people use is still old, a count where the names were wanted, a night alone, and a request that
-cannot be had as stated. A small model tells the words apart best there: a strong one passes most of them with either side. They run in Claude Code (the guide folder as a plugin), Codex (the line that points to it) and
+cannot be had as stated. Six `view-*` cases (R643) offer Faber's own drawing tools through a small server
+(`scripts/persona-eval/view-server.mjs`): four requests easier seen than read must be drawn, two must not; `step-words`
+checks that each command is described in the person's language, since those words are the step they see. A small model tells the words apart best there: a strong one passes most of them with either side. They run in Claude Code (the guide folder as a plugin), Codex (the line that points to it) and
 Antigravity (`agy -p` in an empty profile), with a folder seeded per case, and pass on what the agent left and ran; the
 new side also prints whether it opened the guide. The grader is plain functions with unit tests (`scripts/persona-eval.test.mjs`, in
 `npm run test:scripts`); the run prints passes per case and side and the cost (Claude Code's figure, both CLIs' tokens),

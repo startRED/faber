@@ -2167,7 +2167,6 @@ export const en = {
   'rewind.keep': 'Keep my file',
   'rewind.saved': 'Restore saved version',
   'rewind.coverage': 'Some files cannot go back',
-  'rewind.mark': 'If you go back to before this message, some files stay as they are now.',
   'rewind.noFiles': 'No file changes to restore',
   'rewind.unavailable': 'No file copy was saved',
   'rewind.expired': 'The saved file copy has expired',

@@ -1,4 +1,4 @@
-import { readCommand, type CommandKind } from './commands.ts';
+import { readCommand, type CommandKind, type CommandRead } from './commands.ts';
 import { prettyModel } from './models.ts';
 import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse, type Vendor } from './api.ts';
 import { lang, t } from './i18n.ts';
@@ -126,15 +126,26 @@ export function commandOf(tool: ToolUse): string {
   return stripBoilerplate(raw.replace(/^"([^"]+)"/, (_, path: string) => `"${path.replace(/\\\\/g, '\\')}"`));
 }
 
+/** What a command's own few words must not leave unsaid ("Run the tests" on a line that also pushes): what it sent, saved,
+ * installed or deleted, and a command that by its words publishes or throws work away. */
+const HEAVY: readonly CommandKind[] = ['push', 'commit', 'install', 'delete'];
+const HEAVY_WORDS = /\b(?:publish|deploy|release|merge|drop)\b|--(?:hard|force)\b/i;
+function heavy(read: CommandRead): string {
+  const did = HEAVY.filter((kind) => kind === read.kind || read.also.includes(kind)).map((kind) => t(`step.also.${kind as 'push' | 'commit' | 'install' | 'delete'}`));
+  const ran = [read.kind === 'command' ? read.target : '', ...read.more].filter((text) => HEAVY_WORDS.test(text));
+  if (ran.length) did.push(t('step.also.ran', { command: ran.join(', ') }));
+  return did.join(', ');
+}
+
 /** A command as a sentence: the AI's own few words about it when they read in the language of the screen, else what Faber
  * reads in the command. One it cannot read stays a command with its text. */
 function commandRow(tool: ToolUse, say: (key: Key) => string): ToolRow {
   const command = commandOf(tool);
   const own = (tool.input as { description?: unknown } | undefined)?.description;
-  if (typeof own === 'string' && own.trim() && readsIn(own, lang())) return { label: own.trim(), detail: '' };
   const read = readCommand(command);
+  if (typeof own === 'string' && own.trim() && readsIn(own, lang())) return { label: own.trim(), detail: read ? heavy(read) : '' };
   if (!read) return { label: say('tool.command'), detail: command };
-  const besides = [...read.also.map((kind) => t(`step.also.${kind as 'push' | 'commit' | 'install' | 'delete' | 'edit'}`)), ...read.more.map((command) => t('step.also.ran', { command }))];
+  const besides = [...read.also.map((kind) => t(`step.also.${kind as 'push' | 'commit' | 'install' | 'delete' | 'edit'}`)), ...(read.more.length ? [t('step.also.ran', { command: read.more.join(', ') })] : [])];
   const also = besides.length ? t('step.also', { what: besides.join(', ') }) : '';
   const same = SAME_WORDS[read.kind];
   const label = same ? say(same) : say(`tool.cmd.${read.kind as Exclude<CommandKind, 'command' | 'edit' | 'search' | 'read' | 'list'>}`);
@@ -713,15 +724,15 @@ export function changeOf(tool: ToolUse): Change | undefined {
 }
 
 /** A run of steps that ended, as one short line: a phrase with a count per kind, in the order the kinds first came ("Read 3
- * files · Ran 2 commands"), and the rest counted as other steps. Empty when none ended. */
-export function stepsSummary(tools: ToolUse[]): string {
-  const ended = tools.filter((tool) => tool.ok !== undefined || tool.interrupted);
+ * files · Ran 2 commands"), and the rest counted as other steps. Empty when none ended; `over` says the reply is, so a step cut with it counts too. */
+export function stepsSummary(tools: ToolUse[], over = false): string {
+  const ended = tools.filter((tool) => over || tool.ok !== undefined || tool.interrupted);
   const kinds: SummaryKind[] = [];
   const byKind = new Map<SummaryKind, ToolUse[]>();
   let others = 0;
   for (const tool of ended) {
-    // What the person denied changed, read or ran nothing.
-    const group = tool.declined ? undefined : GROUPED[tool.name];
+    // What the person denied changed, read or ran nothing; what was cut before it ended may not have.
+    const group = tool.declined || (tool.ok === undefined && !tool.interrupted) ? undefined : GROUPED[tool.name];
     if (!group) {
       others++;
       continue;

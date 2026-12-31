@@ -204,6 +204,7 @@ test('a Claude Code lead run whose guide folder did not load is an error, not a 
   const missing = parseClaude(JSON.stringify({ type: 'result', result: 'ok' }));
   assert.match(unloaded('claude', '/tmp/g', missing), /did not load/);
   assert.equal(unloaded('claude', null, missing), '', 'no folder was handed');
+  assert.match(unloaded('claude', '/tmp/g', loaded, 'views.json'), /drawing tool did not load/);
   assert.equal(unloaded('codex', '/tmp/g', { listed: '' }), '', 'only Claude Code loads a folder');
 });
 
@@ -233,6 +234,9 @@ test('a lead case gets the lead words and its guides, a plugin for Claude Code a
   const claude = claudeArgs(c, wordsFor(words, c), models, 'G');
   assert.deepEqual(claude.slice(claude.indexOf('--plugin-dir'), claude.indexOf('--plugin-dir') + 2), ['--plugin-dir', 'G']);
   assert.ok(!claudeArgs(CASES.find((x) => x.id === 'quiet'), words, models, '').includes('--plugin-dir'));
+  const draws = claudeArgs(c, wordsFor(words, c), models, 'G', 'V');
+  assert.ok(draws.includes('--mcp-config') && !draws.includes('--safe-mode'), 'the safe mode starts no tool server');
+  assert.ok(claude.includes('--safe-mode'));
   const codex = codexArgs(c, wordsFor(words, c), models, 'H', 'G');
   assert.ok(codex.includes('developer_instructions="lead x\\n\\nRead G/skills/x"'), codex.join(' '));
   assert.ok(codex.includes('workspace-write') && !codex.includes('shell_tool'), 'a lead can read, edit and run checks');

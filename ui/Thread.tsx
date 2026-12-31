@@ -433,7 +433,7 @@ function Steps(props: { conversationId: string; conversations?: Summary[]; runni
   const tools = createMemo(() => props.items().flatMap((item) => (item.kind === 'tool' ? [item.tool] : [])));
   const running = createMemo(() => (props.working ? tools().findLast((tool) => tool.ok === undefined && !tool.interrupted) : undefined));
   const thinkingNow = () => props.working && props.last && props.items().at(-1)?.kind === 'thought';
-  const summary = createMemo(() => stepsSummary(tools()) || (tools().length ? '' : t('step.thought')));
+  const summary = createMemo(() => stepsSummary(tools(), !props.working) || (tools().length ? '' : t('step.thought')));
   const now = () => {
     const tool = running();
     if (tool) return toolLine(tool, props.workingFolder ?? '');
@@ -1341,9 +1341,6 @@ function Mine(props: {
               <Icon name="edit" small />
             </button>
           </div>
-          <Show when={props.m().rewind?.coverage.incomplete || props.m().rewind?.coverage.unavailable}>
-            <p class="side-meta rewind-coverage">{t('rewind.mark')}</p>
-          </Show>
           <Show when={props.versions}>{(v) => <VersionArrows v={v()} onGo={(to, by) => props.onVersion?.(to, props.messageIndex, by)} />}</Show>
         </div>
       }

@@ -681,7 +681,6 @@ details.side-brief .you { margin: 0 12px 12px; }
 .rewind-running .stop-ask { flex-wrap: wrap; }
 .rewind-limits p { margin: 0; padding: 0 12px 12px; font-size: var(--fs-sm); color: var(--ink-2); }
 .rewind-actions, .cookies-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-.rewind-coverage { margin-top: 6px; }
 .change-patch { margin: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); }
 .patch-line { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .patch-line.add { background: var(--accent-soft); }
@@ -3702,7 +3701,6 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .col > .mine:has(> .mine-bar > .btn) { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; column-gap: 8px; }
 .col > .mine:has(> .mine-bar > .btn) > .you { flex: 1 1 300px; max-width: 520px; }
 .col > .mine:has(> .mine-bar > .btn) > .mine-bar { position: static; order: -1; margin: 0; }
-.col > .mine:has(> .mine-bar > .btn) > .rewind-coverage { order: -2; flex: 0 0 100%; text-align: end; }
 .col .ai .model { gap: 8px; min-height: var(--h-sm); font-size: var(--fs-body); }
 .col .ai .model b { font-weight: 580; }
 .col .ai .model .vm .mk { width: 10px; height: 10px; }

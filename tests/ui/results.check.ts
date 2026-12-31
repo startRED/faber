@@ -33,7 +33,7 @@ check('results: the last project reply shows what was delivered and what it cost
     setMessages([{ id: 'reply', role: 'assistant', at: 1, status: 'done', movedAt: 1_000, finishedAt: 1_000, text: 'Done' }]);
     await until(() => root.querySelector('.ai .foot')?.textContent?.includes('3 files'));
     const foot = root.querySelector('.ai .foot')?.textContent ?? '';
-    ok(foot.includes('3 files') && foot.includes('2 checks passed') && foot.includes('1 commit'), `delivered words in the foot line: ${foot}`);
+    ok(foot.includes('3 files') && foot.includes('1 commit'), `delivered words in the foot line: ${foot}`);
     ok(!foot.includes('$'), 'the money stays in the cost beside it');
     ok(!foot.includes('delivered nothing'), 'no dry line when something was delivered');
     equal(root.querySelector('[data-results-note]'), null, 'no separate results note under the reply: the foot line says it');
@@ -46,6 +46,9 @@ check('results: the last project reply shows what was delivered and what it cost
     ok(!(root.querySelector('.ai .foot')?.textContent ?? '').includes('3 files'), 'the newest reply does not show the older reply\'s words');
     equal(root.querySelector('.ai .cost')?.textContent, '$0.50', 'the newest reply says what it cost itself');
     ok(root.querySelector<HTMLElement>('.ai .cost')?.title.includes(t('answer.costAll', { amount: '$4.20' })), 'and its tooltip, what the whole conversation cost');
+    setMessages([{ id: 'reply3', role: 'assistant', at: 3, status: 'stopped', text: 'Cut' }]);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    equal(root.querySelector('[data-results-note]'), null, 'a reply that was stopped already says so');
     setMessages([{ id: 'streaming', role: 'assistant', at: 3, status: 'streaming', text: '' }]);
     await new Promise((resolve) => setTimeout(resolve, 60));
     equal(root.querySelector('[data-results-note]')?.textContent?.includes('delivered nothing') ?? false, false, 'a reply that is still running shows no note of its own');

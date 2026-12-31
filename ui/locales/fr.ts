@@ -2002,7 +2002,6 @@ export const fr: Messages = {
   'rewind.keep': 'Garder mon fichier',
   'rewind.saved': 'Restaurer la version enregistrée',
   'rewind.coverage': 'Certains fichiers ne peuvent pas être restaurés',
-  'rewind.mark': 'Si vous revenez avant ce message, certains fichiers resteront tels qu’ils sont maintenant.',
   'rewind.noFiles': 'Aucune modification de fichier à restaurer',
   'rewind.unavailable': 'La copie des fichiers n’a pas été enregistrée',
   'rewind.expired': 'La copie des fichiers a expiré',

@@ -197,6 +197,8 @@ function readOne(all: string[]): Part | undefined {
     if (verb === 'grep') return said('search', plainArgs(rest.slice(1))[0] ?? '');
     if (verb === 'clean' || verb === 'rm') return said('delete', files(plainArgs(rest.slice(1))));
     if (['status', 'diff', 'log', 'show', 'blame', 'rev-parse', 'ls-files', 'describe', 'rev-list', 'merge-base', 'reflog', 'shortlog', 'cat-file', 'merge-tree'].includes(verb)) return said('changes', '');
+    // Asking what is new; with these it also deletes or moves names of the person's own.
+    if (verb === 'fetch' && !rest.some((arg) => /^(?:-p|-P|-f|--prune.*|--force)$/.test(arg) || arg.includes(':'))) return said('changes', '');
     const what = plainArgs(rest.slice(1));
     if ((verb === 'remote' && /^(?:|show|get-url)$/.test(what[0] ?? '')) || (verb === 'config' && what.length < 2) || (/^(?:worktree|stash)$/.test(verb) && what[0] === 'list')) return said('changes', '');
     return said('versions', `git ${rest.join(' ')}`);
@@ -236,7 +238,8 @@ function readOne(all: string[]): Part | undefined {
   if (['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm'].includes(name)) return said('web', (/https?:\/\/([^/\s"'?#]+)/.exec(line) ?? /\b((?:localhost|127\.0\.0\.1)(?::\d+)?)/.exec(line))?.[1] ?? '');
   if (['kill', 'pkill', 'killall', 'taskkill', 'stop-process'].includes(name)) return said('stop', '');
   if (RUNNERS.has(name)) return said('script', plain[0] && /\.\w{1,5}$/.test(plain[0]) ? fileName(plain[0]) : '');
-  return said('command');
+  // A piece of an expression (`$_.Length)) }`) is no program: the step says a command ran, and the whole line is a click away.
+  return !/[(){}]/.test(own) ? said('command') : { kind: 'command', target: '', text: '' };
 }
 
 /** Every command of a line that does something, in order. A shell asked to run a line (`bash -c "…"`) is that line. */
@@ -256,7 +259,7 @@ export function readCommand(line: string): CommandRead | undefined {
   if (!parts.length) return undefined;
   const top = parts.reduce((best, part) => (ORDER.indexOf(part.kind) < ORDER.indexOf(best.kind) ? part : best));
   const also = [...new Set(parts.map((part) => part.kind))].filter((kind) => kind !== top.kind && CHANGES.has(kind));
-  const more = [...new Set(parts.filter((part) => part !== top && QUOTED.has(part.kind) && part.text !== top.text).map((part) => part.text.replace(/\s+/g, ' ').trim()))];
+  const more = [...new Set(parts.filter((part) => part !== top && QUOTED.has(part.kind) && part.text && part.text !== top.text).map((part) => part.text.replace(/\s+/g, ' ').trim()))];
   // Everything a line deletes is named, not only the first; names that come from another command are read in the line itself.
   const target = top.kind === 'delete' ? [...new Set(parts.filter((part) => part.kind === 'delete').map((part) => part.target))].filter(Boolean).join(', ') || line : top.target;
   return { kind: top.kind, target: target.replace(/\s+/g, ' ').trim(), also, more };

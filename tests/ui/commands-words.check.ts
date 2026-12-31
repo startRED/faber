@@ -43,6 +43,11 @@ check('command words: a command reads as what it does and on what', () => {
 
 check('command words: a line that does several things says the main one and never hides a change', () => {
   deepEqual(readCommand('rm -rf dist && npm run build')?.also, ['delete']);
+  equal(readCommand('git fetch -q; git status')?.kind, 'changes', 'asking what is new changes nothing of the person');
+  for (const line of ['git fetch --prune', 'git fetch origin main:release']) ok(readCommand(line)?.kind === 'versions' && readCommand(line)?.target !== '', line);
+  deepEqual(readCommand('npm test && ./publicação --já')?.more, ['publicação --já'], 'a program keeps its name in any alphabet');
+  const broken = readCommand('Get-Process | % { "x/$($_.CommandLine.Length)) }" -f 1 }; "a/$_.Id)) }" -f 2');
+  ok(!broken || !/[$}]/.test([broken.target, ...broken.more].join(' ')), 'a piece of an expression is never shown as a program');
   equal(readCommand('rm -rf dist && npm run build')?.kind, 'build');
   equal(readCommand('ls && some-tool')?.kind, 'command', 'an unknown command is never read as a harmless one');
   equal(readCommand('grep -l x src | xargs rm')?.kind, 'delete');
@@ -109,6 +114,9 @@ check('command words: a step uses the words the AI gave when they read in the la
     useLanguage('pt-BR');
     const own = toolRow({ id: 'a', name: 'Bash', input: { command: 'jq .notes review.json', description: 'Ler as 19 observações da revisão' } }, true);
     deepEqual(own, { label: 'Ler as 19 observações da revisão', detail: '' });
+    equal(toolRow({ id: 'p', name: 'Bash', input: { command: 'npm test && git push origin dev', description: 'Rodar os testes' } }, true).detail, t('step.also.push'), 'its own words never hide that it also sent the work');
+    equal(toolRow({ id: 'q', name: 'Bash', input: { command: 'npm test && npm publish', description: 'Rodar os testes' } }, true).detail, t('step.also.ran', { command: 'npm publish' }));
+    equal(toolRow({ id: 'r', name: 'Bash', input: { command: 'node look.mjs; git status', description: 'Ver as conversas' } }, true).detail, '', 'nothing else of note, nothing else said');
     const other = toolRow({ id: 'b', name: 'Bash', input: { command: 'cargo test -p engine', description: 'Run the engine tests' } }, true);
     deepEqual(other, { label: t('step.cmd.test'), detail: 'cargo test -p engine' }, 'words in another language give way to what Faber reads');
     equal(toolRow({ id: 'c', name: 'Bash', input: { command: 'rm -rf dist && npm run build' } }, true).detail, `npm run build · ${t('step.also', { what: t('step.also.delete') })}`);

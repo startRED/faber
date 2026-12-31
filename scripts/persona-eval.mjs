@@ -9,7 +9,7 @@
 // diagnosis (English helper titles on a Portuguese screen, technical words let in by a pasted log) and from the owner's rule that replies follow the person's language, or the language chosen for the
 // screen when a message has no words of its own; they should fail with the old words and pass with the new. The others
 // are normal use that both must pass. A case with `language` runs as a screen set to that language. Every case runs
-// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v29.json`, the words
+// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v30.json`, the words
 // before R642) and the new ones (default: what `scripts/persona-eval/words.mjs` builds now), against the same model,
 // each in a fresh folder. The lead's cases (`scripts/persona-eval/lead-cases.mjs`, task 454) run with a project lead's
 // words and guides, in Claude Code, Codex and Antigravity. The grader is the plain functions below, tested in `scripts/persona-eval.test.mjs`. It prints passes per case
@@ -240,7 +240,7 @@ export function parseClaude(out) {
       continue;
     }
     // What the session lists at start (plugins, skills, commands), to tell whether the guide folder loaded.
-    if (event.type === 'system' && event.subtype === 'init') run.listed = JSON.stringify([event.plugins, event.skills, event.slash_commands]);
+    if (event.type === 'system' && event.subtype === 'init') run.listed = JSON.stringify([event.plugins, event.skills, event.slash_commands, event.tools]);
     if (event.type === 'assistant' && !event.parent_tool_use_id) {
       for (const block of event.message?.content ?? []) {
         if (block.type === 'tool_use' && (block.name === 'Agent' || block.name === 'Task') && typeof block.input?.description === 'string') run.helpers.push(block.input.description);
@@ -263,9 +263,10 @@ export function parseClaude(out) {
 
 /** One Claude Code tool call as what it did: a command, an edit, a read or a skill opened. */
 function claudeAction(name, input) {
-  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', text: String(input.command ?? '') };
+  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', text: String(input.command ?? ''), ...(input.description ? { said: String(input.description) } : {}) };
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) return { kind: 'edit', text: String(input.file_path ?? input.notebook_path ?? '') };
   if (name === 'Read') return { kind: 'read', text: String(input.file_path ?? '') };
+  if (name === 'mcp__faber__show_view') return { kind: 'view', text: String(input.html ?? input.source ?? '') };
   if (name === 'Skill') return { kind: 'skill', text: String(input.skill ?? input.command ?? input.name ?? '') };
   return null;
 }
@@ -460,8 +461,11 @@ const words = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : current
 
 /** Claude Code's arguments for a case: nothing of the person's setup, the case's tools, and for a lead case the guide
  * folder as a plugin, as Faber loads it. */
-export function claudeArgs(c, persona, models, plugin) {
-  return ['-p', '--model', models.claude, '--tools', c.tools, '--strict-mcp-config', '--safe-mode', '--setting-sources', '',
+export function claudeArgs(c, persona, models, plugin, views = '') {
+  const server = { mcpServers: { faber: { command: process.execPath, args: [join(import.meta.dirname, 'persona-eval/view-server.mjs'), views] } } };
+  return ['-p', '--model', models.claude, '--tools', c.tools, '--strict-mcp-config',
+    // `--safe-mode` starts no tool server at all, so a drawing case goes without it.
+    ...(views ? ['--mcp-config', JSON.stringify(server)] : ['--safe-mode']), '--setting-sources', '',
     '--settings', JSON.stringify({ disableAllHooks: true }), '--permission-mode', 'bypassPermissions', '--no-session-persistence',
     ...(plugin ? ['--plugin-dir', plugin] : []), '--output-format', 'stream-json', '--verbose', '--append-system-prompt', persona.claude];
 }
@@ -480,7 +484,9 @@ export function codexArgs(c, persona, models, home, plugin) {
 
 /** Why a run cannot be graded on its guides: Claude Code started without the guide folder it was given (a run under
  * `--safe-mode` that drops plugins would grade the new words without their guides). '' when it loaded or none was given. */
-export function unloaded(cli, plugin, run) {
+export function unloaded(cli, plugin, run, views = '') {
+  // Without this a drawing case fails for a tool nobody offered, which says nothing of the words.
+  if (cli === 'claude' && views && !run.listed.includes('mcp__faber__show_view')) return 'the drawing tool did not load in Claude Code';
   return cli === 'claude' && plugin && !run.listed.includes('faber-guide') ? 'the guide folder did not load in Claude Code' : '';
 }
 
@@ -514,13 +520,15 @@ async function runCase(c, cli, words, models) {
   try {
     writeAll(home, c.files);
     if (plugin) writeAll(plugin, guideFiles(persona.guides));
+    const views = c.views && persona.views && plugin ? join(plugin, 'views.json') : '';
+    if (views) writeFileSync(views, JSON.stringify(persona.views));
     let done;
-    if (cli === 'claude') done = await run(program('claude'), claudeArgs(c, persona, models, plugin), { cwd: home, input: c.prompt });
+    if (cli === 'claude') done = await run(program('claude'), claudeArgs(c, persona, models, plugin, views), { cwd: home, input: c.prompt });
     else if (cli === 'codex') done = await run(program('codex'), codexArgs(c, persona, models, home, plugin), { cwd: home, input: c.prompt });
     else done = await run(program('agy'), agyArgs(c, persona, models, plugin), { cwd: home, input: '', env: { USERPROFILE: profile, HOME: profile } });
     const parsed = { claude: parseClaude, codex: parseCodex, agy: parseAgy }[cli](done.out);
     const files = Object.fromEntries((c.read ?? []).map((path) => [path, existsSync(join(home, path)) ? readFileSync(join(home, path), 'utf8') : null]));
-    const error = failure(done, parsed) || unloaded(cli, plugin, parsed);
+    const error = failure(done, parsed) || unloaded(cli, plugin, parsed, views);
     return { ...parsed, files: { ...readTree(home), ...files }, error };
   } finally {
     // A program the agent left running may still hold the folder; the system's temporary folder clears it later.
@@ -548,7 +556,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(join(import.meta.dir
       effort: option(args, '--codex-effort', 'medium'),
       agy: option(args, '--agy-model', 'gemini-4-neon'),
     };
-    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v29.json'))), new: await words(option(args, '--new', '')) };
+    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v30.json'))), new: await words(option(args, '--new', '')) };
     const dir = join(ROOT, 'target', 'persona-eval');
     mkdirSync(dir, { recursive: true });
     const log = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);

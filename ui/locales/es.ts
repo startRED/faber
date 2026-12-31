@@ -2168,7 +2168,6 @@ export const es: Messages = {
   'rewind.keep': 'Conservar mi archivo',
   'rewind.saved': 'Restaurar la versión guardada',
   'rewind.coverage': 'Algunos archivos no se pueden restaurar',
-  'rewind.mark': 'Si vuelves a antes de este mensaje, algunos archivos se quedan como están ahora.',
   'rewind.noFiles': 'No hay cambios de archivos que restaurar',
   'rewind.unavailable': 'No se guardó la copia de los archivos',
   'rewind.expired': 'La copia de los archivos ha caducado',

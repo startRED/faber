@@ -354,6 +354,9 @@ export const REVIEW_ALMOST_UP = 'Faber ends this review in five minutes. Start n
 /** Under the report when the person wrote to the helper: words the agent itself never saw. */
 export const toldNote = (told: readonly string[]): string => `\n\nWhile it worked, the person wrote to the helper: ${told.map((one) => `"${trim(one)}"`).join('; ')}.`;
 
+/** What a helper told its lead before its report, when nothing could reach it. */
+export const leftNotes = (notes: readonly string[]): string => `\n\nWhile it worked, the helper noted for you: ${notes.map((one) => `"${trim(one)}"`).join('; ')}.`;
+
 export interface Report {
   readonly ok: boolean;
   readonly text: string;

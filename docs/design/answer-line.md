@@ -37,7 +37,8 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   say nothing here. Nothing animates.
 - The row says each thing once. The work time is the reply's, so the hover bar leaves its own out when the foot line has it
   (the exact one stays in the tooltip). What was delivered counts the whole conversation and says so ("in the whole
-  conversation: 15 files, 1 check passed"), except on a first reply, where both are the same. The only cost in the row is
+  conversation: 15 files, 1 commit"), except on a first reply, where both are the same. Checks are counted on a first reply
+  only: later, one that failed long ago and passed since would read as broken work. The only cost in the row is
   the reply's; its tooltip adds what the whole conversation cost.
 - An unconcluded latest reply says so in a quiet decision-style row, with what to do about it; never while the reply
   still waits for its own background command, which the foot says ("Waiting: ..."). The foot line under that row leaves "Done" out. A closing request appears as its own row in the thread. A reply Faber was closed under (still running when Faber closed or crashed) says so in the same row in place

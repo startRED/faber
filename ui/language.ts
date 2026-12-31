@@ -30,14 +30,14 @@ const MARKS: Record<string, Marks> = {
     letters: /[ãõçáâàéêíóôú]/,
     words: words('de da das dos para pra com em na nos nas e ou o os um uma uns umas por pelo pela pelos pelas sem ao aos à às que sobre entre até mais seu sua seus suas cada'),
     endings: /(?:ando|endo|indo)$/,
-    verbs: words('escrever reescrever resolver fazer entender ler rever remover mover manter obter responder descrever desenvolver escolher recolher conhecer aprender atender estender receber correr esconder devolver envolver proteger'),
+    verbs: words('ver trazer dizer perder escrever reescrever resolver fazer entender ler rever remover mover manter obter responder descrever desenvolver escolher recolher conhecer aprender atender estender receber correr esconder devolver envolver proteger'),
     infinitive: /^[a-z]{3,}(?:ar|ir)$/,
   },
   es: {
     letters: /[ñáéíóúü¿¡]/,
     words: words('de del la el los las para con en y o un una unos unas por sin al que sobre entre hasta más su sus cada'),
     endings: /(?:ando|iendo)$/,
-    verbs: words('hacer leer resolver entender mover remover mantener obtener responder aprender comprender correr escoger'),
+    verbs: words('ver hacer leer resolver entender mover remover mantener obtener responder aprender comprender correr escoger'),
     infinitive: /^[a-z]{3,}(?:ar|ir)$/,
   },
   fr: {

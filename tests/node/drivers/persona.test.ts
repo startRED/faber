@@ -46,7 +46,7 @@ test("research keeps the person's reply style", () => {
 
 test('drawing is named only to a session that can draw', () => {
   has(personaWith({ tuning: {} } as Parameters<typeof personaWith>[0], true), VIEWS);
-  assert.ok(VIEWS.length <= 320);
+  assert.ok(VIEWS.length <= 420);
   for (const words of [PAGES, APPS]) assert.ok(words.length <= 340 && words.startsWith(' '));
 });
 

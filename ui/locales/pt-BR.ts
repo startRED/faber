@@ -2166,7 +2166,6 @@ export const ptBR: Messages = {
   'rewind.keep': 'Manter meu arquivo',
   'rewind.saved': 'Restaurar a versão salva',
   'rewind.coverage': 'Alguns arquivos não podem voltar',
-  'rewind.mark': 'Se você voltar para antes desta mensagem, alguns arquivos ficam como estão agora.',
   'rewind.noFiles': 'Nenhuma alteração de arquivo pra restaurar',
   'rewind.unavailable': 'A cópia dos arquivos não foi salva',
   'rewind.expired': 'A cópia dos arquivos expirou',

@@ -13,7 +13,7 @@ The answer to show_view says how it came out on the person's screen: a script er
 - Code, a table, a formula ($x^2$ or $$...$$), a notice (> [!NOTE]): plain Markdown, never a view.
 
 ## Theme: use only these variables, never your own colors
-Light and dark both come from them, so a hard-coded color will break one of the two.
+Light and dark both come from them, so a hard-coded color will break one of the two. The one exception is a drawing of the project's own look (a before and after, looks to choose from): that piece keeps its real colors.
 - Text: --ink (main), --ink-2 (secondary), --ink-3 (captions, axis labels)
 - Surfaces: --bg (the page behind you, your background is already transparent), --s1, --s2, --s3 (raised, then more raised)
 - Lines: --line (hairline), --line-2 (borders), --line-3 (strong)
@@ -46,6 +46,9 @@ Side by side: display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1
 
 ## Comparisons
 Same rows in the same order for every option. Mark the differences, not everything. State which one you recommend and why in one line. For visual choices, draw each option at the same size and label them A, B, C; a button under each may call sendPrompt('Use option B').
+
+## Before and after
+Two columns of the same size, "Before" on the left and "After" on the right, labelled in the person's language: they stack when narrow. Best is two real pictures saved in the project, <img src="path/before.png" alt="..." style="width:100%">, taken at the same size and place; take the first one before you change anything. With no picture, draw both from the real code with the real colors and words: here, and only here, use the project's own colors, inside the drawn piece. Say under each what changed, in a few words. Numbers before and after are two bars per row, the new one in --series-1 and the old one in --line-3.
 
 ## Interactive explainers
 One or two controls that change one picture and one or two numbers, updated on input. Show the values next to the sliders, start at a meaningful default, and make the picture correct at first paint without any interaction. A slider needs a <label>. Keep animations short, on user action only, and respect prefers-reduced-motion. No timers that run forever.

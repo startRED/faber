@@ -540,6 +540,7 @@ check('worklog: completed steps use past tense and summaries count ended work', 
   equal(stepsSummary([read, run, { ...read, id: 'pending', ok: undefined }, { id: 'other', name: 'Unknown', input: {}, ok: false }]),
     'Read 1 file · Ran 1 command · 1 other step');
   equal(stepsSummary([{ ...run, ok: undefined }]), '');
+  equal(stepsSummary([{ ...run, ok: undefined }], true), '1 step', 'a step cut with its reply still has words, and is never told as done');
   const write = (id: string, more: Partial<ToolUse>): ToolUse => ({ id, name: 'Write', input: { file_path: `${id}.txt`, content: 'x' }, ...more });
   equal(stepsSummary([write('a', { ok: true }), write('b', { ok: false, declined: true })]), 'Changed 1 file · 1 other step', 'a write the person denied changed no file');
 });

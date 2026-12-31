@@ -93,4 +93,4 @@ export const recallText = (request: string): string | undefined =>
   trim(request) === ''
     ? undefined
     : `Your context was just compacted while you worked. The request you are working on, word for word:\n\n> ${quoted(headTail(trim(request), MAX_PIN))}\n\n` +
-      'This note is not a new request: go on with the work, keep the person told, and do not answer this note.';
+      'This note is not a new request: go on with the work, keep the person told in the language of that request, and do not answer this note.';

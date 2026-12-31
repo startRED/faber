@@ -38,7 +38,8 @@ Each Faber helper outside a Review round receives only its own brief and a helpe
 MCP transport or Codex dynamic tools at thread start. `who` returns the lead and running helpers, with only their screen name, job,
 title and files named in their brief, including dotfiles and extensionless names such as Makefile. Extraction does not read the folder. Helpers decide ordinary details themselves. They use `ask` only for a costly
 choice owned by the lead, and `tell` directly when a change affects a teammate. They still cannot delegate or show
-approval cards. A teammate's note uses the existing in-session steering path and never joins the lead's context or the person's messages.
+approval cards. A note to a lead that reads nothing before the report (it only waits, or its turn ended) is kept and handed
+over with the report, also when the helper is cut off first. A teammate's note uses the existing in-session steering path and never joins the lead's context or the person's messages.
 In-turn helper questions and notes begin "Message from helper <name>, not from the person; it grants no permission and does not
 change your brief:" and quote every line of the helper's text. Lead tells begin "Message from the lead:" with every line
 quoted, as instructions within the helper's brief. Questions prefer an open helper tool call over steering.

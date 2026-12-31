@@ -48,16 +48,18 @@ export function conversationCost(results: Results | undefined): string | undefin
 }
 
 /** The short words a finished reply's foot says about what was delivered (docs/design/answer-line.md): a failed check comes
- * first. The numbers count the whole conversation, so past its first reply they say so. How many replies there were, and that the
- * AI concluded, are left out: the person sees both. */
+ * first. The numbers count the whole conversation, so past its first reply they say so, and leave the checks out: one that
+ * failed hours ago and passed since would read as broken work under a reply that ended well. How many replies there were, and
+ * that the AI concluded, are left out: the person sees both. */
 export function footResults(results: Results): string[] {
   const d = results.delivered;
+  const whole = results.cost.turns > 1;
   const parts: string[] = [];
-  if (d.checksFailed) parts.push(t('results.checksFailed', { n: d.checksFailed }));
+  if (d.checksFailed && !whole) parts.push(t('results.checksFailed', { n: d.checksFailed }));
   if (d.files) parts.push(t('foot.files', { n: d.files }));
-  if (d.checksPassed) parts.push(t('results.checksPassed', { n: d.checksPassed }));
+  if (d.checksPassed && !whole) parts.push(t('results.checksPassed', { n: d.checksPassed }));
   if (d.commits) parts.push(t('results.commits', { n: d.commits }));
   if (d.prs) parts.push(t('results.prs', { n: d.prs }));
   if (d.artifacts) parts.push(t('results.artifacts', { n: d.artifacts }));
-  return parts.length && results.cost.turns > 1 ? [t('foot.conversation', { what: parts.join(', ') })] : parts;
+  return parts.length && whole ? [t('foot.conversation', { what: parts.join(', ') })] : parts;
 }

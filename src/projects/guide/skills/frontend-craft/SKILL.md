@@ -13,6 +13,9 @@ The deliverable is an interface a person can use. More components or effects do 
   change, infer this from the surrounding flow instead of conducting an interview.
 - Inspect the routes, shared controls, tokens, content and installed libraries before adding anything. Extend the
   closest existing surface; a second model picker, settings route or navigation pattern is usually a regression.
+- Restyling something that exists, beyond a small fix? Before any edit, photograph it as `frontend-proof` says, into the project's
+  `.faber/verify/look/before.png` (one outside the project cannot be shown). After your last edit, take `after.png` at the same
+  size, look at it, and draw the two side by side in your reply.
 - Distinguish a marketing site from a work application. The former may use expressive editorial composition; the
   latter prioritizes reading, input, predictable controls and preserving work. A game HUD has different constraints.
 - For a new visual identity, use relevant real references and describe what to learn from their hierarchy, density,
@@ -149,6 +152,3 @@ Use isolated data by default and the latest actual running build; interact throu
 - [WAI-ARIA APG](https://www.w3.org/WAI/ARIA/apg/): semantics and complete widget interaction patterns.
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/): normative criteria; distinguish them from advisory techniques.
 - [GOV.UK errors](https://design-system.service.gov.uk/components/error-message/): input errors and recovery.
-- [web.dev INP](https://web.dev/articles/optimize-inp): responsiveness measurement and main-thread work.
-- [IBM Carbon loading](https://www.carbondesignsystem.com/building-blocks/core/patterns/loading): choosing loading cues.
-- [Josh W. Comeau on Grid](https://www.joshwcomeau.com/css/interactive-guide-to-grid/): layout and keyboard order.

@@ -69,6 +69,8 @@ export interface Run {
   /** Messages it did not take in yet, by id, and the person's words it did. */
   waiting: string[];
   readonly told: string[];
+  /** What it told its lead while the lead read nothing: goes back with its report. */
+  readonly notes: string[];
   held?: Held;
   wakes: number;
   /** What its earlier turns cost, once a command made it take more than one. */

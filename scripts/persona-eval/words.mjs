@@ -2,7 +2,7 @@
 // `{version, claude, codex, languages: {"<code>": {claude, codex}}, lead}`. The top level is Chat on a screen that follows
 // the system; `languages` has one entry per language chosen for the screen. `lead` is what a project's own lead gets (task
 // 454): `{claude, codex, agy, index, guides: {"<name>": "<SKILL.md>"}}`, where `index` is the line that points Codex and
-// Antigravity to the guide folder, with `@GUIDE@` standing for that folder.
+// Antigravity to the guide folder, with `@GUIDE@` standing for that folder; its `views` are the drawing tools and their guide.
 //
 //   node scripts/persona-eval/words.mjs > scripts/persona-eval/persona-v<version>.json   (freezes them for a later comparison)
 import { resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { claudeArgs } from '../../src/drivers/claude/args.ts';
 import { NO_TOOLS } from '../../src/drivers/claude/launch.ts';
 import { developerWords } from '../../src/drivers/codex/params.ts';
 import { VERSION, WORDS } from '../../src/drivers/persona.ts';
+import { GUIDE, mcpTools } from '../../src/drivers/show_view.ts';
 import * as persona from '../../src/drivers/persona.ts';
 import { note, ORIGINAL_SKILLS, originalSkill, skillFile } from '../../src/projects/guide.ts';
 
@@ -42,6 +43,7 @@ async function lead() {
   return {
     ...wordsOf('project', LEAD), agy: whole.slice(0, whole.lastIndexOf('\n\nUser request:\n')), index,
     guides: { ...Object.fromEntries(guides), guide: await skillFile('en') },
+    views: { tools: mcpTools(), guide: GUIDE },
   };
 }
 

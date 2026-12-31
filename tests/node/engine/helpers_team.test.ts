@@ -253,8 +253,8 @@ test('a form the lead got wrong is refused in plain words', async (t) => {
 
 forBoth('a finding reaches a lead that works on something else, and waits for the report of one that only waits', 1, async (d, id, h0) => {
   h0?.team('early', { do: 'tell', to: 'lead', text: 'Hello' });
-  assert.equal(h0?.replies[0]?.[1], false);
-  assert.match(h0?.replies[0]?.[2] ?? '', /reads nothing before your report/);
+  assert.equal(h0?.replies[0]?.[1], true);
+  assert.match(h0?.replies[0]?.[2] ?? '', /Kept: the lead reads it with your report/);
   assert.deepEqual(d.notes(), []);
   freed(d, id, h0 as H);
   // The desk's sessions carry no effort of their own: this one runs at the conversation's, as a real one does.
@@ -275,8 +275,14 @@ forBoth('a finding reaches a lead that works on something else, and waits for th
   d.done(id);
   await settled();
   h0?.team('late', { do: 'tell', to: 'lead', text: 'One more.' });
-  assert.deepEqual(last(h0?.replies ?? [])?.slice(0, 2), ['late', false], 'no turn is there to read it');
-  assert.match(last(h0?.replies ?? [])?.[2] ?? '', /reads nothing before your report now/);
+  assert.deepEqual(last(h0?.replies ?? [])?.slice(0, 2), ['late', true], 'no turn is there to read it: it waits for the report');
+});
+
+forBoth('a note the lead could not read comes back with the report', 1, async (d, id, h0) => {
+  h0?.team('early', { do: 'tell', to: 'lead', text: 'The save loses the last line.' });
+  h0?.report();
+  await until(() => d.replies().length > 0);
+  assert.match(String(last(d.replies())[2]), /the helper noted for you: "The save loses the last line\."/);
 });
 
 test("the lead's notes count among the helper's six", async (t) => {

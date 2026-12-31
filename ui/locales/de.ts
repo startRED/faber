@@ -2002,7 +2002,6 @@ export const de: Messages = {
   'rewind.keep': 'Meine Datei behalten',
   'rewind.saved': 'Gespeicherte Version wiederherstellen',
   'rewind.coverage': 'Einige Dateien lassen sich nicht wiederherstellen',
-  'rewind.mark': 'Wenn du vor diese Nachricht zurückgehst, bleiben manche Dateien so, wie sie jetzt sind.',
   'rewind.noFiles': 'Keine Dateiänderungen zum Wiederherstellen',
   'rewind.unavailable': 'Die Dateikopie wurde nicht gespeichert',
   'rewind.expired': 'Die Dateikopie ist abgelaufen',

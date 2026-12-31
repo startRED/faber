@@ -6,7 +6,8 @@ import { resultsLine } from './results.ts';
 import { t } from './i18n.ts';
 
 /** The newest finished reply's results. What it delivered and cost goes into that reply's foot line, handed up by `onResults`;
- * the note under it keeps only the dry-run warning, the one thing the foot line does not say. */
+ * the note under it keeps only the dry-run warning, the one thing the foot line does not say, and never under a reply that was
+ * cut: its own row already says so. */
 export function ResultsNote(props: { conversationId: string; message: Message; onResults?: (delivered: { messageId: string; value: Results }) => void }) {
   const [revision, setRevision] = createSignal(0);
   let alive = true;
@@ -18,11 +19,13 @@ export function ResultsNote(props: { conversationId: string; message: Message; o
     () => props.message.status === 'streaming' ? false : `${props.conversationId}:${props.message.id}:${props.message.status}:${props.message.took ?? ''}:${props.message.costUsd ?? ''}:${revision()}`,
     async () => { const id = props.conversationId; return { id, value: await api.results(id).catch(() => null) }; },
   );
+  // Stopped by the person or by closing Faber, which its own row says; one that ended on a reason keeps the warning.
+  const cut = () => props.message.status === 'stopped' && !props.message.error?.startsWith('reason.');
   createEffect(() => {
     const r = results();
     if (r?.id === props.conversationId && r.value?.cost.turns) props.onResults?.({ messageId: props.message.id, value: r.value });
   });
-  return <Show when={props.message.status !== 'streaming' && results()?.id === props.conversationId && (results()?.value?.dry.turns ?? 0) >= 3 ? results()?.value : null}>{(value) =>
+  return <Show when={props.message.status !== 'streaming' && !cut() && results()?.id === props.conversationId && (results()?.value?.dry.turns ?? 0) >= 3 ? results()?.value : null}>{(value) =>
     <div class="note" data-results-note>
       <div>{t('results.dry', { n: value().dry.turns })}</div>
     </div>

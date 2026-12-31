@@ -530,7 +530,7 @@ check('rewind: incomplete file history is marked on its message and an empty res
           deepEqual(entries.map((entry) => entry.textContent), [t('rewind.redo')]);
           key(entries[0]!, 'Escape');
         } else {
-          equal(root.querySelector('.mine .rewind-coverage')?.textContent, t('rewind.mark'));
+          ok(!root.querySelector('.mine')!.textContent!.includes(t('rewind.coverage')), 'incomplete history is told when going back is asked for, never under every message');
         }
       } finally { dispose(); root.remove(); }
     }
