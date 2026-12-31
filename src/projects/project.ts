@@ -1,5 +1,5 @@
 // A project's folder as it is now: there, gone, or on a disk that is away, and whether git keeps it.
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import type { FolderState, Project } from '../shared/model.ts';
 import { WINDOWS, ancestors, join, parts, samePath } from '../store/permissions/path.ts';
 
@@ -54,6 +54,8 @@ export async function inRepository(path: string): Promise<boolean> {
     if (kind === null) continue;
     // A file leads to a repository kept elsewhere (a worktree, a submodule). A folder names a branch once it has a commit.
     if (kind === 'file' || (await there(join(git, 'packed-refs'))) || (await there(join(git, 'reftable')))) return true;
+    // On a tag or an older commit HEAD holds the commit itself, and there may be no branch to name.
+    if (/^[0-9a-f]{40}/.test(await readFile(join(git, 'HEAD'), 'utf8').catch(() => ''))) return true;
     return readdir(join(git, 'refs/heads')).then((heads) => heads.length > 0, () => false);
   }
   return false;

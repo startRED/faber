@@ -24,6 +24,11 @@ test('a folder has a repository once git there or above has a commit', async () 
   rmSync(join(site, '.git/refs/heads/main'));
   writeFileSync(join(site, '.git/packed-refs'), '');
   assert.ok(await inRepository(site));
+  // On a tag, HEAD holds the commit itself and there may be no branch at all.
+  rmSync(join(site, '.git/packed-refs'));
+  assert.equal(await inRepository(site), false);
+  writeFileSync(join(site, '.git/HEAD'), `${'0123456789'.repeat(4)}\n`);
+  assert.ok(await inRepository(site), 'a tag is a commit too');
   const worktree = join(root, 'worktree');
   mkdirSync(worktree);
   writeFileSync(join(worktree, '.git'), 'gitdir: elsewhere');
