@@ -22,6 +22,8 @@ const FOLD = 640;
 /** The tallest an opened view gets: past it the side pane scrolls it. */
 const MAX = 6000;
 const START = 160;
+/** How wide a page's small picture is drawn before it is shrunk (show-view.css). */
+const PAGE_WIDTH = 1120;
 // The last height each place reported, so a place that lets its frame go, or draws again, does not move the thread.
 const heights = new Map<string, number>();
 // The places the person opened whole, kept for the same reason.
@@ -151,13 +153,18 @@ export function ViewFrame<T extends object>(props: { conversationId: string; pla
     setWhole(on);
     if (!on) box.scrollIntoView({ block: 'nearest' });
   };
+  const shrink = (stage: HTMLDivElement) => {
+    const watch = new ResizeObserver(([entry]) => stage.style.setProperty('--shrink', String(entry!.contentRect.width / PAGE_WIDTH)));
+    watch.observe(stage);
+    onCleanup(() => watch.disconnect());
+  };
   const again = () => { setFlooded(false); setFailed(false); slot?.claim(); };
   return <div ref={box} class="show-view-box">
     <Show when={!failed() && !page.error && !flooded()} fallback={<p class="side-meta" role="alert" style={{ 'min-height': cards() ? `${drawn()}px` : undefined }}>
       {t('view.failed', { name: props.title })}
       <Show when={flooded()}> <button type="button" class="link" onClick={again}>{t('view.draw')}</button></Show>
     </p>}>
-      <div class="show-view-stage" classList={{ 'show-view-small': !!props.onOpen }} data-folded={tall() && !whole() ? '' : undefined} style={{ height: props.onOpen ? undefined : `${drawn()}px` }} aria-busy={live() && !shown()}>
+      <div ref={(el) => { if (props.onOpen) shrink(el); }} class="show-view-stage" classList={{ 'show-view-small': !!props.onOpen }} data-folded={tall() && !whole() ? '' : undefined} style={{ height: props.onOpen ? undefined : `${drawn()}px` }} aria-busy={live() && !shown()}>
         <Show when={measured() && !live()}>
           <button type="button" class="btn show-view-draw" aria-label={t('view.drawName', { name: props.title })} onClick={again}>{t('view.draw')}</button>
         </Show>

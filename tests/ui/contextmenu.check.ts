@@ -852,7 +852,8 @@ check('right-click: words chosen inside an answer keep their bold and their tabl
     rightClick(root.querySelector(selector)!, box.left + 2, box.top + 2);
     await settle();
     entry(t('menu.copy')).click();
-    await settle();
+    // Chromium hands a copied item over in its own time: more than 30 ms on a busy PC.
+    for (const from = performance.now(); !got.length && performance.now() - from < 5000;) await settle();
     return got.pop()!;
   };
   try {

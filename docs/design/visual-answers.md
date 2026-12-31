@@ -7,7 +7,8 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
 
 - A card shows the thing itself as it comes near the screen, with no click (R634). A drawing (SVG, Mermaid) takes its own
   height over Faber's theme, as a `show_view` drawing does; a page is a small picture of its start, drawn 1,120 px wide and
-  shrunk to the card, inert and out of Tab. A press on it, or Open, brings the interactive pane at that saved version.
+  shrunk to the card by its measured width, inert and out of Tab. The picture is never a CSS container: off screen, one
+  crashed Chromium and Faber's window with it. A press on it, or Open, brings the interactive pane at that saved version.
 - They share the frames of `show_view` (`ViewFrame`, at most six on screen, three near it, about 10 MB each). The first one drawn starts one process of
   about 35 MB that every frame shares.
 - Nothing the person did not open reaches the web: a page in a card is always offline, and one that takes its look or code

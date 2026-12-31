@@ -76,4 +76,44 @@ export const scenarios: Scenario[] = [
       await ctx.close(app);
     },
   },
+  {
+    name: 'show view: going back to a conversation with the small picture of a page keeps the window alive',
+    async run(ctx) {
+      const folder = path.join(ctx.sandbox.data, 'conversations');
+      mkdirSync(folder, { recursive: true });
+      const now = Date.now();
+      const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long answer.`).join('\n\n');
+      // What crashed was a page's picture under a tall reply of visual blocks, let go off screen and measured again.
+      const pieces = ['stats', '  A | 1', '  B | 2', 'chart column "Days"', '  21 | 6', '  22 | 12', '  23 | 28', 'table "Sizes"', '  Part | Files', '  Tests | 12', '  Docs | 4',
+        'timeline "Plan"', '  Mon | start', '  Tue | end', 'cards "Words"', '  One | first', '  Two | second', 'slider n "N" 0..9 = 3', 'stats', '  Twice | {n*2}'];
+      const blocks = ['```ui', ...pieces, ...pieces, ...pieces, ...pieces, '```'].join('\n');
+      const visualFiles = [{ path: 'page.html', kind: 'html', source: '<!doctype html><title>Page</title><h1>A page of its own</h1>' }];
+      const save = (id: string, title: string, answers: object[]) => writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({
+        id, title, area: 'chat', createdAt: now - 60_000, updatedAt: now, sessions: {}, queued: [],
+        messages: answers.flatMap((answer, i) => [
+          { id: `${id}-q${i}`, role: 'user', text: 'Go on.', at: now - 60_000 },
+          { id: `${id}-a${i}`, role: 'assistant', at: now - 50_000, status: 'done', vendor: 'claude', ...answer },
+        ]),
+      }));
+      save('with-page', 'With a page', [{ text: blocks }, { text: 'Short.' }, { text: 'The page is ready.', visualFiles }, { text: 'Done.' }]);
+      save('without', 'Without one', [{ text: long }]);
+      ctx.writeSettings({ language: 'en', setup: 'done', tutorialDone: true, appearance: { base: 'sala', motion: 'none' } });
+      const app = await ctx.launch({ claude: 'fake' });
+      await setSize(app.page, 1440, 900);
+      // A window whose screen died answers nothing.
+      const alive = async (step: Promise<unknown>) => ensure(await Promise.race([step.then(() => true), pause(8).then(() => false)]), "the window's screen died");
+      for (const title of ['With a page', 'Without one', 'With a page', 'Without one', 'With a page']) {
+        await alive(app.page.click(css('.list .item').hasText(title)));
+        await pause(1.3);
+        for (let i = 0; i < 3; i++) {
+          await alive(app.page.cdp.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 850, y: 400, deltaX: 0, deltaY: -900 }));
+          await pause(0.25);
+        }
+      }
+      await alive(app.page.eval('1'));
+      // Its scale comes from its own width.
+      equal(await app.page.eval(`(() => { const s = document.querySelector('.show-view-small'), f = s?.querySelector('iframe'); s?.scrollIntoView(); return !!s && (!f || Math.abs(f.getBoundingClientRect().width - s.clientWidth) < 2); })()`), true, 'the small picture does not fit its place');
+      await ctx.close(app);
+    },
+  },
 ];
