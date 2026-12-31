@@ -11,7 +11,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   (version, tutorial, AI experience, Report a problem, size fold). Manage accounts is inside the opened account. Browser
   has Advanced then Security; Terminal is three selects. Switches 34x20, pills and selects 32 px, buttons 28 px.
 
-- What Faber does alone: a switch each, grouped before, during, after and around a reply, on by default. Without
+- What Faber does by itself: a switch each, grouped before, during, after and around a reply, on by default. Without
   Claude or Codex, ask first, choose while typing, name and learn are off, disabled and say so (`ui/Automatic.tsx`).
 
 - AI and models offers the shared marked model menu for the default in new Chat and Projects conversations. The Antigravity

@@ -1682,6 +1682,7 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 .s-main.wide > * { max-width: none; }
 .s-main.wide > .s-head { grid-column: 1; grid-row: 1; padding: 24px 28px 0; }
 .s-main.wide > .ap { display: contents; }
+.s-main.wide > .st-note { grid-column: 1; padding: 12px 28px 16px; }
 .s-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The six looks: a small live render of each, drawn with its own tokens, then its name and what kind of look it is. */
@@ -3399,7 +3400,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side-foot .side-place { height: 30px; min-height: 30px; padding: 0 10px; }
 .foot-row .vendor { display: flex; align-items: center; gap: 8px; min-height: 13px; padding: 0; font-size: var(--fs-xs); line-height: 1.1; white-space: normal; }
 .foot-row .vendor .mk { width: 8px; height: 8px; flex: none; }
-.foot-row .vendor .name { flex: none; width: 50px; color: var(--ink-2); }
+.foot-row .vendor .name { flex: none; width: 5.5em; color: var(--ink-2); }
 .foot-row .vendor .meter { flex: none; width: 40px; height: 3px; background: var(--line-2); }
 .foot-row .vendor .meter i, .foot-row .vendor.low .meter i { background: var(--ink-3); }
 .foot-row .vendor .share { flex: none; margin-left: auto; min-width: 0; color: var(--ink-2); }

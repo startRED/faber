@@ -84,7 +84,7 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
         <Opt id="set-voice-mic" label={t('set.voice.mic')} hint={t('set.voice.micHint')} htmlFor="voice-mic">
           <select id="voice-mic" class="pill" value={prefs().device ?? ''} onChange={(e) => void save({ device: e.currentTarget.value || undefined })}>
             <option value="">{t('set.voice.micDefault')}</option>
-            <For each={mics()}>{(m) => <option value={m.id}>{m.label}</option>}</For>
+            <For each={mics()}>{(m) => <option value={m.id} selected={m.id === prefs().device}>{m.label}</option>}</For>
           </select>
         </Opt>
       </Group>
@@ -92,7 +92,7 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
         <Opt id="set-voice-model" label={t('set.voice.model')} hint={t('set.voice.modelHint')} htmlFor="voice-model">
           <select id="voice-model" class="pill" value={prefs().model ?? ''} onChange={(e) => void save({ model: e.currentTarget.value || undefined })}>
             <option value="">{t('set.voice.modelAuto')}</option>
-            <For each={MODELS.filter((id) => model(id)?.installed)}>{(id) => <option value={id}>{t(`set.voice.model.${id}` as Key)}</option>}</For>
+            <For each={MODELS.filter((id) => model(id)?.installed)}>{(id) => <option value={id} selected={id === prefs().model}>{t(`set.voice.model.${id}` as Key)}</option>}</For>
           </select>
         </Opt>
         <For each={MODELS}>

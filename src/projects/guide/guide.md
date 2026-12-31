@@ -31,7 +31,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 - "AI and models": a row per AI with its state and quota; its button shows the plan; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
 - "Local models": model files on this PC and how each runs.
 - "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
-- "What Faber does alone": one switch per automation.
+- "What Faber does by itself": one switch per automation.
 - "Browser": "Blocked sites", "Extensions in developer mode" and "Reload the extension on save".
 - "Terminal": "Shell", "Text size", "Scrollback".
 - "Projects and Git": each project's "Checks" and "A separate copy for each conversation".
@@ -108,7 +108,7 @@ Default model | Modelo padrão | Modelo predeterminado | Modèle par défaut | S
 Default access for new conversations | Acesso padrão das novas conversas | Acceso por defecto de las conversaciones nuevas | Accès par défaut des nouvelles conversations | Standardzugriff für neue Unterhaltungen
 Web search | Busca na web | Búsqueda web | Recherche web | Websuche
 Reply style | Estilo das respostas | Estilo de respuesta | Style des réponses | Antwortstil
-What Faber does alone | O que o Faber faz sozinho | Lo que Faber hace solo | Ce que Faber fait seul | Was Faber selbst tut
+What Faber does by itself | O que o Faber faz sozinho | Lo que Faber hace solo | Ce que Faber fait seul | Was Faber selbst tut
 Projects run my automatic actions | Os projetos rodam minhas ações automáticas | Los proyectos ejecutan mis acciones automáticas | Les projets exécutent mes actions automatiques | Projekte führen meine automatischen Aktionen aus
 Full trust for Faber’s own setup | Confiança total na configuração do próprio Faber | Confianza total en la configuración del propio Faber | Confiance totale pour la configuration de Faber lui-même | Volles Vertrauen für Fabers eigene Einrichtung
 Chat working folder | Pasta de trabalho do Chat | Carpeta de trabajo del Chat | Dossier de travail du Chat | Arbeitsordner für den Chat

@@ -10,10 +10,15 @@ const hostOf = (text: string): string | undefined => {
   if (/\s/u.test(link) || !/^https?:/i.test(link) || !URL.canParse(link)) return undefined;
   return new URL(link).hostname || undefined;
 };
+/** Cut after a whole word, and it says so; one long word is cut where the room ends. */
+const firstWords = (text: string): string => {
+  const cut = takeChars(text, FROM_REQUEST);
+  return cut === text ? text : `${takeChars(text, FROM_REQUEST - 1).replace(/(\S)\s+\S*$/u, '$1')}…`;
+};
 /** Its first words, or the site when it is only a link. */
 export const titleOf = (request: string, language = 'en'): string => {
   const host = hostOf(request);
-  if (host === undefined) return takeChars(visible(words(request).join(' ')), FROM_REQUEST);
+  if (host === undefined) return firstWords(visible(words(request).join(' ')));
   const templates: Record<string, string> = titles;
   return takeChars((templates[language] ?? titles.en).replace('{host}', () => host), LONGEST);
 };

@@ -51,6 +51,9 @@ test('a title has six words, no quotes and nothing unseen; a link alone gives it
   }
   assert.equal(titleOf('Explain https://example.com', 'es'), 'Explain https://example.com');
   assert.equal(typedTitle(' \u{200b} '), '');
+  // A long request keeps whole words and says it goes on; one word with no end is cut where the room ends.
+  assert.equal(titleOf('Copie contato.html para equipe2.html usando um comando do terminal'), 'Copie contato.html para equipe2.html usando um comando do…');
+  assert.equal(titleOf('a'.repeat(80)), `${'a'.repeat(59)}…`);
 });
 
 test('the first answer names it once, from the first exchange alone', async (t) => {

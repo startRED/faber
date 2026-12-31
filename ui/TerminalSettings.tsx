@@ -22,7 +22,7 @@ function Pick(props: { id: string; value: string; options: [string, string][]; o
         if ((await props.onPick(list.value)) === false) list.value = props.value;
       }}
     >
-      <For each={props.options}>{([v, text]) => <option value={v}>{text}</option>}</For>
+      <For each={props.options}>{([v, text]) => <option value={v} selected={v === props.value}>{text}</option>}</For>
     </select>
   );
 }

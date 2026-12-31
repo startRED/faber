@@ -731,6 +731,22 @@ check('voice: Escape while a send waits for the last words sends nothing', async
   }
 });
 
+check('voice: Settings shows the microphone the person chose, though the list of them arrives later', () => firstUse(async () => {
+  const devices = navigator.mediaDevices as { enumerateDevices: () => Promise<MediaDeviceInfo[]> };
+  Object.defineProperty(devices, 'enumerateDevices', { configurable: true, value: async () => ['desk', 'headset'].map((id) => ({ kind: 'audioinput', deviceId: id, label: id })) });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(VoiceSettings, { saved: { dictation: { device: 'headset' } }, onSave: async () => true }), host);
+  try {
+    await settle();
+    equal(host.querySelector<HTMLSelectElement>('#voice-mic')!.value, 'headset');
+  } finally {
+    dispose();
+    host.remove();
+    delete (devices as Partial<typeof devices>).enumerateDevices;
+  }
+}));
+
 check('voice: in Settings, without uv there is a way forward, and the smallest model has no empty download', () => firstUse(async (calls) => {
   const host = document.createElement('div');
   document.body.append(host);

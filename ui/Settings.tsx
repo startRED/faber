@@ -104,7 +104,8 @@ function Select<T extends string>(props: { label: string; value: T; options: [T,
         if ((await props.onPick(list.value as T)) === false) list.value = props.value;
       }}
     >
-      <For each={props.options}>{([v, text]) => <option value={v}>{text}</option>}</For>
+      {/* A list drawn again (the language just changed) has to say itself which one is chosen: the select's own value did not change. */}
+      <For each={props.options}>{([v, text]) => <option value={v} selected={v === props.value}>{text}</option>}</For>
     </select>
   );
 }

@@ -2113,6 +2113,26 @@ check('shown is true: a stricter access or search choice is told apart from a lo
   same({ replyStyle: 'short' }, {}, false);
 });
 
+check('settings: the list of languages still shows the one just chosen, though every name in it was drawn again', async () => {
+  const [saved, setSaved] = createSignal<Saved>({});
+  const view = mount(() => createComponent(Settings, {
+    look: look(), get saved() { return saved(); }, vendors: ['claude'], quotas: {}, now: 0, running: 0, start: 'general', onClose: () => {}, onOpenSetup: () => {},
+    onSave: async (patch) => { setSaved({ ...saved(), ...patch }); useLanguage(patch.language); return true; },
+  }));
+  try {
+    const list = view.host.querySelector<HTMLSelectElement>('#set-language select, [data-opt="set-language"] select')!;
+    for (const code of ['de', 'en', 'pt-BR']) {
+      list.value = code;
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+      await tick();
+      equal(list.value, code);
+    }
+  } finally {
+    useLanguage('en');
+    view.stop();
+  }
+});
+
 check('shown is true: Settings says a running reply keeps its access, and that open conversations restart, only while it matters', async () => {
   const [running, setRunning] = createSignal(2);
   const [saved, setSaved] = createSignal<Saved>({});
