@@ -97,6 +97,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const sessions = new Map<string, { sid: number; vendor: string }>();
   const dialogs = { file: null as string | null, folder: null as string | null };
   const installed = new Set(['claude']);
+  const pc = { game: false };
   const script = { starts: options.starts };
   let kept: LocalModels = { models: [] };
   const news = eventBus<EngineNews>((name, e) => said.push(`${name}: ${String(e)}`));
@@ -110,7 +111,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
     log: (line: string) => void said.push(line),
     tell: (event: AppEvent) => void told.push(event),
     launcher: { cli: (vendor: string) => (installed.has(vendor) ? { command: `${vendor}.exe`, prefix: [] } : undefined) },
-    shell: async (name: string) => ({ path: name === 'pickFolder' ? dialogs.folder : dialogs.file }),
+    shell: async (name: string) => name === 'gameInFront' ? pc.game : ({ path: name === 'pickFolder' ? dialogs.folder : dialogs.file }),
     store: {
       localModels: {
         now: () => kept,
@@ -181,7 +182,7 @@ export const localDesk = async (options: DeskOptions = {}) => {
   const run = handlers as Required<NonNullable<typeof handlers>>;
   const program = write(SERVER);
   const desk = {
-    dir, write, clock, told, said, starts, heard, retired, records, working, helped, sessions, dialogs, installed, script, port, services, program, jobs,
+    dir, write, clock, pc, told, said, starts, heard, retired, records, working, helped, sessions, dialogs, installed, script, port, services, program, jobs,
     saved: () => kept,
     keep: (change: Partial<LocalModels>) => void (kept = { ...kept, ...change }),
     /** The command, as the screen calls it. */

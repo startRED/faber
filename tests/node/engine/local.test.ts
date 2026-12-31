@@ -275,6 +275,32 @@ test('an idle server ends with its agents, and a reply under way keeps it', plai
   assert.deepEqual([desk.states().at(-1), server!.ended, desk.retired], ['off', true, ['c']]);
 }));
 
+test('a model that waits gives its memory back while a game is in front, and one at work keeps it', plain(async (desk) => {
+  await desk.port.serve('a', desk.model('first').id);
+  desk.conversation('c', true);
+  const [server] = desk.starts;
+  const minute = async (): Promise<void> => {
+    desk.clock.tick(60_000);
+    await new Promise((done) => setTimeout(done, 5));
+  };
+  server!.log('x model loaded');
+  await until('it is loaded', () => desk.states().at(-1) === 'ready');
+  desk.pc.game = true;
+  for (let i = 0; i < 3; i += 1) await minute();
+  assert.equal(server!.ended, false, 'a reply still needs it');
+  desk.working.clear();
+  await minute();
+  desk.pc.game = false;
+  await minute();
+  desk.pc.game = true;
+  await minute();
+  assert.equal(server!.ended, false, 'a full screen seen once is no game');
+  await minute();
+  assert.deepEqual([server!.ended, desk.states().at(-1), desk.retired], [true, 'off', ['c']]);
+  await desk.port.serve('a', desk.saved().models[0]!.id);
+  assert.equal(desk.starts.length, 2, 'the next message loads it again');
+}));
+
 test('a helper asked for by an agent of this PC keeps its server after the reply ended', plain(async (desk) => {
   await desk.port.serve('a', desk.model('first').id);
   desk.conversation('c', false);

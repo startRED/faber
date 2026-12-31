@@ -25,7 +25,8 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   does the work at normal priority. It starts when a conversation on the model sends, and Faber hands the message over once the model is
   loaded: the program would ask again only every 36 seconds and give up after six minutes. The log says what it is doing: the line under the
   reply reads "Loading the model into memory…", then "Reading the conversation: 40% · 350 tokens/s". After the idle minutes of its settings
-  the process ends (asleep it would still hold almost 1 GB), as it does with Faber. Another model takes its place, never under a
+  the process ends (asleep it would still hold almost 1 GB), as it does with Faber, and within two minutes when nobody is asking it
+  and a game or another full-screen app is in front, which needs the card and the memory more. Another model takes its place, never under a
   reply still being written. If it dies, the replies that waited fail at once and the page shows its last words.
 - **When the choice is gone.** A conversation whose model was removed keeps it, and sending says so. It never becomes Auto,
   which would hand the message to a subscription.

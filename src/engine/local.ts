@@ -11,7 +11,7 @@ import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
 import { portHolders } from './local/port.ts';
-import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
+import { localServer, sameRun, type Served, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
 import { testSource } from './tools/test_source.ts';
@@ -41,6 +41,8 @@ const ownParts = (s: Services): LocalParts => {
   };
 };
 
+/** How often it is looked whether a game took the PC while a model waits there. */
+const PLAY_LOOK_MS = 60_000;
 const MODEL_FILES = { name: 'GGUF, Basalt', extensions: ['gguf', 'basalt'] };
 /** The engine is one program; other systems name it without an ending, so nothing is filtered there. */
 const ENGINE_FILES = process.platform === 'win32' ? { name: 'llama-server, Basalt', extensions: ['exe'] } : null;
@@ -69,6 +71,20 @@ export const localWith =
       server.stop();
     };
 
+    let watched: Served | undefined;
+    /** A game needs the card and the memory more than a model nobody is asking: in front at two looks in a row, the model gives both
+     * back, long before its idle minutes. The next message loads it again. One question a minute, only while a model is loaded. */
+    const yieldToPlay = (served: Served, before = false): void => {
+      watched = served;
+      s.clock.after(PLAY_LOOK_MS, async () => {
+        const waits = (): boolean => served.status.state === 'ready' && !server.busy() && trial.testing() === undefined;
+        const playing = server.current() === served && waits() && (await s.shell('gameInFront', null).catch(() => false));
+        if (server.current() !== served) return;
+        if (playing && before && waits()) server.stop();
+        else yieldToPlay(served, playing);
+      });
+    };
+
     const port: Local = {
       async serve(conversation, id): Promise<LocalRun> {
         const saved = list.now();
@@ -85,6 +101,7 @@ export const localWith =
         server.claim(served, conversation);
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
+        if (watched !== served) yieldToPlay(served);
         return { server: served.number, port: served.port, context: served.model.context, name: served.model.name };
       },
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
