@@ -38,6 +38,22 @@ check('text look: a block that grows keeps its words while its colours change', 
   equal(root.lastElementChild!.textContent, 'Pronto.');
 });
 
+check('text look: lines written one under the other stay so, and prose cut at the width of a terminal flows', () => {
+  const list = drawn('Oi!\n\nBanana\n**Maçã** & `uva`\nPera');
+  equal(list.querySelectorAll('br').length, 2);
+  equal(list.lastElementChild!.innerHTML.replaceAll('\n', ''), 'Banana<br><strong>Maçã</strong> &amp; <code>uva</code><br>Pera');
+  const line = 'This line was cut by hand near the width of a terminal, as some do,';
+  equal(drawn(`${line}\n${line}\nand it ends.`).querySelector('br'), null);
+  equal(drawn('One  \nTwo\nThree').querySelectorAll('br').length, 2, 'a break written as one is not doubled');
+  equal(drawn('A <span\ntitle="x">word</span>\nhere').querySelector('br'), null, 'a reply in HTML breaks its own lines');
+  const page = document.createElement('div');
+  renderMarkdown(page, 'A document\ncut anywhere.', undefined, undefined, 'README.md');
+  equal(page.querySelector('br'), null);
+  const began = performance.now();
+  drawn(`${'< a\n'.repeat(4_000)}`);
+  ok(performance.now() - began < 1500, 'a long list costs one reading');
+});
+
 check('text look: a notice as GitHub writes it has its name and colour, and a quote stays a quote', () => {
   useLanguage('en');
   const root = drawn('> [!WARNING]\n> Do not **close** it.\n\n> [!NOTE] In one line\n\n> [!OTHER] x\n\n> Just a quote');

@@ -82,8 +82,10 @@ export const fileRenderer = new Renderer();
 const renderer = fileRenderer;
 const plainLink = renderer.link;
 const plainCode = renderer.codespan;
+const plainParagraph = renderer.paragraph;
 // A code span inside any link stays plain: one link, never one inside another.
 let inLink = false;
+let inDocument = false;
 renderer.link = function (token: Tokens.Link) {
   const before = inLink;
   inLink = true;
@@ -97,8 +99,18 @@ renderer.link = function (token: Tokens.Link) {
 /** Draws a document: its links open files, and its code spans, which say nothing about where a file is, stay words. */
 export function withPlainSpans(draw: () => string): string {
   inLink = true;
-  try { return draw(); } finally { inLink = false; }
+  inDocument = true;
+  try { return draw(); } finally { inLink = inDocument = false; }
 }
+/** Prose cut by hand at the width of a terminal: every line but the last is about as long. */
+const wrapped = (lines: readonly string[]): boolean => lines.slice(0, -1).every((line) => line.length >= 60 && line.length <= 110);
+// Markdown joins lines written one under the other, and an answer means them: a list of names, an address, a poem.
+renderer.paragraph = function (token: Tokens.Paragraph) {
+  const lines = token.raw.trim().split('\n');
+  if (inDocument || lines.length < 2 || wrapped(lines) || token.tokens.some((part) => part.type === 'html')) return plainParagraph.call(this, token);
+  const words = this.parser.parseInline(token.tokens).split(/(<[^<>]*>)/);
+  return `<p>${words.map((part, at) => at % 2 ? part : part.replaceAll('\n', '<br>\n')).join('')}</p>\n`;
+};
 renderer.codespan = function (token: Tokens.Codespan) {
   const code = plainCode.call(this, token);
   return !inLink && namesFile(token.text) ? `<a class="file-ref" href="#" data-file="${attr(token.text.trim())}">${code}</a>` : code;
