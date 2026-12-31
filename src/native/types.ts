@@ -180,6 +180,8 @@ export interface ProcessApi {
    * (older Windows), as the worker sampler expects; fall back to `processes()` then.
    */
   residentBytes(identities: readonly ProcessIdentity[]): Promise<number[]>;
+  /** The same with the pages it shares: a model that waits in memory for the graphics card, or a file read through memory. */
+  heldBytes(identities: readonly ProcessIdentity[]): Promise<number[]>;
   /** Ends programs (full paths) that were running before this process started. Returns how many. Self-update only. */
   endPrograms(paths: readonly string[]): Promise<number>;
   /** A desktop of this name, kept while the object is open. Windows only. */
@@ -488,7 +490,7 @@ export interface SystemApi {
   /** The free memory of the NVIDIA card with the least of it. */
   availableVramMb(): Promise<number | null>;
   /** What a program uses of the cards, watched for `overMs`; null when it uses none or Windows does not say. */
-  cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number } | null>;
+  cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number; shared: number } | null>;
   isRemoteDrive(letter: string): boolean;
   /** The signed-in user's language (`pt-BR`). */
   userLanguage(): string | null;

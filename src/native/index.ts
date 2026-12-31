@@ -144,6 +144,7 @@ interface Addon {
   spawn(options: { file: string; args: string[]; cwd?: string; env: RawChange[]; belowNormal: boolean; memoryCap?: number; desktop?: string }): Promise<RawChild>;
   spawnDetached(file: string, args: string[], cwd: string | undefined, env: RawChange[], verbatim?: string): Promise<void>;
   residentBytes(identities: ProcessIdentity[]): Promise<number[]>;
+  heldBytes(identities: ProcessIdentity[]): Promise<number[]>;
   openPty(options: { file: string; args: string[]; cwd: string; env: RawChange[]; cols: number; rows: number }): Promise<RawPty>;
   openRoot(path: string): Promise<RawRoot>;
   openPlainFile(root: string, path: string): Promise<RawFile>;
@@ -160,7 +161,7 @@ interface Addon {
   swapPaths(path: string, temporary: string): string[];
   graphicsCards(): Promise<{ nvidia: boolean; driver: number; totalMb: number; freeMb?: number | null }[]>;
   availableVramMb(): Promise<number | null>;
-  cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number } | null>;
+  cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number; shared: number } | null>;
   // Windows only from here: elsewhere the addon does not have them.
   listenUserPipe?(name: string, onClient: (end: RawEnd) => void): Promise<RawClosable>;
   connectUserPipe?(name: string): Promise<RawEnd>;
@@ -356,6 +357,9 @@ export function processProgram(identity: ProcessIdentity, compare?: string, scri
 }
 export function residentBytes(identities: readonly ProcessIdentity[]): Promise<number[]> {
   return later(() => addon().residentBytes(identities.map(({ pid, created }) => ({ pid, created }))));
+}
+export function heldBytes(identities: readonly ProcessIdentity[]): Promise<number[]> {
+  return later(() => addon().heldBytes(identities.map(({ pid, created }) => ({ pid, created }))));
 }
 export function endPrograms(paths: readonly string[]): Promise<number> { return later(() => only('endPrograms')([...paths])); }
 export function createDesktop(name: string): Closable { return new Hold(ask(() => only('createDesktop')(name))); }
@@ -613,7 +617,7 @@ export async function graphicsCards(): Promise<GraphicsCard[]> {
   return (await later(() => addon().graphicsCards())).map((card) => ({ ...card, freeMb: card.freeMb ?? null }));
 }
 export function availableVramMb(): Promise<number | null> { return later(() => addon().availableVramMb()); }
-export function cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number } | null> { return later(() => addon().cardUse(pid, overMs)); }
+export function cardUse(pid: number, overMs: number): Promise<{ percent: number; memory: number; shared: number } | null> { return later(() => addon().cardUse(pid, overMs)); }
 /** Off Windows no drive has a letter. */
 export function isRemoteDrive(letter: string): boolean { return addon().isRemoteDrive?.(letter) ?? false; }
 export const hasUserValue = (key: string, value: string): Promise<boolean> => later(() => only('hasUserValue')(key, value));

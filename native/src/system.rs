@@ -37,13 +37,14 @@ pub fn available_vram_mb() -> Later<Option<f64>> {
 pub struct RawCardUse {
     pub percent: f64,
     pub memory: f64,
+    pub shared: f64,
 }
 
 #[napi]
 pub fn card_use(pid: u32, over_ms: u32) -> Later<Option<RawCardUse>> {
     later(move || {
         let used = faber_winproc::card_use(pid, std::time::Duration::from_millis(over_ms.into()));
-        Ok(used.map(|used| RawCardUse { percent: used.percent.into(), memory: used.memory as f64 }))
+        Ok(used.map(|used| RawCardUse { percent: used.percent.into(), memory: used.memory as f64, shared: used.shared as f64 }))
     })
 }
 

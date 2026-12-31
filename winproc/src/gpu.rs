@@ -133,6 +133,8 @@ pub struct CardUse {
     pub percent: f32,
     /// Bytes of the cards' own memory it holds.
     pub memory: u64,
+    /// Bytes of the PC's memory it holds for the cards. They stay there even when Windows takes them off the program's own count.
+    pub shared: u64,
 }
 
 /// What the program `pid` uses of the cards, watched for `over`: this blocks for that long. Other systems do not say.
@@ -195,6 +197,7 @@ pub fn card_use(pid: u32, over: std::time::Duration) -> Option<CardUse> {
     let query = Query(raw);
     let busy = query.counter(&format!(r"\GPU Engine(pid_{pid}_*)\Utilization Percentage"));
     let held = query.counter(&format!(r"\GPU Process Memory(pid_{pid}_*)\Dedicated Usage"));
+    let shared = query.counter(&format!(r"\GPU Process Memory(pid_{pid}_*)\Shared Usage"));
     // SAFETY: the query is open. A share of time needs two looks.
     unsafe { PdhCollectQueryData(query.0) };
     std::thread::sleep(over);
@@ -206,6 +209,7 @@ pub fn card_use(pid: u32, over: std::time::Duration) -> Option<CardUse> {
     Some(CardUse {
         percent: busy.map(values).unwrap_or_default().into_iter().fold(0.0, f64::max).clamp(0.0, 100.0) as f32,
         memory: held.into_iter().sum::<f64>().max(0.0) as u64,
+        shared: shared.map(values).unwrap_or_default().into_iter().sum::<f64>().max(0.0) as u64,
     })
 }
 

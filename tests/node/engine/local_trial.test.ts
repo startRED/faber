@@ -173,11 +173,13 @@ test('the share of the processor is the one of now, and a model over two cards h
 test('only a loaded model has a use, and it is its own process that is read', withDesk({}, async (desk) => {
   const model = desk.model('first');
   const own = { pid: 4242, created: 1, parent: 0, name: 'llama-server.exe', privateBytes: 7 };
+  let shared = 2 * 1024 ** 3;
   let processes = [{ ...own, cpu: 0 }, { ...own, pid: 1, cpu: 9e9 }];
   Object.assign(desk.services.native, {
     processes: async () => processes,
-    cardUse: async () => ({ percent: 40, memory: 9 * 1024 ** 3 }),
-    residentBytes: async () => [5 * 1024 ** 3],
+    cardUse: async () => ({ percent: 40, memory: 9 * 1024 ** 3, shared }),
+    residentBytes: async () => [1024 ** 3],
+    heldBytes: async () => [5 * 1024 ** 3],
     graphicsCards: async () => [{ nvidia: true, driver: 1, totalMb: 8192, freeMb: null }],
   });
   assert.equal(await desk.call('local_use', {}), null);
@@ -186,6 +188,8 @@ test('only a loaded model has a use, and it is its own process that is read', wi
   assert.deepEqual([use?.id, use?.processor, use?.memory], [model.id, 0, 5 * 1024 ** 3]);
   assert.deepEqual(use?.card, { percent: 40, memory: 8 * 1024 ** 3, memoryTotal: 8 * 1024 ** 3 }, 'never more than the card has');
   assert.ok(use!.memoryTotal > 0);
+  shared = 6 * 1024 ** 3;
+  assert.equal((await desk.call('local_use', {}))?.memory, shared, 'held for the card, it is in memory though the program no longer counts it');
   processes = [];
   assert.equal(await desk.call('local_use', {}), null, 'its process ended');
 }));

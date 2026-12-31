@@ -529,3 +529,9 @@ pub fn resident_bytes(identities: Vec<Identity>) -> Later<Vec<f64>> {
     let identities: Vec<_> = identities.into_iter().map(|i| ProcessIdentity { pid: i.pid, created: i.created.get_u64().1 }).collect();
     later(move || identities.into_iter().map(|identity| process_tree::resident_bytes(identity).map(|bytes| bytes as f64)).collect())
 }
+
+#[napi]
+pub fn held_bytes(identities: Vec<Identity>) -> Later<Vec<f64>> {
+    let identities: Vec<_> = identities.into_iter().map(|i| ProcessIdentity { pid: i.pid, created: i.created.get_u64().1 }).collect();
+    later(move || identities.into_iter().map(|identity| process_tree::held_bytes(identity).map(|bytes| bytes as f64)).collect())
+}

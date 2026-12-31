@@ -4,7 +4,7 @@ import { existsSync, fstatSync, readFileSync } from 'node:fs';
 import { constants, getPriority } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
+import { createDesktop, heldBytes, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
 import {
   alive, all, atEnd, batchFolder, cmd, eventually, folder, garbageCollector, kidOf, node, noneLeft, ownChildren, parent, pause, until, windows, withBrokenSocket,
 } from './helpers.ts';
@@ -118,6 +118,8 @@ test('priority, memory cap, accounting and memory of a tree', { skip: !windows }
   low.tree.setCpuCap(null);
   const [bytes] = await residentBytes([low.tree.root]);
   assert.ok(bytes !== undefined && bytes > 1 << 20);
+  const [held] = await heldBytes([low.tree.root]);
+  assert.ok(held !== undefined && held > bytes + (1 << 20), 'the program itself is mapped, so it is shared memory');
   await assert.rejects(residentBytes([{ pid: low.pid, created: low.tree.root.created + 1n }]), { code: 'Other' });
   const listed = (await processes()).find((process) => process.pid === low.pid);
   assert.equal(listed?.created, low.tree.root.created);

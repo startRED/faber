@@ -275,8 +275,8 @@ mod platform {
         assert!(!search("node.exe --ant-search-server", script));
     }
 
-    /// Private resident pages, using the same handle that verified the process creation time.
-    pub fn resident_bytes(expected: ProcessIdentity) -> io::Result<u64> {
+    /// Its memory counters, using the same handle that verified the process creation time.
+    fn memory_counters(expected: ProcessIdentity) -> io::Result<PROCESS_MEMORY_COUNTERS_EX2> {
         let handle = open(expected.pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
         if identity(&handle, expected.pid)? != expected {
             return Err(io::Error::other("process identity changed before memory sample"));
@@ -287,6 +287,17 @@ mod platform {
         if unsafe { K32GetProcessMemoryInfo(handle.as_raw_handle(), (&raw mut counters).cast(), size) } == 0 {
             return Err(io::Error::last_os_error());
         }
+        Ok(counters)
+    }
+
+    /// Every page of it in memory, shared ones too: what a graphics card reads from memory and mapped files are not private.
+    pub fn held_bytes(expected: ProcessIdentity) -> io::Result<u64> {
+        Ok(memory_counters(expected)?.WorkingSetSize as u64)
+    }
+
+    /// Private resident pages.
+    pub fn resident_bytes(expected: ProcessIdentity) -> io::Result<u64> {
+        let counters = memory_counters(expected)?;
         // A zero extended field cannot distinguish a real zero from an unavailable counter on older builds.
         if counters.PrivateWorkingSetSize == 0 || counters.PrivateWorkingSetSize > counters.WorkingSetSize {
             return Err(io::Error::other("private resident memory counter unavailable"));
@@ -594,8 +605,13 @@ mod platform {
     }
 }
 
+#[cfg(windows)]
+pub use platform::held_bytes;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub use platform::resident_bytes;
+/// Elsewhere the resident pages already count the shared ones.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use platform::resident_bytes as held_bytes;
 #[cfg(unix)]
 pub use platform::{group_members, group_process_identity};
 #[cfg(windows)]

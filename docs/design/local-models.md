@@ -136,7 +136,9 @@ verdict away, because it was measured with others.
 - **The use** is the model's alone, never the whole PC's: its share of the processor and of the graphics card, and its part of the
   memory of each (`src/engine/local/usage.ts`). The card's numbers are Windows' own counters for one program
   (`card_use`, `winproc/src/gpu.rs`), the ones its Task Manager shows, so any maker's card has them; other systems show the
-  processor and the memory. Memory counts the model's file while it is in memory, which Windows can take back when it needs to.
+  processor and the memory. Memory is all the engine holds there, shared
+  pages too (`heldBytes`): the part of the model the card reads from memory, and the model's file, which Windows can take back.
+  Windows may trim that count while the card's part stays, so the larger of the two is shown (`CardUse.shared`).
 - **Its cost** is paid only while somebody looks: the figures ask every 2 seconds while they are on the screen of a shown window, and
   each answer watches for half a second. Closed, there is no timer and no reading.
 
