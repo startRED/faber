@@ -166,6 +166,9 @@ test('a server switched off, changed or removed answers its drawn apps nothing',
   // The switch of a server Claude Code opens by itself.
   await b.s.projects.edit('p', (project) => ({ ...project, disabledMcpServers: ['claude/maps'] }));
   assert.equal(await keyOf(b.view()), 'error.app.server');
+  b.as('codex');
+  await b.view();
+  b.as('claude');
   await b.s.projects.edit('p', (project) => ({ ...project, disabledMcpServers: [] }));
   await b.view();
   b.setUp({ command: 'other' });

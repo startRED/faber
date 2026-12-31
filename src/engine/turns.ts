@@ -44,7 +44,7 @@ import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { cacheHealth } from './cache_health.ts';
-import { isCliCommand, missedBefore, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
+import { isCliCommand, missedPictures, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
@@ -242,7 +242,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!c || isCliCommand(work.pick.vendor, work.text)) return [];
     const said = contextMessages(c as Conversation);
     const all = said.slice(0, Math.max(0, said.findIndex((m) => m.id === turn.reply) - 1));
-    return missedBefore(all, work.pick.vendor, reached).flatMap(([m]) => m.images ?? []);
+    return missedPictures(all, work.pick.vendor, reached).flatMap((m) => m.images ?? []);
   };
 
   /** What goes to the CLI: with all that was said before when its session knows none of it. */
@@ -253,7 +253,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
     const before = fresh ? all : unheard(all, work.pick.vendor, reached);
-    const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c), missedBefore(all, work.pick.vendor, reached).map(([m]) => m));
+    const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c), missedPictures(all, work.pick.vendor, reached));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
     if (news !== '') turn.undone = news;

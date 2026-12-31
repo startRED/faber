@@ -310,6 +310,7 @@ export default (request) => {
     // measure, `innerText` too, would lay the whole page out again: it is walked, and only an open root is asked.
     const drawn = (node, deep) => (deep ? !node.parentElement.shadowRoot || Boolean(node.assignedSlot) : (range.selectNodeContents(node), range.getClientRects().length > 0));
     let out = [];
+    const rows = [];
     const words = (el, deep) => {
       if (hush.has(el)) return '';
       if (deep) {
@@ -325,13 +326,14 @@ export default (request) => {
       return text;
     };
     // The host hides a card number by its digits side by side (`mask.ts`): a row that has one, by the same rule, gets no `|`.
+    const luhn = (digits) => [...digits].reverse().reduce((sum, d, at) => sum + (at % 2 ? (d * 2 > 9 ? d * 2 - 9 : d * 2) : Number(d)), 0) % 10 === 0;
     const maybeCard = (row) => (row.match(/\d+(?:[ .-]{1,2}\d+)*/g) ?? []).some((run) => {
       const groups = run.match(/\d+/g);
       return groups.some((_, from) => {
         let digits = '';
         for (let i = from; i < groups.length && digits.length < 19; i++) {
           digits += groups[i];
-          if (digits.length >= 13 && digits.length <= 19 && [...digits].reverse().reduce((sum, d, at) => sum + (at % 2 ? (d * 2 > 9 ? d * 2 - 9 : d * 2) : Number(d)), 0) % 10 === 0) return true;
+          if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
         }
         return false;
       });
@@ -361,12 +363,13 @@ export default (request) => {
           } else if (node.tagName === 'TR') {
             const cells = [...node.cells].filter((c) => c.checkVisibility() || getComputedStyle(c).display === 'contents').map((c) => flat(plain(words(c, deep))));
             const row = flat(cells.join(' '));
-            out.push({ lines: [maybeCard(row) ? row : cells.join(' | ')] });
+            rows.push({ lines: [maybeCard(row) ? row : cells.join(' | ')], row });
+            out.push(rows.at(-1));
           } else {
             const level = Number(/^H([1-6])$/.exec(node.tagName)?.[1] ?? node.getAttribute('aria-level')) || 2;
             // Without the sign many pages put beside it as a link to itself.
             const title = flat(text).replace(/\s[#¶§]$/, '');
-            if (/[\p{L}\p{N}]/u.test(title)) out.push({ lines: [`${'#'.repeat(Math.min(level, 6))} ${title}`] });
+            if (/[\p{L}\p{N}]/u.test(title)) out.push({ lines: [`${'#'.repeat(Math.min(Math.max(level, 1), 6))} ${title}`] });
           }
         } else {
           const gap = display === 'contents' || display.startsWith('inline') ? '' : '\n';
@@ -385,6 +388,14 @@ export default (request) => {
       }
     };
     walk(scope);
+    // Digits that are a card number only when several rows are read as one: those rows get no `|` either.
+    const table = rows.map(({ row }) => row).join('\n');
+    for (const { 0: run, index } of table.matchAll(/\d+(?:[ .\n-]{1,2}\d+)*/g)) {
+      const digits = run.replace(/\D/g, '');
+      if (!run.includes('\n') || digits.length < 13 || digits.length > 19 || !luhn(digits)) continue;
+      const first = table.slice(0, index).split('\n').length - 1;
+      for (const part of rows.slice(first, first + run.split('\n').length)) part.lines = [part.row];
+    }
     return out;
   };
   // What the memo of a page may weigh, under `MAX_MEMO` in rules.ts: past that it is forgotten and a long page would begin again.

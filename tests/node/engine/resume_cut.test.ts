@@ -7,7 +7,9 @@ import { CLOSED_REQUEST, STOPPED_REQUEST } from '../../../src/core/handover.ts';
 import { CONTINUE_CLOSED, CONTINUES } from '../../../src/engine/closed.ts';
 import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
 import { type BroughtBack, resumeAtStart } from '../../../src/engine/resume_cut.ts';
-import type { Conversation, Message, QueuedTurn } from '../../../src/shared/model.ts';
+import { missedPictures, withMissed } from '../../../src/engine/turns/history.ts';
+import { newMessage } from '../../../src/core/model.ts';
+import type { Conversation, Message, QueuedTurn, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, type DeskOptions, openDesk, settled, until } from './support/desk.ts';
 
@@ -249,4 +251,14 @@ test('a request closed before any CLI read it goes on with its words, its file a
   const [turn] = sent();
   assert.deepEqual(turn?.images, [picture]);
   assert.match(turn?.text ?? '', /PAINT THE GATE RED\n\[attached file: attachments\/[^\]]+\.pdf\]\n\[1 image\(s\) sent here are attached to this message\]/);
+});
+
+test('a picture meant for a model on this PC never goes to another by itself', () => {
+  const picture = { mediaType: 'image/png', base64: 'AAAA' };
+  const said = (vendor: Vendor): Message[] => [{ ...newMessage('q', 'user', 'Look', 1), images: [picture] }, { ...newMessage('a', 'assistant', '', 2), vendor, status: 'stopped' }];
+  const never = (): boolean => false;
+  for (const [from, to, goes] of [['local', 'claude', false], ['local', 'local', true], ['claude', 'codex', true]] as const) {
+    assert.equal(missedPictures(said(from), to, never).length, goes ? 1 : 0, `${from} to ${to}`);
+    assert.ok(withMissed(said(from), 'Go on', to, never, String).includes(goes ? 'attached to this message' : 'not included'), `${from} to ${to}`);
+  }
 });

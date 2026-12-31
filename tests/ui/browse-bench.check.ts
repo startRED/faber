@@ -182,7 +182,7 @@ check('browser reads: a heading stays above its text when a link reads the same,
 
 check('browser reads: headings, code and tables keep the shape a person sees, and what is hidden stays out', () =>
   onBench(`<main>Loose <b>words</b> here<br>and there
-    <h1>Guide</h1><div role="heading" aria-level="3">Part</div>
+    <h1>Guide</h1><div role="heading" aria-level="3">Part</div><div role="heading" aria-level="-1">Odd</div>
     <div><pre><code>if (a) {\n    go();\n\n}</code></pre><p>After it.</p></div>
     <table><thead><tr><th>Plan</th><th>Price</th><th>Note</th></tr></thead><tbody><tr><td>Basic</td><td>10</td><td></td></tr><tr><td><a href="#t">Team</a></td><td>20<br>a month</td><td>best</td></tr><tr style="display: none"><td>Old</td><td>1</td></tr></tbody></table>
     <table><tr><td>Layout</td><td><h2>Inside</h2><p>Text</p></td></tr></table>
@@ -192,7 +192,7 @@ check('browser reads: headings, code and tables keep the shape a person sees, an
   </main>`, (root) => {
     const a = agent(root);
     const text = a.read().view.split('\nText:\n')[1]!;
-    equal(text, ['Loose words here', 'and there', '# Guide', '### Part', '```', 'if (a) {', '    go();', '}', '```', 'After it.',
+    equal(text, ['Loose words here', 'and there', '# Guide', '### Part', '# Odd', '```', 'if (a) {', '    go();', '}', '```', 'After it.',
       'Plan | Price | Note', 'Basic | 10 |', 'Team | 20 a month | best', 'Layout', '## Inside', 'Text'].join('\n'));
     equal(a.read().view, 'Nothing changed since your last read.');
   }));
@@ -220,6 +220,10 @@ check('browser reads: a page with structure hides what a plain one hides, wherev
       const out = await text(`<table><tr>${row}</tr></table>`);
       ok(out.includes('[card number hidden]') && !out.includes('1111'), out);
     }
+    // Over two rows, and a table of plain numbers keeps its shape.
+    const spread = await text('<table><tr><td>4111</td><td>1111</td></tr>\n<tr><td>1111</td><td>1111</td></tr></table>');
+    equal(spread, '[card number hidden]');
+    equal(await text('<table><tr><td>2024</td><td>31</td></tr><tr><td>2025</td><td>47</td></tr></table>'), '2024 | 31\n2025 | 47');
     equal(await text('<table><tr><td>World</td><td>8,021,407,192</td><td>8,091,734,930</td></tr></table>'), 'World | 8,021,407,192 | 8,091,734,930');
     // A secret box with structure inside it.
     for (const box of ['<div contenteditable="true" aria-label="password"><h3>hunter2</h3></div>', '<div role="textbox" aria-label="API token"><pre>hunter2</pre></div>',

@@ -51,10 +51,14 @@ export const missedBefore = (said: readonly Message[], vendor: Vendor, reached: 
   }
   return missed;
 };
+/** Those whose pictures go along with this message. One meant for a model on this PC never leaves it by itself. */
+export const missedPictures = (said: readonly Message[], vendor: Vendor, reached: Reached): readonly Message[] =>
+  missedBefore(said, vendor, reached).flatMap(([m, reply]) => (reply.vendor === 'local' && vendor !== 'local' ? [] : [m]));
 /** The words with those, their pictures going along with this message. */
 export const withMissed = (said: readonly Message[], text: string, vendor: Vendor, reached: Reached, place: (file: string) => string): string => {
+  const along = missedPictures(said, vendor, reached);
   const missed = missedBefore(said, vendor, reached).map(([m, reply]) =>
-    `${transcript([m])}${attached(m, place, [m])}${reply.status === 'stopped' ? `\n${unanswered(reply)}` : ''}`);
+    `${transcript([m])}${attached(m, place, along)}${reply.status === 'stopped' ? `\n${unanswered(reply)}` : ''}`);
   if (missed.length === 0) return text;
   return `Before this the user also wrote the following, which may not have reached you:\n\n${[...new Set(missed)].join('\n\n')}\n\nNow the user says:\n${text}`;
 };

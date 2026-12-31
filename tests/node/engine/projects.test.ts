@@ -609,6 +609,16 @@ test('removing a project while its app is being confirmed never leaves both wait
   assert.equal(b.projects.get(id), undefined);
 });
 
+test('a reply that starts while a removal is being saved keeps the project', async () => {
+  const b = await projectsBench();
+  const { id } = await b.projects.openFolder(b.folder('site'));
+  const c = inProject(b, id);
+  const write = b.s.store.writeJson;
+  Object.assign(b.s.store, { writeJson: async (...args: Parameters<typeof write>) => (await write(...args), void b.working.add(c)) });
+  assert.equal(await refusal(b.ask('remove_project', { id })), 'error.project.busy');
+  assert.ok(b.projects.get(id));
+});
+
 test('a folder added again after its project was removed is the same project, so its conversations are back', async () => {
   const b = await projectsBench();
   const path = b.folder('site');
