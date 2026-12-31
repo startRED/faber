@@ -139,6 +139,8 @@ export function appear(el: HTMLElement): void {
 
 /** Board 8-29, Auto changes the AI: the new name comes up 8px (220ms). */
 export function rise(el: HTMLElement): void {
+  // Played off the page (the field of an archived conversation), it ends unseen and the browser keeps its first, invisible frame.
+  if (!el.isConnected) return;
   play(el, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translate(0)' }]);
 }
 

@@ -452,7 +452,7 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     list.style.width = '400px';
     ok(doing.getBoundingClientRect().top >= doing.parentElement!.querySelector('.agent-name')!.getBoundingClientRect().bottom - 1, 'in a narrow column what a helper does goes under its name');
     list.style.width = '';
-    equal(rows[0]!.title, 'procura informações · Explore · pronto e conferido · 0 etapas', 'its checks passed');
+    equal(rows[0]!.title, 'procura informações · Explore · pronto e conferido · 0 passos', 'its checks passed');
     equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'conferido');
     ok(rows[0]!.querySelector('.agent-ai')!.textContent!.includes('procura informações'), 'the row says what it was called for');
     ok(rows[1]!.querySelector('.agent-meta')!.textContent!.includes('terminou'), 'it only ended: no check proves it is ready');

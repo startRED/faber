@@ -613,7 +613,7 @@ check('calm: helpers read as words, and counts of zero are plural in every langu
   equal(agentKind(''), '');
   const before = lang();
   try {
-    for (const [code, zero, one] of [['en', '0 steps', '1 step'], ['pt-BR', '0 etapas', '1 etapa'], ['es', '0 pasos', '1 paso'], ['fr', '0 étapes', '1 étape'], ['de', '0 Schritte', '1 Schritt']] as const) {
+    for (const [code, zero, one] of [['en', '0 steps', '1 step'], ['pt-BR', '0 passos', '1 passo'], ['es', '0 pasos', '1 paso'], ['fr', '0 étapes', '1 étape'], ['de', '0 Schritte', '1 Schritt']] as const) {
       useLanguage(code);
       equal(t('activity.steps', { n: 0 }), zero, code);
       equal(t('activity.steps', { n: 1 }), one, code);

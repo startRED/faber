@@ -1,7 +1,7 @@
 import { createComponent, createSignal, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
-import { animateDetails, animateList, leaveColumn, sentMessage } from '../../ui/motion.ts';
+import { animateDetails, animateList, leaveColumn, rise, sentMessage } from '../../ui/motion.ts';
 import { check, deepEqual, equal, finished, frames, ok } from './check.ts';
 
 check('motion: the helper Latest action stays under the pointer when press feedback is neutral', () => {
@@ -103,6 +103,22 @@ check('motion: list exits honor the 80ms exit token and are shorter than their e
   } finally {
     dispose();
     root.remove();
+  }
+});
+
+check('motion: a name that changed while off the page is there when it comes back', async () => {
+  const name = document.createElement('span');
+  name.textContent = 'Name';
+  rise(name);
+  equal(name.getAnimations().length, 0);
+  await new Promise((done) => setTimeout(done, 300));
+  document.body.append(name);
+  try {
+    equal(getComputedStyle(name).opacity, '1');
+    rise(name);
+    equal(name.getAnimations().length, 1, 'on the page it still comes up');
+  } finally {
+    name.remove();
   }
 });
 
