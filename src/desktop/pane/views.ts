@@ -26,6 +26,7 @@ import {
 import { createPatience, createQuestions, SOON } from './questions.ts';
 import { BINDING, keyIn, LISTENER, type PageKey, WORLD } from './shortcuts.ts';
 import { mayPass } from './trust.ts';
+import { tellUnreachable } from './unreachable.ts';
 
 export type ViewsHost = {
   window: () => BrowserWindow | null;
@@ -348,6 +349,7 @@ export function createViews(host: ViewsHost): Views {
     contents.on('render-process-gone', () => gone(entry, true));
     if (name === 'main') {
       openMessages(contents, questions, words);
+      tellUnreachable(contents, words);
       contents.on('context-menu', (_event, on) => {
         if (host.lot.holds(entry.view)) return;
         const { navigationHistory: past } = contents;

@@ -48,7 +48,13 @@
     "menuCopy": "Copy",
     "menuPaste": "Paste",
     "menuPastePlain": "Paste as plain text",
-    "menuSelectAll": "Select all"
+    "menuSelectAll": "Select all",
+    "unreachableTitle": "This page did not open",
+    "unreachableName": "No site was found at this address. Check how it is written.",
+    "unreachableRefused": "Nothing answers at this address. If it is your own app, see whether it is running.",
+    "unreachableOffline": "This PC has no internet connection.",
+    "unreachableSlow": "The site took too long to answer.",
+    "unreachableAgain": "Reload to try again."
   },
   "pt-BR": {
     "says": "{site} diz",
@@ -99,7 +105,13 @@
     "menuCopy": "Copiar",
     "menuPaste": "Colar",
     "menuPastePlain": "Colar como texto simples",
-    "menuSelectAll": "Selecionar tudo"
+    "menuSelectAll": "Selecionar tudo",
+    "unreachableTitle": "Esta página não abriu",
+    "unreachableName": "Nenhum site foi encontrado neste endereço. Veja se ele está escrito certo.",
+    "unreachableRefused": "Nada responde neste endereço. Se for o seu app, veja se ele está rodando.",
+    "unreachableOffline": "Este PC está sem internet.",
+    "unreachableSlow": "O site demorou demais pra responder.",
+    "unreachableAgain": "Recarregue para tentar de novo."
   },
   "es": {
     "says": "{site} dice",
@@ -150,7 +162,13 @@
     "menuCopy": "Copiar",
     "menuPaste": "Pegar",
     "menuPastePlain": "Pegar como texto sin formato",
-    "menuSelectAll": "Seleccionar todo"
+    "menuSelectAll": "Seleccionar todo",
+    "unreachableTitle": "Esta página no se abrió",
+    "unreachableName": "No se encontró ningún sitio en esta dirección. Comprueba cómo está escrita.",
+    "unreachableRefused": "Nada responde en esta dirección. Si es tu app, mira si está en marcha.",
+    "unreachableOffline": "Este PC no tiene conexión a internet.",
+    "unreachableSlow": "El sitio tardó demasiado en responder.",
+    "unreachableAgain": "Recarga para intentarlo de nuevo."
   },
   "fr": {
     "says": "{site} indique",
@@ -201,7 +219,13 @@
     "menuCopy": "Copier",
     "menuPaste": "Coller",
     "menuPastePlain": "Coller en texte brut",
-    "menuSelectAll": "Tout sélectionner"
+    "menuSelectAll": "Tout sélectionner",
+    "unreachableTitle": "Cette page ne s’est pas ouverte",
+    "unreachableName": "Aucun site n’a été trouvé à cette adresse. Vérifiez comment elle est écrite.",
+    "unreachableRefused": "Rien ne répond à cette adresse. Si c’est votre app, vérifiez qu’elle est lancée.",
+    "unreachableOffline": "Ce PC n’a pas de connexion internet.",
+    "unreachableSlow": "Le site a mis trop de temps à répondre.",
+    "unreachableAgain": "Rechargez pour réessayer."
   },
   "de": {
     "says": "{site} meldet",
@@ -252,6 +276,12 @@
     "menuCopy": "Kopieren",
     "menuPaste": "Einfügen",
     "menuPastePlain": "Als reinen Text einfügen",
-    "menuSelectAll": "Alles auswählen"
+    "menuSelectAll": "Alles auswählen",
+    "unreachableTitle": "Diese Seite wurde nicht geöffnet",
+    "unreachableName": "Unter dieser Adresse wurde keine Website gefunden. Prüfe, wie sie geschrieben ist.",
+    "unreachableRefused": "Unter dieser Adresse antwortet nichts. Wenn es deine App ist, sieh nach, ob sie läuft.",
+    "unreachableOffline": "Dieser PC hat keine Internetverbindung.",
+    "unreachableSlow": "Die Website hat zu lange nicht geantwortet.",
+    "unreachableAgain": "Lade neu, um es noch einmal zu versuchen."
   }
 }
