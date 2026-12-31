@@ -6,7 +6,7 @@ import type { Cli } from '../../shared/store.ts';
 import { canonicalizeLater, isDir } from './disk.ts';
 import { workingRoot } from './folders.ts';
 import { quoted, sandboxArgv, withCommand, type Resolve } from './guarded.ts';
-import { localLinks, localPath, target } from './links.ts';
+import { entryTarget, localLinks, localPath, target, withoutVerbatim } from './links.ts';
 import { WINDOWS, isAbsolute, join, relative } from './path.ts';
 import { deniesDataWrite } from './request.ts';
 import { sandboxConfig } from './sandbox.ts';
@@ -31,7 +31,6 @@ function rests(): () => Promise<void> {
   };
 }
 
-const withoutVerbatim = (path: string): string => path.replaceAll('\\\\?\\', '');
 const isOneOf = (arg: string, flags: readonly string[]): boolean => flags.some((flag) => sameAscii(arg, flag));
 
 /** Git accepts abbreviated long options, so a blacklist of full names cannot constrain their effects. */
@@ -120,26 +119,32 @@ const MAX_TREE = 10_000;
 /** Inspect descendants too: recursive deletion and search must not follow a junction into secrets or .git. */
 async function safeTree(root: string, values: readonly string[], writing: boolean, strict: boolean): Promise<boolean> {
   const rest = rests();
-  const pending: string[] = [];
+  const pending: { path: string; file: boolean }[] = [];
   for (const value of values) {
     await rest();
-    const start = target(root, value, writing, strict);
-    if (start === null) return false;
-    pending.push(start);
+    const path = target(root, value, writing, strict);
+    if (path === null) return false;
+    pending.push({ path, file: false });
   }
   const seen = new Set<string>();
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     // shortcut: inspect at most 10,000 paths for one command; larger trees require an OS sandbox or Ask mode.
     if (seen.size >= MAX_TREE) return false;
     await rest();
-    const path = target(root, withoutVerbatim(next), writing, strict);
+    // A folder, or what a link led to, is judged again where it really is and just before it is listed.
+    const path = next.file ? next.path : target(root, withoutVerbatim(next.path), writing, strict);
     if (path === null) return false;
     if (seen.has(path)) continue;
     seen.add(path);
-    if (!isDir(path)) continue;
-    const names = await readdir(path).catch(() => null);
-    if (!names?.every(readable) || pending.length + seen.size + names.length > MAX_TREE) return false;
-    for (const name of names) pending.push(join(path, name));
+    if (next.file || !isDir(path)) continue;
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => null);
+    if (!entries?.every((entry) => readable(entry.name)) || pending.length + seen.size + entries.length > MAX_TREE) return false;
+    for (const entry of entries) {
+      await rest();
+      const below = entryTarget(root, path, entry, writing, strict);
+      if (below === null) return false;
+      pending.push({ path: below, file: entry.isFile() });
+    }
   }
   return true;
 }

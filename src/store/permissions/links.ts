@@ -1,4 +1,5 @@
 // Where a path really leads, before anything is allowed in it: no network, no stream, no link out of the folder.
+import type { Dirent } from 'node:fs';
 import { MAX_PATH, NUL, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
 import { absolute, inside, normal, onDriveOf, onThisPc, secret, unified } from './places.ts';
@@ -49,6 +50,7 @@ export const MAX_TRIPS = 8;
 /** A device that is no drive, or the system's own form of a path (`\??\`): another name of a disk, which nobody can compare. */
 export const isDevice = (path: string): boolean => WINDOWS && /^(?:[\\/]{2}[?.][\\/](?![a-z]:|unc[\\/])|[\\/]\?\?[\\/])/i.test(path);
 const isVerbatim = (path: string): boolean => path.startsWith('\\\\?\\');
+export const withoutVerbatim = (path: string): string => path.replaceAll('\\\\?\\', '');
 /** Where on a network a path leads, as text and without asking there: a host an AI chose would be handed this PC's sign-in,
  * and one that does not answer would hold the main loop. Null when the way stays on this PC, false when nobody can say. */
 export function onNetwork(path: string, probe: Probe = linkTarget): string | null | false {
@@ -115,6 +117,8 @@ export function landsAt(path: string, folder: string | null, trips: number = MAX
   const place = throughParents(whole);
   return place === null ? null : unified(place);
 }
+/** A name every program reads the same way: it needs no question to the disk beyond what it is. */
+const plain = (name: string): boolean => /^[\w-](?:[\w. -]*[\w-])?$/.test(name) && !NUL.test(name);
 /**
  * `landsAt` for the files of one request, which mostly share their folders: each folder is followed once, and of a plain name
  * in it the disk is only asked whether it is a link itself.
@@ -127,7 +131,7 @@ export function lander(folder: string | null): (path: string) => string | null {
     const whole = absolute(text) || base === null ? onDriveOf(base, text) : `${trimEndOf(base, '/')}/${text}`;
     const cut = whole.lastIndexOf('/');
     const name = whole.slice(cut + 1);
-    if (!absolute(whole) || whole.startsWith('//') || cut < 3 || !/^[\w-](?:[\w. -]*[\w-])?$/.test(name) || NUL.test(name)) return landsAt(path, folder);
+    if (!absolute(whole) || whole.startsWith('//') || cut < 3 || !plain(name)) return landsAt(path, folder);
     const dir = whole.slice(0, cut);
     const way = known.has(dir) ? (known.get(dir) ?? null) : landsAt(dir, null);
     known.set(dir, way);
@@ -149,6 +153,14 @@ interface Reach {
   /** An AI asks: Faber's Stores are closed to it. */
   agent: boolean;
 }
+/** What nothing may write: git's own files, the project's servers and, for an AI, Faber's Stores. */
+function closed(place: string, agent: boolean): boolean {
+  const name = normal(place);
+  return (
+    (agent && storeRoots().dataRoots().some((data) => inside(name, normal(data)))) ||
+    parts(place).some((part) => sameAscii(bare(part.text), '.git') || sameAscii(bare(part.text), '.mcp.json'))
+  );
+}
 function localTarget(root: string, value: string, { writing, strict, agent }: Reach): string | null {
   if (value === '' || /[\0*?[\]$`~]/.test(value) || !value.isWellFormed()) return null;
   if (WINDOWS && !(localPath(value) && localPath(root) && localLinks(root))) return null;
@@ -160,17 +172,10 @@ function localTarget(root: string, value: string, { writing, strict, agent }: Re
   if (!base.ok) return null;
   const path = isAbsolute(value) ? value : join(base.value, value);
   if (WINDOWS && !localLinks(path)) return null;
-  const closed = (place: string): boolean => {
-    const name = normal(place);
-    return (
-      (agent && storeRoots().dataRoots().some((data) => inside(name, normal(data)))) ||
-      parts(place).some((part) => sameAscii(bare(part.text), '.git') || sameAscii(bare(part.text), '.mcp.json'))
-    );
-  };
-  if ((writing && closed(path)) || (agent && personal(path, writing))) return null;
+  if ((writing && closed(path, agent)) || (agent && personal(path, writing))) return null;
   const resolved = throughParents(path);
   if (resolved === null || relative(resolved, base.value) === null || (strict && samePath(resolved, base.value))) return null;
-  return (writing && closed(resolved)) || (agent && personal(resolved, writing)) || secret(resolved, !writing) ? null : resolved;
+  return (writing && closed(resolved, agent)) || (agent && personal(resolved, writing)) || secret(resolved, !writing) ? null : resolved;
 }
 const KEYS: readonly string[] = ['.netrc', '_netrc', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials.toml'];
 /** What an isolated session has no business with beyond `secret`: other keys, and all of git's settings, which may hold a
@@ -208,5 +213,17 @@ export function throughParents(given: string): string | null {
 /** The real place an AI may use for `value` in `root`, or null. */
 export const target = (root: string, value: string, writing: boolean, strict: boolean): string | null =>
   localTarget(root, value, { writing, strict, agent: true });
+/**
+ * `target` for one entry of a `folder` that `target` gave: the listing already says it is no link, so a plain name is judged
+ * by its text alone and the disk is asked only about the rest. A search checks thousands of files, and each asked dozens of times.
+ */
+export function entryTarget(root: string, folder: string, entry: Dirent, writing: boolean, strict: boolean): string | null {
+  const path = join(folder, entry.name);
+  // Windows lists a junction, a mounted disk and a file kept in the cloud as links too.
+  if (!(entry.isFile() || entry.isDirectory()) || !plain(entry.name) || parts(path).length > MAX_DEPTH) {
+    return target(root, withoutVerbatim(path), writing, strict);
+  }
+  return (writing && closed(path, true)) || personal(path, writing) || secret(path, !writing) ? null : path;
+}
 /** Host attachments use the same path checks without treating Faber as an agent of its own Store. */
 export const hostWriteAllowed = (root: string, value: string): boolean => localTarget(root, value, { writing: true, strict: true, agent: false }) !== null;

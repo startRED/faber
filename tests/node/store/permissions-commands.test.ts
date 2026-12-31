@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { allows, checkedInput, commandArgv, faberCommand } from '../../../src/store/permissions/commands.ts';
 import { checkedFolder, cleanTmp, forbiddenFolder, launched, prepareTmp, sensitiveRoot, workingRoot } from '../../../src/store/permissions/folders.ts';
-import { hostWriteAllowed, localLinks, target } from '../../../src/store/permissions/links.ts';
+import { entryTarget, hostWriteAllowed, localLinks, target } from '../../../src/store/permissions/links.ts';
 import { exists } from '../../../src/store/permissions/disk.ts';
 import { folder, halfName, link, make, put, stores, windows } from './permissions_support.ts';
 import type { Cli } from '../../../src/shared/store.ts';
@@ -94,6 +94,53 @@ test('a folder nobody can look through is not searched or deleted', windows, asy
   assert.deepEqual(await searched(), [true, true]);
   symlinkSync(root, half, 'junction');
   assert.deepEqual(await searched().finally(() => rmdirSync(half)), [false, false]);
+});
+
+test('a search and a deletion find what must stay closed anywhere below their folder', windows, async (t) => {
+  stores(t);
+  const root = folder(t);
+  const outside = folder(t);
+  const may = (): Promise<boolean[]> => Promise.all([allows(root, 'Grep', { path: 'src' }), bash(root, 'rm -r src')]);
+  for (const at of ['a.ts', 'b/c d.ts', '.github/w.yml', '_x/-y/z.min.js', 'fotos/foto (1).png', 'ação.txt']) put(path.join(root, 'src/deep', at));
+  link(make(root, 'other'), path.join(root, 'src/deep/inside'));
+  assert.deepEqual(await may(), [true, true]);
+  const only = async (at: string, expected: boolean[], raw = false): Promise<void> => {
+    const file = path.join(root, 'src/deep/more', at);
+    make(path.dirname(file));
+    writeFileSync(raw ? `\\\\?\\${file}` : file, '');
+    assert.deepEqual(await may(), expected, at);
+    unlinkSync(raw ? `\\\\?\\${file}` : file);
+    rmSync(path.join(root, 'src/deep/more'), { recursive: true });
+  };
+  for (const at of ['.env.local', 'x.PEM', 'id_rsa']) await only(at, [false, true]);
+  for (const at of ['.git', '.mcp.json', '.faber/verify.local.json']) await only(at, [true, false]);
+  for (const at of ['.GIT/config', '.claude.json', 'faber-trust/own-mcp/a', 'no-gh-auth/a', '[id].tsx', '$x', 'a~b']) await only(at, [false, false]);
+  for (const at of ['a.', 'a ', 'nul']) await only(at, [false, false], true);
+  // Below a link, the names on its real way count too.
+  for (const real of ['real[1]', '$real', 're~al', 'real.']) {
+    const at = path.join(root, real);
+    mkdirSync(`\\\\?\\${at}`);
+    writeFileSync(`\\\\?\\${at}\\a.ts`, '');
+    link(`\\\\?\\${at}`, path.join(root, 'src/deep/way'));
+    assert.deepEqual(await may(), [false, false], real);
+    rmdirSync(path.join(root, 'src/deep/way'));
+    unlinkSync(`\\\\?\\${at}\\a.ts`);
+    rmdirSync(`\\\\?\\${at}`);
+  }
+  assert.deepEqual(await may(), [true, true]);
+  link(outside, path.join(root, 'src/deep/out'));
+  assert.deepEqual(await may(), [false, false], 'a link out of the folder');
+});
+
+test('a plain file of a listed folder is judged without another question to the disk', windows, (t) => {
+  stores(t);
+  const root = folder(t);
+  const dir = make(root, 'src');
+  for (const name of ['a.ts', 'key.pem', '.odd']) put(path.join(dir, name));
+  const [odd, plainFile, key] = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+  // In a project that is not there, whatever asks the disk is refused.
+  const judged = (entry: typeof odd): string | null => entry ? entryTarget('Z:\\gone', '\\\\?\\Z:\\gone\\src', entry, false, false) : '';
+  assert.deepEqual([judged(odd), judged(plainFile), judged(key)], [null, '\\\\?\\Z:\\gone\\src\\a.ts', null]);
 });
 
 test('git may name only what lies in the folder it works in', async (t) => {
