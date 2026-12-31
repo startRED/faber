@@ -547,3 +547,30 @@ test('a thread of Codex that cannot be opened while the person types says nothin
   await opens();
   await answers('two');
 }, ['codex']));
+
+test('typing to the model on this PC that answered last loads it, and a choice in the list alone does not', both(async (w) => {
+  const { s } = w.d;
+  const loaded: (string | undefined)[] = [];
+  Object.assign(s.local, { loadAhead: async (id: string | undefined) => void loaded.push(id) });
+  const id = await sends(w, 'Hello');
+  await until('it answers', () => s.conversations.get(id)?.messages.at(-1)?.role === 'assistant');
+  const answered = (vendor: Vendor, model: string): void => void s.conversations.edit(id, 'turns', (c) => {
+    Object.assign(c.messages.at(-1)!, { vendor, model });
+  });
+  const choice = { vendor: 'local', model: 'mine' } as Choice;
+  picks(w, choice as Pick);
+  await type(w, choice);
+  Object.assign(s.turns, { busy: () => false });
+  answered('claude', 'claude-sonnet-5-6');
+  await type(w, choice, { conversationId: id });
+  answered('local', 'another');
+  await type(w, choice, { conversationId: id });
+  assert.deepEqual(loaded, [], 'it is new here: its gigabytes wait for the message');
+  answered('local', 'mine');
+  s.conversations.edit(id, 'turns', (c) => void Object.assign(c.messages.at(-1)!, { status: 'error' }));
+  await type(w, choice, { conversationId: id });
+  assert.deepEqual(loaded, [], 'it did not answer');
+  s.conversations.edit(id, 'turns', (c) => void Object.assign(c.messages.at(-1)!, { status: 'done' }));
+  await type(w, choice, { conversationId: id });
+  assert.deepEqual(loaded, ['mine']);
+}, CLAUDE));

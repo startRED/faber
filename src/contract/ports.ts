@@ -901,6 +901,8 @@ export interface Browser {
 export interface Local {
   /** The server of a model on this PC, started when needed. */
   serve(conversation: string, model: string | undefined): Promise<LocalRun>;
+  /** The person types to this model: it loads now, unless a game is in front or another one is there. Unused, it goes again. */
+  loadAhead(model: string | undefined): Promise<void>;
   whyMissing(model: string | undefined): string | null;
   /** The session of an agent on that run, which waits here until the model has loaded. Refused as `environment` is, and closed. */
   untilLoaded(session: Session, run: LocalRun): Session;

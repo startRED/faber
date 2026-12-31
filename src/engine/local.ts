@@ -44,6 +44,8 @@ const ownParts = (s: Services): LocalParts => {
 
 /** How often it is looked whether a game took the PC while a model waits there. */
 const PLAY_LOOK_MS = 60_000;
+/** How long a model that began to load while the person typed waits for the message. Loading takes one to two minutes. */
+const AHEAD_MS = 5 * 60_000;
 const MODEL_FILES = { name: 'GGUF, Basalt', extensions: ['gguf', 'basalt'] };
 /** The engine is one program; other systems name it without an ending, so nothing is filtered there. */
 const ENGINE_FILES = process.platform === 'win32' ? { name: 'llama-server, Basalt', extensions: ['exe'] } : null;
@@ -73,12 +75,14 @@ export const localWith =
     };
 
     let watched: Served | undefined;
+    /** The one that began to load while the person typed, until a message or a test uses it. */
+    let ahead: Served | undefined;
     /** A game needs the card and the memory more than a model nobody is asking: in front at two looks in a row, the model gives both
      * back, long before its idle minutes. The next message loads it again. One question a minute, only while a model is loaded. */
     const yieldToPlay = (served: Served, before = false): void => {
       watched = served;
       s.clock.after(PLAY_LOOK_MS, async () => {
-        const waits = (): boolean => served.status.state === 'ready' && !server.busy() && trial.testing() === undefined;
+        const waits = (): boolean => (served.status.state === 'ready' || ahead === served) && !server.busy() && trial.testing() === undefined;
         const playing = server.current() === served && waits() && (await s.shell('gameInFront', null).catch(() => false));
         if (server.current() !== served) return;
         if (playing && before && waits()) server.stop();
@@ -100,10 +104,23 @@ export const localWith =
           served = server.start(model, runner);
         }
         server.claim(served, conversation);
+        ahead = undefined;
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         if (watched !== served) yieldToPlay(served);
         return { server: served.number, port: served.port, context: served.model.context, name: served.model.name, ...(effortOf(model) && { effort: effortOf(model) }), ...(readsPictures(served.model) && { pictures: true }) };
+      },
+      async loadAhead(id) {
+        const free = (): boolean => server.current() === undefined && trial.testing() === undefined;
+        if (!free() || (await s.shell('gameInFront', null).catch(() => true)) || !free()) return;
+        const saved = list.now();
+        const model = valid(list.named(saved, id));
+        const runner = list.runnerOf(model, saved);
+        if (!runner) return;
+        const served = (ahead = server.start(model, runner));
+        s.clock.after(AHEAD_MS, () => { if (ahead === served && server.current() === served) server.stop(); });
+        await served.started;
+        if (watched !== served) yieldToPlay(served);
       },
       whyMissing: (id) => (!list.now().models.some((m) => m.id === id) ? 'error.localModel.gone' : driven() ? null : 'error.localModel.driver'),
       untilLoaded: server.untilLoaded,
@@ -139,7 +156,12 @@ export const localWith =
           downloads: fetches.all(),
         };
       },
-      test_local_model: ({ id }) => trial.test(id),
+      test_local_model({ id }) {
+        const test = trial.test(id);
+        // One that was refused uses nothing.
+        if (trial.testing() !== undefined) ahead = undefined;
+        return test;
+      },
       local_use: () => use(),
       search_local_models: ({ words }) => fetches.search(words),
       // Only what the page shows: the files of each version stay here.

@@ -286,6 +286,53 @@ test('an idle server ends with its agents, and a reply under way keeps it', plai
   assert.deepEqual([desk.states().at(-1), server!.ended, desk.retired], ['off', true, ['c']]);
 }));
 
+test('a model loads while the person types, answers the message that comes, and goes when none does', plain(async (desk) => {
+  const id = desk.model('first').id;
+  const minutes = async (n: number): Promise<void> => {
+    for (let i = 0; i < n; i += 1) {
+      desk.clock.tick(60_000);
+      await new Promise((done) => setTimeout(done, 5));
+    }
+  };
+  desk.pc.game = true;
+  await desk.port.loadAhead(id);
+  assert.equal(desk.starts.length, 0, 'never under a game');
+  desk.pc.game = false;
+  await Promise.all([desk.port.loadAhead(id), desk.port.loadAhead(id)]);
+  await desk.port.serve('a', id);
+  assert.equal(desk.starts.length, 1, 'the message finds it there');
+  await desk.port.loadAhead(id);
+  await minutes(6);
+  assert.deepEqual([desk.starts.length, desk.starts[0]!.ended], [1, false], 'used, it stays for its own idle minutes');
+
+  await desk.call('stop_local_model', {});
+  await desk.port.loadAhead(id);
+  await minutes(4);
+  assert.deepEqual([desk.starts.length, desk.starts[1]!.ended], [2, false]);
+  await minutes(1);
+  assert.deepEqual([desk.starts[1]!.ended, desk.states().at(-1)], [true, 'off'], 'no message came');
+  assert.equal(await keyOf(desk.port.loadAhead('gone')), 'error.localModel.gone');
+
+  await desk.port.loadAhead(id);
+  await minutes(1);
+  desk.pc.game = true;
+  await minutes(2);
+  assert.deepEqual([desk.starts.length, desk.starts[2]!.ended], [3, true], 'a game that opens while it loads ends it');
+  desk.pc.game = false;
+
+  await desk.port.loadAhead(id);
+  assert.equal(await keyOf((async () => desk.call('test_local_model', { id: 'gone' }))()), 'error.localModel.gone');
+  await minutes(5);
+  assert.equal(desk.starts[3]!.ended, true, 'a test that was refused does not');
+
+  await desk.port.loadAhead(id);
+  const test = keyOf(Promise.resolve(desk.call('test_local_model', { id })));
+  await minutes(6);
+  assert.deepEqual([desk.starts.length, desk.starts[4]!.ended], [5, false], 'a test uses it too');
+  await desk.call('stop_local_model', {});
+  await test;
+}));
+
 test('a model that waits gives its memory back while a game is in front, and one at work keeps it', plain(async (desk) => {
   await desk.port.serve('a', desk.model('first').id);
   desk.conversation('c', true);

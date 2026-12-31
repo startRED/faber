@@ -26,7 +26,9 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   loaded: the program would ask again only every 36 seconds and give up after six minutes. The log says what it is doing: the line under the
   reply reads "Loading the model into memory…", then "Reading the conversation: 40% · 350 tokens/s". After the idle minutes of its settings
   the process ends (asleep it would still hold almost 1 GB), as it does with Faber, and within two minutes when nobody is asking it
-  and a game or another full-screen app is in front, which needs the card and the memory more. Another model takes its place, never under a
+  and a game or another full-screen app is in front, which needs the card and the memory more. It begins to load while the person types in a conversation it answered last, since that
+  takes one to two minutes: never with a game in front or another model loaded, and it goes after five minutes without a message
+  (`loadAhead`). Another model takes its place, never under a
   reply still being written. Basalt measures the free memory only while it loads: when other programs take it later, it refuses every
   request. Faber then has it let go of the model, and the next request of the same reply loads one that fits, slower when less of it is in
   memory (`resize`, `src/engine/local/server.ts`); when even that finds no room, the reply says so (`reason.fail.memory`). If it dies, the replies that waited fail at once and the page shows its last words.

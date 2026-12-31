@@ -1,5 +1,6 @@
 // The person starts to type: what will answer starts now, so the first words come sooner. Nothing here is shown or saved, and
-// nothing outlives two minutes without a message, but for a project's copy on the disk (`Copies.prepare`).
+// nothing outlives two minutes without a message, but for a project's copy on the disk (`Copies.prepare`) and a model on this PC,
+// which takes that long to load (`Local.loadAhead`).
 import type { ServerKey } from '../../contract/driver.ts';
 import type { Services, Sessions, SideQuestion } from '../../contract/ports.ts';
 import { ROUTER } from '../../core/route.ts';
@@ -117,8 +118,11 @@ export const warming = (s: Services, { idle, prepare, rested, rest, askReady }: 
     const before = auto && c ? heldBy(c.messages, s.sessions.live(c.id)) : null;
     const keeps = before !== null && s.launcher.cli(before.vendor) !== undefined && s.routing.whyNot(before.vendor, before.model ?? undefined, false, 'background') === null;
     const pick = keeps ? before : s.routing.fallback(choice, where, project);
-    // Gigabytes of memory wait for a message, not for a choice in the list.
-    if (pick.vendor === 'local') return;
+    if (pick.vendor === 'local') {
+      // Gigabytes of memory wait for the person to go on with the model that answers here, not for a choice in the list.
+      const last = c?.messages.findLast((m) => m.role === 'assistant');
+      return last?.vendor === 'local' && last.model === pick.model && last.status !== 'error' ? s.local.loadAhead(pick.model ?? undefined) : undefined;
+    }
     const id = c?.id ?? blank();
     const stands = (): boolean => !closing && !held() && s.conversations.get(id) !== undefined;
     if (pick.vendor === 'codex') {
