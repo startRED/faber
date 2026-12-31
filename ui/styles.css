@@ -1095,6 +1095,8 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .site-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--s2); color: var(--ink-2); font: 600 var(--fs-xs)/1 var(--font-data); }
 .site-tab.front .site-mark { background: var(--s2); color: var(--ink); }
 .site-mark svg.i { width: 14px; height: 14px; }
+/* What went wrong, between the address and the page, starts where they do. */
+.side-meta:has(~ .site-body) { padding: 0 12px 8px; }
 /* The agent is working in this tab: the turning ring, its words in the label. */
 .site-busy { flex: none; display: inline-flex; }
 /* Close shows on the tab in front and on the one under the pointer or the focus. */

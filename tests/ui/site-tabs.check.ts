@@ -166,6 +166,7 @@ check('page in the browser: tabs show their title or site, open, close by button
   try {
     await frames(3);
     deepEqual(p.names(), ['The guide', ':3000', 'Example'], 'a title, else the site, else the port of an app on this computer');
+    deepEqual([...document.querySelectorAll('.site-mark')].map((mark) => mark.textContent!.trim() || !!mark.querySelector('svg')), ['D', true, 'E'], 'a port has no letter of its own');
     equal(p.tab(1).getAttribute('aria-current'), 'page', 'the tab in front');
     p.tab(0).click();
     await frames();

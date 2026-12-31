@@ -1001,8 +1001,9 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
                       onContextMenu={(e) => tabMenu(e, tab)}
                     >
                       <span class="site-mark" aria-hidden="true">
-                        <Show when={tab.url} fallback={<Icon name="globe" small />}>
-                          {placeOf(tab.url).replace(/^:/, '').charAt(0).toUpperCase()}
+                        {/* The first figure of a port says nothing: an app on this computer keeps the globe. */}
+                        <Show when={tab.url && !placeOf(tab.url).startsWith(':')} fallback={<Icon name="globe" small />}>
+                          {placeOf(tab.url).charAt(0).toUpperCase()}
                         </Show>
                       </span>
                       <span class="site-tab-name">{tabName(tab)}</span>
