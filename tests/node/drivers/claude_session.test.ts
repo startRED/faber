@@ -558,6 +558,41 @@ test('an answer to an ended command that crosses with a message is not the end o
   assert.equal(heard.of('done').length, 2);
 });
 
+/** What Claude Code 2.1.357 says first when it takes up a conversation whose background command died with the process before:
+ * the notice is read with the person's line, so nobody was asked anything yet. */
+const LEFTOVER = [
+  { type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'stopped' },
+  { type: 'system', subtype: 'init', session_id: 's' },
+  result({ origin: { kind: 'task-notification' }, num_turns: 0, result: '', total_cost_usd: 0, usage: {} }),
+];
+
+test('the notice of a command that died with the process before is not the end of the first reply of a new one', async () => {
+  const { process, session, heard } = play(launch('chat'));
+  session.send({ text: 'Go on' });
+  await process.read();
+  process.say(...LEFTOVER);
+  await settle();
+  assert.deepEqual(heard.of('done'), [], 'the line was not answered yet');
+  process.say(echo('Go on'), begins, word('Here it is.'), ends, result({ num_turns: 1, usage: { output_tokens: 5 } }));
+  await settle();
+  assert.deepEqual([heard.text, heard.of('done').map((e) => [e.ok, e.outputTokens]), heard.of('ownTurn')], ['Here it is.', [[true, 5]], []]);
+});
+
+test('a stop right before that notice also stops the line behind it', async () => {
+  const { process, session, heard } = play(launch('chat'));
+  session.send({ text: 'Go on' });
+  await process.read();
+  session.interrupt();
+  assert.equal((await process.read()).request.subtype, 'interrupt');
+  process.say(...LEFTOVER);
+  await settle();
+  assert.equal(heard.of('done').length, 1, 'the reply is stopped');
+  process.say(echo('Go on'), begins);
+  await settle();
+  assert.equal(process.unread, 1);
+  assert.equal((await process.read()).request.subtype, 'interrupt', 'the CLI begins with the line all the same');
+});
+
 test('a stop during such an answer also stops the message that waits behind it, and the next one goes after both', async () => {
   const { process, session, heard, clock } = await answered();
   session.send({ text: 'And the tests?' });

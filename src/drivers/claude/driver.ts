@@ -367,14 +367,18 @@ export class ClaudeDriver implements Machine<Later> {
     this.#turnSent = this.#clock.unix();
     this.#emit({ type: 'ownTurn' });
   }
+  get #ownUnread(): boolean {
+    return this.#unread.some((line) => line.tag === undefined);
+  }
   /** The turn's own line was not taken in yet. Only a CLI that echoed a line before can tell: with another a reply would never end. */
   get #ahead(): boolean {
-    return this.#echoes && this.#unread.some((line) => line.tag === undefined);
+    return this.#echoes && this.#ownUnread;
   }
   /** The end of what the CLI said of a command that had ended, while the turn's own line was on its way: the answer to that line
-   * comes after it, in the same reply. */
+   * comes after it, in the same reply. With no turn in it nobody was asked anything, so it answers no line, echo or not: a new
+   * process says that first of a command that died with the one before. */
   #crossed(msg: unknown): boolean {
-    return at(msg, 'type') === 'result' && ofCommand(msg) && this.#ahead;
+    return at(msg, 'type') === 'result' && ofCommand(msg) && (this.#ahead || (this.#ownUnread && at(msg, 'num_turns') === 0));
   }
   #ownRead(): void {
     this.#unread = this.#unread.filter((line) => line.tag !== undefined);
