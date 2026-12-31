@@ -29,6 +29,8 @@ export interface Repo extends Scripted {
   unreadable: boolean;
   /** Each runs once, at that moment of git's work. */
   onAdd?: (() => unknown) | undefined;
+  /** Git refuses to bring a copy forward: another git holds its lock. */
+  locked: boolean;
   onStatus?: (() => unknown) | undefined;
   onIgnored?: (() => unknown) | undefined;
   beforeBranchDelete?: (() => unknown) | undefined;
@@ -100,6 +102,15 @@ export const repository = (root: string): Repo => {
       return [[repo.root, 'main'], ...trees].map(([at, branch]) => `worktree ${at}\0HEAD ${repo.detached ? LOOSE : repo.tip}\0branch refs/heads/${branch}\0\0`).join('');
     }
     if (line.startsWith('worktree remove --force --force -- ')) return trees.delete(last) && '';
+    if (line.startsWith('reset --keep ')) return !repo.locked && '';
+    if (line.startsWith('branch -m ')) {
+      const [, , from = '', to = ''] = args;
+      if (branches.has(to) || !branches.delete(from)) return false;
+      branches.add(to);
+      trees.set(cwd, to);
+      writeFileSync(join(cwd, '.branch'), to);
+      return '';
+    }
     if (line.startsWith('branch -D')) {
       await once('beforeBranchDelete');
       branches.delete(last);
@@ -115,7 +126,7 @@ export const repository = (root: string): Repo => {
     throw new Error(`unexpected git command: ${line}`);
   };
   const repo: Repo = {
-    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, tracked: '', marked: '', tip: HEAD, head: HEAD, ignored: false, hidden: '', left: '', unreadable: false, trees,
+    ...scripted(answer), root, dirty: false, held: false, related: false, merged: false, detached: false, locked: false, tracked: '', marked: '', tip: HEAD, head: HEAD, ignored: false, hidden: '', left: '', unreadable: false, trees,
     said: () => repo.calls.map(({ args }) => args.join(' ')),
   };
   return repo;

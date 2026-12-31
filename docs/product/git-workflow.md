@@ -60,6 +60,15 @@ it is copied), any link but npm's `.bin` links on macOS and Linux, or a file tha
 a seeding holds the lock beside them. A small Rust project's first build in a new copy: 8.0 s and 30 crates
 without, 1.8 s and 1 crate with.
 
+## A copy ready before the message
+
+A conversation's copy is made as soon as the person begins to type a new conversation (`Copies.prepare`), on the
+branch `faber/ready-<conversation id>`, so the message waits only for what is left of it. On Windows each of its files
+is also opened once, two at a time: the antivirus looks through a new file when it is first opened, 5 to 10 ms each,
+which the first undo point would otherwise wait for. The message then takes it over: it comes forward to what the
+project gained since and gets its real branch name. There is one for each project, none on a drive with less than 10
+GB free, and one nobody sent a message for goes after half an hour or in the first sweep of the next run.
+
 ## Checks and dependencies
 
 The existing `verify` tool is available in Projects. Its fast mode selects affected checks and reuses successful

@@ -7,7 +7,7 @@
 // inside it, and the name says whose it is without reading any record. It goes when its conversation is deleted, or when an
 // idle sweep confirms its work landed and nothing is left that only the copy has.
 import { existsSync, renameSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { workCopy } from '../../shared/codec/model.ts';
@@ -18,7 +18,7 @@ import { canonicalizeLater, exists } from '../../store/permissions/disk.ts';
 import { WINDOWS, ancestors, join, parent, relative, samePath } from '../../store/permissions/path.ts';
 import { externalRootName } from './copy/external.ts';
 import { inUse, leaving } from './copy/leaving.ts';
-import { copyFolder, home, ownBranch, validConversation } from './copy/names.ts';
+import { copyFolder, home, ownBranch, readyBranch, validConversation } from './copy/names.ts';
 import { type Erase, removeTree } from './copy/tree.ts';
 import { commitOf, isFolder, merged, workTrees } from './copy/unsaved.ts';
 import { ask, nativePath, sameFolder, validOid, type Executor } from './git.ts';
@@ -26,7 +26,7 @@ import { realPath, realPathNow } from './lease.ts';
 
 export type { WorkCopy };
 export { deletionsBegun, inUse, leaving, notYet } from './copy/leaving.ts';
-export { branchFor, copyFolder, home } from './copy/names.ts';
+export { branchFor, copyFolder, home, readyBranch } from './copy/names.ts';
 export { hasAny, hasWork, merged, namesOf, unsaved, type Unsaved } from './copy/unsaved.ts';
 export { BUILD_KEEP, cleanup, type Cleaning } from './copy/cleanup.ts';
 
@@ -68,6 +68,8 @@ export async function headOf(git: Executor, copy: string): Promise<string | null
   return found !== null && validOid(found) ? found : null;
 }
 
+/** Written by eight at once: the files of a big project were most of the wait before a first answer (3,159 files: 2.3 s, now 0.7). */
+const EIGHT: readonly string[] = ['-c', 'checkout.workers=8'];
 const LONG_CWD = 260;
 /** Git for Windows cannot start in a long folder, even with core.longpaths: it starts in the nearest short one above. */
 function shortFolder(folder: string): string {
@@ -135,7 +137,7 @@ async function newestOf(git: Executor, { root, sub, head, base }: { root: string
 /** A copy git was stopped in the middle of (Faber closed, the PC went off) looks like one whose files were all deleted, and
  * saving there would commit that. Git writes the index last, so without one the files never all arrived. `make` meets such a
  * folder only when no turn ever ran in it. */
-async function cutShort(path: string): Promise<boolean> {
+export async function cutShort(path: string): Promise<boolean> {
   const link = await readFile(join(path, '.git'), 'utf8').catch(() => null);
   if (link === null) return (await readdir(path).catch(() => ['?'])).length === 0;
   const own = /^gitdir: (.*[\\/]worktrees[\\/][^\\/\r\n]+)\r?\n?$/.exec(link)?.[1];
@@ -183,7 +185,25 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   // Faber ended while it retired this copy.
   await restore(data, id).catch(() => { throw failed(); });
   await forgetGone(git, data, id);
-  if (exists(path) && (await cutShort(path))) {
+  const has = async (name: string): Promise<boolean> => (await ask(git, root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) !== null;
+  const start = async (): Promise<string> => {
+    // A source branch removed since (its work merged) leaves the project's own start.
+    if (from !== undefined && (await has(from))) return from;
+    const held = at !== undefined && (await ask(git, root, ['rev-parse', '--verify', '--quiet', `${at}^{commit}`])) === at ? at : null;
+    return held ?? (await newestOf(git, checkout));
+  };
+  const on = exists(path) ? await ask(git, path, ['symbolic-ref', '--quiet', 'HEAD']) : null;
+  // Made while the first message was being typed: it only gets its name, and what the project gained since. The name comes last,
+  // so one Faber ended in the middle of is met here again.
+  const early = on === `refs/heads/${readyBranch(id)}` && branch !== readyBranch(id);
+  const half = exists(path) && (await cutShort(path));
+  if (early && !half && !(await has(branch))) {
+    const place = await start();
+    // `--keep` never writes over a file somebody changed there.
+    const there = (await headOf(git, path)) === place || (await ask(git, path, [...EIGHT, 'reset', '--keep', place])) !== null;
+    if (there && (await ask(git, path, ['branch', '-m', readyBranch(id), branch])) !== null) return copy;
+  }
+  if (early || half) {
     // Out of the way in one go, under a name a sweep clears: a removal cut short in its turn leaves nothing half here.
     const away = beside(data, REST, id);
     await plain(away);
@@ -192,25 +212,34 @@ export async function make(git: Executor, { folder, data, id, branch, from, at }
   }
   if (exists(path)) {
     // The same conversation's copy, already made: git must see it as a work tree of its own on this branch.
-    if ((await ask(git, path, ['symbolic-ref', '--quiet', 'HEAD'])) !== `refs/heads/${branch}`) throw failed();
+    if (on !== `refs/heads/${branch}`) throw failed();
     return copy;
   }
   await mkdir(home(data), { recursive: true }).catch(() => { throw failed(); });
   await letGo(git, root, path, branch);
-  const has = async (name: string): Promise<boolean> => (await ask(git, root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) !== null;
-  // Written by eight at once: the files of a big project were most of the wait before a first answer (3,159 files: 2.3 s, now 0.7).
+  if (early) await ask(git, root, ['branch', '-D', readyBranch(id)]);
   // Locked on a chosen drive: while that drive is away, no housekeeping of git's makes it forget the copy.
-  const add = ['-c', 'checkout.workers=8', 'worktree', 'add', ...(externalRootName(data) ? ['--lock'] : [])];
-  let made: string | null;
-  if (await has(branch)) made = await ask(git, root, [...add, '--', path, branch]);
-  else {
-    const held = at !== undefined && (await ask(git, root, ['rev-parse', '--verify', '--quiet', `${at}^{commit}`])) === at ? at : null;
-    // A source branch removed since (its work merged) leaves the project's own start.
-    const start = from !== undefined && (await has(from)) ? from : held ?? (await newestOf(git, checkout));
-    made = await ask(git, root, [...add, '-b', branch, '--', path, start]);
-  }
+  const add = [...EIGHT, 'worktree', 'add', ...(externalRootName(data) ? ['--lock'] : [])];
+  const made = (await has(branch)) ? await ask(git, root, [...add, '--', path, branch]) : await ask(git, root, [...add, '-b', branch, '--', path, await start()]);
   if (made === null) throw failed();
   return copy;
+}
+
+const OPENED_MOST = 20_000;
+/** Opens each file of a new copy once. Windows' antivirus looks through a file the first time anything opens it (5 to 10 ms
+ * each, one after the other): this way it does so while the person types, and not when the first undo point reads them all.
+ * Two at a time leave the rest of the engine its share of the disk; it ends as soon as `wanted` says no. */
+export async function openOnce(git: Executor, copy: WorkCopy, wanted: () => boolean): Promise<void> {
+  const listed = await ask(git, copy.path, ['ls-files', '--stage', '-z']);
+  // Plain files only: a link may lead anywhere, also to another computer.
+  const files = (listed ?? '').split('\0').flatMap((line) => /^100\d{3} \S+ 0\t([^]+)$/.exec(line)?.[1] ?? []).slice(0, OPENED_MOST).values();
+  const some = async (): Promise<void> => {
+    for (const name of files) {
+      if (!wanted()) return;
+      await open(join(copy.path, name)).then((file) => file.close(), () => {});
+    }
+  };
+  await Promise.all([some(), some()]);
 }
 
 /** A removal under way, written down. */

@@ -139,9 +139,9 @@ A project conversation works in a separate copy of the repository (R201, `src/pr
 worktree in `<data>/copies/<conversation id>` on the branch `faber/<a few words>-<4 characters of the id>`, made with the
 git runner of `project/git.ts` (fixed argv, no shell, hooks and filters off) from the head the person has checked out, before
 the first message reaches the CLI. The agent starts in the same place of the copy as the project folder is in the
-repository. The copy is made outside the engine's lock and in a blocking task of the shell, so a slow checkout holds
-neither the screen nor the other conversations. Nothing polls: a copy is removed when its conversation is deleted, and
-once at start (`Engine::sweep_copies`) when it is clean and every file its branch changed is the same in the person's
+repository. It is made [while the person types](../product/git-workflow.md#a-copy-ready-before-the-message). Git's own process
+writes it, so a slow checkout holds neither the screen nor the other conversations. Nothing polls: a copy is removed when its conversation is deleted, and
+once at start (`sweepAll`) when it is clean and every file its branch changed is the same in the person's
 branch or its upstream, which a merge, a fast-forward and a squash all satisfy. The sweep judges each copy alone, so a
 finished copy leaves while other conversations run: one stays while its conversation runs, starts or is sent to, while a
 rewind admission, recovery or final scan, a side question or an unfinished check covers its folder, and when moving it

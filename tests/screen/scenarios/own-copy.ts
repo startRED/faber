@@ -1,7 +1,7 @@
 // Ported from testkit/src/screen/app.rs: a project conversation works in a copy of its own, and commits only what is ticked.
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, statfsSync } from 'node:fs';
 import path from 'node:path';
-import { gitProject } from '../driver/git.ts';
+import { git, gitProject } from '../driver/git.ts';
 import { ask, claudeChat, ensure, equal, pause, type Scenario, selectModel } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';
 
@@ -17,7 +17,9 @@ export const scenarios: Scenario[] = [
   {
     name: 'each project conversation works in a copy of its own, its branch in Technical details, and the copy goes with it',
     async run(ctx) {
-      const { launch } = gitProject(ctx);
+      const { repo, launch } = gitProject(ctx);
+      const { bavail, bsize } = statfsSync(ctx.sandbox.data);
+      const ahead = (): string => git(repo, 'branch', '--list', 'faber/ready-*').replace(/^[+* ]+/, '');
       const app = await ctx.launch({ ...claudeChat(), ...launch });
       const { page } = app;
       await page.click((await page.named('button', 'area.projects')).exact());
@@ -32,6 +34,13 @@ export const scenarios: Scenario[] = [
         }
         // A chosen model starts at once; Auto would wait for its routing question, which this recording does not hold.
         await selectModel(page, 'Claude Haiku');
+        // Faber makes the copy while the words are typed, unless the drive is short of room.
+        await page.fill(css('.composer textarea'), question);
+        const room = bavail * bsize > 11 * 1024 ** 3;
+        for (let i = 0; room && i < 60 && !ahead(); i++) await pause(0.25);
+        const ready = ahead().replace('faber/ready-', '');
+        ensure(!room || ready !== '', 'the copy is there before the message is sent');
+        if (!room) ctx.notes.push('the drive is short of room: no copy was made ahead');
         await ask(page, question);
         // The topbar keeps the title only; the copy's branch and folder are in Technical details.
         equal(await page.count(css('.crumb').hasText('faber/')), 0, 'the crumb names no branch');
@@ -49,6 +58,9 @@ export const scenarios: Scenario[] = [
         for (let i = 0; i < 40 && !isDirectory(folder); i++) await pause(0.25);
         ensure(branch.startsWith('faber/fix-the-'), `the details name the copy's branch: ${text}`);
         ensure(named && isDirectory(folder), `the details show the copy's folder, which exists: ${tip}`);
+        if (ready) equal(path.basename(folder), ready, 'the message took the copy made for it');
+        for (let i = 0; i < 40 && ahead(); i++) await pause(0.25);
+        equal(ahead(), '', 'which now has its real name');
         copies.push([branch, folder]);
         // The copy is what this checks, not the answer: the reply is stopped so the conversation can go.
         const stop = (await page.named('button', 'composer.stop')).exact();

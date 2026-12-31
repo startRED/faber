@@ -1784,7 +1784,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // Its session may be starting since the person began to type.
     const draft = known ? undefined : s.sessions.takeDraft(area);
     if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
-    const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(access && { access }) }).id;
+    // The copy made while the person typed goes to their own words, never to what an agent starts.
+    const ahead = person && !known && area === 'project' && projectId !== undefined ? s.copies.take(projectId) : undefined;
+    const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(ahead !== undefined && { id: ahead }), ...(access && { access }) }).id;
     if (person) await others(id);
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
     const keep = async (): Promise<string[]> => (req.files.length === 0 ? [] : saveAttachments(s, id, req.files));

@@ -8,6 +8,8 @@ import { nativePath } from '../git.ts';
 export const home = (data: string): string => join(nativePath(data), 'copies');
 /** A conversation id that can name a folder: a UUID's letters, digits and dashes. */
 export const validConversation = (id: string): boolean => /^[A-Za-z0-9-]{1,64}$/.test(id);
+/** What the copy of a conversation nobody began yet is on: its first message gives it the real name. */
+export const readyBranch = (id: string): string => `faber/ready-${asciiLower(id)}`;
 /** A branch Faber made for a conversation: `faber/` and lowercase letters, digits and dashes. */
 export const ownBranch = (branch: string): boolean => /^faber\/[a-z0-9-]{1,64}$/.test(branch);
 

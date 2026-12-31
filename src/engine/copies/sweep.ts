@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
-import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, merged, orphan, remove, setAside, unsaved } from '../../projects/project/copy.ts';
+import { BUILD_KEEP, accepted, cleanup, cutShort, deletionsBegun, found, hasAny, home, merged, orphan, readyBranch, remove, setAside, unsaved } from '../../projects/project/copy.ts';
 import type { Erase, EraseWithin } from '../../projects/project/copy/tree.ts';
 import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
@@ -17,7 +17,7 @@ const KEEP_BUILT = 2;
 /** How long any other stopped copy keeps them, and every stopped copy on a drive short of room. */
 export const PRESSED_WAIT = 60 * 60_000;
 /** Below this many bytes free on its drive a copy is not given build folders, and the stopped ones give theirs up soon. */
-const KEEP_FREE = 10 * 1024 ** 3;
+export const KEEP_FREE = 10 * 1024 ** 3;
 
 /** A conversation's copy, whether anything is at work or about to be, and a mark that changes with every message. */
 export interface CopyState {
@@ -99,7 +99,9 @@ async function removeOrphan({ s, git, allowed, erase }: Sweeping, data: string, 
   const agreed = await accepted(data, id);
   const copy = agreed ?? (await orphan(git, data, id));
   const begun = deletionsBegun();
-  if (!copy || (!agreed && (hasAny(await unsaved(git, copy)) || deletionsBegun() !== begun))) return;
+  // One made ahead that Faber ended in the middle of has no message and no work, but looks like one whose files were deleted.
+  const half = copy?.branch === readyBranch(id) && (await cutShort(copy.path));
+  if (!copy || (!agreed && !half && (hasAny(await unsaved(git, copy)) || deletionsBegun() !== begun))) return;
   if (allowed() && !known()) await remove(git, data, id, copy, () => sealingIn(s, copy.path), erase).catch(() => {});
 }
 

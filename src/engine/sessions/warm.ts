@@ -1,5 +1,5 @@
 // The person starts to type: what will answer starts now, so the first words come sooner. Nothing here is shown or saved, and
-// nothing outlives two minutes without a message.
+// nothing outlives two minutes without a message, but for a project's copy on the disk (`Copies.prepare`).
 import type { ServerKey } from '../../contract/driver.ts';
 import type { Services, Sessions, SideQuestion } from '../../contract/ports.ts';
 import { ROUTER } from '../../core/route.ts';
@@ -98,6 +98,7 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
       await s.projects.folder(project);
       // The history of changes opens now, not after the message is sent.
       s.changes.ready();
+      if (!c && !closing && !held()) void s.copies.prepare(project);
     }
     if (closing || held()) return;
     if (auto && !c?.messages.length) return readyRouter();

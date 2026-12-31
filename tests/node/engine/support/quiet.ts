@@ -12,6 +12,8 @@ export const quietGoals: Goals = {
 };
 export const quietCopies: Copies = {
   ready: async () => null,
+  prepare: async () => {},
+  take: () => undefined,
   guarded: () => null,
   folder: async () => null,
   storage: () => null,

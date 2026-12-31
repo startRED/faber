@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { copies, copiesWith } from '../../../src/engine/copies.ts';
+import { SPARE_KEPT, copies, copiesWith } from '../../../src/engine/copies.ts';
 import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import { PRESSED_WAIT, buildWaits } from '../../../src/engine/copies/sweep.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
@@ -69,6 +69,103 @@ const adds = (s: Setup): string[] => s.git.said().filter((line) => line.startsWi
 const until = async (what: () => boolean): Promise<void> => {
   while (!what()) await new Promise((done) => setTimeout(done, 2));
 };
+
+const ROOM = { room: async () => 1024 ** 4 };
+/** The person typed, and git is done with what that started. */
+const typed = async (s: Setup): Promise<void> => { await s.port.prepare('p'); };
+const spares = (s: Setup): string[] => [...s.git.trees.values()].filter((branch) => branch.startsWith('faber/ready-'));
+
+// ---- Made while the person types ----
+
+test('the copy made while the person typed is the one their conversation works in, with its real name', async () => {
+  const begun: string[] = [];
+  const s = setup({ ...ROOM, seed: { begin: (_, id) => begun.push(id), seeding: () => false, sweepLeftovers: async () => {} } });
+  await typed(s);
+  await typed(s);
+  assert.deepEqual([spares(s), begun], [['faber/ready-new-1'], []], 'typing again makes no other, and no packages are copied for words nobody sent');
+  const id = s.port.take('p') ?? assert.fail();
+  assert.equal(s.port.take('p'), undefined, 'one conversation has it');
+  const copy = await s.sent(id);
+  assert.deepEqual(copy, { path: join(home(s.data), id), branch: `faber/fix-the-login-page-${id.replaceAll('-', '').slice(0, 4)}`, root: s.root, base: 'refs/heads/main' });
+  assert.deepEqual([s.git.trees.get(copy.path), adds(s).length, begun], [copy.branch, 1, [id]]);
+  await typed(s);
+  assert.deepEqual(spares(s), ['faber/ready-new-2'], 'the next message gets another');
+});
+
+test('a message sent before git is done waits for that copy, and one git could not make is made the usual way', async () => {
+  const s = setup(ROOM);
+  const git = Promise.withResolvers<void>();
+  s.git.onAdd = () => git.promise;
+  void s.port.prepare('p');
+  await until(() => adds(s).length === 1);
+  const id = s.port.take('p') ?? assert.fail();
+  const sent = s.sent(id);
+  git.resolve();
+  assert.equal(s.git.trees.get((await sent).path), (await sent).branch);
+  assert.equal(adds(s).length, 1);
+  // The message comes in the same breath as the first letter, or git fails: there is no copy to take over.
+  const early = s.port.prepare('p');
+  const second = s.port.take('p') ?? assert.fail();
+  await early;
+  assert.equal((await s.sent(second)).branch, `faber/fix-the-login-page-${second.replaceAll('-', '').slice(0, 4)}`);
+  s.git.onAdd = () => { rmSync(join(home(s.data), 'new-3'), { recursive: true }); throw new Fail('error.git'); };
+  await typed(s);
+  assert.equal(s.port.take('p'), undefined);
+  assert.ok((await s.sent('later')).branch.startsWith('faber/fix-the-login-page-'));
+});
+
+test('a copy nobody sent a message for goes: after half an hour, when the project moves, and in the first sweep of the next run', async () => {
+  const s = setup(ROOM);
+  const there = (id: string): boolean => existsSync(join(home(s.data), id));
+  s.git.held = true;
+  await typed(s);
+  s.port.sweep();
+  await until(() => s.logged.some((line) => line.startsWith('copy sweep')));
+  assert.deepEqual([there('new-1'), spares(s).length], [true, 1], 'a sweep leaves it to who is typing');
+  s.clock.tick(SPARE_KEPT);
+  await until(() => !there('new-1') && spares(s).length === 0);
+  assert.equal(s.port.take('p'), undefined);
+  await typed(s);
+  s.projects.set('p', { id: 'p', name: 'Project', path: join(s.root, 'moved'), separateCopies: true });
+  assert.equal(s.port.take('p'), undefined, 'it is of the folder the project had');
+  await typed(s);
+  await until(() => !there('new-2'));
+  await s.stop();
+  assert.equal(there('new-3'), true);
+  // Faber ended while git was writing it: all its files look deleted, which is nobody's work.
+  rmSync(join(s.root, '.git/worktrees/new-3/index'));
+  s.git.dirty = true;
+  const next = copiesWith(() => ROOM)(s.services);
+  next.port.sweep();
+  await until(() => !there('new-3') && spares(s).length === 0);
+});
+
+test('a copy nobody sent a message for stays when somebody worked in it', async () => {
+  const s = setup(ROOM);
+  s.git.held = true;
+  await typed(s);
+  s.git.dirty = true;
+  s.clock.tick(SPARE_KEPT);
+  await until(() => s.git.said().some((line) => line.startsWith('status ')));
+  await new Promise((done) => setTimeout(done, 20));
+  s.port.sweep();
+  await until(() => s.logged.some((line) => line.startsWith('copy sweep')));
+  assert.deepEqual(spares(s), ['faber/ready-new-1']);
+});
+
+test('nothing is made ahead without room, without git or for a project without separate copies', async () => {
+  const s = setup({ room: async () => 1024 ** 3 });
+  await typed(s);
+  assert.equal(s.port.take('p'), undefined);
+  const other = setup(ROOM);
+  other.state.gitMissing = true;
+  await typed(other);
+  assert.equal(other.port.take('p'), undefined);
+  other.state.gitMissing = false;
+  other.projects.set('p', { id: 'p', name: 'Project', path: other.root, separateCopies: false });
+  await typed(other);
+  assert.deepEqual([...adds(s), ...adds(other)], []);
+});
 
 // ---- The first message ----
 

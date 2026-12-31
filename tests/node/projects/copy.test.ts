@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  BUILD_KEEP, accepted, branchFor, cleanup, copyFolder, found, hasAny, hasWork, headOf, home, make, merged, namesOf, orphan, remove, resolveCommit,
-  sandboxFolder, setAside, unsaved, type Cleaning, type WorkCopy,
-} from '../../../src/projects/project/copy.ts';
+import { accepted, branchFor, BUILD_KEEP, type Cleaning, cleanup, copyFolder, found, hasAny, hasWork, headOf, home, make, merged, namesOf, openOnce, orphan, readyBranch, remove, resolveCommit, sandboxFolder, setAside, unsaved, type WorkCopy } from '../../../src/projects/project/copy.ts';
 import { externalRootName, ownsExternalRoot } from '../../../src/projects/project/copy/external.ts';
 import { hasBuildFolder } from '../../../src/projects/project/copy/cleanup.ts';
 import { ownBranch } from '../../../src/projects/project/copy/names.ts';
@@ -781,4 +778,49 @@ test('nothing goes once the copy is no longer idle, and a new build is not touch
   assert.deepEqual([freed, calls], [['target'], 1]);
   assert.equal(readFileSync(join(copy.path, 'target/new'), 'utf8'), 'running reply');
   assert.equal(existsSync(join(copy.path, '.faber-clean-target')), false);
+});
+
+test('a copy made ahead comes forward to where the project is, and one that cannot is made again', async () => {
+  const data = join(fresh(), 'data');
+  const git = repository(join(data, 'project'));
+  const asked = { folder: git.root, data, id: ID };
+  await make(git, { ...asked, branch: readyBranch(ID) });
+  const old = LOOSE;
+  git.head = old;
+  const copy = await make(git, { ...asked, branch: 'faber/x' });
+  assert.deepEqual(git.said().slice(-2), [`reset --keep ${HEAD}`, `branch -m ${readyBranch(ID)} faber/x`], 'the name comes last');
+  assert.ok(git.calls.at(-2)!.whole.args.join(' ').includes('-c checkout.workers=8 reset'));
+  assert.equal(git.trees.get(copy!.path), 'faber/x');
+  const other = 'other';
+  await make(git, { ...asked, id: other, branch: readyBranch(other) });
+  put(join(home(data), other, 'half.txt'));
+  git.locked = true;
+  const again = await make(git, { ...asked, id: other, branch: 'faber/y' });
+  assert.deepEqual([existsSync(join(again!.path, 'half.txt')), git.trees.get(again!.path)], [false, 'faber/y']);
+  assert.ok(git.said().includes(`branch -D ${readyBranch(other)}`));
+  assert.deepEqual([...git.trees.values()], ['faber/x', 'faber/y']);
+  // Faber ended while git was still writing it: the files never all arrived, though it is at the right commit.
+  git.locked = false;
+  git.head = HEAD;
+  const cut = 'cut';
+  const half = await make(git, { ...asked, id: cut, branch: readyBranch(cut) });
+  rmSync(join(git.root, '.git/worktrees', cut, 'index'));
+  put(join(half!.path, 'half.txt'));
+  const whole = await make(git, { ...asked, id: cut, branch: 'faber/z' });
+  assert.deepEqual([existsSync(join(whole!.path, 'half.txt')), git.trees.get(whole!.path)], [false, 'faber/z']);
+});
+
+test("a new copy's plain files are opened once, never what a link leads to, and no more once the message is sent", async () => {
+  const path = fresh();
+  const git = repository(path);
+  for (const name of ['a b.txt', 'ação.txt', 'c.txt']) put(join(path, name));
+  const oid = HEAD;
+  git.tracked = [`100644 ${oid} 0\ta b.txt`, `120000 ${oid} 0\tlink`, `100755 ${oid} 0\tação.txt`, `160000 ${oid} 0\tmodule`, `100644 ${oid} 0\tgone.txt`, `100644 ${oid} 0\tc.txt`, ''].join('\0');
+  const copy: WorkCopy = { path, branch: 'faber/x', root: path };
+  let asked = 0;
+  await openOnce(git, copy, () => (asked++, true));
+  assert.equal(asked, 4);
+  asked = 0;
+  await openOnce(git, copy, () => (asked++, false));
+  assert.equal(asked, 2, 'one look by each of the two');
 });

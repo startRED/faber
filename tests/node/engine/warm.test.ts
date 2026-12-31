@@ -51,6 +51,22 @@ test('warming another project during a copy keeps the first agent in its copy', 
   assert.equal(s.sessions.live(id)?.folder, path);
 }, CLAUDE));
 
+test("typing in a project gets a copy ready, and the person's own first message begins the conversation it is for", both(async (w) => {
+  const { s } = w.d;
+  const [prepared, taken]: string[][] = [[], []];
+  Object.assign(s.copies, { prepare: async (id: string) => void prepared!.push(id), take: (id: string) => (taken!.push(id), 'ahead') });
+  const words = { area: 'project', projectId: 'p', text: 'Start here', images: [], files: [], choice: { vendor: 'claude' } };
+  await type(w, { vendor: 'claude' }, { area: 'project', projectId: 'p' });
+  await type(w);
+  assert.deepEqual(prepared, ['p'], 'a chat needs none');
+  assert.notEqual(await s.turns.send(words as never), 'ahead', 'what an agent starts leaves it to the person');
+  assert.deepEqual(taken, []);
+  assert.equal(await w.d.call('send', { req: words } as never), 'ahead');
+  assert.equal(s.conversations.get('ahead')?.messages[0]?.text, 'Start here');
+  await type(w, { vendor: 'claude' }, { area: 'project', projectId: 'p', conversationId: 'ahead' });
+  assert.deepEqual([prepared, taken], [['p'], ['p']], 'one under way has its own');
+}, CLAUDE));
+
 test('the first message of a new chat goes to the process that started while it was typed', both(async (w) => {
   await type(w);
   const [draft] = blanks(w);

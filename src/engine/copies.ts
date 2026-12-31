@@ -7,7 +7,7 @@ import type { Read } from '../contract/state.ts';
 import { markOf } from '../edition.ts';
 import { folderJob } from './library/folder.ts';
 import { copyFolder } from '../projects/project/copy/names.ts';
-import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, inUse, leaving, make, namesOf, notYet, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
+import { hasAny, hasWork, branchFor, deletionsBegun, headOf, home, inUse, leaving, make, namesOf, notYet, openOnce, readyBranch, recallRemovals, remove, unsaved } from '../projects/project/copy.ts';
 import { sameFolder } from '../projects/project/git.ts';
 import { Sweeps } from '../projects/project/maintenance.ts';
 import { Fail } from '../shared/failure.ts';
@@ -16,7 +16,7 @@ import { isDir } from '../store/permissions/disk.ts';
 import { WINDOWS, join } from '../store/permissions/path.ts';
 import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
-import { type CopyState, quietly, quietlyWithin, sealingIn, sweepAll } from './copies/sweep.ts';
+import { type CopyState, KEEP_FREE, quietly, quietlyWithin, sealingIn, sweepAll } from './copies/sweep.ts';
 
 /** A CLI just closed holds its folder until it ends, and one that does not listen is ended after five seconds: a removal is
  * tried again for well over that. */
@@ -25,6 +25,8 @@ const TRY_AFTER = 500;
 const CLOSING = 3_000;
 /** A copy being made when Faber closes gets longer: cut short, it has to be made again. */
 const CLOSING_MADE = 10_000;
+/** How long a copy made while the person typed waits for the message. */
+export const SPARE_KEPT = 30 * 60_000;
 
 interface Making {
   readonly folder: string;
@@ -33,6 +35,13 @@ interface Making {
   readonly branch: string;
   readonly from?: string | undefined;
   readonly at?: string | undefined;
+}
+/** The copy of a conversation nobody began yet (`prepare`). */
+interface Spare {
+  readonly id: string;
+  readonly folder: string;
+  readonly data: string;
+  letGo: () => void;
 }
 const made = (copy: WorkCopy | undefined): copy is WorkCopy & { root: string } => copy !== undefined && (copy.root ?? '') !== '';
 
@@ -43,6 +52,12 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   const storage = storageOf(s.dataDir, () => needs().storage().roots);
   /** One at a time for a conversation: whoever asks meanwhile waits for the same copy. */
   const making = new Map<string, Promise<WorkCopy | null>>();
+  /** One for each project, by its id. */
+  const spares = new Map<string, Spare>();
+  /** Those git is making now, by conversation. */
+  const early = new Map<string, Promise<WorkCopy | null>>();
+  /** Given to a conversation whose first turn has not taken its copy yet. */
+  const given = new Set<string>();
   const sweeps = new Sweeps();
   let sweeping: Promise<void> = Promise.resolve();
   let closing = false;
@@ -57,13 +72,20 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     return { copy: c.copy, busy, messages: c.messages.length, updatedAt: c.updatedAt };
   };
 
-  const makeOne = async (plan: Making): Promise<WorkCopy | null> => {
+  /** False without git: the conversation works in the project's folder. */
+  const canMake = async (data: string): Promise<boolean> => {
     if (s.git.missing() === undefined) await s.git.refresh();
-    if (!storage.available(plan.data)) throw new Fail('error.storage.unreachable');
-    if (s.git.missing()) return null;
-    const fresh = !(await lstat(join(home(plan.data), plan.id)).then(() => true, () => false));
+    if (!storage.available(data)) throw new Fail('error.storage.unreachable');
+    return !s.git.missing();
+  };
+  const makeOne = async (plan: Making): Promise<WorkCopy | null> => {
+    if (!(await canMake(plan.data))) return null;
+    // One that failed is made here the usual way.
+    await early.get(plan.id)?.catch(() => {});
+    const fresh = given.has(plan.id) || !(await lstat(join(home(plan.data), plan.id)).then(() => true, () => false));
     notYet(plan.branch);
     const copy = await make(s.git, plan);
+    given.delete(plan.id);
     if (fresh && copy) needs().seed.begin(plan.data, plan.id, copy);
     return copy;
   };
@@ -79,6 +101,48 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       });
     };
     attempt(TRIES);
+  };
+
+  // ---- A copy ready before its conversation ----
+
+  const newCopies = (): string => needs().storage().fresh ?? s.dataDir;
+  const isSpare = (id: string): boolean => early.has(id) || [...spares.values()].some((spare) => spare.id === id);
+  const fits = ({ folder, data }: Spare, project: Project | undefined): boolean => project?.path === folder && project.separateCopies !== false && data === newCopies();
+  const letGo = (project: string, spare: Spare): boolean => {
+    if (spares.get(project) !== spare) return false;
+    spares.delete(project);
+    spare.letGo();
+    return true;
+  };
+  /** Nobody sent its message. Should somebody have worked there all the same, it stays, and so does one the sweep has to judge. */
+  const discard = async (project: string, spare: Spare): Promise<void> => {
+    if (!letGo(project, spare)) return;
+    await early.get(spare.id)?.catch(() => {});
+    const copy = { path: join(home(spare.data), spare.id), branch: readyBranch(spare.id), root: spare.folder };
+    if (!closing && !s.git.missing() && !hasAny(await unsaved(s.git, copy))) dropLater(spare.id, copy);
+  };
+  const prepare = async (projectId: string): Promise<void> => {
+    const project = s.projects.get(projectId);
+    if (closing || !project || project.separateCopies === false) return;
+    const now = spares.get(projectId);
+    if (now && fits(now, project)) return;
+    if (now) void discard(projectId, now);
+    const data = newCopies();
+    const spare: Spare = { id: s.newId(), folder: project.path, data, letGo: () => {} };
+    spare.letGo = s.clock.after(SPARE_KEPT, () => void discard(projectId, spare));
+    spares.set(projectId, spare);
+    const wanted = (): boolean => !closing && spares.get(projectId) === spare;
+    const plan: Making = { folder: project.path, data, id: spare.id, branch: readyBranch(spare.id) };
+    const work = async (): Promise<WorkCopy | null> => {
+      if (!(await canMake(data)) || ((await needs().room(data)) ?? 0) < KEEP_FREE || !wanted()) return null;
+      notYet(plan.branch);
+      return make(s.git, plan);
+    };
+    const making = work().finally(() => early.delete(spare.id));
+    early.set(spare.id, making);
+    const copy = await making.catch(() => null);
+    if (!copy) letGo(projectId, spare);
+    else if (WINDOWS) await openOnce(s.git, copy, wanted);
   };
 
   // ---- The copy of a first turn ----
@@ -104,7 +168,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       if (made(copy) && isDir(copy.path)) return null;
     // A session picked up from a terminal (parity F5) goes on in the folder it ran in; a moved chat has none left.
     } else if (!first(c, reply) || Object.keys(c.sessions).length > 0 || project.separateCopies === false) return null;
-    const data = copy ? storage.of(id, copy) : needs().storage().fresh ?? s.dataDir;
+    const data = copy ? storage.of(id, copy) : newCopies();
     if (data === null) return null;
     const lead = stepLead(c);
     const branch = copy?.branch ?? branchFor(c.title || (c.messages.find((m) => m.role === 'user')?.text ?? ''), id, apart);
@@ -165,7 +229,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     return files.length ? new Fail('error.copy.unsaved', files.join(', '), { changes: busy || !lost || hasWork(lost) }) : new Fail('error.copy.unsaved');
   };
 
-  const allowed = (): boolean => !closing && making.size === 0 && !s.tools.busy() && needs().quiet();
+  const allowed = (): boolean => !closing && making.size === 0 && early.size === 0 && !s.tools.busy() && needs().quiet();
   const storageNow = (id: string): string | null => {
     const copy = s.conversations.get(id)?.copy;
     const root = copy ? storage.of(id, copy) : null;
@@ -175,6 +239,14 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   const nameCopy = (id: string, plan: Making): void =>
     void s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: join(home(plan.data), id), branch: plan.branch, root: '' }));
   const port: Copies = {
+    prepare: (projectId) => prepare(projectId).catch((e: unknown) => s.log(`a copy could not be made ahead: ${e instanceof Fail ? e.key : 'unknown'}`)),
+    take(projectId) {
+      const spare = spares.get(projectId);
+      if (closing || !spare || !fits(spare, s.projects.get(projectId))) return undefined;
+      letGo(projectId, spare);
+      given.add(spare.id);
+      return spare.id;
+    },
     name(id) {
       const plan = closing || making.has(id) || s.git.missing() || s.conversations.get(id)?.copy ? null : planOf(id, '');
       if (!plan) return undefined;
@@ -245,7 +317,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const from = await s.conversations.open(source);
       const project = projectOf(from);
       if (!project || (!from.copy && project.separateCopies === false)) return create(null);
-      const plan: Making = { folder: project.path, data: needs().storage().fresh ?? s.dataDir, id, branch: branchFor(title, id, apart), from: from.copy?.branch };
+      const plan: Making = { folder: project.path, data: newCopies(), id, branch: branchFor(title, id, apart), from: from.copy?.branch };
       const settled = Promise.withResolvers<WorkCopy | null>();
       // The sweep keeps away until the conversation exists.
       making.set(id, settled.promise);
@@ -272,7 +344,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
           return;
         }
         if (missing || !allowed() || !sweeps.begin(s.clock.steady())) return;
-        sweeping = sweepAll({ s, git: s.git, needs: needs(), erase: needs().erase ?? quietly, eraseWithin: needs().eraseWithin ?? quietlyWithin, storage, allowed, making: (id) => making.has(id), state })
+        sweeping = sweepAll({ s, git: s.git, needs: needs(), erase: needs().erase ?? quietly, eraseWithin: needs().eraseWithin ?? quietlyWithin, storage, allowed, making: (id) => making.has(id) || isSpare(id), state })
           .catch(stopped).finally(() => sweeps.finish());
       } catch (e) {
         stopped(e);
@@ -299,7 +371,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
         const cancel = s.clock.after(ms, late.resolve);
         await Promise.race([work, late.promise]).finally(cancel);
       };
-      await Promise.all([within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled(making.values()))]);
+      await Promise.all([within(CLOSING, sweeping), within(CLOSING_MADE, Promise.allSettled([...making.values(), ...early.values()]))]);
     },
   };
 };

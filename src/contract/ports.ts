@@ -766,6 +766,10 @@ export type WorkerKind = 'helper' | 'reviewHelper' | 'childConversation' | 'appr
 export interface Copies {
   /** The conversation's own copy of the project, made when it is due; null when it works in the project's folder. */
   ready(conversation: string, reply: string): Promise<WorkCopy | null>;
+  /** The person began to type a new conversation's first message: its copy is made now. Never fails; without room or git, nothing. */
+  prepare(project: string): Promise<void>;
+  /** The id of the conversation that copy was made for, once: `ready` gives it to the one begun with that id. */
+  take(project: string): string | undefined;
   guarded(conversation: string, permissions: Permissions): GuardedCopy | null;
   /** Where its agent works, when it has a copy; null when that folder is not what Faber made. */
   folder(conversation: string, copy?: WorkCopy): Promise<string | null>;
