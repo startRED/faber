@@ -179,7 +179,8 @@ export function cards(s: Services): Cards {
         renderCached(folder).catch(() => undefined),
         load(s.dataDir).then(forCard).catch(() => []),
       ]);
-      return { text: cardWithContext(known, decisions, taste, map, preferences), stacks: known.stacks };
+      const heldCopy = s.conversations.get(conversation)?.copy !== undefined && s.approvals.mode(conversation) !== 'dontAsk';
+      return { text: cardWithContext(known, decisions, taste, map, preferences, heldCopy), stacks: known.stacks };
     },
     async neverTouch(project, folder, deadline = s.clock.steady() + RULE_WAIT) {
       return (await readRules(project, folder, deadline)).map(([name]) => join(folder, name));

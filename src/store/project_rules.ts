@@ -331,13 +331,21 @@ const cardItem = (body: string): string => {
 /** The card for a model on this PC: asked for a block it cannot write, it leaves a broken one in its answer. */
 export const cardOnThisPc = (text: string): string => text.replace(CLOSING, () => '');
 
+/** What a session under an access level that keeps it inside its copy cannot find out but by failing: Git keeps its data in the
+ * project's own folder, so a commit there is refused, and the person has a button for it. */
+const COPY_GIT =
+  "\n## Git in this copy\n\nThis folder is this conversation's own Git copy on its own branch, and at the access level in force Git may be refused here (its data is in the " +
+  "project's folder). When it is, that is expected: try no other way and ask for no access. Finish the files, then tell the person the last step is theirs, in this conversation's " +
+  'Changes tab: "Save local commit", then the send to GitHub or, without GitHub, "Bring to the project\'s folder". Name them in the person\'s language.\n';
+
 /**
  * The card a session starts with, never over 6 KB: checked facts, the words the person approved, and when there are any a
  * short map of the project and the person's preferences everywhere. The caller vouches for the approval.
  */
-export const cardWithContext = (known: Facts, kept: readonly string[], taste: readonly string[], projectMap?: string, preferences: readonly string[] = []): string => {
+export const cardWithContext = (known: Facts, kept: readonly string[], taste: readonly string[], projectMap?: string, preferences: readonly string[] = [], heldCopy = false): string => {
   const rules = cardPart(known).split(/(?<=\n)/);
   let out = OPEN + cardLines('', rules, 3 * 1024 - byteLength(OPEN) - CLOSE.length, 'more rule lines');
+  if (heldCopy) out += COPY_GIT;
   const room = (share: number): number => Math.min(Math.max(MAX_CARD - byteLength(out) - CLOSE.length, 0), share);
   const parts = [
     [kept, '\n## Decisions the person kept, their own words first, newest first\n\n', 2 * 1024, 'older decisions'],

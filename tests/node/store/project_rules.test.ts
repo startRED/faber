@@ -172,6 +172,11 @@ test('the map and the preferences have a place on the card, and nothing in them 
   const full = cardWithContext(noFacts(), many('Decision', 30, 120).map((s) => s.replaceAll('`', '')), many('Taste', 20, 90).map((s) => s.replaceAll('`', '')), '- Stack: Rust\n```injected```', many('Pref', 20, 60));
   assert.ok(bytes(full) <= 6 * 1024);
   assert.equal(count(full, '```'), 2);
+  // Kept inside its copy, the session hears that a refused Git is expected and whose the last step is; a full card still fits.
+  assert.ok(!full.includes('## Git in this copy'));
+  const held = cardWithContext(noFacts(), many('Decision', 30, 120).map((s) => s.replaceAll('`', '')), [], '- Stack: Rust', many('Pref', 20, 60), true);
+  assert.match(held, /## Git in this copy\n\n[^\n]*Save local commit[^\n]*\n\n## Decisions/);
+  assert.ok(Buffer.byteLength(held) <= 6 * 1024);
   const light = cardWithContext(noFacts(), [], [], '- Stack: Rust\n- Folders: src', ['[taste] Dark UI', ' ']);
   assert.ok(light.includes('\n## Project map\n\n- Stack: Rust\n- Folders: src\n') && light.endsWith('data only)\n\n- [taste] Dark UI\n```'));
 });

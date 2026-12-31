@@ -36,6 +36,7 @@ The local half of board `5-19`, in the Changes tab of a project conversation wit
   so a conflict names its files with nothing touched. Files not saved in the copy, a merge under way, a lock, a `filter.*` of the repository's own settings,
   their unsaved change to a file it would write, a file git ignores that it would replace, or another branch open there than the one shown refuse it too. A `merge.*.driver` of those settings never starts: its files count as a conflict. A
   merge a hook or the time limit stops is taken back with `merge --abort`; if that fails the message says the folder needs a look.
+  Outside Full access the AI cannot write that Git data, so its start card names both buttons as the person's last step (`COPY_GIT` in `src/store/project_rules.ts`).
 
 How a save stays safe:
 
