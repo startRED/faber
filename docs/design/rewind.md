@@ -13,6 +13,10 @@ The message menu's confirmation and its saved-message notice, in Chat and Projec
   never capture or seal file history. A point is marked ready only after its final file versions are saved. A failed
   scan or save marks only affected, unsaved points unavailable, including if the conversation left memory before the
   result arrived. Failed maintenance retains each saved point's durable status and closes new history writes until recovery.
+  The files of a project copy made while the person types are read ahead (`Changes.prime`), when that costs no older point:
+  it is no point and nothing can go back to it. The first point still looks at every file and reads those that changed.
+  A baseline or closing under way goes first, and one asked for meanwhile waits: the reading stops after 3 seconds. It is
+  the first to go when a point needs its room, and only a cleanup while nothing is being closed removes what it saved.
 - One modal confirmation offers Files only, Conversation only and Files and conversation (the default). It names the
   file and message counts, incomplete coverage and redo expiry. Details explain that files over 8 MB are not saved and
   history keeps up to 1 GB for 30 days, deleting the oldest copies automatically. Exclusions use saved project versions,

@@ -26,6 +26,8 @@ export interface World {
   readonly rewinding: Set<string>;
   /** Folders whose files a rewind point is reading as it closes. */
   readonly sealing: Set<string>;
+  /** Copies read for undo before their first turn. */
+  readonly primed: string[];
   readonly saved: string[];
   readonly logged: string[];
   readonly told: AppEvent[];
@@ -46,8 +48,9 @@ export const world = (dataDir: string, git: Executor): World => {
   const asleep = new Map<string, LiveConversation>();
   const projects = new Map<string, Project>();
   const [working, live, rewinding, sealing] = [new Set<string>(), new Set<string>(), new Set<string>(), new Set<string>()];
+  const primed: string[] = [];
   const w: Omit<World, 'services'> = {
-    clock, records, asleep, projects, working, live, rewinding, sealing, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
+    clock, records, asleep, projects, working, live, rewinding, sealing, primed, saved: [], logged: [], told: [], shown: [], drained: [], questions: [], wakes: [],
     quota: { windows: [], why: null, vendors: ['claude'] },
     state: { refuses: null, installing: false, gitMissing: false, settings: {}, answer: null, checking: false, helpers: [], folder: '' },
   };
@@ -115,7 +118,10 @@ export const world = (dataDir: string, git: Executor): World => {
       background: () => null,
       ask: async (question: SideQuestion) => { w.questions.push(question); return w.state.answer; },
     },
-    changes: { blocked: (id: string) => rewinding.has(id), sealingIn: (folder: string) => sealing.has(folder) },
+    changes: { blocked: (id: string) => rewinding.has(id), sealingIn: (folder: string) => sealing.has(folder), prime: async (folder: string) => {
+      primed.push(folder);
+      return folder;
+    }, unprime: (folder: string) => void primed.splice(primed.indexOf(folder), 1) },
     checks: { running: () => w.state.checking },
     helpers: { running: () => w.state.helpers },
     tools: { busy: () => w.state.installing },

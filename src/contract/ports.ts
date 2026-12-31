@@ -713,6 +713,11 @@ export interface Changes {
   forgetSteer(queued: string): void;
   /** The person types in a project: the history of changes opens now, not after the message is sent. */
   ready(): void;
+  /** Reads a copy no turn worked in yet, so that its first baseline only looks for what changed. Never fails. Answers the name
+   * it was read by, for `unprime`. */
+  prime(folder: string, wanted: () => boolean): Promise<string | undefined>;
+  /** Nobody will work in that copy. */
+  unprime(root: string): void;
   /** A point is being closed in this folder, which therefore stays. */
   sealingIn(folder: string): boolean;
   /**

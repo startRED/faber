@@ -85,6 +85,7 @@ test('the copy made while the person typed is the one their conversation works i
   assert.deepEqual([spares(s), begun], [['faber/ready-new-1'], []], 'typing again makes no other, and no packages are copied for words nobody sent');
   const id = s.port.take('p') ?? assert.fail();
   assert.equal(s.port.take('p'), undefined, 'one conversation has it');
+  assert.deepEqual(s.primed, [join(home(s.data), id)], 'read for undo, and kept so for its first turn');
   const copy = await s.sent(id);
   assert.deepEqual(copy, { path: join(home(s.data), id), branch: `faber/fix-the-login-page-${id.replaceAll('-', '').slice(0, 4)}`, root: s.root, base: 'refs/heads/main' });
   assert.deepEqual([s.git.trees.get(copy.path), adds(s).length, begun], [copy.branch, 1, [id]]);
@@ -124,6 +125,7 @@ test('a copy nobody sent a message for goes: after half an hour, when the projec
   assert.deepEqual([there('new-1'), spares(s).length], [true, 1], 'a sweep leaves it to who is typing');
   s.clock.tick(SPARE_KEPT);
   await until(() => !there('new-1') && spares(s).length === 0);
+  assert.deepEqual(s.primed, []);
   assert.equal(s.port.take('p'), undefined);
   await typed(s);
   s.projects.set('p', { id: 'p', name: 'Project', path: join(s.root, 'moved'), separateCopies: true });

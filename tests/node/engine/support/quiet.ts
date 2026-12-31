@@ -127,6 +127,8 @@ export const quietChanges: Omit<Changes, 'answerChanges' | 'answerChangePatch'> 
   steered: () => undefined,
   forgetSteer: () => {},
   ready: () => {},
+  prime: async () => undefined,
+  unprime: () => {},
   sealingIn: () => false,
   mayRemove: async () => {},
 };

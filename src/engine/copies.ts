@@ -42,6 +42,8 @@ interface Spare {
   readonly folder: string;
   readonly data: string;
   letGo: () => void;
+  /** Reading it for its first undo point. */
+  reading?: Promise<string | undefined>;
 }
 const made = (copy: WorkCopy | undefined): copy is WorkCopy & { root: string } => copy !== undefined && (copy.root ?? '') !== '';
 
@@ -117,6 +119,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   /** Nobody sent its message. Should somebody have worked there all the same, it stays, and so does one the sweep has to judge. */
   const discard = async (project: string, spare: Spare): Promise<void> => {
     if (!letGo(project, spare)) return;
+    void spare.reading?.then((root) => root !== undefined && s.changes.unprime(root));
     await early.get(spare.id)?.catch(() => {});
     const copy = { path: join(home(spare.data), spare.id), branch: readyBranch(spare.id), root: spare.folder };
     if (!closing && !s.git.missing() && !hasAny(await unsaved(s.git, copy))) dropLater(spare.id, copy);
@@ -142,7 +145,11 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     early.set(spare.id, making);
     const copy = await making.catch(() => null);
     if (!copy) letGo(projectId, spare);
-    else if (WINDOWS) await openOnce(s.git, copy, wanted);
+    else {
+      if (WINDOWS) await openOnce(s.git, copy, wanted);
+      if (!wanted()) return;
+      await (spare.reading = s.changes.prime(copyFolder(copy), wanted));
+    }
   };
 
   // ---- The copy of a first turn ----

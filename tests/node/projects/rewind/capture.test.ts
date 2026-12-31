@@ -6,6 +6,7 @@ import { closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, re
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ProtectedRoot } from '../../../../src/native/index.ts';
+import { historyCalls } from '../../../../src/engine/rewind/calls.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
 import { journalTexts, recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
@@ -51,6 +52,64 @@ test('only unchanged files that were checked are reused, and never after a resta
   const { coverage } = await s.capture('fourth', 8);
   assert.deepEqual([coverage.saved, coverage.incomplete, s.history.work.filesRead, s.history.work.filesReused], [0, true, 0, 0]);
 }));
+
+test('a folder read ahead costs its first point only what changed since, and what was read stays while it may be needed', () => during(tokens, async () => {
+  const s = await Desk.start();
+  for (const name of ['kept', 'edited', 'gone']) s.write(name, name);
+  s.git.names = ['kept', 'edited', 'gone'];
+  await s.history.prime(s.folder);
+  assert.deepEqual(s.history.list(CONVERSATION), [], 'it is no point');
+  assert.ok(s.packs().length > 0);
+  await s.history.cleanupKnown(2);
+  assert.ok(s.packs().length > 0, 'a cleanup meanwhile leaves it');
+  s.write('edited', 'edited by a checkout');
+  s.write('new', 'new');
+  rmSync(s.path('gone'));
+  s.git.names = ['kept', 'edited', 'gone', 'new'];
+  s.history.resetWork();
+  const { coverage } = await s.capture('first', 3);
+  assert.deepEqual([s.history.work.filesReused, s.history.work.filesRead, coverage.saved, coverage.incomplete], [1, 2, 3, false]);
+  // The point itself has all of it from now on, also after a restart.
+  for (const name of ['kept', 'edited', 'new']) s.write(name, 'by the turn');
+  await s.seal(4);
+  await s.reopen(5);
+  await s.restore('first', 'files', 6);
+  assert.deepEqual(['kept', 'edited', 'new'].map((name) => readFileSync(s.path(name), 'utf8')), ['kept', 'edited by a checkout', 'new']);
+}));
+
+test('what was read of a folder nobody worked in goes with the next cleanup', async () => {
+  const s = await Desk.start();
+  s.write('source', 'original');
+  s.git.names = ['source'];
+  await s.history.prime(s.folder);
+  s.history.unprime(s.folder);
+  await s.history.cleanupKnown(2);
+  assert.deepEqual(s.packs(), []);
+});
+
+test('a copy given up while a turn is being closed takes nothing from that turn, and reading ahead never takes long', async () => {
+  const s = await Desk.start();
+  const calls = historyCalls(s.history);
+  s.write('source', 'before');
+  s.git.names = ['source'];
+  const ready = newFolder('ready');
+  writeFileSync(join(ready, 'source'), 'a copy');
+  await calls.prime(ready);
+  const left = s.git.calls.map(({ deadline }) => deadline! - performance.now());
+  assert.ok(left.length > 0 && left.every((ms) => ms <= 3_000), 'a turn that waits for it has 10 seconds');
+  await s.capture('first', 1);
+  s.write('source', 'by the turn');
+  const scanned = await calls.scan({ root: s.folder, at: 2, writers: [], cursors: [] });
+  assert.equal(scanned.ready, true);
+  calls.unprime(ready);
+  const { failed } = await calls.publish(3);
+  assert.equal(failed, undefined);
+  await s.reopen(4);
+  const packs = readdirSync(join(s.data, 'rewind'), { recursive: true }).filter((name) => String(name).endsWith('.pack'));
+  assert.equal(packs.length, 2, 'what the turn began with and what it left; the copy went');
+  await s.restore('first', 'files', 5);
+  assert.equal(readFileSync(s.path('source'), 'utf8'), 'before');
+});
 
 test('a pack that no point names yet is removed at the next start', async () => {
   const s = await Desk.start();

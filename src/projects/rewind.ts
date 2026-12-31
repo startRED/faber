@@ -26,6 +26,8 @@ export { gitNames, type Names } from './rewind/names.ts';
 
 /** How long listing and reading one project may take. What is left by then counts as not saved. */
 const SCAN_MS = 10_000;
+/** For a folder read ahead: a turn that begins meanwhile waits for it, and has 10 seconds for all of its waiting. */
+const PRIME_MS = 3_000;
 /** A listing slower than this may be going round in a link to a folder above it. */
 const SLOW_MS = 2_000;
 const LINKS_MS = 2_000;
@@ -102,26 +104,44 @@ export class History extends Reviewer {
       await this.savePoint(point);
       this.points.set(info.id, point);
       this.active.add(info.id);
+      this.primed.delete(folder);
       return { ...info };
     } finally {
       reader.close();
     }
+  }
+  /** Reads a folder before its first turn, while nobody waits. It is no point and nothing goes back to it: the first `capture`
+   * looks at every file again and only reads those that are not as they were here, or that there was no time for. */
+  async prime(root: string): Promise<void> {
+    const reader = await openRoot(root);
+    try {
+      const folder = this.folderId(root, bytesOf(reader.identity));
+      if (this.#newestIn(folder) || this.primed.has(folder) || !(await this.fits(folder, CAPTURE_ROOM))) return;
+      await this.prepareFolder(folder);
+      this.primed.set(folder, { root, files: await this.#snapshot(root, folder, reader, PRIME_MS) });
+    } finally {
+      reader.close();
+    }
+  }
+  /** Nobody worked there after all. What was saved of it goes with the next cleanup. */
+  unprime(root: string): void {
+    for (const [folder, one] of this.primed) if (one.root === root) this.primed.delete(folder);
   }
   #newestIn(folder: string): Point | undefined {
     let newest: Point | undefined;
     for (const point of this.points.values()) if (point.folder === folder && (!newest || point.sequence >= newest.sequence)) newest = point;
     return newest;
   }
-  async #snapshot(root: string, folder: string, reader: ProtectedRoot): Promise<Snapshot> {
+  async #snapshot(root: string, folder: string, reader: ProtectedRoot, within = SCAN_MS): Promise<Snapshot> {
     await this.beginBatch(folder);
-    const snapshot = await this.#scan(root, folder, reader);
+    const snapshot = await this.#scan(root, folder, reader, within);
     await this.finishBatch(snapshot);
     return snapshot;
   }
-  async #scan(root: string, folder: string, reader: ProtectedRoot): Promise<Snapshot> {
+  async #scan(root: string, folder: string, reader: ProtectedRoot, within: number): Promise<Snapshot> {
     const last = this.#newestIn(folder);
-    const previous = last && (last.after ?? last.before);
-    const deadline = performance.now() + SCAN_MS;
+    const previous = last ? last.after ?? last.before : this.primed.get(folder)?.files;
+    const deadline = performance.now() + within;
     const gitDir = this.folderDir(folder);
     const list = (ignored: boolean, leaveOut: readonly string[]): Promise<Uint8Array> => this.#names({ root, gitDir, ignored, leaveOut }, Math.max(0, deadline - performance.now()));
     const [listed, ignored, leftOut] = await this.#listings(folder, reader.path, list);

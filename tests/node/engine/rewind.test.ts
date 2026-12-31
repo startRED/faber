@@ -111,6 +111,45 @@ test('a turn starts only after the files before it are saved, and its point clos
   assert.deepEqual(await desk.call('rewind_points', { id }), [desk.point(id)]);
 });
 
+test('a copy read ahead never costs a turn its own point: the turn waits for it, and nothing is read while one has the history', async () => {
+  const said: string[] = [];
+  const gates: { prime?: PromiseWithResolvers<void>; capture?: PromiseWithResolvers<void> } = {};
+  const d = await bench({ open: around(async (name, run) => {
+    said.push(name);
+    if (name === 'prime' || name === 'capture') await gates[name]?.promise;
+    return run();
+  }) });
+  d.write('a.txt', 'before');
+  const other = newFolder('ready');
+  writeFileSync(join(other, 'a.txt'), 'a copy');
+  gates.prime = Promise.withResolvers();
+  const reading = d.port.prime(other, () => true);
+  await until(() => said.includes('prime'));
+  const id = d.s.conversations.create({ area: 'project', projectId: 'p' }).id;
+  await d.s.turns.sendByItself(id, 'Work.', { why: 'wake.asked' });
+  await settled();
+  assert.equal(said.includes('capture'), false);
+  gates.prime.resolve();
+  const read = await reading;
+  assert.ok(read);
+  await until(() => d.point(id));
+  assert.equal(d.point(id)?.coverage.saved, 1, 'saved whole, after the reading');
+  said.length = 0;
+  gates.capture = Promise.withResolvers();
+  const next = d.s.conversations.create({ area: 'project', projectId: 'p' }).id;
+  await d.s.turns.sendByItself(next, 'More.', { why: 'wake.asked' });
+  await until(() => said.includes('capture'));
+  await d.port.prime(newFolder('late'), () => true);
+  await d.port.prime(newFolder('unwanted'), () => false);
+  assert.deepEqual(said, ['capture'], 'a turn comes first');
+  gates.capture.resolve();
+  delete gates.prime;
+  delete gates.capture;
+  await until(() => d.point(next));
+  d.port.unprime(read);
+  await until(() => said.includes('unprime'));
+});
+
 test('a restore puts the files and the messages back, and can be undone', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);

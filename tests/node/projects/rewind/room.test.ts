@@ -4,6 +4,7 @@ import { existsSync, ftruncateSync, mkdirSync, openSync, closeSync, readdirSync,
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { during } from './cuts.ts';
+import { randomBytes } from 'node:crypto';
 import { Budget, FOLDER_LIMIT, RECOVERY_RESERVE, RETENTION, TOTAL_LIMIT } from '../../../../src/projects/rewind/budget.ts';
 import { hexName, uuidName } from '../../../../src/projects/rewind/store.ts';
 import type { Journal, Point } from '../../../../src/projects/rewind/records.ts';
@@ -68,6 +69,25 @@ test('making room for a capture lets go of the oldest point that no open turn an
   assert.equal(s.history.points.has(oldest), false);
   assert.equal(existsSync(gone), false);
   for (const id of [held, active, newer, foreign]) assert.ok(s.history.points.has(id), id);
+});
+
+for (const given of ['kept', 'given up']) test(`what was only read ahead makes room before any point does: ${given}`, async (t) => {
+  const { s, first, point } = await filled();
+  emptied(t, s);
+  const ready = newFolder('ready');
+  const names = ['a', 'b', 'c'];
+  for (const name of names) writeFileSync(join(ready, name), randomBytes(7 * MIB));
+  s.git.names = names;
+  await s.history.prime(ready);
+  const points = [1, 2, 3, 4, 5].map((at) => point(at, 170 * MIB, String(at).repeat(64)));
+  await s.history.cleanup(6);
+  const before = (await s.history.usage()).total;
+  assert.ok(before > 870 * MIB, 'the reading is counted, and a capture no longer fits');
+  if (given === 'given up') s.history.unprime(ready);
+  s.git.names = ['file'];
+  await s.capture('m2', 1_002);
+  for (const id of [first, ...points]) assert.ok(s.history.points.has(id), id);
+  assert.ok((await s.history.usage()).total < before - 20 * MIB);
 });
 
 test('when only held points remain the capture is refused and nothing is deleted', async (t) => {

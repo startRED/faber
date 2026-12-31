@@ -83,6 +83,9 @@ export const historyCalls = (history: History) => {
       const { sessions, tentative, choice, plan, context, summary } = restFrom(rest);
       return history.capture({ ...asked, saved: { sessions, tentative, choice, plan, context, summary } });
     },
+    prime: (root: string): Promise<void> => history.prime(root),
+    /** Removes nothing itself: a closing may be between its `scan` and its `publish`. */
+    unprime: (root: string): void => history.unprime(root),
     async scan({ root, at, writers, cursors }: ScanAsked): Promise<Scanned> {
       scanned = null;
       const open = history.openIn(root);

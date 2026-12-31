@@ -9,6 +9,7 @@ import { Fail } from '../shared/failure.ts';
 import type { RewindPoint } from '../shared/model.ts';
 import { gitOf } from './commit.ts';
 import type { ScanAsked } from './rewind/calls.ts';
+import { checked } from './library/folder.ts';
 import { bindingsOf, type HistoryThread, type OpenHistory, openHistory } from './rewind/history.ts';
 import { historyThere, overlap, pendingRecovery } from './rewind/places.ts';
 import { answerReads } from './rewind/review.ts';
@@ -303,6 +304,25 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     return work;
   };
 
+  // ---- Before there is a turn ----
+
+  const prime = async (folder: string, wanted: () => boolean): Promise<string | undefined> => {
+    const root = await checked(s, folder).catch(() => undefined);
+    if (root === undefined || closing || !gitOf(s) || !wanted()) return undefined;
+    const now = await history();
+    // Anyone's baseline or closing goes first, and nothing is read while a restore is not finished.
+    if (!now || busy || closing || state.recovering || admission.size > 0 || !wanted()) return undefined;
+    // As a closing has it: a baseline asked for meanwhile waits, much less than the time it has (`PRIME_MS`).
+    busy = { by: null, over: Promise.withResolvers() };
+    await now.call('prime', root).catch((error: unknown) => s.log(`a new copy was not read ahead: ${wordsOf(error)}`));
+    release();
+    return root;
+  };
+  const unprime = (root: string): void => {
+    // A history that closed since has forgotten it, and cleans up as it opens.
+    void thread?.then((now) => now?.call('unprime', root)).catch((error: unknown) => s.log(`what was read ahead of a copy stays: ${wordsOf(error)}`));
+  };
+
   // ---- Once nothing writes ----
 
   const release = (): void => {
@@ -397,6 +417,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     ready() {
       if (!closing && gitOf(s)) void history();
     },
+    prime,
+    unprime,
     seal(id) {
       writers.observe(id);
       seal(id);

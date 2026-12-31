@@ -119,6 +119,8 @@ const RECORDS = recordsWith();
 
 export class Store {
   readonly points = new Map<string, Point>();
+  /** What was read of a folder before any turn worked there (`prime`), by folder. Only while this history is open. */
+  protected readonly primed = new Map<string, { readonly root: string; readonly files: Snapshot }>();
   readonly journals = new Map<string, Journal>();
   /** Points whose turn is not known to be over in this run. */
   readonly active = new Set<string>();
@@ -426,9 +428,24 @@ export class Store {
       if (!isKey(error, 'budget')) throw error;
     }
     try {
+      // What was only read ahead goes before any point, and so does what is left of a reading given up.
+      this.primed.clear();
+      await this.#collectUnreferenced();
       await this.#makeRoom(budget, folder, bytes);
     } catch (error) {
       if (!isKey(error, 'budget') && !isKey(error, 'space')) this.#healthy = false;
+      throw error;
+    }
+  }
+  /** Whether a whole capture fits as things are: no older point goes for one that nobody may ever need. */
+  protected async fits(folder: string, bytes: number): Promise<boolean> {
+    const budget = await this.#room();
+    budget.free = await this.root.availableSpace();
+    try {
+      budget.capture(folder, bytes, this.#pointsOf(folder));
+      return true;
+    } catch (error) {
+      if (isKey(error, 'budget') || isKey(error, 'space')) return false;
       throw error;
     }
   }
@@ -867,6 +884,7 @@ export class Store {
       for (const image of before.files.values()) keep(folder, image);
       for (const image of after?.files.values() ?? []) keep(folder, image);
     }
+    for (const [folder, { files }] of this.primed) for (const image of files.files.values()) keep(folder, image);
     for (const { folder, operations, retained } of this.journals.values()) {
       for (const operation of operations) {
         keep(folder, operation.before);

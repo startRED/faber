@@ -65,9 +65,10 @@ without, 1.8 s and 1 crate with.
 A conversation's copy is made as soon as the person begins to type a new conversation (`Copies.prepare`), on the
 branch `faber/ready-<conversation id>`, so the message waits only for what is left of it. On Windows each of its files
 is also opened once, two at a time: the antivirus looks through a new file when it is first opened, 5 to 10 ms each,
-which the first undo point would otherwise wait for. The message then takes it over: it comes forward to what the
-project gained since and gets its real branch name. There is one for each project, none on a drive with less than 10
-GB free, and one nobody sent a message for goes after half an hour or in the first sweep of the next run.
+which the first undo point would otherwise wait for. The copy is then read for that point
+([how](../design/rewind.md)), which later reads only what changed. The message then takes it over: it comes forward to
+what the project gained since and gets its real branch name. There is one for each project, none on a drive with less
+than 10 GB free, and one nobody sent a message for goes after half an hour or in the first sweep of the next run.
 
 ## Checks and dependencies
 
