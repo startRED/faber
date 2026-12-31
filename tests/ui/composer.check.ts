@@ -161,7 +161,7 @@ check('composer: beside an open panel the choices wrap, and dictation and Send s
   } finally { dispose(); root.remove(); }
 });
 
-check('composer: a paste that brings words and a picture of them keeps the words; a picture alone attaches', async () => {
+check('composer: a paste that brings words and a picture of them keeps the words; a file alone attaches', async () => {
   const root = document.createElement('div');
   document.body.append(root);
   delegateEvents(['paste']);
@@ -170,9 +170,9 @@ check('composer: a paste that brings words and a picture of them keeps the words
     onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
   }), root);
   try {
-    const paste = async (words: string) => {
+    const paste = async (words: string, file = new File([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' })) => {
       const data = new DataTransfer();
-      data.items.add(new File([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+      data.items.add(file);
       if (words) data.setData('text/plain', words);
       const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
       root.querySelector('textarea')!.dispatchEvent(event);
@@ -181,6 +181,7 @@ check('composer: a paste that brings words and a picture of them keeps the words
     };
     deepEqual(await paste('Name\tTotal'), { taken: false, pictures: 0 }, 'the words paste as words');
     deepEqual(await paste(''), { taken: true, pictures: 1 }, 'a copied picture attaches');
+    ok((await paste('', new File(['%PDF-1.4'], 'menu.pdf', { type: 'application/pdf' }))).taken && root.querySelector('.attach-row')!.textContent!.includes('menu.pdf'), 'and so does any file copied in the file manager');
   } finally { dispose(); root.remove(); }
 });
 

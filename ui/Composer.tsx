@@ -1185,11 +1185,11 @@ export function Composer(props: Props) {
         }}
         onClick={(e) => lookForMention(e.currentTarget)}
         onPaste={(e) => {
-          const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+          const files = [...(e.clipboardData?.files ?? [])];
           // Cells or a passage copied from an office program bring a picture of themselves too: the words are what was meant.
-          if (images.length && !e.clipboardData?.getData('text/plain')) {
+          if (files.length && !e.clipboardData?.getData('text/plain')) {
             e.preventDefault();
-            void add(images);
+            void add(files);
           }
         }}
         autofocus
