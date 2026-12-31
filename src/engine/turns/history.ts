@@ -12,9 +12,9 @@ export const isCliCommand = (vendor: Vendor, text: string): boolean => vendorDri
 export const withAttachments = (text: string, area: Area, shown: readonly string[]): string =>
   shown.length === 0 ? text : `${text}\n\nAttached files${area === 'chat' ? ' (in your working folder)' : ''}:\n${shown.map((file) => `- ${file}`).join('\n')}`;
 
-const attached = (m: Message, place: (file: string) => string): string => {
+const attached = (m: Message, place: (file: string) => string, along: readonly Message[] = []): string => {
   const files = (m.attachments ?? []).map((file) => `\n[attached file: ${place(file)}]`).join('');
-  return m.images?.length ? `${files}\n[${m.images.length} image(s) sent here are not included]` : files;
+  return m.images?.length ? `${files}\n[${m.images.length} image(s) sent here are ${along.includes(m) ? 'attached to this message' : 'not included'}]` : files;
 };
 /** Why the CLI has none of what was said: another one answered, or Faber left the session it had. */
 export type Before = 'temporary' | 'reset' | 'other';
@@ -24,9 +24,9 @@ const INTRO: Readonly<Record<Before, string>> = {
   other: 'Earlier in this conversation, with another assistant:',
 };
 /** The words behind everything said before, for a CLI that has none of it. */
-export const withHistory = (history: readonly Message[], text: string, why: Before, place: (file: string) => string): string => {
+export const withHistory = (history: readonly Message[], text: string, why: Before, place: (file: string) => string, along: readonly Message[] = []): string => {
   const intro = INTRO[why];
-  return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
+  return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place, along)).join('\n\n')}\n\nNow the user says:\n${text}`;
 };
 /** Whether the question of a reply is known to have reached its CLI. One of an earlier run lists what it was given. */
 export type Reached = (reply: Message) => boolean;
@@ -35,20 +35,26 @@ const blank = (m: Message): boolean => isBlank(m.text) && !m.thinking && !m.tool
 /** Stopped or failed before its question reached the CLI. */
 const neverSent = (m: Message, reached: Reached): boolean => m.role === 'assistant' && (m.status === 'stopped' || m.status === 'error') && blank(m) && !reached(m);
 /**
- * The words with what the person asked just before and the CLI may never have read: the reply was stopped or failed while the
- * CLI was still starting, or its process went first. A session that goes on has everything else. A command of the CLI's own in
- * between told it nothing of these.
+ * What the person asked just before and the CLI may never have read, each with its reply: that one was stopped or failed
+ * while the CLI was still starting, or its process went first. A session that goes on has everything else. A command of the
+ * CLI's own in between told it nothing of these.
  */
-export const withMissed = (said: readonly Message[], text: string, vendor: Vendor, reached: Reached, place: (file: string) => string): string => {
-  const missed: string[] = [];
+export const missedBefore = (said: readonly Message[], vendor: Vendor, reached: Reached): readonly (readonly [Message, Message])[] => {
+  const missed: [Message, Message][] = [];
   let reply: Message | undefined;
   for (const [at, m] of [...said.entries()].reverse()) {
     if (m.role === 'assistant') {
       const command = isCliCommand(vendor, said.slice(0, at).findLast((before) => before.role === 'user')?.text ?? '');
       if (!command && !neverSent(m, reached)) break;
       reply = command ? undefined : m;
-    } else if (reply) missed.unshift(`${transcript([m])}${attached(m, place)}${reply.status === 'stopped' ? `\n${unanswered(reply)}` : ''}`);
+    } else if (reply) missed.unshift([m, reply]);
   }
+  return missed;
+};
+/** The words with those, their pictures going along with this message. */
+export const withMissed = (said: readonly Message[], text: string, vendor: Vendor, reached: Reached, place: (file: string) => string): string => {
+  const missed = missedBefore(said, vendor, reached).map(([m, reply]) =>
+    `${transcript([m])}${attached(m, place, [m])}${reply.status === 'stopped' ? `\n${unanswered(reply)}` : ''}`);
   if (missed.length === 0) return text;
   return `Before this the user also wrote the following, which may not have reached you:\n\n${[...new Set(missed)].join('\n\n')}\n\nNow the user says:\n${text}`;
 };

@@ -197,6 +197,33 @@ check('composer: attachment read errors include the file on error abort and sync
   } finally { FileReader.prototype.readAsDataURL = read; }
 });
 
+check('composer: a file that is too large or unreadable is refused alone, the rest of the drop attaches', async () => {
+  const read = FileReader.prototype.readAsDataURL;
+  FileReader.prototype.readAsDataURL = function (file: Blob) {
+    if ((file as File).name !== 'Photos') return read.call(this, file);
+    queueMicrotask(() => this.onerror?.call(this, new ProgressEvent('error') as ProgressEvent<FileReader>));
+  };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root);
+  try {
+    const drop = async (files: File[], shown: number) => {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      root.querySelector('form')!.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 100 && (root.querySelectorAll('.attach-row .thumb').length < shown || !root.querySelector('.composer-attachment-error')); i++) await new Promise((done) => setTimeout(done, 20));
+      equal(root.querySelectorAll('.attach-row .thumb').length, shown);
+      return root.querySelector('.composer-attachment-error')?.textContent;
+    };
+    const pdf = (name: string, size = 4) => new File([new Uint8Array(size)], name, { type: 'application/pdf' });
+    equal(await drop([new File([], 'Photos'), pdf('one.pdf')], 1), t('error.attachmentRead', { detail: 'Photos' }));
+    equal(await drop([pdf('huge.pdf', 9 * 1024 * 1024), pdf('two.pdf')], 2), t('error.attachmentTooLarge', { detail: 'huge.pdf' }));
+  } finally { FileReader.prototype.readAsDataURL = read; dispose(); root.remove(); }
+});
+
 check('composer: access for this conversation shows four levels, the current one, the default and returns focus without sending', async () => {
   try {
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {

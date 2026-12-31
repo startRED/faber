@@ -144,10 +144,12 @@ export function keepRefusedDraft(key: string, draft: Draft, discarded: number): 
 // The kinds every AI takes as a picture: any other makes the whole message be refused.
 const PICTURE = /^image\/(jpeg|png|gif|webp)$/;
 // Pictures go to the model as pictures, small text files inside the message, and anything else as a file the model opens.
-async function attach(list: Iterable<File>, draft: Draft): Promise<{ draft: Draft; inlined: Inlined[] }> {
+// One that cannot be read (a folder, a file gone meanwhile) is left out alone: the rest still attach.
+async function attach(list: Iterable<File>, draft: Draft): Promise<{ draft: Draft; inlined: Inlined[]; failure?: unknown }> {
   const inlined: Inlined[] = [];
   let { text, images, files } = draft;
-  for (const file of list) {
+  let failure: unknown;
+  for (const file of list) try {
     if (PICTURE.test(file.type) && file.size) {
       const url = await readAs(file, 'dataUrl');
       const image = { mediaType: file.type, base64: url.slice(url.indexOf(',') + 1) };
@@ -161,8 +163,10 @@ async function attach(list: Iterable<File>, draft: Draft): Promise<{ draft: Draf
       const url = await readAs(file, 'dataUrl');
       files = [...files, { name: file.name, base64: url.slice(url.indexOf(',') + 1) }];
     }
+  } catch (err) {
+    failure ??= err;
   }
-  return { draft: { text, images, files }, inlined };
+  return { draft: { text, images, files }, inlined, failure };
 }
 
 /** What Stop asks while helpers are at work: how many it ends too, "Stop all", and "Keep working", focused, which Escape
@@ -863,13 +867,23 @@ export function Composer(props: Props) {
       if (!await hydration) return;
       const held = attachmentSizes().reduce((n, file) => n + file.size, 0);
       // Pending reads count too: two simultaneous drops must not each claim the whole message budget.
-      const refused = refusedAttachment(files, held + readingBytes);
-      if (refused !== undefined) throw { key: 'error.attachmentTooLarge', detail: refused };
-      const bytes = files.reduce((n, file) => n + file.size, 0);
+      // Each file that fits is taken: one too large does not cost the others.
+      let bytes = 0;
+      let refused: string | undefined;
+      const fits = files.filter((file) => {
+        const name = refusedAttachment([file], held + readingBytes + bytes);
+        if (name !== undefined) { refused ??= name; return false; }
+        bytes += file.size;
+        return true;
+      });
+      const tooLarge = refused === undefined ? undefined : { key: 'error.attachmentTooLarge', detail: refused };
+      if (!fits.length) throw tooLarge;
       readingBytes += bytes;
       reserved = bytes;
       if (alive && key === activeKey) setAttachmentReadError(undefined);
-      const result = await attach(files, EMPTY);
+      const result = await attach(fits, EMPTY);
+      const failure = result.failure ?? tooLarge;
+      if (failure && alive && key === activeKey && generation === additions) setAttachmentReadError(failureText(failure));
       if (generation !== additions || (key && attachmentDiscardVersion(key) !== discarded)) return;
       if (!alive || key !== activeKey) {
         if (!key) return;

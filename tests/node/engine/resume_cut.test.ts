@@ -232,3 +232,21 @@ test('a list or a part that fails never keeps Faber from opening, nor the rest f
   await resumeAtStart(d.s, { resumeAfterUpdate: async () => [] });
   assert.ok(d.logged.some((line) => line.startsWith('the work closing Faber cut')));
 });
+
+test('a request closed before any CLI read it goes on with its words, its file and its picture', async () => {
+  const d = await desk();
+  let reached = false;
+  Object.assign(d.s.sessions, { start: () => ((reached = true), new Promise(() => {})) });
+  const { id } = d.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' } });
+  const picture = { mediaType: 'image/png', base64: 'AAAA' };
+  void d.s.turns.send({ conversationId: id, area: 'chat', text: 'PAINT THE GATE RED', images: [picture], files: [{ name: 'plan.pdf', base64: 'JVBERg==' }], choice: { vendor: 'claude' } }).catch(() => {});
+  await until(() => reached);
+  const next = await restart(d);
+  await resumeAtStart(next.s, installGate(next.s, async () => null));
+  next.clock.tick(120_000);
+  const sent = () => next.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn] : []));
+  await until(() => sent().length > 0);
+  const [turn] = sent();
+  assert.deepEqual(turn?.images, [picture]);
+  assert.match(turn?.text ?? '', /PAINT THE GATE RED\n\[attached file: attachments\/[^\]]+\.pdf\]\n\[1 image\(s\) sent here are attached to this message\]/);
+});

@@ -500,6 +500,19 @@ check('thread: with Auto the model name shows as soon as it is chosen, while the
   }
 });
 
+check('thread: an answer cut while Auto was choosing no longer says it is choosing', () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const messages: Message[] = [{ id: 'cut', role: 'assistant', at: 0, status: 'stopped', closed: true, text: '', reason: 'reason.routing' }];
+  const dispose = render(() => createComponent(Thread, { messages, from: 0, conversationId: 'cut', options: [], onBranch: () => {} }), root);
+  try {
+    const header = root.querySelector<HTMLElement>('.model')!;
+    equal(header.querySelector('b')!.textContent, 'Auto');
+    ok(!header.textContent!.includes(t('reason.routing')), header.textContent!);
+    equal(header.title, '', 'nor in the tooltip');
+  } finally { dispose(); root.remove(); }
+});
+
 check('thread: a model the CLI never named reads the same while streaming and at the end, and never as "Codex Codex"', () => {
   const root = document.createElement('div');
   document.body.append(root);

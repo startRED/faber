@@ -871,7 +871,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   const shown = () => (m().vendor ? (standIn() ? vendorName(m().vendor!) : prettyModel(m().model)) : t('model.auto'));
   const reason = () => {
     const message = m();
-    if (!message.reason) return '';
+    // "Choosing" belongs to the live row alone: an answer cut before the pick must not keep saying it.
+    if (!message.reason || (!message.vendor && message.reason === 'reason.routing')) return '';
     const key = (!message.movedFrom || message.movedFrom === message.vendor) && MOVED_SAME[message.reason] || message.reason;
     const from = message.movedFrom ? vendorName(message.movedFrom) : '';
     return fromEngine(key, {
@@ -883,7 +884,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   // While Auto chooses, the live row under the header says so (Erick, 2026-11-12); the header names only Auto.
   const choosing = () => working() && !m().vendor && m().reason === 'reason.routing';
   const autoChosen = () => !!m().vendor && /^reason\.(?:auto|route\.)/.test(m().reason ?? '');
-  const showsReason = () => !!m().reason && m().reason !== 'reason.waiting' && !choosing() && (!m().vendor || m().reason!.startsWith('reason.moved') || m().reason!.startsWith('reason.autoEffort'));
+  const showsReason = () => !!reason() && m().reason !== 'reason.waiting' && (!m().vendor || m().reason!.startsWith('reason.moved') || m().reason!.startsWith('reason.autoEffort'));
   const wokeWhy = () => {
     const wake = woke();
     return wake ? fromEngine(wakeKey(wake), { pr: wake.pr ? `#${wake.pr}` : '', checks: (wake.checks ?? []).join(', '), count: (wake.ids?.length ?? 0) + 1 }) : '';

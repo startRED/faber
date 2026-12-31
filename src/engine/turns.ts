@@ -44,7 +44,7 @@ import { retainedFailureTail } from './siblings/masking.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { cacheHealth } from './cache_health.ts';
-import { isCliCommand, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
+import { isCliCommand, missedBefore, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
@@ -236,6 +236,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const placeOf = (c: Read) => (file: string): string => (c.area === 'chat' ? `attachments/${file}` : `${s.dataDir}/attachments/${c.id}/${file}`);
   const withFiles = (c: Read, text: string, files: readonly string[] = []): string => withAttachments(text, c.area, files.map(placeOf(c)));
 
+  /** The pictures of what never reached a CLI go with this message: they are on no file it could open. */
+  const missedImages = (turn: Turn, work: Dispatch): Image[] => {
+    const c = s.conversations.get(work.conversation);
+    if (!c || isCliCommand(work.pick.vendor, work.text)) return [];
+    const said = contextMessages(c as Conversation);
+    const all = said.slice(0, Math.max(0, said.findIndex((m) => m.id === turn.reply) - 1));
+    return missedBefore(all, work.pick.vendor, reached).flatMap(([m]) => m.images ?? []);
+  };
+
   /** What goes to the CLI: with all that was said before when its session knows none of it. */
   const textFor = (turn: Turn, work: Dispatch, fresh: boolean, reset: boolean): string => {
     const c = s.conversations.get(work.conversation);
@@ -244,7 +253,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const at = said.findIndex((m) => m.id === turn.reply);
     const all = said.slice(0, Math.max(0, at - 1));
     const before = fresh ? all : unheard(all, work.pick.vendor, reached);
-    const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c));
+    const words = work.whole ? work.text : before.length === 0 ? withMissed(all, work.text, work.pick.vendor, reached, placeOf(c)) : withHistory(before, work.text, c.temporary ? 'temporary' : reset ? 'reset' : 'other', placeOf(c), missedBefore(all, work.pick.vendor, reached).map(([m]) => m));
     const news = [undone.get(c.id), s.changes.notice(c.id)].filter((one) => typeof one === 'string').join('\n\n');
     undone.delete(c.id);
     if (news !== '') turn.undone = news;
@@ -389,7 +398,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       });
     }
     const text = textFor(turn, work, fresh, reset ?? false);
-    const { ahead, body, images } = s.sessions.first(conversation, text, work.images);
+    const { ahead, body, images } = s.sessions.first(conversation, text, [...missedImages(turn, work), ...work.images]);
     computerOf(s)?.turn(conversation, reply, false);
     // Before it goes: the driver may say at once that it never left.
     reach.set(reply, true);
