@@ -183,6 +183,7 @@ check('rewind: waiting names running work and the existing Stop asks before inte
     await settle();
     deepEqual(interrupted, [], 'opening Stop never interrupts');
     ok(dialog(root).querySelector('.stop-ask'), 'reuse the existing Stop confirmation');
+    ok(!dialog(root).textContent!.includes(t('composer.stopHelpers', { n: 0 })), 'with no helper at work, none is said to stop');
     button(root, t('composer.stopAll')).click();
     await settle();
     deepEqual(interrupted, ['other-conversation']);
@@ -359,8 +360,9 @@ check('rewind: restore waits for the conversation reload before releasing contro
     loaded(); await settle();
     equal(root.querySelector('.mine'), null, 'messages removed by undo disappear');
     ok(root.querySelector('.rewind-empty')?.textContent?.includes(t('note.rewind.savedMessages')));
-    ok(!button(root, t('rewind.cancel')).disabled);
-    button(root, t('rewind.cancel')).click(); await settle(260);
+    ok(!button(root, t('rewind.cancel')), 'what is done cannot be cancelled: the button closes');
+    ok(!button(root, t('requestWork.close')).disabled);
+    button(root, t('requestWork.close')).click(); await settle(260);
     const empty = root.querySelector<HTMLElement>('.rewind-empty')!;
     empty.focus(); key(empty, 'ContextMenu'); await settle();
     const entries = [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')];

@@ -188,7 +188,7 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
       e.stopPropagation();
       props.onKeep();
     }}>
-      <span role="status">{t('composer.stopHelpers', { n: props.helpers })}</span>
+      <Show when={props.helpers}><span role="status">{t('composer.stopHelpers', { n: props.helpers })}</span></Show>
       <button type="button" class="send stop" onClick={() => props.onStop()}>{t('composer.stopAll')}</button>
       <button type="button" class="send" ref={(el) => queueMicrotask(() => el.focus())} onClick={() => props.onKeep()}>{t('composer.keepWorking')}</button>
     </div>

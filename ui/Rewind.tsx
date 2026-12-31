@@ -167,7 +167,7 @@ export function Rewind(props: { conversationId: string; messageId: string; point
         <div class="rewind-actions">
           <Show when={!result()}><button type="button" class="btn primary" disabled={!ready()} onClick={() => void restore()}>{t(props.redo ? 'rewind.redo' : 'rewind.go')}</button></Show>
           <Show when={blocked() || error()}><button type="button" class="btn" disabled={working() || preview.loading} onClick={refresh}>{t('rewind.refresh')}</button></Show>
-          <button type="button" class="btn" ref={(el) => (cancel = el)} disabled={working()} onClick={finish}>{t('rewind.cancel')}</button>
+          <button type="button" class="btn" ref={(el) => (cancel = el)} disabled={working()} onClick={finish}>{t(result() && !working() ? 'requestWork.close' : 'rewind.cancel')}</button>
         </div>
       </dialog>
     </Portal>

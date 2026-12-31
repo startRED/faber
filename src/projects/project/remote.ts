@@ -44,6 +44,8 @@ const countAt = (value: Value, key: string): number | undefined => (Number.isSaf
 const listAt = (value: Value, key: string): Value[] => (Array.isArray(value[key]) ? value[key].map((item: unknown) => (isValue(item) ? item : {})) : []);
 
 function parsed(reply: Reply): Value {
+  // gh ends with 4 when nobody is signed in; a sign-in that went stale says how to renew it.
+  if (reply.code === 4 || (reply.code !== 0 && reply.stderr.includes('gh auth login'))) throw new Fail('reason.remote.ghLoggedOut');
   if (reply.code !== 0) throw unreachable();
   try {
     const value: unknown = JSON.parse(reply.stdout);

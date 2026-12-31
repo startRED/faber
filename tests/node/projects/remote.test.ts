@@ -46,6 +46,9 @@ test('a poll asks only for what following needs, and reads the checks', async ()
   await assert.rejects(look(gh, 'acme/app', 94), fails('reason.git.command'), 'the answer is about another one');
   await assert.rejects(look(answering('not json').gh, 'acme/app', 93), fails('reason.git.command'));
   await assert.rejects(look(async () => ({ code: 1, stdout: '', stderr: 'x' }), 'acme/app', 93), fails('reason.remote.unreachable'));
+  // Signed out, or a sign-in gone stale: the person is told to sign in, never that the network failed.
+  await assert.rejects(look(async () => ({ code: 4, stdout: '', stderr: '' }), 'acme/app', 93), fails('reason.remote.ghLoggedOut'));
+  await assert.rejects(look(async () => ({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials\nTry authenticating with:  gh auth login' }), 'acme/app', 93), fails('reason.remote.ghLoggedOut'));
 });
 
 test('checks are read as pending, passing, failing or absent', () => {

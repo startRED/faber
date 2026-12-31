@@ -639,8 +639,8 @@ for (const grouped of [false, true]) check(`visual pieces: rewind and Redo refre
     await until(() => document.querySelector<HTMLDialogElement>('.rewind-confirm')?.open);
   };
   const closeDialog = async () => {
-    await until(() => dialogButton(t('rewind.cancel')) && !dialogButton(t('rewind.cancel'))!.disabled);
-    dialogButton(t('rewind.cancel'))!.click();
+    await until(() => dialogButton(t('requestWork.close')) && !dialogButton(t('requestWork.close'))!.disabled);
+    dialogButton(t('requestWork.close'))!.click();
     await until(() => !document.querySelector('.rewind-confirm'));
   };
   try {
