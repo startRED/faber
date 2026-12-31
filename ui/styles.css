@@ -2973,6 +2973,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .faber-act { min-width: 0; color: var(--ink-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .faber-act-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
 .faber-act-line .i { flex: none; }
+/* Only a line with a button breaks: long words wrap beside their mark, and the arrow stays after them. */
+.faber-act-line:not(:has(button)) { flex-wrap: nowrap; }
 .faber-act-line button { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 /* What Faber said opens from a quiet word under the line, not from a full-width box between the answer's paragraphs. */
 .faber-act .disclosure { background: transparent; color: var(--ink-3); }
@@ -3887,6 +3889,9 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .dock-panel .term-list { align-content: start; min-height: 0; overflow: auto; padding: 8px; border-right: 1px solid var(--line); }
 .dock-panel .term-label { height: var(--h-sm); margin: 0; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); font-size: var(--fs-label); font-weight: 500; }
 .dock-panel .term-label-gap { margin-top: 6px; }
+/* The pull request reads as one page: its headings and the merge start where its words do. */
+.dock-panel .pr-view .term-label { padding-inline: 0; }
+.dock-panel .pr-view .pr-merge { padding-inline: 0; background: none; }
 .dock-panel .term-list > .side-meta { margin: 0; padding: 4px 10px; font-size: var(--fs-sm); }
 .dock-panel .term-run { min-height: var(--h-xl); padding: 0 10px; border-radius: 8px; }
 .dock-panel .term-run.on { background: var(--s3); }

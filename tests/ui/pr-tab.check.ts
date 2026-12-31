@@ -28,6 +28,7 @@ async function mount(view: PrView) {
   api.prMerge = async (id, head, method) => void spies.merged.push([id, head, method]);
   api.openLink = async (url) => void spies.opened.push(url);
   const host = document.createElement('div');
+  host.className = 'dock-panel';
   document.body.append(host);
   const [line, setLine] = createSignal(follow);
   const dispose = render(() => createComponent(PrTab, { id: 'conv', get follow() { return line(); }, onAsk: (text: string) => spies.asked.push(text) }), host);
@@ -48,6 +49,8 @@ check('pr tab: the checks are listed, merging is off with its reason, and a fail
     deepEqual(rows.map((row) => [row.dataset.state, row.querySelector('b')!.textContent]), [['failing', 'lint'], ['passing', 'test']]);
     ok(rows[0]!.textContent!.includes(t('time.seconds', { n: 42 })) && rows[1]!.textContent!.includes(t('time.minutes', { n: 2 })), 'each with how long it ran');
     equal(rows[1]!.querySelector('button'), null, 'only a failed check offers a fix');
+    const starts = [host.querySelector('.pr-title')!, ...host.querySelectorAll('.pr-view .term-label'), host.querySelector('.pr-merge')!].map((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+    equal(new Set(starts.map(Math.round)).size, 1, 'headings, words and the merge share one margin');
     const merge = button(host, t('pr.merge', { base: 'main' }))!;
     ok(merge.disabled, 'merging stays off while a check fails');
     equal(host.querySelector('.pr-why')!.textContent, t('pr.blocked.failing', { checks: 'lint' }), 'and says why in one line');

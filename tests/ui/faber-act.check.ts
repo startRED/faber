@@ -113,6 +113,11 @@ check('faber-act: helpers handed out together are counted, and opened each row n
     const lines = root.querySelectorAll<HTMLDetailsElement>('details.faber-act-group');
     equal(lines.length, 1, 'the route and the helpers share one line');
     equal(lines[0]!.querySelector('summary')!.textContent, `${t('act.faber')} · ${t('act.route.chose', { model: 'A', effort: t('effort.medium').toLocaleLowerCase('en') })} · ${t('act.count.helpers', { n: 3 })}`);
+    root.style.width = '220px';
+    const summary = lines[0]!.querySelector('summary')!;
+    const [mark, words] = [...summary.children].map((el) => el.getBoundingClientRect());
+    ok(words!.height > 25 && mark!.right <= words!.left && summary.getBoundingClientRect().height < words!.height + 8, 'long words wrap beside their mark, with the arrow after them');
+    root.style.width = '720px';
     await opened(lines[0]!);
     const rows = lines[0]!.querySelectorAll<HTMLElement>(':scope > .faber-act');
     equal(rows.length, 4);
