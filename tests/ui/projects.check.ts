@@ -246,6 +246,12 @@ check('settings projects: a refusal for invalid commands that comes with a moved
   });
 });
 
+check('settings projects: a folder with no Git says its conversations work right in it, as its own page does', () =>
+  withProjectSettings(() => { api.projectProof = async () => proofView(false); }, async (root) => {
+    const said = [...root.querySelectorAll('.psets-copies .st-opt .st-hint')].map((hint) => hint.textContent);
+    deepEqual(said, [t('set.projects.copies'), t('set.projects.copiesNoGit')]);
+  }, [demo, { id: 'p2', name: 'Second', path: 'C:/fixture/second', repository: false }]));
+
 check('settings projects: the separate copies switch is on by default and turns off for this project (R201)', () => {
   let saved: unknown[] = [];
   return withProjectSettings(() => {

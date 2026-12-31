@@ -102,7 +102,7 @@ function CopyRow(props: { project: Project }) {
       <Toggle
         id={`pset-${props.project.id}-copies`}
         label={props.project.name}
-        hint={t('set.projects.copies')}
+        hint={t(props.project.repository === false ? 'set.projects.copiesNoGit' : 'set.projects.copies')}
         more={[t('set.projects.copiesDesc'), t('set.projects.copiesTech')]}
         checked={separate()}
         onChange={copies}

@@ -49,6 +49,7 @@ function RenameBox(props: { id?: string; title: string; label?: Key; onDone: (ti
       value={start}
       maxLength={120}
       aria-label={t(props.label ?? 'menu.renameLabel')}
+      placeholder={t(props.label ?? 'menu.renameLabel')}
       ref={(el) => ((box = el), queueMicrotask(() => {
         if (!el.isConnected) return;
         el.focus();

@@ -158,6 +158,8 @@ img, svg, a { -webkit-user-drag: none; }
 .crow .unarchive:hover { background: var(--s3); color: var(--ink); }
 .crow.archived .x { right: 28px; }
 .crow.archived > .more { right: 54px; }
+/* The list cuts what leaves it, so a ring there is drawn inside. */
+.side .side-scroll :focus-visible { outline-offset: -2px; }
 .side-scroll .crow.archived > .item { padding-right: 30px; }
 .side-scroll .crow.archived:is(:hover, :focus-within) > .item { padding-right: 82px; }
 .side-scroll .crow.archived:has(.x.confirm) > .item { padding-right: 130px; }
