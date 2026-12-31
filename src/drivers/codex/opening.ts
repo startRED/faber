@@ -46,12 +46,14 @@ const tokenEnv = ({ id, token }: ConversationIdentity): Json => ({
 });
 
 /** Faber's own sandbox names what is inside the folder, so an isolated thread or a side question has it read once, now. */
-const readRules = async ({ params: { cwd, permissions, instructions } }: Pick<Thread, 'params'>, { options: { rules } }: Pick<Service, 'options'>): Promise<ReadRules> => {
+const readRules = async ({ params: { cwd, permissions, instructions }, ownCopy }: Pick<Thread, 'params' | 'ownCopy'>, { options: { rules }, greeting }: Pick<Service, 'options' | 'greeting'>): Promise<ReadRules> => {
   const sandboxed = permissions === 'isolated' || instructions !== undefined;
   const sandbox = sandboxed ? await rules.access.sandboxConfig(cwd, instructions === undefined) : {};
-  return { ...rules, access: { ...rules.access, sandboxConfig: () => sandbox } };
+  // The backend of an older release takes no writable folder inside a closed one.
+  const copied = greeting.guardedMxc && guarded(permissions) && (await ownCopy?.()) !== undefined;
+  return { ...rules, access: { ...rules.access, sandboxConfig: () => sandbox, dataSandboxConfig: (root, writable) => rules.access.dataSandboxConfig(root, writable, copied) } };
 };
-export const openParams = async (t: Pick<Thread, 'params' | 'opening' | 'identity'>, svc: Pick<Service, 'options' | 'greeting'>): Promise<Asked> => {
+export const openParams = async (t: Pick<Thread, 'params' | 'opening' | 'identity' | 'ownCopy'>, svc: Pick<Service, 'options' | 'greeting'>): Promise<Asked> => {
   const { area } = svc.options;
   const rules = await readRules(t, svc);
   const asked = threadParams(area, t.params, rules);
@@ -320,6 +322,9 @@ const lateThread = async (svc: Service, t: Thread, message: unknown): Promise<vo
 const RETRIES = [/^thread (.+?) is closing; retry (?:thread\/resume )?after the thread is closed$/s, /^thread (.+) already has an active writer$/s];
 const RESUME_GRACE = 90_000;
 const RESUME_DELAY = 100;
+/** Another access level is another server, and the one before keeps the thread's file until it ends: some seconds. */
+const HELD_GRACE = 15_000;
+const HELD_DELAY = 500;
 /**
  * The saved thread is still held: by a runtime this server is closing, or by a writer whose lock outlives its unload notice.
  * Both are asked once more, which only helps a short-lived lock; a writer still running ends in a fresh thread from the
@@ -330,10 +335,11 @@ const retryHeld = (svc: Service, key: number, message: unknown, detail: string):
   const [closing, held] = RETRIES.map((words) => words.exec(detail)?.[1]);
   const id = (svc.greeting.releases ? closing : undefined) ?? held;
   const t = svc.threads.get(key);
-  if (id === undefined || !t || t.end.closing || t.opening.retriedHeld || t.opening.fork || t.params.resume !== id) return false;
-  t.opening.retriedHeld = true;
+  if (id === undefined || !t || t.end.closing || (t.opening.retryHeldUntil ?? Infinity) <= now(svc) || t.opening.fork || t.params.resume !== id) return false;
+  const first = t.opening.retryHeldUntil === undefined;
+  t.opening.retryHeldUntil ??= now(svc) + HELD_GRACE;
   const owner = svc.threads.get(svc.byId.get(id) ?? -1);
-  const wait = owner?.end.release.kind === 'pending' ? RESUME_GRACE : RESUME_DELAY;
+  const wait = owner?.end.release.kind === 'pending' ? RESUME_GRACE : first ? RESUME_DELAY : HELD_DELAY;
   svc.openings.reopening.set(key, now(svc) + wait);
   return true;
 };

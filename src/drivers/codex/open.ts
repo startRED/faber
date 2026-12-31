@@ -8,6 +8,7 @@ import * as review from '../../core/review.ts';
 import { defaultModel, EFFORT } from '../../core/router.ts';
 import type { ProcessApi } from '../../native/types.ts';
 import { Fail } from '../../shared/failure.ts';
+import { sandboxFolder } from '../../projects/project/copy.ts';
 import * as permissions from '../../store/permissions.ts';
 import type { Driver, ServerKey, SessionOpen, ToolDelivery } from '../contract.ts';
 import * as persona from '../persona.ts';
@@ -47,7 +48,7 @@ const access: AccessRules = {
   keepReadOnly: permissions.keepReadOnly,
   touchesCredentials: (input, cwd, env) => permissions.touchesCredentials(input, orNull(cwd), (name) => env(name) ?? null),
   namesProtected: (tool, input, cwd, paths) => permissions.namesProtected(tool, input, orNull(cwd), paths),
-  deniesDataWrite: (mode, tool, input, cwd) => permissions.deniesDataWrite(mode, tool, input, orNull(cwd)),
+  deniesDataWrite: (mode, tool, input, cwd, copy) => permissions.deniesDataWrite(mode, tool, input, orNull(cwd), copy),
 };
 export const rulesOf = ({ tools, codexFolders }: Pick<CodexParts, 'tools' | 'codexFolders'>): CodexRules => ({
   access,
@@ -99,7 +100,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
   return {
     vendor: 'codex',
     open(start) {
-      const { launch, sink, beforeTurn, fork } = start;
+      const { launch, sink, beforeTurn, fork, copy } = start;
       const identity = identityOf(start);
       return pool.open(keyOf(launch), {
         thread: launch,
@@ -108,6 +109,7 @@ export const codexDriver = (parts: CodexParts): Driver => {
         ...(identity && { identity }),
         ...(beforeTurn !== undefined && { beforeTurn }),
         ...(fork && { nativeFork: fork }),
+        ...(copy && { ownCopy: async () => (await sandboxFolder(copy.dataDir, copy.conversation, copy.copy, launch.cwd)) ?? undefined }),
       });
     },
     given: async (launch) => givenAtStart(launch, deliveryOf(launch.tools), rules.words),

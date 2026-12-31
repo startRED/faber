@@ -41,9 +41,12 @@ interface Ask {
   readonly first: boolean;
   readonly idle: boolean;
 }
+/** A server with nothing left ends by itself, but a peer or a tool server of the person's keeps it, and the thread's file with it. */
+const kept = (t: Thread, hasPeer: boolean): boolean => hasPeer || t.writers.tree;
 /** Whether this thread is due to be let go of now. */
-const due = (t: Thread, hasPeer: boolean, time: number): Ask | undefined => {
+const due = (t: Thread, peer: boolean, time: number): Ask | undefined => {
   const { release } = t.end;
+  const hasPeer = kept(t, peer);
   if (release.kind === 'onIdle') return { first: true, idle: true };
   if (release.kind === 'onClose' || release.kind === 'lateOpen') return hasPeer ? { first: true, idle: false } : undefined;
   if (release.kind !== 'pending' || release.recheck === undefined || release.recheck > time) return undefined;
@@ -93,9 +96,10 @@ export const nextRecheck = (svc: Service): number | undefined => {
   if (!svc.greeting.releases || svc.life.stopping) return undefined;
   const time = now(svc);
   const hasPeer = [...svc.threads.values()].some((t) => !t.end.closing);
-  const times = [...svc.threads.values()].flatMap(({ end: { release } }) =>
-    release.kind === 'pending' && release.recheck !== undefined && release.recheck > time && (release.idle || hasPeer) ? [release.recheck] : [],
-  );
+  const times = [...svc.threads.values()].flatMap((t) => {
+    const { release } = t.end;
+    return release.kind === 'pending' && release.recheck !== undefined && release.recheck > time && (release.idle || kept(t, hasPeer)) ? [release.recheck] : [];
+  });
   return times.length === 0 ? undefined : Math.min(...times);
 };
 

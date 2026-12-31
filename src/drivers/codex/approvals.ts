@@ -16,7 +16,7 @@ export const approvalAction = (params: unknown): unknown => at(params, 'command'
  * Whether Codex asks to run again, without its sandbox, a command the sandbox stopped (0.179.0 on). The retry keeps the
  * command's `itemId` and is told apart only by the prefix of its `approvalId`; other approval ids are ordinary requests.
  */
-const sandboxRetry = (params: unknown): boolean => text(at(params, 'approvalId')).startsWith('sandbox-retry:');
+export const sandboxRetry = (params: unknown): boolean => text(at(params, 'approvalId')).startsWith('sandbox-retry:');
 
 export const approvalDetails = (method: string, params: unknown): { readonly tool: string; readonly input: unknown } => {
   if (method === PERMISSIONS) return { tool: 'permissions', input: picked(params, ['permissions', 'reason', 'cwd']) };

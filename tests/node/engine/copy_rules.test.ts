@@ -9,9 +9,9 @@ import { recordedStart } from './support/recorded_start.ts';
 const COPY: GuardedCopy = { dataDir: 'data', conversation: 'one', copy: { path: 'data/copies/one', branch: 'faber/one', root: 'site' } };
 const copies = (guarded: (of: string, mode: string) => GuardedCopy | null) => ({ copies: () => ({ port: { ready: async () => null, guarded, folder: () => null, storage: () => null, sweep: () => {} } as never }) });
 
-test("an agent of the Claude driver starts with its conversation's copy, under the level it runs in", async () => {
+test("an agent of Claude Code or Codex starts with its conversation's copy, under the level it runs in, and Antigravity has no such rule", async () => {
   for (const [vendor, permissions, expected] of [
-    ['claude', 'ask', COPY], ['claude', 'acceptEdits', COPY], ['local', 'ask', COPY], ['claude', 'dontAsk', undefined], ['codex', 'ask', undefined],
+    ['claude', 'ask', COPY], ['claude', 'acceptEdits', COPY], ['local', 'ask', COPY], ['claude', 'dontAsk', undefined], ['codex', 'ask', COPY], ['codex', 'dontAsk', undefined], ['gemini', 'dontAsk', undefined],
   ] as const satisfies readonly (readonly [Vendor, string, unknown])[]) {
     const asked: string[] = [];
     const { d, id, opened } = await recordedStart(vendor, {
@@ -19,15 +19,15 @@ test("an agent of the Claude driver starts with its conversation's copy, under t
       replaced: copies((of, mode) => (asked.push(`${of} ${mode}`), mode === 'dontAsk' ? null : COPY)),
     });
     assert.equal(opened[0]?.copy, expected, `${vendor} ${permissions}`);
-    assert.deepEqual(asked, vendor === 'codex' ? [] : [`${id} ${permissions}`]);
+    assert.deepEqual(asked, vendor === 'gemini' ? [] : [`${id} ${permissions}`]);
     await d.engine.stop();
   }
 });
 
-test("a helper of the Claude driver has the rules of its lead's copy too", async (t) => {
+test("a helper has the rules of its lead's copy too", async (t) => {
   for (const on of ['claude', 'codex'] as const) {
     const d = await crewDesk(t, { vendor: on === 'claude' ? 'codex' : 'claude', on, replaced: copies(() => COPY) });
     const { team: [helper] } = await d.crew(1);
-    assert.equal(helper?.start.copy, on === 'claude' ? COPY : undefined);
+    assert.equal(helper?.start.copy, COPY, on);
   }
 });

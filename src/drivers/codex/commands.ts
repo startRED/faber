@@ -26,7 +26,7 @@ import {
 } from './service.ts';
 import type { Service, Waiting } from './service.ts';
 import { active, askStop, busy, compactFinished, compactionTurn, drained, interruptTurn, nativePending, newThread, nothingDone, shut, stopping } from './thread.ts';
-import type { ThreadIdentity } from './thread.ts';
+import type { OwnCopy, ThreadIdentity } from './thread.ts';
 import { turnState } from './turn-state.ts';
 import { dynamicResult } from './words.ts';
 
@@ -37,6 +37,7 @@ export interface CodexOpen {
   readonly identity?: ThreadIdentity;
   readonly beforeTurn?: string;
   readonly nativeFork?: NativePoint;
+  readonly ownCopy?: OwnCopy;
 }
 export type ServerCommand =
   | { readonly kind: 'open'; readonly key: number; readonly open: CodexOpen }
@@ -93,7 +94,7 @@ const historyBusy = (svc: Service, { nativeFork, beforeTurn, thread }: CodexOpen
 };
 
 const openConversation = async (svc: Service, key: number, open: CodexOpen): Promise<void> => {
-  const { thread, sink, tools, identity, beforeTurn, nativeFork } = open;
+  const { thread, sink, tools, identity, beforeTurn, nativeFork, ownCopy } = open;
   // A cancelled or rejected opening can leave the server empty without reaching the release of closed threads.
   svc.life.receivedOpen = true;
   if (!validFork(open) || historyBusy(svc, open)) return refuseOpen(open, 'error.sessionLost');
@@ -113,6 +114,7 @@ const openConversation = async (svc: Service, key: number, open: CodexOpen): Pro
     ...(identity ? { identity } : {}),
     ...(beforeTurn === undefined ? {} : { beforeTurn }),
     ...(nativeFork ? { fork: nativeFork } : {}),
+    ...(ownCopy ? { ownCopy } : {}),
   });
   svc.threads.set(key, t);
   if (svc.greeting.ready) await openThread(svc, t);
@@ -313,6 +315,8 @@ const retire = (svc: Service, key: number): void => {
   const t = svc.threads.get(key);
   if (!t) return;
   t.end.closing = true;
+  // The next session of this thread may be on another server, which cannot load it before this one lets go.
+  if (svc.greeting.releases && t.end.release.kind === 'keep') t.end.release = { kind: 'onClose' };
   publish(svc, t);
 };
 

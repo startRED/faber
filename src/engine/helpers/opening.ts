@@ -176,7 +176,7 @@ export const opening = (crew: Crew) => {
         temporary: false, userHooks: before.userHooks, browse: false, conversations: false, leads: false, verify: false, progress: false, faber: false,
       };
       const hsid = ++last;
-      const copy = vendor === 'claude' ? unlessMissing(() => s.copies.guarded(conversation, before.permissions), null) : null;
+      const copy = vendor !== 'gemini' ? unlessMissing(() => s.copies.guarded(conversation, before.permissions), null) : null;
       const session = s.drivers[vendor].open({ launch, sink: sink(), ...(copy ? { copy } : {}) });
       given = true;
       const disown = counted(s, session);

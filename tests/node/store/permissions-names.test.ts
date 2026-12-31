@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
@@ -305,6 +305,39 @@ test('an edit of the copy stays in the copy', windows, (t) => {
   const fromSrc = (at: string): boolean => editsOwnCopy(copy, path.join(copy, 'src'), 'Write', { file_path: at });
   assert.ok(fromSrc('a.txt') && fromSrc('../a.txt') && !fromSrc('../.git') && !fromSrc('../../two/a.txt'));
   rmSync(path.join(copy, '.git'));
+});
+
+test('a command or a patch of Codex may write in its own copy, and nowhere else in the Store', windows, (t) => {
+  const root = folder(t);
+  const data = make(root, 'Faber');
+  const [copy, other] = [make(data, 'copies/one'), make(data, 'copies/two')];
+  make(copy, 'src');
+  put(path.join(copy, '.git'), 'gitdir: x');
+  make(copy, 'sub dir');
+  link(other, path.join(copy, 'way'));
+  stores(t, { profiles: [data] });
+  const [command, patch] = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'];
+  const refused = (tool: string, input: unknown, cwd = copy, own = [copy]): boolean => deniesDataWrite('ask', tool, input, cwd, own);
+  const full = (at: string): string => path.join(copy, at);
+  const inside = [
+    'Set-Content a.txt 1', `Set-Content -LiteralPath '${full('a b.txt')}' -Value 'x: 1'`, `echo x > "${full('a.txt')}"`, 'cd src; Set-Content a.txt 1', `cd "${full('sub dir')}"; Set-Content a.txt 1`,
+    `node ${copy.replaceAll('\\', '/')}/a.js -x`, `git -C "${copy}" status`, `npm run build && ${'node a.js '.repeat(60)}`, 'rg -n "foo: bar" src | Select-Object -First 5',
+    `git -C "${copy}" log main..HEAD`, 'node -e "f(...$a)"',
+  ];
+  for (const line of inside) assert.ok(!refused(command, line), line);
+  assert.ok(refused(command, 'Set-Content a.txt 1', copy, []), 'with no copy of its own the folder is closed, as before');
+  const outside = [
+    'Set-Content ..\\..\\settings.json x', 'cd ..\\..; Set-Content settings.json x', `Set-Content '${full('..\\two\\x')}' x`, `Set-Content '${copy}\\..\\two\\x' x`, `Set-Content '${path.join(other, 'x')}' x`, `del ${copy}2\\x`,
+    `Remove-Item -Recurse ${data}`, `cmd /c "echo x > ${data}\\channel\\secret"`, `Copy-Item '${full('a.txt')}' '${path.join(data, 'settings.json')}'`, 'rm .git', `Remove-Item '${full('.git')}' -Force`,
+    'del $PWD\\..\\two\\f.txt', 'del $PWD\\..,x', 'rmdir /s /q %CD%\\..', 'rm -rf "${PWD}/.."', `Remove-Item ${copy}\\"..\\two"`,
+    'Set-Content way\\x.json 1', `Set-Content '${full('way\\x.json')}' 1`, 'cd way; Set-Content x.json 1',
+  ];
+  for (const line of outside) assert.ok(refused(command, line), line);
+  assert.ok(refused(command, 'dir', data) && refused(command, 'x', path.join(data, 'copies')), 'a command run beside the copy');
+  const change = (at: string, move?: string): unknown => [{ path: at, kind: { type: 'update', move_path: move ?? null } }];
+  assert.ok(!refused(patch, change(full('a.txt'))) && !refused(patch, change('a.txt')));
+  for (const [at, move] of [[path.join(data, 'settings.json')], ['way\\x.json'], ['.git'], ['.git::$DATA'], ...(existsSync(full('GIT~1')) ? [['GIT~1::$DATA']] as const : []), [full('.GIT:x')], ['.git::$INDEX_ALLOCATION\\x'], ['..\\two\\x'], [full('a.txt'), path.join(data, 'x')]] as const) assert.ok(refused(patch, change(at, move)), `${at} ${move}`);
+  assert.ok(refused(patch, { changes: [], grantRoot: copy }), 'leave for a whole folder');
 });
 
 /** Other names Windows has for the same disk, which nobody can compare: of a volume, of a device and of the system itself. */

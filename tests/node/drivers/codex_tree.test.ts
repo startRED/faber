@@ -5,7 +5,7 @@ import { askStop, drained, interruptTurn, newThread } from '../../../src/drivers
 import { turnState } from '../../../src/drivers/codex/turn-state.ts';
 import { TurnWatch, INTERRUPT_WAIT } from '../../../src/drivers/turn_watch.ts';
 import { threadOf } from './codex-rules.ts';
-import { bench, conversation, FakeTree, flush, greet, turnEnded, work } from './codex-wire.ts';
+import { bench, conversation, FakeTree, flush, greet, turnEnded, turnStarted, work } from './codex-wire.ts';
 
 test('every conversation of one Codex server reports that server’s process tree', async () => {
   const tree = new FakeTree();
@@ -133,4 +133,41 @@ test('closing an idle conversation asks Codex to unload its thread while the sha
   const asked = await b.wire.expect('thread/unsubscribe');
   assert.equal(asked['params'].threadId, 'a');
   assert.deepEqual(a.heard.exits, []);
+});
+
+test('a conversation alone in its server lets its thread go while a tool server keeps the process, closed or retired', async () => {
+  for (const end of ['close', 'retire'] as const) {
+    const tree = new FakeTree();
+    const b = bench({ area: 'project' }, tree);
+    await greet(b.wire, 'faber/0.166.0');
+    const a = await conversation(b, 'a', threadOf());
+    await work(b.wire, a, 'a');
+    tree.workers = 1;
+    if (end === 'retire') a.session.retire();
+    await flush();
+    const letGo = async (): Promise<boolean> => (await b.wire.unread()).some(({ method }) => method === 'thread/unsubscribe');
+    assert.ok(!(await letGo()), 'its turn is still going');
+    b.wire.emit(turnEnded('a', 'a'));
+    await flush();
+    if (end === 'close') a.session.close();
+    assert.equal((await b.wire.expect('thread/unsubscribe'))['params'].threadId, 'a', end);
+  }
+});
+
+test('a compaction asked for just before the access level changed ends before its thread is let go of', async () => {
+  const tree = new FakeTree();
+  tree.workers = 1;
+  const b = bench({ area: 'project' }, tree);
+  await greet(b.wire, 'faber/0.166.0');
+  const a = await conversation(b, 'a', threadOf());
+  a.session.compact();
+  const asked = await b.wire.expect('thread/compact/start');
+  a.session.retire();
+  await flush();
+  assert.ok(!(await b.wire.unread()).some(({ method }) => method === 'thread/unsubscribe'));
+  b.wire.reply(asked, {});
+  b.wire.emit(turnStarted('a', 'c'));
+  b.wire.emit({ method: 'item/completed', params: { threadId: 'a', turnId: 'c', item: { type: 'contextCompaction', id: 'i' } } });
+  b.wire.emit(turnEnded('a', 'c'));
+  assert.equal((await b.wire.expect('thread/unsubscribe'))['params'].threadId, 'a');
 });

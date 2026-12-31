@@ -37,7 +37,7 @@ interface Place {
 }
 interface Asked {
   namesProtected: [tool: string, input: unknown, paths: readonly string[]];
-  deniesDataWrite: [mode: Permissions, tool: string, input: unknown];
+  deniesDataWrite: [mode: Permissions, tool: string, input: unknown, copy: readonly string[]];
   touchesCredentials: [input: unknown];
   touchesSignIn: [input: unknown, tool: string];
 }
@@ -64,7 +64,7 @@ function judged({ check, asked, place }: Question): boolean {
     case 'namesProtected':
       return names.namesProtected(asked[0], asked[1], cwd, asked[2]);
     case 'deniesDataWrite':
-      return names.deniesDataWrite(asked[0], asked[1], asked[2], cwd);
+      return names.deniesDataWrite(asked[0], asked[1], asked[2], cwd, asked[3]);
     case 'touchesCredentials':
       return names.touchesCredentials(asked[0], cwd, read);
     case 'touchesSignIn':
@@ -103,9 +103,9 @@ function placeOf(cwd: string | null, read?: Var): Place {
 export const namesProtected = (tool: string, input: unknown, cwd: string | null, paths: readonly string[]): Promise<boolean> =>
   paths.length === 0 ? Promise.resolve(false) : ask(input, { check: 'namesProtected', asked: [tool, input, paths], place: placeOf(cwd) });
 /** `names.deniesDataWrite`, without holding the main loop. */
-export const deniesDataWrite = (mode: Permissions, tool: string, input: unknown, cwd: string | null): Promise<boolean> =>
+export const deniesDataWrite = (mode: Permissions, tool: string, input: unknown, cwd: string | null, copy: readonly string[] = []): Promise<boolean> =>
   // Full access only looks for the names of Faber's records.
-  mode === 'dontAsk' ? new Promise((done) => done(names.deniesDataWrite(mode, tool, input, cwd))) : ask(input, { check: 'deniesDataWrite', asked: [mode, tool, input], place: placeOf(cwd) });
+  mode === 'dontAsk' ? new Promise((done) => done(names.deniesDataWrite(mode, tool, input, cwd))) : ask(input, { check: 'deniesDataWrite', asked: [mode, tool, input, copy], place: placeOf(cwd) });
 /** `names.touchesCredentials`, without holding the main loop. */
 export const touchesCredentials = (input: unknown, cwd: string | null, read: Var): Promise<boolean> =>
   ask(input, { check: 'touchesCredentials', asked: [input], place: placeOf(cwd, read) });

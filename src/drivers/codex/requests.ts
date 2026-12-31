@@ -1,6 +1,6 @@
 // What Codex asks of Faber: a tool call, an approval, a question, a form. Every request gets an answer, and a refusal is
 // always safe: with no live conversation to ask, nothing is allowed.
-import { approvalAction, approvalDetails, withFolder } from './approvals.ts';
+import { approvalAction, approvalDetails, sandboxRetry, withFolder } from './approvals.ts';
 import { FILE_CHANGE, noteChange, withChanges } from './changes.ts';
 import type { AskedPatch } from './changes.ts';
 import { guarded } from '../contract.ts';
@@ -131,6 +131,12 @@ const mayAsk = ({ params }: Thread, method: string): boolean =>
   params.instructions === undefined &&
   (guarded(params.permissions) || (params.permissions === 'dontAsk' && FILES_AND_COMMANDS.includes(method)));
 
+/** The conversation's own copy lies in Faber's data and is its to change, but for Plan. Not without the sandbox, which keeps the rest closed. */
+const ownPlaces = async (svc: Service, { ownCopy, params: { cwd, permissions } }: Thread, params: unknown): Promise<readonly string[]> => {
+  const folder = svc.greeting.guardedMxc && permissions !== 'plan' && !sandboxRetry(params) ? await ownCopy?.() : undefined;
+  return folder === undefined ? [] : [folder, cwd];
+};
+
 /** The guards read the action alone, never the explanation, and the folder it runs in: `auth.json` says nothing without it. */
 const forbidden = async (svc: Service, t: Thread, method: string, params: unknown): Promise<boolean> => {
   const { access } = svc.options.rules;
@@ -141,7 +147,7 @@ const forbidden = async (svc: Service, t: Thread, method: string, params: unknow
     return (
       (await access.touchesCredentials(action, method === FILE_CHANGE ? cwd : named, (name) => process.env[name])) ||
       (await access.namesProtected(method, action, cwd, t.params.tuning.protected ?? [])) ||
-      (await access.deniesDataWrite(t.params.permissions, method, action, cwd))
+      (await access.deniesDataWrite(t.params.permissions, method, action, cwd, await ownPlaces(svc, t, params)))
     );
   } catch (error) {
     // A guard that cannot judge refuses, and the shared server goes on for everybody else.

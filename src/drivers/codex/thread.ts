@@ -29,7 +29,7 @@ export interface Opening {
   beforeTurn?: string;
   /** The saved thread was let go of, so a resume takes this conversation's new settings. */
   unsubscribed: boolean;
-  retriedHeld: boolean;
+  retryHeldUntil?: number;
   goal: GoalResume;
   nativeGoal: NativeGoalOpen;
   title?: string;
@@ -97,12 +97,16 @@ export interface Ending {
   release: Release;
 }
 
+/** The folder a guarded thread works in, when it is the one of its conversation's own copy, checked at every call. */
+export type OwnCopy = () => Promise<string | undefined>;
+
 export interface Thread {
   readonly key: number;
   readonly sink: EventSink;
   readonly params: CodexThread;
   readonly delivery?: CodexDelivery;
   readonly identity?: ThreadIdentity;
+  readonly ownCopy?: OwnCopy;
   id?: string;
   readonly opening: Opening;
   readonly turn: Turn;
@@ -112,7 +116,7 @@ export interface Thread {
   readonly end: Ending;
 }
 
-export type ThreadStart = Pick<Thread, 'key' | 'sink' | 'params' | 'delivery' | 'identity' | 'reading'> & {
+export type ThreadStart = Pick<Thread, 'key' | 'sink' | 'params' | 'delivery' | 'identity' | 'ownCopy' | 'reading'> & {
   readonly fork?: NativePoint;
   readonly beforeTurn?: string;
 };
@@ -125,7 +129,6 @@ export const newThread = (start: ThreadStart): Thread => {
       ...(fork ? { fork: { point: fork, verified: false } } : {}),
       ...(beforeTurn === undefined ? {} : { beforeTurn }),
       unsubscribed: false,
-      retriedHeld: false,
       goal: nativeGoal === 'ordinary' ? 'allow' : 'check',
       nativeGoal,
       ...(start.params.title === undefined ? {} : { title: start.params.title }),

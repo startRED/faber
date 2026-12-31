@@ -765,7 +765,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const sink = sinkOf(conversation, process);
     let session;
     try {
-      const copy = vendorDriver(vendor) === 'claude' ? s.copies.guarded(conversation, permissions) : null;
+      const copy = vendor !== 'gemini' ? s.copies.guarded(conversation, permissions) : null;
       session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(goalKept ? { nativeGoal: goalKept } : {}), ...(fork ? { fork } : {}), ...(cut === undefined ? {} : { beforeTurn: cut }), ...(copy ? { copy } : {}) });
       disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);

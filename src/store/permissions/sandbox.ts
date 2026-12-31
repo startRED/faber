@@ -135,18 +135,19 @@ export function keepReadOnly(options: Table, paths: readonly string[]): void {
   for (const path of paths) body.filesystem[unified(realOr(path))] = 'read';
 }
 
-/** Reads stay open; a Store is closed to writing. */
-export function dataProfile(root: string, writable: boolean): Profile {
+/** Reads stay open; a Store is closed to writing, but for `root` itself when it is the verified folder of an attached copy. */
+export function dataProfile(root: string, writable: boolean, ownCopy = false): Profile {
   const made = profile(
     { ':root': 'read', ...(writable ? {} : { ':tmpdir': 'read', ':slash_tmp': 'read' }) },
     { '.': writable ? 'write' : 'read' },
     { extends: ':workspace' },
   );
   protectData(made, root);
+  if (ownCopy && writable) Object.assign(made.workspace, { '.': 'write', '.git': 'read' });
   return made;
 }
 /** Keep guarded modes' disk reads and native approvals, adding only the Store's write exclusion. */
-export const dataSandboxConfig = (root: string, writable: boolean): Table => config(dataProfile(root, writable));
+export const dataSandboxConfig = (root: string, writable: boolean, ownCopy = false): Table => config(dataProfile(root, writable, ownCopy));
 
 /** For the verified launch folder of an attached copy, or null when the copy is not what it looks like. */
 export async function copyProfile(root: string, writable: boolean): Promise<Profile | null> {

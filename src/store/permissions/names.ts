@@ -107,15 +107,33 @@ const spellings = (path: string, cwd: string | null, read: Var = environment): s
   return [...new Set([path, cut, ...placesOf(cut, cwd === null ? null : unified(cwd), read).slice(1)])];
 };
 
+/** The text without the marks a shell drops. */
+const unquoted = (text: string): string => text.replace(/["'`^]/g, '');
+/** A word of a command that goes up from a variable: nobody read where it starts. */
+const climbs = (line: string): boolean => unquoted(line).split(/[\s;|&]/).some((word) => /[\\/]\.\.(?:[\\/),}]|$)/.test(word.slice(word.search(/[$%]|$/))));
+/** A `..` that is a whole piece of a path. */
+const UPWARD = /(?:^|[\\/\s=(,;|&])\.\.(?:[\\/\s),;|&]|$)/;
+
 /** Does this request name a path inside one of `roots` (normalized), wherever it sits in the input (a path, a command line)?
- * `field` says the value itself is a path. */
-function names(value: unknown, cwd: string | null, roots: readonly string[], field = false): boolean {
+ * `field` says the value itself is a path. What lies in `own`, a folder inside a root, as it is written and as its links lead,
+ * is not in the root; the `.git` that ties a copy to its repository is. */
+function names(value: unknown, cwd: string | null, roots: readonly string[], field = false, own: readonly string[] = []): boolean {
   const leads = leadsInto(roots);
+  const isOwn = (path: string): boolean => {
+    if (!insideAny(normal(path), own)) return false;
+    // A whole command line is read as a path too: from the first character no file name holds, nothing is there to lead away.
+    const pieces = path.split('/');
+    const end = pieces.findIndex((piece, at) => at > 0 && (piece.length > 255 || /[<>:"|?*]/.test(piece)));
+    const place = throughParents(end < 0 ? path : [...pieces.slice(0, end), pieces[end]!.slice(0, 255).split(/[<>:"|?*]/)[0]!].join('/'));
+    // A stream of `.git` is the same file, and a short name says so only once followed.
+    return place !== null && insideAny(normal(place), own) && ![path, place].some((at) => normal(at).split('/').some((piece) => bare(piece.split(':')[0]!) === '.git'));
+  };
   const judged = new Set<string>();
   const matches = (raw: string): boolean => {
     if (judged.has(raw)) return false;
     judged.add(raw);
     return placesOf(raw, cwd).some((path) => {
+      if (own.length > 0 && isOwn(path)) return false;
       if (insideAny(normal(path), roots)) return true;
       // Resolve short names and junctions even when the requested file does not exist yet.
       return absolute(path) && !path.startsWith('//') && (leads(path) || (path.split('/').some(misread) && leads(path, true)));
@@ -130,6 +148,8 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
   const written = (text: string): boolean =>
     roots.some((root) => {
       for (let at = text.indexOf(root); at >= 0; at = text.indexOf(root, at + (root.length || 1))) {
+        // The own folder written out, with no way up in the text, is judged piece by piece alone.
+        if (own.some((dir) => text.startsWith(dir, at) && (text[at + dir.length] === '/' || isCut(text[at + dir.length]))) && !UPWARD.test(unquoted(text))) continue;
         const after = text[at + root.length];
         if (isCut(text[at - 1]) && (after === '/' || isCut(after))) return true;
       }
@@ -247,18 +267,21 @@ function writeRoots(): string[] {
 
 /** File reads remain available; requests naming approval records or engine-owned notes are refused in every mode.
  * Command text is best effort; Full access can bypass the refusal and change the records. */
-export function deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | null): boolean {
+export function deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | null, copy: readonly string[] = []): boolean {
   if (READS.includes(tool)) return false;
   if (namesRecord(input)) return true;
   if (mode === 'dontAsk') return false;
   const roots = writeRoots();
   if (roots.length === 0 || plainRead(tool, input)) return false;
+  const own = copy.map(normal);
   return fromThere(ofShell(tool, input), cwd, environment, (here) => {
-    if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots)) return true;
+    if (SHELLS.includes(tool) && here !== null && insideAny(normal(here), roots) && !insideAny(normal(here), own)) return true;
+    // From the copy, a way up behind a variable (`$PWD\..`) leads into the Store unread.
+    if (SHELLS.includes(tool) && own.length > 0 && climbs(commandLine(input) ?? '')) return true;
     if (tool === PATCH && asksAround(input, here, roots)) return true;
     // A folder on a network is the person's to allow: Faber's data is known there by its name alone.
     if (GRANTS.includes(tool) && foldersOf(field(input, 'permissions')).some(opensTo(here, roots, false))) return true;
-    return names(input, here, roots);
+    return names(input, here, roots, false, own);
   });
 }
 

@@ -1,11 +1,25 @@
 # Access inside a separate copy
 
 A project conversation's separate copy lies in Faber's own data folder (the Store), which every mode but Full access keeps
-closed to the agent. This page says what a protected Claude Code session on Windows may still do in the copy it is
-attached to. The modes themselves are in [permissions.md](permissions.md).
+closed to the agent. This page says what a protected Claude Code or Codex session on Windows may still do in the copy it
+is attached to. Antigravity has no such rule and works there in Full access alone. The modes themselves are in [permissions.md](permissions.md).
 
-The engine checks the attachment (`sandbox_folder`: the conversation, its branch and where the folder's links lead) before
+Editing and commands below are Claude Code's; [Codex](#codex) has a section of its own. The engine checks the attachment (`sandbox_folder`: the conversation, its branch and where the folder's links lead) before
 each request below, and a mismatch refuses it.
+
+## Codex
+
+- The thread opens with the copy as its one writable folder and its `.git` read-only (`dataSandboxConfig`); the rest of the
+  Store stays read-only, and the system enforces it, through links too. This needs a release whose Windows sandbox was
+  checked (from 0.166.0), and a folder that verifies when the thread opens. Without either the copy stays read-only.
+- A request that reaches Faber is judged as in any project when all it names lies in the copy, as written and as its links
+  lead (`deniesDataWrite` with the copy, verified again at each request). `.git`, a sibling copy, a written way out by `..`
+  or by a link, leave for a whole folder and a repeat outside the sandbox are refused with no card. Command text is best
+  effort, as everywhere: a way out the shell builds as it runs (`Split-Path $PWD`) is stopped by the sandbox, and by the
+  person's answer when Codex asks to run without it.
+- Plan changes nothing: the copy is read-only and a request to change it is refused.
+- What the mode asks about stays: Ask shows a card, Accept edits and Auto let the sandbox decide. `git status` and `git diff`
+  work, since reading is open; a commit is Faber's to make.
 
 ## Editing files
 

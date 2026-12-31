@@ -29,6 +29,9 @@ test('the rules of a Store skip a disconnected drive and protect the choice of p
   assert.ok(!(unified(absent) in files));
   assert.deepEqual({ ...files[':workspace_roots'] }, { '.': 'write' });
   assert.equal(filesOf(dataSandboxConfig(path.join(data, 'copies'), true))[':workspace_roots']['.'], 'read', 'a folder inside the Store');
+  const [own, plan] = [true, false].map((writable) => filesOf(dataSandboxConfig(path.join(data, 'copies/one'), writable, true)));
+  assert.deepEqual([{ ...own![':workspace_roots'] }, own![unified(data)]], [{ '.': 'write', '.git': 'read' }, 'read'], 'an own copy, and nothing else there');
+  assert.equal(plan![':workspace_roots']['.'], 'read');
   const reading = filesOf(dataSandboxConfig(root, false));
   assert.deepEqual([reading[':tmpdir'], reading[':slash_tmp'], reading[':workspace_roots']['.']], ['read', 'read', 'read']);
 });

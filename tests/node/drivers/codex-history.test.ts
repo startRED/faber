@@ -13,7 +13,7 @@ const lastWriters = ({ heard }: Conversation): { active: readonly string[]; unkn
 };
 const HELD = 'thread member already has an active writer';
 
-test('a saved thread another writer still holds is opened again before it fails', async () => {
+test('a saved thread another writer still holds is asked for again for some seconds before it fails', async () => {
   const b = bench({ area: 'project', permissions: 'dontAsk' });
   await greet(b.wire, 'faber/0.166.0');
   const { heard, session } = b.open(threadOf('dontAsk', { resume: 'member' }));
@@ -24,10 +24,15 @@ test('a saved thread another writer still holds is opened again before it fails'
   const again = await b.wire.expect('thread/resume');
   assert.deepEqual([again['params'].threadId, heard.of('error')], ['member', []], 'tried once more before any error');
   b.wire.refuse(again, HELD);
+  await b.clock.advance(1000);
+  const later = await b.wire.expect('thread/resume');
+  assert.deepEqual(heard.of('error'), [], 'the process of another access level takes seconds to let go');
+  await b.clock.advance(15_000);
+  b.wire.refuse(later, HELD);
   await b.clock.advance(60_000);
   assert.equal(heard.fatal.length, 1);
   assert.ok(heard.fatal[0]?.includes('already has an active writer'), 'the engine reads this to open a fresh thread');
-  assert.ok(!(await b.wire.unread()).some(({ method }) => method === 'thread/resume' || method === 'turn/start'), 'never a third time');
+  assert.ok(!(await b.wire.unread()).some(({ method }) => method === 'thread/resume' || method === 'turn/start'), 'never past its time');
 });
 
 test('a branch forks its source at the kept turn, under its own identity and the same policy', async () => {
