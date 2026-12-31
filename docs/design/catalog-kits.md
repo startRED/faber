@@ -6,11 +6,11 @@ The [Catalog](catalog.md) opens on its kits (R635), and the model picks what eac
 
 A kit is a set of checked items for one kind of work, curated in `kits` of `tools.json` with at most eight items each and
 drawn by `ui/CatalogKits.tsx`. The essential kit comes first while it is missing: what helps any project, used by itself once installed.
-The others are for what the person makes (websites, Roblox, 3D, browser games, phone apps, documents, launching, video,
+The others are for what the person makes (websites, a screen's design, large code changes, Roblox, 3D, browser games, phone apps, documents, launching, video,
 audio, Godot, Unity, Unreal, Minecraft), those already begun first. Each is a folder with a few words, or how much of it is here.
 The chosen one is open beside them: what the AI learns with each item, by a name that does not repeat the kit's, a tick to leave
 it out and an arrow to read it first, a request to try, one Install button always in view, and whether any program comes with
-it. Their order is decided on arrival, so no folder moves while it installs; a kit that becomes whole stays in place until the
+it (Impeccable and REA are skills that download their author's own program on first use, so their kits never say "no programs"). Their order is decided on arrival, so no folder moves while it installs; a kit that becomes whole stays in place until the
 person leaves, then goes to the folded line of complete ones. Each kit has a hue of its own on its folder, never as the only
 sign. In a window too narrow for both, a folder opens the kit's page, which the panel also leads to. It shows the kit's items as ordinary rows, one request to try (it opens in a new conversation, not sent) and, for Roblox, the
 ready-made requests. A search shows up to two fitting kits before the items.

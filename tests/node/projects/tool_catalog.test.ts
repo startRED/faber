@@ -23,7 +23,7 @@ test('every item of a kit says what it does in one line beside its folder', () =
 });
 
 test('the goals name items of the catalog', () => {
-  assert.deepEqual(goalKits().map(({ id }) => id), ['essential', 'web', 'roblox', '3d', 'web-games', 'mobile', 'documents', 'launch', 'video', 'audio', 'godot', 'unity', 'unreal', 'minecraft']);
+  assert.deepEqual(goalKits().map(({ id }) => id), ['essential', 'web', 'design', 'code', 'roblox', '3d', 'web-games', 'mobile', 'documents', 'launch', 'video', 'audio', 'godot', 'unity', 'unreal', 'minecraft']);
   for (const kit of goalKits()) {
     assert.ok(!kit.purpose.includes('\n') && kit.items.length >= 3 && kit.items.length <= 8);
     for (const id of kit.items) assert.ok(find(id) && find(id)!.tier !== 'retired' && !file.plugins.some((plugin) => plugin.id === id), id);
@@ -37,7 +37,7 @@ const LIMITS = new Map([['games', 48], ['game-design', 23], ['marketing', 14], [
 test('every item is whole, pinned, named in each language and within its job budget', () => {
   const items = catalog();
   assert.deepEqual(items.map(({ id }) => id), entries.map(({ id }) => id));
-  assert.deepEqual([file.skills.length, file.servers.length, file.plugins.length, file.runtimes.length], [151, 4, 1, 12]);
+  assert.deepEqual([file.skills.length, file.servers.length, file.plugins.length, file.runtimes.length], [162, 4, 1, 12]);
   assert.ok(Buffer.byteLength(source) <= 128 * 1024);
   assert.equal(new Set(items.map(({ id }) => id)).size, items.length);
   const locales = ['en', 'pt-BR', 'es', 'fr', 'de'].map((name) => readFileSync(join(repo, `ui/locales/${name}.ts`), 'utf8'));

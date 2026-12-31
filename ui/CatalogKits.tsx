@@ -11,12 +11,12 @@ export interface Kit { readonly id: string; readonly rows: readonly ToolRow[] }
 /** The one every project gains from: while it is missing it comes first. */
 export const LEAD = 'essential';
 const glyphs: Record<string, GlyphName> = {
-  essential: 'spark', web: 'globe', roblox: 'gamepad', '3d': 'box', 'web-games': 'dice', mobile: 'phone', documents: 'sheet', launch: 'megaphone',
+  essential: 'spark', web: 'globe', design: 'palette', code: 'changes', roblox: 'gamepad', '3d': 'box', 'web-games': 'dice', mobile: 'phone', documents: 'sheet', launch: 'megaphone',
   video: 'play', audio: 'speaker', godot: 'gamepad', unity: 'layers', unreal: 'bolt', minecraft: 'pick',
 };
 /** Each kit's own colour, a hue the look brightens or darkens: found again at a glance, never the only sign of anything. */
 const hues: Record<string, number> = {
-  web: 245, roblox: 25, '3d': 60, 'web-games': 300, mobile: 165, documents: 225, launch: 350, video: 15, audio: 285, godot: 235, unity: 200, unreal: 85, minecraft: 140,
+  web: 245, design: 325, code: 110, roblox: 25, '3d': 60, 'web-games': 300, mobile: 165, documents: 225, launch: 350, video: 15, audio: 285, godot: 235, unity: 200, unreal: 85, minecraft: 140,
 };
 const hue = (id: string) => ({ '--kit-hue': `${hues[id] ?? 250}` });
 export const kitGlyph = (id: string): GlyphName => glyphs[id] ?? 'layers';
@@ -35,6 +35,8 @@ export const nameWithin = (name: string, kit: string) => {
 const kitTry = (id: string) => say(`catalog.kit.${id}.try`);
 export const whole = (kit: Kit) => kit.rows.length > 0 && kit.rows.every((row) => row.installed);
 const some = (kit: Kit) => kit.rows.some((row) => row.installed);
+/** Skills that download their author's own program the first time they are used. */
+const FETCHES = new Set(['impeccable', 'reverse-engineer-anything']);
 /** What leaves with the kit: an item another whole kit also needs stays. */
 export const leaving = (kit: Kit, kits: readonly Kit[]) => {
   const needed = new Set(kits.filter((other) => other.id !== kit.id && whole(other)).flatMap((other) => other.rows.map((row) => row.id)));
@@ -125,7 +127,7 @@ function Pane(props: { kit: Kit; act: KitActions; open: Open; use?: (text: strin
     </div>
     <footer><Buttons kit={props.kit} act={props.act} main only={only()} />
       <Show when={!whole(props.kit) && !able().length && !props.act.working(props.kit)}><p class="hint">{t('catalog.kit.cannot')}</p></Show>
-      <Show when={able().length && !props.act.working(props.kit) && props.kit.rows.every((row) => row.installed || isSkill(row) && !row.runtime)}><p class="hint" data-kit-safe>{t('catalog.kit.safe')}</p></Show>
+      <Show when={able().length && !props.act.working(props.kit) && props.kit.rows.every((row) => row.installed || isSkill(row) && !row.runtime && !FETCHES.has(row.id))}><p class="hint" data-kit-safe>{t('catalog.kit.safe')}</p></Show>
       <Show when={whole(props.kit)}><p class="kit-working"><Icon name="check" small />{t('catalog.kit.whole')}</p></Show></footer>
   </>;
 }
