@@ -6,7 +6,7 @@ What Faber is, its principles and goals, and the order of work. Each part of the
 Status: Faber 2.0, the first beta, came out on 2026-12-23. It has the engine and the app (on Rust and Tauri then; TypeScript on Electron since R629), Chat, Projects with the
 lead agent, Auto, the [command line](cli.md), five languages and the updater, and the first pieces of later phases:
 dictation, models on the person's own PC and, on Windows, computer control. The README's
-[table](../../README.md#what-20-has-and-what-is-missing) says what is missing. What these pages describe beyond 2.0 is
+[table](../../README.md#what-faber-has-and-what-is-missing) says what is missing. What these pages describe beyond 2.0 is
 still to be built, in the order of [Phases](#phases).
 
 ## What Faber is
