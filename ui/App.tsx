@@ -1327,7 +1327,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     closeSide(false);
     if (!latest) return void fresh({ area: 'project', projectId });
     if (pane === 'changes') panes[latest.id] = 'changes';
-    void go(openPlace(place(), latest)).then(() => { if (pane === 'terminal') openTerminalTab(); });
+    void go(openPlace(place(), latest)).then(() => { if (pane === 'terminal') { setShellFor(latest.id); openTerminalTab(); } });
   };
   // A row of the running column: the area, the project and the conversation change together, so the crumb, the sidebar,
   // the composer and the next send all point at the same place. A conversation that is gone does nothing.
@@ -2360,6 +2360,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     }
     queueMicrotask(() => column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus());
   };
+  // The conversation whose terminal was asked for by name: its tab starts it, once.
+  const [shellFor, setShellFor] = createSignal<string>();
   const openTerminalTab = () => {
     openCommandSlot('terminal');
     if (!colShown()) openColumn(true);
@@ -2378,6 +2380,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       },
       settings: { shell: state().settings.terminalShell ?? 'auto', fontSize: state().settings.terminalFontSize ?? 13, scrollback: state().settings.terminalScrollback ?? 5000 },
       windows: isWindows,
+      wanted: shellFor() === id,
+      onWanted: () => setShellFor(undefined),
     };
   };
   // The profile the first run asked for (board F01): Chat and browser opens Faber's browser on an app the agent started once

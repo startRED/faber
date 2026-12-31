@@ -22,7 +22,7 @@ See [running](running.md) for the tab row and [layout](layout.md) for widths. Bo
   server), the `checks` of the replies, and the conversation's background commands. It adds one read command,
   `run_app_output` (person reach), which returns the server's last lines while it runs and after it ended, its start
   time and its command; the engine keeps the same bounded tail it already kept for its notice.
-- The command palette has "Open the project's terminal…" while a project conversation is on screen; it opens the column on this tab.
+- "Open terminal" in a project's menu and the palette's "Open the project's terminal…" start the person's terminal, or bring back the one still open. The palette offers it while a project conversation is on screen; it opens the column on this tab.
 - Cost: nothing resident while the tab is closed. Open, one read of the server every 2 seconds while the window is shown
   (the same `everyWhileShown` timer the other panes use), a few dozen DOM nodes; closing the tab releases them.
 - Keyboard and screen reader: the tab is part of the dock's tab row (arrows, Home, End). Each run is a button whose

@@ -28,6 +28,9 @@ export function Terminal(props: {
   onPreview: (url: string) => Promise<boolean>;
   settings?: TerminalSettings;
   windows?: boolean;
+  /** The person asked for a terminal by name (a project's menu, the palette): theirs comes to the front, or starts. */
+  wanted?: boolean;
+  onWanted?: () => void;
   /** The seam to the engine's terminal: a check gives a fake one. */
   link?: TerminalLink;
 }) {
@@ -67,6 +70,11 @@ export function Terminal(props: {
   onMount(() => void link().status(props.conversationId).then((on) => {
     if (on) opened(true);
   }).catch(() => {}));
+  createEffect(() => {
+    if (!props.wanted) return;
+    props.onWanted?.();
+    void link().status(props.conversationId).catch(() => false).then((on) => (on ? (opened(true), setPicked('shell')) : openShell()));
+  });
   const openShell = () => {
     setFailure('');
     setGeneration((n) => n + 1);

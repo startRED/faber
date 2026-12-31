@@ -1,4 +1,4 @@
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api, type BackgroundCommand, type Message, type RunAppView } from '../../ui/api.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
@@ -190,6 +190,39 @@ check('terminal tab: a terminal left open is found again on coming back, and cho
     deepEqual(calls, ['open back']);
   } finally {
     dispose(); host.remove(); Object.assign(api, before);
+  }
+});
+
+check('terminal tab: asked for by name, the person gets their terminal and not one more button', async () => {
+  useLanguage('en');
+  const settle = (ms = 400) => new Promise((resolve) => setTimeout(resolve, ms));
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  try {
+    for (const running of [false, true]) {
+      const host = document.createElement('div');
+      host.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 640px; height: 480px';
+      document.body.append(host);
+      const calls: string[] = [];
+      const link: TerminalLink = {
+        open: async (id) => { calls.push(`open ${id}`); return { shell: 'PowerShell', cwd: 'x', replay: '', fresh: !running }; },
+        write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {},
+        status: async () => running,
+        hear: async () => () => {},
+      };
+      const [wanted, want] = createSignal(true);
+      const dispose = render(() => createComponent(Terminal, { conversationId: 'asked', messages: [], background: [], onPreview: async () => true, link, windows: true, get wanted() { return wanted(); }, onWanted: () => want(false) }), host);
+      try {
+        await settle();
+        ok(host.querySelector('.xterm') !== null, 'the terminal is on screen');
+        deepEqual([calls, wanted()], [['open asked'], false], 'opened once, and the asking is spent');
+      } finally {
+        dispose(); host.remove();
+      }
+    }
+  } finally {
+    Object.assign(api, before);
   }
 });
 

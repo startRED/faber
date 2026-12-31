@@ -86,7 +86,7 @@ export function Running(props: {
   commands?: boolean;
   onCommands?: () => void;
   /** The Terminal tab's view of the conversation on screen: its replies (for Faber's checks) and the way to its preview. */
-  terminal?: { conversationId: string; messages: Message[]; onPreview: (url: string) => Promise<boolean>; settings: { shell: string; fontSize: number; scrollback: number }; windows: boolean };
+  terminal?: { conversationId: string; messages: Message[]; onPreview: (url: string) => Promise<boolean>; settings: { shell: string; fontSize: number; scrollback: number }; windows: boolean; wanted: boolean; onWanted: () => void };
   /** Back from an opened subagent or the commands to the list. */
   onBack?: () => void;
   /** The open subagent or browser page fills the stage (the column sits over the work area), and the control in its head that swaps the two. */
@@ -415,7 +415,7 @@ export function Running(props: {
           </>}>
             <Commands items={props.background ?? []} conversations={props.conversations ?? []} onBack={() => props.onBack?.()} onClose={props.onClose} />
           </Show>}>
-            {(terminal) => <Terminal conversationId={terminal().conversationId} messages={terminal().messages} background={props.background ?? []} onPreview={terminal().onPreview} settings={terminal().settings} windows={terminal().windows} />}
+            {(terminal) => <Terminal conversationId={terminal().conversationId} messages={terminal().messages} background={props.background ?? []} onPreview={terminal().onPreview} settings={terminal().settings} windows={terminal().windows} wanted={terminal().wanted} onWanted={terminal().onWanted} />}
           </Show>}>
             {(pr) => <PrTab id={pr().id} follow={pr().follow} onAsk={pr().onAsk} onChanges={pr().onChanges} />}
           </Show>}>
