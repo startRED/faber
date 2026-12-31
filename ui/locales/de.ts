@@ -1360,7 +1360,7 @@ export const de: Messages = {
   "plan.boundary.publish": "die Aktion veröffentlicht oder ändert den gemeinsamen Verlauf",
   "plan.boundary.delete": "die Aktion löscht außerhalb einer separaten Kopie",
   "plan.boundary.unknown": "Faber weiß nicht, was der Befehl tut",
-  "plan.contractQuestion": "Dieser Schritt geht über eine kleine Änderung hinaus. Soll die KI zuerst ihren Plan erklären?",
+  "plan.contractQuestion": "Dieser Schritt geht vielleicht über eine kleine Änderung hinaus. Soll die KI zuerst ihren Plan erklären?",
   "plan.stateContract": "Erklären lassen",
   "plan.contractDefault": "Noch wird nichts ausgeführt: Die KI erklärt, was sie ändert und wie sie es prüft, und versucht es dann erneut.",
   "wake.planContract": "Faber hat einen Schritt angehalten und die KI gebeten, zuerst ihren Plan zu erklären.",

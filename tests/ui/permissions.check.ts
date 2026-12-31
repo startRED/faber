@@ -42,6 +42,20 @@ check('permission cards: a native command keeps its reason and folder visible', 
   } finally { dispose(); root.remove(); }
 });
 
+check('permission cards: the program Codex runs a command through stands apart from it, and nothing is left out', () => {
+  const command = String.raw`"C:\Program Files\PowerShell\7\pwsh.exe" -Command "git status --short; Remove-Item 'old.txt'"`;
+  for (const [line, apart] of [[command, true], [command.replace(' -Command', ' -NoProfile -Command'), true], [command.replace(' -Command', ' -EncodedCommand'), false], ['npm test', false], [String.raw`"C:\tools\other.exe" -Command "x"`, false]] as const) {
+    const root = document.createElement('div'); document.body.append(root);
+    const dispose = render(() => createComponent(Asks, { conversationId:'c', turnId:'t', permissions:[{requestId:'r',tool:'command',input:{command:line}}] }), root);
+    try {
+      equal(root.querySelector('.permission-body')?.textContent, line, 'the whole line, as it runs');
+      const launcher = root.querySelector<HTMLElement>('.permission-launcher');
+      equal(!!launcher, apart);
+      if (launcher) { ok(!launcher.textContent?.includes('git')); equal(getComputedStyle(launcher).display, 'block'); }
+    } finally { dispose(); root.remove(); }
+  }
+});
+
 check('permission cards: a connected tool shows its server, tool and inspectable arguments', () => {
   const root = document.createElement('div'); document.body.append(root);
   const dispose = render(() => createComponent(Asks, { conversationId:'c', turnId:'t', permissions:[{requestId:'r',tool:'mcp__calendar__create_event',input:{title:'Design review'}}] }), root);

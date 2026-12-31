@@ -1526,7 +1526,7 @@ export const es: Messages = {
   "plan.boundary.publish": "la acción publica o cambia el historial compartido",
   "plan.boundary.delete": "la acción borra fuera de una copia separada",
   "plan.boundary.unknown": "Faber no sabe qué hace el comando",
-  "plan.contractQuestion": "Este paso va más allá de una edición pequeña. ¿Pedirle a la IA que explique antes su plan?",
+  "plan.contractQuestion": "Este paso puede ir más allá de una edición pequeña. ¿Pedirle a la IA que explique antes su plan?",
   "plan.stateContract": "Pedir la explicación",
   "plan.contractDefault": "Todavía no se ejecuta nada: la IA explica qué va a cambiar y cómo lo va a comprobar, y vuelve a intentarlo.",
   "wake.planContract": "Faber pausó un paso y le pidió a la IA que explique antes su plan.",

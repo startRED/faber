@@ -76,10 +76,14 @@ export function permissionDescription(permission: Permission) {
   };
 }
 
+/** The program Codex runs every command through on Windows, apart from the command itself. Both stay on the card. */
+const LAUNCHER = /^(?:"[^"\n]+\\(?:pwsh|powershell)\.exe"|[^\s"]+\\(?:pwsh|powershell)\.exe)(?: -(?:NoProfile|NoLogo|NonInteractive))* -Command (?=\S)/i;
+
 /** Edits show their proposed lines before permission is given. */
 export function PermissionDetails(props: { permission: Permission }) {
   const d = () => permissionDescription(props.permission);
   const change = createMemo(() => changeOf({ id: props.permission.requestId, name: props.permission.tool, input: props.permission.tool === 'fileChange' ? readable(object(props.permission.input).changes ?? props.permission.input) : props.permission.input }));
+  const launcher = () => (d().command && LAUNCHER.exec(d().body)?.[0]) || '';
   const parts = () => props.permission.tool.split('__');
   return (
     <>
@@ -96,7 +100,7 @@ export function PermissionDetails(props: { permission: Permission }) {
           <pre class="permission-body" tabindex="0">{visible(raw(props.permission.input).slice(0, 1000))}{raw(props.permission.input).length > 1000 ? `\n${t('ask.more')}` : ''}</pre>
           <details><summary>{t('ask.arguments')}</summary><pre tabindex="0">{visible(raw(props.permission.input))}</pre></details>
         </Match>
-        <Match when={d().body}><pre class="permission-body" tabindex="0">{visible(d().body)}</pre></Match>
+        <Match when={d().body}><pre class="permission-body" tabindex="0"><Show when={launcher()}><span class="permission-launcher">{visible(launcher())}</span></Show>{visible(d().body.slice(launcher().length))}</pre></Match>
         <Match when={!d().command && !d().file && props.permission.tool !== 'WebFetch' && raw(props.permission.input)}>
           <pre class="permission-body" tabindex="0">{visible(raw(props.permission.input).slice(0, 1000))}{raw(props.permission.input).length > 1000 ? `\n${t('ask.more')}` : ''}</pre>
         </Match>

@@ -3025,6 +3025,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 
 /* Permission review keeps the existing amber surface; content and controls remain still while being read. */
 .ask .permission-path, .ask .permission-reason { margin: 0; overflow-wrap: anywhere; }
+.ask .permission-launcher { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
 .ask .permission-tool { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--fs-sm); }
 .ask .permission-tool dt { color: var(--ink-3); }
 .ask .permission-tool dd { margin: 0; overflow-wrap: anywhere; }
