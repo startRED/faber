@@ -1,0 +1,1 @@
+var nJ={pathname:"",why:""};function Zg(e,t=""){nJ={pathname:e,why:t}}var qJ=!1;function fo(e){qJ=e}var wK=!1;function xB(e){wK=e}function tf(e,t){return t||(nJ.why||=e),t}export{Zg,fo,nJ,qJ,tf,wK,xB};

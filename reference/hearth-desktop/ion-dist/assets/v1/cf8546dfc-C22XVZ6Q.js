@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{RZ}from"./shared-19-CYUBPVLY.js";function eh(e){let $=J9(1),{onCancel:t,onDiscard:n}=e;return G1($,0,t0(RZ,{open:!0,onOpenChange:t,onDiscard:n}))}export{eh as SettingsPluginsPageLeaveConfirmation};

@@ -1,0 +1,1 @@
+import{ah}from"./shared-0-CZC98JTC.js";import"./shared-1-BzFBF8-5.js";import{RH}from"./shared-19-CYUBPVLY.js";var wP=["drive","docs","sheets","slides"];function GO(e){return ah(e)==="gdrive"?"drive":RH(e)}var BP=["gmail","calendar",...wP];function zw(e){switch(ah(e)){case"gmail":return"gmail";case"gcal":return"calendar";default:return GO(e)}}export{BP,GO,wP,zw};

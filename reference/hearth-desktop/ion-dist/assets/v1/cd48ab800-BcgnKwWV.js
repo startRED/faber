@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-0-CZC98JTC.js";import"./c4c776e93-th_c4GfF.js";var TY={vscode:{name:"VS Code"},cursor:{name:"Cursor"},zed:{name:"Zed"},windsurf:{name:"Devin Desktop"},xcode:{name:"Xcode"}};export{TY};

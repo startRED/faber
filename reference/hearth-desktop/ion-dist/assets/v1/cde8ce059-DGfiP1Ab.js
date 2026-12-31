@@ -1,0 +1,1 @@
+var JO=typeof crypto<"u"&&typeof crypto.randomUUID=="function"?crypto.randomUUID().slice(0,8):Math.random().toString(36).slice(2,10);function EV(e){let t=new Set,n=e=>{e.kind==="tile"?t.add(e.tileId):e.children.forEach(n)};return n(e.root),t}export{EV,JO};

@@ -1,0 +1,1 @@
+import{bx}from"./shared-160-NwZrjp6M.js";function FC(e,t,n=!1){e(bx({id:n?"hvrgqq":"686iz9",intl:t}),{zoneKey:"tawny_lintel"})}function t7(e,t,n){e(bx({id:"16s9lku",intl:t}),{answersPress:n,zoneKey:"tawny_lintel"})}export{t7 as warnSessionTagsNotSaved,FC as warnTaskTagsNotSaved};

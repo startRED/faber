@@ -1,0 +1,1 @@
+import{$a}from"./vendor-all-0-cM1nu4Z2.js";var nA=$a({defaultMessage:"Couldn\u2019t load the message box.",id:"7YpxXt7MLt"});export{nA};

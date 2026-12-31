@@ -1,0 +1,1 @@
+import{qZ}from"./vendor-frame-B_qhzh0Z.js";import{J1,J9,K1}from"./shared-frame-zbYlQXfH.js";import{oo}from"./shared-3-BfenJk3e.js";var V2=oo("p10x9gjq",e=>{V2=e});function TD(e){let $=J9(2);return J1($,0,e)?K1($,0,e,V2&&qZ(V2,{...e})):$[1]}export{TD as SatinFiddleCard};

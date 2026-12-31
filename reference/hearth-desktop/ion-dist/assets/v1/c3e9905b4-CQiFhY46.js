@@ -1,0 +1,1 @@
+import"./shared-0-CZC98JTC.js";import"./shared-12-Djs6IjgU.js";import{YI}from"./c77dd620d-DpxMPErb.js";import"./ce311b43f-B66rwHwZ.js";function qx(e,t,n,r){return YI(e,t.map(e=>({name:e.name,file:e})),n,r)}export{qx};

@@ -174,8 +174,9 @@ export function problems(files, read, exists) {
 
   // Pointers to living pages from code, comments and config.
   for (const file of files) {
-    // A script test's sample paths are status lines, not pointers.
-    if (file.startsWith('docs/') || /\.test\.mjs$/.test(file)) continue;
+    // A script test's sample paths are status lines, not pointers. The reference/ mirror names the
+    // original apps' own documents, which live in the apps, not here.
+    if (file.startsWith('docs/') || file.startsWith('reference/') || /\.test\.mjs$/.test(file)) continue;
     if (!/\.(rs|ts|tsx|mjs|js|css|ya?ml|json|toml|md)$|^\.gitignore$/.test(file)) continue;
     for (const mention of mentions(read(file))) {
       const [target, anchor] = mention.split('#');

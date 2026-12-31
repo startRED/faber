@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{zt}from"./shared-3-BfenJk3e.js";import{EA}from"./c01d71ac2-D0kUSsD-.js";function KI(){var $=J9(1);return N0($,0,0)||($[0]=t0(zt,{messageRole:"alert",hint:t0(EA,{})}))}export{KI};

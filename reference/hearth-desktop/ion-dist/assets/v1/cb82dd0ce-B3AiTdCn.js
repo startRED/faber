@@ -1,0 +1,1 @@
+function nR(e,t){if(e===t)return!0;if(e.byteLength!==t.byteLength)return!1;var n=new Uint8Array(e),r=new Uint8Array(t);for(let e=0;e<n.length;e++)if(n[e]!==r[e])return!1;return!0}export{nR};

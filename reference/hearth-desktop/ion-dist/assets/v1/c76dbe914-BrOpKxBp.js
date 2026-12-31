@@ -1,0 +1,1 @@
+import{Is}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{Df}from"./c129af84c-Dl1C29cx.js";var U1=Df();function Wn(e){let $=J9(2),t=N1($,0,e,()=>e!==void 0&&U1.isHeld(e));return Is(U1.subscribe,t)}export{U1,Wn};

@@ -1,0 +1,1 @@
+import{HR,pN}from"./vendor-zod-DV5amn4w.js";import{VA}from"./shared-160-NwZrjp6M.js";var EH=pN({fps:HR().min(0)}),Rv={fps:1};function x_(){return VA("cowork_activity_panel_live_preview",Rv,EH)?.fps??Rv.fps}export{x_};

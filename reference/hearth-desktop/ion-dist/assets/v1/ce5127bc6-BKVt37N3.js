@@ -1,0 +1,1 @@
+var f5=document.createElement("i");function xJ(e){let t="&"+e+";";f5.innerHTML=t;let n=f5.textContent;return n.charCodeAt(n.length-1)===59&&e!=="semi"?!1:n!==t&&n}export{xJ};

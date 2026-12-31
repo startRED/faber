@@ -1,0 +1,1 @@
+import{Iy}from"./shared-8-C2P60PlZ.js";import{VC}from"./c05afed0e-D_5FvJ3p.js";function jQ(e){var{wants:t,children:n}=e,r=VC();return Iy("code.projects","dusty_canoe_notice","dusty_canoe_notice_unrecorded",t&&r,!0)&&n}export{jQ};

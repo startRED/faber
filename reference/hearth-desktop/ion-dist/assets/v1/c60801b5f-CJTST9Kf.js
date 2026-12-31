@@ -1,0 +1,1 @@
+import{e2}from"./shared-160-NwZrjp6M.js";import{xL}from"./shared-1-BzFBF8-5.js";function B6(e){switch(e){case"remote":case"bridge":return!0;case"local":case"cli":case void 0:return!1;default:return xL(e)}}function LL(e){var t=e[1];return e2(t)&&typeof t.type=="string"&&B6(t.type)}function y5(e){return e2(e)&&typeof e.unavailable=="string"}export{B6,LL,y5};

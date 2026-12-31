@@ -1,0 +1,1 @@
+import{Kr}from"./shared-160-NwZrjp6M.js";import{VZ}from"./vendor-all-0-cM1nu4Z2.js";var a4=VZ()(e=>({approvedAt:new Map,note:t=>e(e=>({approvedAt:new Map(e.approvedAt).set(t.toLowerCase(),Date.now())}))}));Kr(()=>a4.setState({approvedAt:new Map}));export{a4};

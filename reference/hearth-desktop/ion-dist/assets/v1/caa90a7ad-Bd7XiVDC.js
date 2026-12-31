@@ -1,0 +1,1 @@
+import{$y,Il,mM}from"./shared-160-NwZrjp6M.js";function SK(){let e=Il(),t=$y("public_api_crochet");return e&&t}function _p(){let e=SK(),t=mM("org:organization:delete");return e?t?"ok":"missing_permission":"flag_off"}function eA(){return _p()==="ok"}export{SK,_p,eA};

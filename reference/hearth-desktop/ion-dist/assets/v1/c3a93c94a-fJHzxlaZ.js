@@ -1,0 +1,1 @@
+import{Pe}from"./c0d0644b9-1qjXk955.js";import{capCanvasSize as Zr}from"./c20cdd8b7-CkaVAiRX.js";function g7(e){return Pe(e,Zr)}export{g7 as toCappedPngBlob};

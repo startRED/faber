@@ -1,0 +1,1 @@
+function xt(e){return e==="Bash"||e==="PowerShell"}export{xt};

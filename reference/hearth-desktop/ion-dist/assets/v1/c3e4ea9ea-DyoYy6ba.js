@@ -1,0 +1,1 @@
+import{Ae,D_,Ea,QE,pN}from"./vendor-zod-DV5amn4w.js";import{Wm}from"./shared-160-NwZrjp6M.js";var Pm="persisted.mcp-app-local-sessions",qa=Ae(()=>Ea(D_(),pN({accountUuid:D_(),orgUuid:D_(),deleted:QE()})));function Cu(){return Wm("localStorage",Pm,e=>qa.safeParse(e).data)??{}}export{Cu,Pm};

@@ -1,0 +1,1 @@
+import{GH}from"./shared-160-NwZrjp6M.js";function ky(e){return GH(e)&&!!e?.capabilities.includes("chat")&&!e.capabilities.includes("api")}var xl="user:sessions:hearth_code",F$=["user:profile",xl];export{F$,ky,xl};

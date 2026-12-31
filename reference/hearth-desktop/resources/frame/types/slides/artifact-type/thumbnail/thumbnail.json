@@ -1,0 +1,210 @@
+{
+  "v": 1,
+  "source": "db",
+  "db": {
+    "meta": "deck/meta",
+    "collections": [
+      "deck",
+      "slides",
+      "fonts"
+    ],
+    "cover": {
+      "collection": "slides",
+      "orderField": "order"
+    }
+  },
+  "files": {
+    "index": "project/deck.json",
+    "order": "order",
+    "cover": "cover"
+  },
+  "custom": [
+    "upload"
+  ],
+  "captureOmits": [
+    "artifact-type/app.js",
+    "artifact-type/app.css",
+    "artifact-type/i18n/de-DE.js",
+    "artifact-type/i18n/es-419.js",
+    "artifact-type/i18n/es-ES.js",
+    "artifact-type/i18n/fr-FR.js",
+    "artifact-type/i18n/hi-IN.js",
+    "artifact-type/i18n/id-ID.js",
+    "artifact-type/i18n/it-IT.js",
+    "artifact-type/i18n/ja-JP.js",
+    "artifact-type/i18n/ko-KR.js",
+    "artifact-type/i18n/pt-BR.js",
+    "artifact-type/reference/craft.md",
+    "artifact-type/reference/deck-files.md",
+    "artifact-type/reference/diagram-recipes.md",
+    "artifact-type/reference/diagrams.md",
+    "artifact-type/reference/fonts.md",
+    "artifact-type/reference/format.md",
+    "artifact-type/reference/meridian-fonts-families.json",
+    "artifact-type/reference/meridian-fonts-notices.json",
+    "artifact-type/reference/meridian-fonts-reserved.json",
+    "artifact-type/reference/images.md",
+    "artifact-type/reference/layout.md",
+    "artifact-type/reference/live-artifacts.md",
+    "artifact-type/reference/photo-library.md",
+    "artifact-type/reference/questions.md",
+    "artifact-type/reference/styles.md",
+    "artifact-type/reference/view-state.md",
+    "artifact-type/reference/viewer.md",
+    "artifact-type/reference/what-people-can-do.md",
+    "artifact-type/third-party-licenses.js",
+    "SKILL.md",
+    "artifact-type/editor.js",
+    "artifact-type/theme.js",
+    "artifact-type/diagram.js",
+    "artifact-type/flagged.js",
+    "artifact-type/woff2.js",
+    "artifact-type/charts.js",
+    "artifact-type/export.js",
+    "artifact-type/import.js",
+    "artifact-type/import-pdf.js",
+    "artifact-type/video.js",
+    "artifact-type/debug.js",
+    "artifact-type/while-opening.css",
+    "artifact-type/while-opening-light.css",
+    "artifact-type/while-opening-dark.css",
+    "artifact-type/while-opening-words.css",
+    "artifact-type/while-opening-chat.css",
+    "artifact-type/while-opening-chat-light.css",
+    "artifact-type/while-opening-chat-dark.css",
+    "artifact-type/while-opening-chat-words.css",
+    "artifact-type/while-opening-polish.css",
+    "artifact-type/while-opening-polish-light.css",
+    "artifact-type/while-opening-polish-dark.css",
+    "artifact-type/while-opening-polish-words.css",
+    "artifact-type/import-command.js"
+  ],
+  "pageCheck": {
+    "flag": "slides_layout_check",
+    "parts": "project/slides/{id}.html",
+    "shared": [
+      "project/deck.css"
+    ],
+    "whole": "deck",
+    "part": "slide",
+    "spare": 24,
+    "minText": 24,
+    "tips": [
+      "stacking",
+      "tables"
+    ]
+  },
+  "pageLayouts": {
+    "default": {
+      "aspect_ratio": 1.7777777777777777,
+      "insets": [
+        {
+          "min_width": 0,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 178.75,
+          "right": 24
+        },
+        {
+          "min_width": 1024,
+          "min_height": 440,
+          "top": 72,
+          "left": 216,
+          "bottom": 84,
+          "right": 24
+        }
+      ]
+    },
+    "editorWithSharedBar": {
+      "aspect_ratio": 1.7777777777777777,
+      "insets": [
+        {
+          "min_width": 0,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 178.75,
+          "right": 24
+        },
+        {
+          "min_width": 360,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 226.75,
+          "right": 24
+        },
+        {
+          "min_width": 600,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 230.75,
+          "right": 24
+        },
+        {
+          "min_width": 1024,
+          "min_height": 440,
+          "top": 72,
+          "left": 216,
+          "bottom": 164,
+          "right": 24
+        },
+        {
+          "min_width": 1348,
+          "min_height": 440,
+          "top": 72,
+          "left": 216,
+          "bottom": 116,
+          "right": 24
+        }
+      ]
+    },
+    "viewerWithSharedBar": {
+      "aspect_ratio": 1.7777777777777777,
+      "insets": [
+        {
+          "min_width": 0,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 178.75,
+          "right": 24
+        },
+        {
+          "min_width": 360,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 182.75,
+          "right": 24
+        },
+        {
+          "min_width": 600,
+          "min_height": 440,
+          "top": 72,
+          "left": 24,
+          "bottom": 230.75,
+          "right": 24
+        },
+        {
+          "min_width": 1024,
+          "min_height": 440,
+          "top": 72,
+          "left": 216,
+          "bottom": 164,
+          "right": 24
+        },
+        {
+          "min_width": 1348,
+          "min_height": 440,
+          "top": 72,
+          "left": 216,
+          "bottom": 116,
+          "right": 24
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1 @@
+import{p4}from"./shared-160-NwZrjp6M.js";var vl,U2=0,uF=p4();function Bw(){return U2===0&&vl===void 0}function sd(){setTimeout(()=>{Bw()&&uF.notify()})}function Rd(){U2+=1,vl?.giveBack(),vl=void 0;let e=!1;return()=>{e||(e=!0,--U2,sd())}}function jj(e){if(U2>0||vl!==void 0)return;let t={giveBack:e};return vl=t,()=>{vl===t&&(vl=void 0,sd())}}export{Bw,Rd,jj,uF};

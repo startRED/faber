@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import{BB,YU,fT,oy}from"./shared-0-CZC98JTC.js";function L6(){return oy("coworkBrowserPopout")}function oh(e){return fT.find(t=>t.for.at===e)?.handle??BB}function nt(e){return e.button===1?!0:e.button!==0||e.shiftKey||e.altKey?!1:YU()?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey}export{L6,nt,oh};

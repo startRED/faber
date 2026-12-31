@@ -1,0 +1,1 @@
+function sT(e,t,n){return(e-t)*100/(n-t)}export{sT};

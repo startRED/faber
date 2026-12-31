@@ -1,0 +1,1 @@
+import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var Mg=hu(Sw("press","Press ignored: the screen just changed. Check it, wait a few seconds, then press again.","m47Oc3oPeK","aside","Press ignored. Move to the button, then press it.","wXMJfaZBB1"));export{Mg};

@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{xT}from"./shared-18-BtL_wPNP.js";import{l5}from"./shared-19-CYUBPVLY.js";var KC=xT.__built("cai_warm_petal");function wp(){return l5(V0)?t0(KC,{part:"probe",gatedFallback:null}):null}function V0(e){return e.decidesTab}export{wp};

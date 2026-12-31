@@ -1,0 +1,1 @@
+import"./shared-3-BfenJk3e.js";import"./shared-0-CZC98JTC.js";import"./shared-8-C2P60PlZ.js";import{UZ}from"./c698f0e3d-DW_H2r-I.js";import"./cd8cf6d19-Y7vsAa67.js";function t$(e){return e==="Artifact"||UZ(e)}export{t$};

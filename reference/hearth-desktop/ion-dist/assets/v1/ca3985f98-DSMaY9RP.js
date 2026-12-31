@@ -1,0 +1,1 @@
+import"./shared-frame-zbYlQXfH.js";import"./shared-3-BfenJk3e.js";import"./shared-0-CZC98JTC.js";import"./shared-1-BzFBF8-5.js";import"./shared-34-DzHjzDVU.js";import"./shared-21-D_O7kA_7.js";function SL(e,t){return`${t?"cmd+alt":"alt"}+${e==="previous"?"up":"down"}`}export{SL};

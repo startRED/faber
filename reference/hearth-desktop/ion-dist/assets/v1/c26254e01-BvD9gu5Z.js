@@ -1,0 +1,1 @@
+import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var C$=hu(Sw("count","{count, plural, one {# result} other {# results}}","rEhKa4Q0z/","noMatch","No results match \u201C{query}\u201D","b/FdbjZDpG","matching","{count, plural, one {# result} other {# results}} matching \u201C{query}\u201D","wYNwRcENpY"));export{C$};

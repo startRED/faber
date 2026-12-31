@@ -1,0 +1,1 @@
+import{p4}from"./shared-160-NwZrjp6M.js";var _v=p4();function H2(e){return _v.subscribe(e)}function Un(){try{_v.notify()}catch(e){queueMicrotask(()=>{throw e})}}export{H2 as onBeforeAccountSwitch,Un as runBeforeAccountSwitch};

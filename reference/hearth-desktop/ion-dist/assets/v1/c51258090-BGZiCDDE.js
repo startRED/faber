@@ -1,0 +1,1 @@
+import{ME}from"./vendor-frame-B_qhzh0Z.js";var BA=new Map;function P1(e,t){let n=JSON.stringify({locale:ME(e),options:t}),r=BA.get(n);if(r)return r;let i=new Intl.NumberFormat(e,t);return BA.set(n,i),i}function Jd(e,t,n){return e==null?"":P1(t,n).format(e)}export{Jd,P1};

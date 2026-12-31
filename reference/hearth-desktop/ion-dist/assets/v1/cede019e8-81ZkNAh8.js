@@ -1,0 +1,1 @@
+import{XI,t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";var z8=XI(function(){let $=J9(1);return N0($,0,0)||($[0]=t0("span",{className:"text-body text-secondary","aria-hidden":!0,"data-empty-cell":"",children:"\u2014"}))});export{z8};

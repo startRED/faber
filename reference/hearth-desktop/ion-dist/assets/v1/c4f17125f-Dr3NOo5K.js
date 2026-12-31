@@ -1,0 +1,1 @@
+import{Ul}from"./shared-160-NwZrjp6M.js";import{ln}from"./c772d92ca-DYzGSpo6.js";var Hc=Ul(new Map);function xx(e){Hc.size>=1e3&&Hc.clear(),Hc.set(ln(e),Date.now())}export{Hc,xx};

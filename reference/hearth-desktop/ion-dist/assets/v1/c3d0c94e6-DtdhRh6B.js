@@ -1,0 +1,1 @@
+import"./shared-3-BfenJk3e.js";function UP(e){return e?.spaceId!==void 0&&(e.visibility==="space"||e.visibility==="members_only"&&!e.template)}export{UP};

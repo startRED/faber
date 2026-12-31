@@ -1,0 +1,1 @@
+import"./ca12de480-BcAV_DHy.js";import"./cc87dc697-CNpgbxD9.js";import"./cbe067dc6-BGSp-4O_.js";var G6=new Map([["drive","Drive"],["docs","Docs"],["sheets","Sheets"],["slides","Slides"],["calendar","Calendar"]]);export{G6};

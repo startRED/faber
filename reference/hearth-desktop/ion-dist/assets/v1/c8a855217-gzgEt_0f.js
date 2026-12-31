@@ -1,0 +1,1 @@
+import{fy}from"./shared-frame-zbYlQXfH.js";var Ys=`${fy.selector("menu")}, [role="listbox"], [role="dialog"], [data-open][role="alertdialog"], [data-app-menu-trigger], [data-tile-divider]`,dM=new Set(["Alt","AltGraph","CapsLock","Control","Fn","Meta","NumLock","OS","ScrollLock","Shift"]);export{Ys,dM};

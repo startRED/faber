@@ -1,0 +1,1 @@
+import{$a}from"./vendor-all-0-cM1nu4Z2.js";var yz=$a({defaultMessage:"Manage org plugins",id:"8rB3UqXJTO"});export{yz};

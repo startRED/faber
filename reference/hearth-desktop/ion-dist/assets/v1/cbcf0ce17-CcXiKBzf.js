@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/v1/shared-styles-CLnmyBzU.css"])))=>i.map(i=>d[i]);
+import{l_}from"./preload-helper-CUSjZa0h.js";import"./vendor-frame-B_qhzh0Z.js";import{P2}from"./shared-160-NwZrjp6M.js";import{VI}from"./shared-3-BfenJk3e.js";function Ux(){return P2("__gb__2368841223")}var x3=VI({id:"cai_ancient_mochi",tier:"T3",load:()=>l_(()=>import("./c665de2f7-BN73D-j4.js"),__vite__mapDeps([0]))},e=>e.ReportAppPresenceIfUseful);export{Ux,x3};

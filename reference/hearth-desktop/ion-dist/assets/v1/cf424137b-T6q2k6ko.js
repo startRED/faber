@@ -1,0 +1,1 @@
+var Xh=class extends Error{constructor(e){super(e==="cancelled"?"Request not sent: the hCaptcha puzzle was closed.":"Request not sent: when the hCaptcha check finished, the form was gone or the page had switched to another account."),this.name="ClientAttestationCancelledError",this.status=e}};function uc(e){return e instanceof Xh}export{Xh,uc};

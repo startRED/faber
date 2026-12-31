@@ -1,0 +1,1 @@
+import{Zp}from"./c06cf64bb-BZ8XyCHv.js";var hV=new Set(["motion"]);function Wx(e,t){return Zp.getState().buckets[e]?.messages.getSnapshot().findLast(e=>e.type==="system"&&e.subtype==="init"&&(t===void 0||e.view_mode===t)&&!("parent_tool_use_id"in e&&e.parent_tool_use_id))}export{Wx,hV};

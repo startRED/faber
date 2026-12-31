@@ -1,0 +1,1 @@
+import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var _$=hu(Sw("default","Manual","bEP1fZ8uSe","acceptEdits","Accept edits","Vqv6GUqbKO","plan","Plan","39dYTEejsL","auto","Auto","09snYUm2u1","dontAsk","Don\u2019t ask","fzMSwtthQS","bypassPermissions","Bypass permissions","q29dVy10XD"));export{_$};

@@ -1,0 +1,1 @@
+function e(e){let t=e.capabilities.network;if(!t||t.optional===!0)return[];let n=t.config?.origins;return!Array.isArray(n)||n.length===0||!n.every(e=>typeof e=="string")?[]:n}function t(t){let n=e(t),r=t.pipe("network");t.mount("network",{origins:r.wrap("origins",()=>Promise.resolve([...n]))})}export{t as install};

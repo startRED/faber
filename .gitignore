@@ -37,3 +37,10 @@ src-tauri/gen/
 
 # scripts/dist.mjs: the packaged app and its Windows installer.
 /dist-installer/
+
+# reference/ mirrors two desktop apps in open-source form; the whole tree is part of the mirror,
+# including the vendored node_modules, dist, out and target folders the rules above would drop.
+!/reference/**
+# GitHub cannot store one file over 100 MB: the 244 MB language server binary stays out of git.
+# It is in the installed app and in the OpenSourcedHarnesses folder; see reference/MAPPING.md.
+/reference/orbit-desktop/bin/language_server.exe

@@ -1,0 +1,1 @@
+import{mq}from"./shared-160-NwZrjp6M.js";import{TM}from"./shared-1-BzFBF8-5.js";async function MR(e,t){let n=mq(e.length>100?8:50,void 0,()=>TM("connectors.plugins_parse"));try{for(let[r,i]of e.entries()){let e=n.checkpoint();e&&await e,t(i,r)}}finally{n.dispose()}}export{MR};

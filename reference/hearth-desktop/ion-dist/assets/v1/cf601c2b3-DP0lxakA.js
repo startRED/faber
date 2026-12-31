@@ -1,0 +1,1 @@
+import{UA,t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9,N1}from"./shared-frame-zbYlQXfH.js";import{b_}from"./shared-12-Djs6IjgU.js";import{mq}from"./cc14e62db-dAtIq9Hf.js";function V8(e){let $=J9(3),{onRecord:t,children:n}=e,r=N1($,0,t,e=>t0(mq,{entry:"large_code_note",onRecord:t,children:e}));return G1($,2,UA(b_,r,n))}export{V8};

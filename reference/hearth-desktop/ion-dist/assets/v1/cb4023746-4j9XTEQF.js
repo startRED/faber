@@ -1,0 +1,1 @@
+var yL=/^[A-Z][A-Z0-9]+$/;function ig(e){return/^[CDG][A-Za-z0-9]{8,11}$/.test(e)}export{ig,yL};

@@ -1,0 +1,1 @@
+import{Hs,cJ,sd,t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{iL}from"./ce6c08226-Za1y6RL_.js";import{Mx,P5}from"./c9a702318-CdGmD5QO.js";function Eu(e){var $=J9(2),{isIcon:t=!1}=e;return iL()?N1($,0,t,0)||($[1]=t?t0(Mx,{}):Hs(cJ,sd(" ",t0(P5,{})))):null}export{Eu};

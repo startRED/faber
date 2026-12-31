@@ -1,0 +1,1 @@
+var Ks=Object.defineProperty,QL=(e,t)=>Ks(e,"name",{value:t,configurable:!0}),bJ=(e,t)=>{for(var n in t)Ks(e,n,{get:t[n],enumerable:!0})};export{QL,bJ};

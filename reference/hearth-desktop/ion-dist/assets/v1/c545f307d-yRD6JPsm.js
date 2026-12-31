@@ -1,0 +1,1 @@
+import{KL,cQ}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{mF}from"./vendor-all-0-cM1nu4Z2.js";function OO(){let $=J9(1);return N0($,0,0)||($[0]=cQ("span","self-center text-footnote text-secondary",KL(mF,"Your organizations are in the app\u2019s settings.","DY9DHEcFbm")))}export{OO};

@@ -1,0 +1,22 @@
+{
+  "name": "orbit",
+  "productName": "Orbit",
+  "desktopName": "orbit-app.desktop",
+  "version": "2.43.0",
+  "description": "Orbit - Agentic Desktop Application",
+  "homepage": "https://orbit.meridian",
+  "author": {
+    "name": "Meridian",
+    "email": "orbit-support@meridian.com"
+  },
+  "main": "dist/main.js",
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.11.0",
+    "@connectrpc/connect": "^2.1.2",
+    "@connectrpc/connect-node": "^2.2.0",
+    "chrome-devtools-mcp": "^1.12.0",
+    "electron-log": "^5.4.3",
+    "electron-updater": "^6.8.9",
+    "js-yaml": "^4.3.2"
+  }
+}

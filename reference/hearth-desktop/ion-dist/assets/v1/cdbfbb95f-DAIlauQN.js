@@ -1,0 +1,1 @@
+import{RN,W7}from"./shared-26-C9pqXJF2.js";function Te(){return RN("ip_allowlist_pointer_toast",!0,W7),null}export{Te as IpAllowlistPointerDay};

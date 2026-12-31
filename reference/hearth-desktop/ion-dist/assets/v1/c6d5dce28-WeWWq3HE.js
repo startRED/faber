@@ -1,0 +1,1 @@
+import{UX}from"./preload-helper-CUSjZa0h.js";var Fe=class extends Error{constructor(){super("Spend-limit row changed while the token was fetched, so the write was not sent"),UX(this,"Spend-limit row changed while the token was fetched, so the write was not sent"),this.name="SpendRowChangedError"}};export{Fe};

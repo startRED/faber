@@ -1,0 +1,1 @@
+import{Is}from"./vendor-frame-B_qhzh0Z.js";import{Dz}from"./shared-160-NwZrjp6M.js";import{UP,a3}from"./shared-0-CZC98JTC.js";function vo(){return a3()??0}function FT(){let e=Is(UP,vo);return Dz("cai_scented_toffee",e!==0)?e:0}export{FT};

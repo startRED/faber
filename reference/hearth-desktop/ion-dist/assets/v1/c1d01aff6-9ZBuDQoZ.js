@@ -1,0 +1,1 @@
+import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{ev}from"./shared-160-NwZrjp6M.js";import{od}from"./ce2cf86ad-eoTRBIk7.js";function eS(){var $=J9(2),e=od();return N1($,0,e,async(t,n)=>{var r;for(;;){let i=await ev?.untrustedCliFolder?.(t).catch(V0);if(!i||i===r)return!0;if(r=i,!await e(i,void 0,{forceRecheck:!0,alsoSends:n}))return!1}})}function V0(){return null}export{eS};

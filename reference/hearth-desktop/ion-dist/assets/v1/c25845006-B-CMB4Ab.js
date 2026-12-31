@@ -1,0 +1,1 @@
+import{Is}from"./vendor-frame-B_qhzh0Z.js";import{tZ}from"./shared-3-BfenJk3e.js";import{HD,hq}from"./shared-1-BzFBF8-5.js";import{Vn}from"./shared-18-BtL_wPNP.js";function LK(){return!hq()||tZ.isSettled()}function yy(){return Is(tZ.subscribe,LK)}var bM=HD()?yy:()=>!0;function Dp(e){var t=Vn(e);return bM()&&t==="enter"}export{Dp,LK};

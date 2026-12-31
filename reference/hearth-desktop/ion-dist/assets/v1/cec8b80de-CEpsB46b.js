@@ -1,0 +1,1 @@
+import{EN,Ul}from"./shared-160-NwZrjp6M.js";import"./shared-12-Djs6IjgU.js";import{fy}from"./vendor-frame-B_qhzh0Z.js";var xC=fy(null),cU=EN(()=>null),a1=null,TW=Ul(new Set),L0=EN(()=>null),tc=EN(()=>null);function aN(){return cU.read()}function vb(e){a1=e;for(let[t,n]of TW)e.removed(t,n);TW.clear()}export{L0,TW,a1,aN,cU,tc,vb,xC};

@@ -1,0 +1,1 @@
+import{fy}from"./vendor-frame-B_qhzh0Z.js";var g2=fy(null),Xi=g2.Provider;export{Xi,g2};

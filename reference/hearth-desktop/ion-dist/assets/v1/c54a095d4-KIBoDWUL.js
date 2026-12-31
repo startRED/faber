@@ -1,0 +1,1 @@
+import{cT}from"./vendor-frame-B_qhzh0Z.js";function jc(e){let t=cT(e);return e||t}var lT;function yt(e){let t=lT;lT??=performance.now();try{return e()}finally{lT=t}}function _m(){return lT!==void 0&&performance.now()-lT>=8}export{_m,jc,yt};

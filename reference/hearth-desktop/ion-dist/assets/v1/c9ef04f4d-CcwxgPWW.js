@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{RS}from"./c3795a9f0-COQN5QQU.js";function qf(e){let $=J9(1),{listing:t,onBusyChange:n}=e;return G1($,0,t0(RS,{launchSite:"admin-plugin-setup",server:t,onPendingChange:n,variant:"secondary",size:"sm",className:"shrink-0"}))}export{qf};

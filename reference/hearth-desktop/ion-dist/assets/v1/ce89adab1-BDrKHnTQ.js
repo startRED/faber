@@ -1,0 +1,1 @@
+import{KL}from"./vendor-frame-B_qhzh0Z.js";import{zx}from"./shared-160-NwZrjp6M.js";import{mF}from"./vendor-all-0-cM1nu4Z2.js";function B1(e){let{children:t}=e;return zx()?KL(mF,"Log out","PlBReUqqzW"):t}export{B1};

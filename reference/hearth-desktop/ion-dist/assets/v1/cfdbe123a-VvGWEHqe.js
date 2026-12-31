@@ -1,0 +1,1 @@
+var b7=new WeakMap,O8=0;function tE(e){let t=b7.get(e);return t===void 0&&(t=O8++,b7.set(e,t)),`file:${t}`}export{tE};

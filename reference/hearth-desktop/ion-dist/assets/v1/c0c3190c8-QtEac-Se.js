@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{YY}from"./shared-160-NwZrjp6M.js";function BY(){let $=J9(1);return N0($,0,0)||($[0]=t0(YY,{id:"1bzhbaz"}))}export{BY};

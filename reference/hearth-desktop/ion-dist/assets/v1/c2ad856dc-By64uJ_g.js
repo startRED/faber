@@ -1,0 +1,1 @@
+import{fb}from"./c643f6a6d-BiznHjA-.js";import{$M}from"./ce5d84642-D6-Jv0DH.js";function hi(e,t=$M()){return fb(t).resolveTheme(e)}export{hi};

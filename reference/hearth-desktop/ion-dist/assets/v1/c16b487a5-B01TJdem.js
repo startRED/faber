@@ -1,0 +1,1 @@
+import{Na,Qh,eU}from"./shared-160-NwZrjp6M.js";function rm(){var{desktopHomePath:e}=window;return typeof e=="string"&&e!==""?e:void 0}var dl=Na(rm());dl.read()===void 0&&Promise.resolve().then(()=>eU?.getSystemPath?.("home")).then(e=>dl.set(typeof e=="string"&&e?e:void 0)).catch(()=>void 0);function Ve(){return Qh(dl)}export{Ve};

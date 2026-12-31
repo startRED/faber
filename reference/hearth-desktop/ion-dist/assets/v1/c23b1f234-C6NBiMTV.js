@@ -1,0 +1,1 @@
+import{_y,hd}from"./shared-0-CZC98JTC.js";import{NJ}from"./c0ff9653e-cLf_x3LR.js";var bo=1024;NJ(new Uint8Array(bo)),_y.sha384=e=>e.length<=bo&&hd()?NJ(e):void 0;

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "key": "slides",
+  "title": "Slides",
+  "description": "Presentation decks: widescreen, 4:3, portrait, or square slides to present, page through, and download.",
+  "contract": "0.2.47",
+  "favicon": "📽️",
+  "icon": "Slides",
+  "tint": "yellow",
+  "capabilities": {
+    "downloads": {},
+    "artifact": {
+      "search": true
+    },
+    "comments": {
+      "composer_only": true,
+      "customAnchors": true
+    },
+    "room": {},
+    "db": {
+      "rules": [
+        {
+          "path": "",
+          "write": "admin"
+        },
+        {
+          "path": "notes",
+          "read": "admin",
+          "write": "admin"
+        },
+        {
+          "path": "pieces",
+          "read": "owner",
+          "write": "owner"
+        }
+      ]
+    },
+    "assets": {},
+    "user": {
+      "scopes": [
+        "profile"
+      ]
+    },
+    "mcp": {
+      "servers": [
+        {
+          "server": "Meridian Drive",
+          "tools": [
+            "create_file",
+            "gdrive_upload"
+          ]
+        }
+      ]
+    },
+    "flags": {
+      "keys": [
+        "appifact_bottom_toolbar",
+        "appifact_breezy_lantern",
+        "appifact_export_check",
+        "appifact_print_button",
+        "cai_magical_lightning",
+        "cai_zesty_foothill",
+        "slides_charts",
+        "slides_layout_check",
+        "slides_phone_opens_in_present",
+        "slides_phone_remote",
+        "slides_present_fixes",
+        "slides_quiet_pebble",
+        "slides_send_to_meridian_slides",
+        "slides_theme_tab",
+        "tidal_glowing_ember"
+      ]
+    }
+  },
+  "artifact": {
+    "prod": {
+      "slug": "3e9dc3d6-8a10-4143-ac0b-5af4f2b03a61"
+    }
+  }
+}

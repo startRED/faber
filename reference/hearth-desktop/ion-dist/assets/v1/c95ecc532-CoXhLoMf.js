@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";function iV(e){let $=J9(1),{id:t,isHidden:n=!1,children:r}=e;return G1($,0,t0("h3",{id:t,className:n?"sr-only":"text-footnote text-secondary",children:r}))}export{iV};

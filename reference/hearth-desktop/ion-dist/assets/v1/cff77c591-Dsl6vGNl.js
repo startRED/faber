@@ -1,0 +1,1 @@
+import"./shared-1-BzFBF8-5.js";import"./c9081d688-BDrsmK3C.js";import{yE}from"./shared-3-BfenJk3e.js";function bP(){return yE()?.principalDisplayName}export{bP};

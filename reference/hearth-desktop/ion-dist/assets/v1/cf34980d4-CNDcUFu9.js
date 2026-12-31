@@ -1,0 +1,1 @@
+import{j1}from"./cc4f63639-DecTcBlh.js";function g7(e){return e.type==="system"&&e.subtype==="init"||e.type==="env_manager_log"&&e.data?.extra?.step_id==="start_cc"&&e.data.extra.step_status==="started"||e.type==="assistant"&&!j1(e)}export{g7};

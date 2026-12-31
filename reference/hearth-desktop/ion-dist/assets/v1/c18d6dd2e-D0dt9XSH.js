@@ -1,0 +1,1 @@
+var $e={consumer:"https://privacy.hearth.com/en/articles/10023548-how-long-do-you-store-my-data",commercial:"https://privacy.hearth.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data"};export{$e};

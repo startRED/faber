@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import{J2,J9,K2}from"./shared-frame-zbYlQXfH.js";import"./shared-21-D_O7kA_7.js";import{NU}from"./c10f0af0c-oL8vPR0g.js";import{pf}from"./cf6507c5a-BjZ7wuns.js";function x8(e){var $=J9(3),{projectId:t,threadRootId:n}=e,r=pf(t)?.isPrivate===!0,i=NU(t,r?void 0:n),a=r||i;return J2($,0,a,e)?K2($,0,a,e,null):$[2]}export{x8 as ThreadSimulatorAway};

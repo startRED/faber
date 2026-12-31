@@ -1,0 +1,1 @@
+import{RT}from"./ceff75ef7-Bh2OqsOr.js";var MD=RT("meridian.rpc.ErrorInfo","reason domain metadata%");export{MD};

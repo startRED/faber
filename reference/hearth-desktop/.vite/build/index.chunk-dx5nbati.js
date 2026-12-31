@@ -1,0 +1,7 @@
+(function (exports, require, module, __filename, __dirname) { "use strict";try{(function(){var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:{},t="Error\n      at x ("+__filename+":1:1)";t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="97eaa711-ba85-4973-af9a-136f50505a6e",e._sentryDebugIdIdentifier="sentry-dbid-97eaa711-ba85-4973-af9a-136f50505a6e")})()}catch{}require("./index.chunk-f5nm5rfn.js");const e=require("./index.chunk-emuwrh3u.js"),t=require("./index.chunk-lm364t8s.js"),n=require("./index.chunk-l9qoz2uk.js");let r=require("electron");exports.askBeforeXcodeAdd=async function(){if(await e.let())return await e._et()==="unreadable"?"unavailable":"barred";if(e.G1t())return"unavailable";let i=e.zLn(),a=i.formatMessage({defaultMessage:"Add Apple\u2019s Xcode plugin?",id:"0/dkwaTKKR"}),o=await n.t(r.BrowserWindow.getFocusedWindow()??void 0,{title:a,message:a,detail:i.formatMessage({defaultMessage:`This runs a command on your Mac now, and again each time Hearth Code starts:
+
+{command}
+
+Hearth can then use Xcode\u2019s tools, which work outside the sandbox and can change files and run apps. Requires Xcode 27 or later.`,id:"2CTsJ/539r"},{command:t.E}),allow:i.formatMessage({defaultMessage:"Add plugin",id:"VJbYGbWkqu"}),cancel:i.formatMessage({defaultMessage:"Cancel",id:"PJA+xPDUBZ"})});return o==="confirmed"&&e.G1t()?"unavailable":o};
+//# sourceMappingURL=index.chunk-dx5nbati.js.map
+}).apply(this,arguments);

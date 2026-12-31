@@ -1,0 +1,1 @@
+import{Ul,Vr}from"./shared-160-NwZrjp6M.js";import"./c94375af6-DFxsmE0J.js";var gV=Ul(new Map),Uj=Ul(new Map),Xu=-1/0;Vr(()=>{Xu=performance.now()});export{Uj,Xu,gV};

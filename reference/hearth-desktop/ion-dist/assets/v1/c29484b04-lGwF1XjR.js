@@ -1,0 +1,1 @@
+function lZ(e){if(typeof e!="object"||!e)return;let{type:t,source:n}=e;if(t!=="image"||typeof n!="object"||!n)return;let r=n;return r.type==="base64"&&typeof r.media_type=="string"&&typeof r.data=="string"?{type:"base64",media_type:r.media_type,data:r.data}:void 0}function Gx(e){let t=lZ(e);return t?{type:"image",data:t.data,mimeType:t.media_type}:e}export{Gx};

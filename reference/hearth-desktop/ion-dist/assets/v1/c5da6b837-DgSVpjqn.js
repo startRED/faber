@@ -1,0 +1,1 @@
+var hY;function gp(e){return hY=e,()=>{hY===e&&(hY=void 0)}}export{gp,hY};

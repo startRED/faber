@@ -1,0 +1,1392 @@
+{
+  "appsSha": "cd152b35f9a31f820f92d9c787df5b96fbc537d2",
+  "assetBase": "/_shell/",
+  "build": {
+    "defines": {
+      "FRAME_DRAFT_VIEW_FILE": "\"draft-view.5589935cb1a88fc8.js\"",
+      "FRAME_RUNTIME_HASH": "\"manifest.ac13cc90c1eb3070.json\"",
+      "FRAME_RUNTIME_START_CHUNKS": "[\"_transforms.Cjpzvcp6.js\",\"server.CCFXzVi6.js\",\"user.DXQ9h24B.js\",\"permissions.DoY0u_jr.js\",\"ui.DcUpD514.js\",\"_server_files.BkRrqGUI.js\",\"_server_live.CBfezVkZ.js\",\"_server_undo.Bqrc1_cE.js\",\"_server_computed.C-KCMyCJ.js\",\"_server_text.oysnINQQ.js\",\"_server_lazy.D1qTYXRE.js\",\"_comments.B4-80l5X.js\"]",
+      "FRAME_SHELL_DEV_SERVER": "false",
+      "__JOURNAL__": "true",
+      "import.meta.env.MODE": "\"emulator\"",
+      "process.env.NEXT_PUBLIC_ANT_ONLY": "\"\"",
+      "process.env.NEXT_PUBLIC_APP_ENV": "\"production\"",
+      "process.env.NODE_ENV": "\"production\""
+    },
+    "minified": true,
+    "sourcemaps": "none",
+    "tool": "vite build (apps/hearth-ai/vite.frame-shell-bundle.config.ts)"
+  },
+  "builtAt": "2026-12-28T12:03:41Z",
+  "bundleId": "d7f7f258e0cabf6f",
+  "entries": {
+    "appDb": "frame-shell-appdb.js",
+    "base": "frame-shell-base.js",
+    "broker": "frame-shell-broker.js",
+    "call": "frame-shell-call.js",
+    "chrome": "frame-shell-chrome.js",
+    "deferred": "frame-shell-deferred.js",
+    "dictation": "frame-shell-dictate.js",
+    "embed": "frame-shell-embed.js",
+    "html": "frame-shell.html",
+    "keep": "frame-shell-keep.js",
+    "lock": "frame-shell-lock.js",
+    "readaloud": "frame-shell-speak.js",
+    "shell": "frame-shell.js"
+  },
+  "files": {
+    "assets/captureWorklet-Os6bNYGz.js": {
+      "bytes": 295,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "cd97074c1957b836ad18f189898370eccc458b1aea9fc945c1b966cfb7112483"
+    },
+    "assets/captureWorklet-i8t8Knsc.js": {
+      "bytes": 295,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "cd97074c1957b836ad18f189898370eccc458b1aea9fc945c1b966cfb7112483"
+    },
+    "assets/mojitoCounter-BZAHx3W3.js": {
+      "bytes": 68187,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9a06531653eb73eefa11c8b0c21f2b8c15a1a84846251e5c9411e3a6b180cc0e"
+    },
+    "chunk--vXHHUh7.js": {
+      "bytes": 960,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8ae4aeb1eb592682c139b1fc29bc1e359be8da25ac49479fa416000243457ae6"
+    },
+    "chunk-2XW6GI0P.js": {
+      "bytes": 6696,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d670321f54903a3a88f98aebf6e1ea82e03aa4b2f02d13373de6cd5a7cb5a623"
+    },
+    "chunk-2YxlmnY-.js": {
+      "bytes": 48497,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "19641f7b5ce1c44e93242840870bab55373e1348a7fd615f347b5b06716df9e7"
+    },
+    "chunk-2hXJyo8I.js": {
+      "bytes": 7387,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9b356ce050c45092443f92cd7028ebeb899c318d7e57d1b845cfefb71a1ed873"
+    },
+    "chunk-47qhYk43.js": {
+      "bytes": 7282,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2d594cf49cd5b57d5021135e771d2ee4d4134d9c17923f49405900acdd7a23d3"
+    },
+    "chunk-4ncUul5r.js": {
+      "bytes": 1043,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "437065182ee834c0c811bb6267c5cf328b262eb3ecc32e51cc86b03c29ec3c59"
+    },
+    "chunk-5pmtg2gt.js": {
+      "bytes": 4269,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6894bade824bfd59d206ad8d2c983d6a19c996977602cc07bb48348617395347"
+    },
+    "chunk-678KU3Lc.js": {
+      "bytes": 2202,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "04c333a9c868658d8430a9fc9cb151370af7e56fb6b4a453238490b123f9b702"
+    },
+    "chunk-7Mo9nuOJ.js": {
+      "bytes": 48663,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1231a3747a5ea9a0ed20150d59dff6be827f1883a29b69b89a136758524224df"
+    },
+    "chunk-AtQ96W--.js": {
+      "bytes": 752,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f3dd704bdf2d88ba8550588199e5398685255b25fb09bb5c3afc1437f3eb08e8"
+    },
+    "chunk-B0JoO-M_.js": {
+      "bytes": 343,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "79648ba8071efbaf9c2358feae78552bffa09285923debd4933d339812bb4985"
+    },
+    "chunk-B2COFH9O.js": {
+      "bytes": 4611,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ab1d89fb52a0c62b9e96f5af1f9feda621824206a95f5967cd61c9b15161094d"
+    },
+    "chunk-B41x9Ue4.js": {
+      "bytes": 2461,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "44804ed66400341f56b4917ca7c6ffd0c585fcdeca965dc4b6ca98369691554e"
+    },
+    "chunk-B5Fzr4og.js": {
+      "bytes": 827,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "eef8dcea94ab5973898015873540c4a503ec29a5490a45326285fced33e607e7"
+    },
+    "chunk-B6CE8gMT.js": {
+      "bytes": 56169,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "39d7098c2c76d8e71680bc47aa41dec2fcb63beb13e2c7be38736131664c0ec6"
+    },
+    "chunk-B6TWD2nz.js": {
+      "bytes": 11319,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f3539b8c4873809b70948a40a264e063efb377cae03ddccdbe23f4e9c46c622c"
+    },
+    "chunk-B7q41agA.js": {
+      "bytes": 74204,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "52545b990d40128b88706a2556880aac86f1f8e4933932da1e23faed77355817"
+    },
+    "chunk-B7wQESEC.js": {
+      "bytes": 3364,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "13a909b02530ebe92071822f7c5c9ac0468a424be271527298356bcf6f2060f1"
+    },
+    "chunk-BB4owHs_.js": {
+      "bytes": 1808,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "bf627cae8780df3883afcf13451f55e064df9d9c4cb7a3710fe502cb3fad14b1"
+    },
+    "chunk-BCSwwUtY.js": {
+      "bytes": 4059,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "27465702fedbbf1732c56f5a26fbaa2c5221e304c0de8ef269806fdf57ad38ec"
+    },
+    "chunk-BEYVLxVD.js": {
+      "bytes": 133,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "85101cd895bd4e5af81373b0b926b40635a83eeeb1fcc6485e77a1460b531217"
+    },
+    "chunk-BFW-7cLm.js": {
+      "bytes": 3503,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "70c7da7d9efafef2378628ac9daac44356ecbaf407a6260d16023ff62a82fdc6"
+    },
+    "chunk-BGShXhw0.js": {
+      "bytes": 21249,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d08ea70f5150379d364d0467bf73855fec02e3d199638a1bb1bab61bae49c0cc"
+    },
+    "chunk-BHjclRh2.js": {
+      "bytes": 52793,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f01921309689ff30ee038deea43e4b465881ab10a07345e5af14ef478d02ae7b"
+    },
+    "chunk-BIDPQj09.js": {
+      "bytes": 491,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f2bc444727cb759acde801b4d9eddb9aa1a7f1716d5e0125b2fee7dc3381b569"
+    },
+    "chunk-BJ5BGfv9.js": {
+      "bytes": 558,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f09f19842dc339bbc7b28da6ce6c3e34d888cbbde702720e253fb68c753d106d"
+    },
+    "chunk-BOZ8qY2w.js": {
+      "bytes": 1293,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "efff384438e3824eae6cbbfc088148504eb0e0ccc02a97ee75a1a5812f461443"
+    },
+    "chunk-BOzMd-Up.js": {
+      "bytes": 10791,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "7b877ed74400ed4893d14ce8597ce1aad36c369de0a918a36f2ad7f157c15c3c"
+    },
+    "chunk-BQZwln70.js": {
+      "bytes": 921,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "7e315f536923cd2c7522e45ac6213abf5186f0d59c56f14a8ae52fa0f4a0ff15"
+    },
+    "chunk-BR5Bgszv.js": {
+      "bytes": 989,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d16039cf86a4b1d3478346348a5a21945f4acc8c82440c30d4de1e0ee6efe78a"
+    },
+    "chunk-BRJ-tvKA.js": {
+      "bytes": 388,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f38ac3986ec8f292b29cdfa24867b0bbf1555ba5cb3a367c1a3ecf777ea82e14"
+    },
+    "chunk-BU4Qc6N7.js": {
+      "bytes": 369121,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f21badc4cb4a2d21d60a30110a9e19b4e769b709cedd7b267a46dc7b4f9110d1"
+    },
+    "chunk-BUA0caPf.js": {
+      "bytes": 735,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "003fa1d24fce4d923ed26d81ff9fcf822428693a0560bca7a95b0c2283e22f3a"
+    },
+    "chunk-BWoimSS2.js": {
+      "bytes": 317,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d60271a70e24439db05699d33eb704c0645077e1f989cbab6d81b3df8e29b9ab"
+    },
+    "chunk-BX_pUF3s.js": {
+      "bytes": 27810,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "aee65de616fae2062b8fb9570334b6c2dd6fa558f51a073799b214045b1ac62f"
+    },
+    "chunk-BY_G8Ucc.js": {
+      "bytes": 368,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "36b255d1c2a76e25d963b218f573ae5c8a142be6eb22c47c5a2f7e3cec9bdae0"
+    },
+    "chunk-BZ2IT3d3.js": {
+      "bytes": 1169,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ba6f1183f3b2e5d8c676b85015372302911997d8ce67d04bb96fe51232355aac"
+    },
+    "chunk-BZExfN67.js": {
+      "bytes": 1820,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "961971841d82f6b849cb4fcdce23b39973e15324dc3f89e17068bf2a7a080329"
+    },
+    "chunk-BZyfBSPB.js": {
+      "bytes": 7510,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b4d9d14e31ee67ba0b80144ebd05d280886fb627c8a060a73ed412b543be571c"
+    },
+    "chunk-B_N7pVo0.js": {
+      "bytes": 11452,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ecd9d18136ec7f0e68f04ede28a021f71809be35748d3b1c9199702be712570a"
+    },
+    "chunk-Bazf9L72.js": {
+      "bytes": 980,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9396b8bdf21e91f083a40bd0b7053b8dd097aed61212e411652d217e64827fca"
+    },
+    "chunk-BbUq0l6w.js": {
+      "bytes": 141,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "668bc475d5e8a448fde0ac880a89ae6ea7b75e57eec9ccdb4f565e71981239e9"
+    },
+    "chunk-BdLc1iJ8.js": {
+      "bytes": 2450,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "5cd97e6176c0d9b4b12eca429c10699987e90e3382d47556189b03b4aff93fa8"
+    },
+    "chunk-BdRfkRsi.js": {
+      "bytes": 3256,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "bbe3607465587a4e66766558efaa18285a81d95c4d390d66b4070f307ba7ac66"
+    },
+    "chunk-BdtjAz8g.js": {
+      "bytes": 365,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "726553a15823e45803311f9fce4646e67ff2d77b23e87e59645ec74bc542e69d"
+    },
+    "chunk-Bge3-aKK.js": {
+      "bytes": 249,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "018db553dce885c507d97c77811ace13555afd792297280d66803bb322bc7c7a"
+    },
+    "chunk-BgkQYe_S.js": {
+      "bytes": 1148,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "aa43a51e70615394f21a5c8785b9b94e732631d867b7ce32ccf2c553046a40df"
+    },
+    "chunk-BhKtvYg1.js": {
+      "bytes": 4995,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a27416eaefddeddcb560813dae63f3610269cbf4609859bda725315171208b1d"
+    },
+    "chunk-BhlvP03q.js": {
+      "bytes": 21186,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "3606861e59dc67846305c7733a7380c2ef67ae7a159db940070b47d8cd7abb7b"
+    },
+    "chunk-Bkxv09yM.js": {
+      "bytes": 4229,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "bab2674d68f9d229faa59139ec2048c8c93bb5b7fef83bd145b8428ecbb3238b"
+    },
+    "chunk-BlkYIAmY.js": {
+      "bytes": 103,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e8a209dd9f898d8f03c17fc2b417e131db7b2b7156e91cb2e3d6a1d33117b8ee"
+    },
+    "chunk-Blq4Crw6.js": {
+      "bytes": 991,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "96055c50fe335124ee5d30af20f802b0c2e174fde36ca3a870322f26a5bd5a9c"
+    },
+    "chunk-Bm6EvBjR.js": {
+      "bytes": 3910,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ea65e4dbb5ca7656eddd35149bf0fe0d6b89933213de27f597c9b620d317ed28"
+    },
+    "chunk-BmjBMX-L.js": {
+      "bytes": 395,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b6f50fcd7ab1ac0ce6972cda085451aaacb149ecb7e372e4e019731917c11438"
+    },
+    "chunk-BpGwUY-j.js": {
+      "bytes": 17209,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "76722a4207e03c91d496db11e8902d23b1f655f43ef52ca2d3cf80e59a0b3821"
+    },
+    "chunk-BpHi_yMf.js": {
+      "bytes": 4256,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f38734ec179e360593d406f7dee7e9872a743c8a58b1361062567683122cf650"
+    },
+    "chunk-Bqthv6hE.js": {
+      "bytes": 2303,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "cbe6a0d9fcd04cf67e160dc83c5466ceacbd76df0c05674dc420b0c6c161d2bd"
+    },
+    "chunk-Btv2sVp4.js": {
+      "bytes": 60,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a7e33ad12848424e00601d8990609928c0745a8fad5f0910cad4505ad14a389d"
+    },
+    "chunk-Bw9PwqxT.js": {
+      "bytes": 44695,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "45dee7250e1159b00348cf3e4ebb99d68d23119b37ae2b56008c98698442444b"
+    },
+    "chunk-BwSREFLK.js": {
+      "bytes": 4449,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "63efb2c09fbc8077851f4d67534a716a0dc770d169a1a0acaa8c86c13b76311f"
+    },
+    "chunk-BxrwqUjw.js": {
+      "bytes": 404,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ebf23e21d58c13e4e500ba44508e450501db69da0596b1aa215fc32efe71a2f5"
+    },
+    "chunk-By9uFuVM.js": {
+      "bytes": 687,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "662beef1c3e058cd7a1aef6e8eb540eef80259041221c08e0ee3cc9fe3f0af6f"
+    },
+    "chunk-C0riksjG.js": {
+      "bytes": 706,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ba81637343b37d2da177d77169faaaea1c8de6ceec8cc23a1bc15827faafa5d5"
+    },
+    "chunk-C12sOxmP.js": {
+      "bytes": 22647,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8508d6e9b9ec561dfc3123a04d04923a6df8ca1a4ea4d4737c67c6345e4c6bcc"
+    },
+    "chunk-C1V5LwXm.js": {
+      "bytes": 294,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f156b3e4910b603638f773f112943eb1efc0a7f924bd7224b497c3c8e0e71eac"
+    },
+    "chunk-C2OjF-E3.js": {
+      "bytes": 8764,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "427a78514d1fa09abbcaba1d573e404e3d3d40106cb037753d33fc2285c7af3e"
+    },
+    "chunk-C4Ady2in.js": {
+      "bytes": 680,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f8efdebf57f548212d5a3ad8c8595f78fda932395455a2870cdb7ee8bc5005f3"
+    },
+    "chunk-C5QaBom2.js": {
+      "bytes": 6612,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "82b5b6522a26de97b5937ea913c94bac34569b0fffcbc669f97e490401e5366d"
+    },
+    "chunk-C6bhz80E.js": {
+      "bytes": 2448,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b86377b3453afcc4603164911e7b0c649998e0e3a090347d09cbe4b988ed7365"
+    },
+    "chunk-C6kebRQo.js": {
+      "bytes": 41,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "134a6f406adce3f432127383fcbd0e8a698363312bf7c8b1c4e3763419b08f81"
+    },
+    "chunk-C94Ab4dm.js": {
+      "bytes": 5933,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b7d82b21d386b94e9a385c9c5724b99ab0a53d4d980c4c4d2f7f3c5615e93d3e"
+    },
+    "chunk-C9withmq.js": {
+      "bytes": 7691,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e9ad81c5135fd7c15979a6db99b5b763d1d02e57e1d1a6c92bd797f621e27f53"
+    },
+    "chunk-CAGivkbO.js": {
+      "bytes": 15313,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "428b62e5b647a8e56544cb6e1a94aa58e7de753c77d4528e24aff0ba89147f88"
+    },
+    "chunk-CBdh6GO5.js": {
+      "bytes": 2818,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2c963de8009cee95f257e044b753f6441c854e322e10e35bbbcc0f7453df5c41"
+    },
+    "chunk-CDsxmoQR.js": {
+      "bytes": 7835,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "46782e19a5c02c9ecf50f2196fabf9598276911bd02f3d73a2c6035be8dbdbe8"
+    },
+    "chunk-CE7DnYlf.js": {
+      "bytes": 312,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "db6658e2e49ff6411c6feb2fbbc2035a21342035045912f3665d791197e15412"
+    },
+    "chunk-CGM9HllZ.js": {
+      "bytes": 12123,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ff2c14bc435f727abe86ff2f248edf4b2c6a7f9b4a7d08ec216b8c8cc12b43cf"
+    },
+    "chunk-CIsEG0wh.js": {
+      "bytes": 13732,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e232512224ea85cf359c8cd6f0f7d8bf3776e07e615990e2af186f14c5b0fdcf"
+    },
+    "chunk-CJ8dyXbg.js": {
+      "bytes": 711,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2b663cce1803af3178754bab3d6e226ead6d40eea9ffb8304f957a2682483a85"
+    },
+    "chunk-CJHVS4rs.js": {
+      "bytes": 31934,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9cb22bdb4ac75fefe9e02d6f7889b269f15b5b7dd1751f52a2a49b2013a65575"
+    },
+    "chunk-CPZ6XcqC.js": {
+      "bytes": 6700,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c8c8556eced5c682160500fdde5bbaf76884eaec07df3283272a1d5c14e7478e"
+    },
+    "chunk-CQ-pWI2k.js": {
+      "bytes": 2973,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a65384ba8d36de85c2684eb1b6e870803abe754d6043b44803b90b95a316a328"
+    },
+    "chunk-CQCKC8_N.js": {
+      "bytes": 454621,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2ff4106a7093081e356b31aa0364f88c5c731bffd28676be56c69012489589d3"
+    },
+    "chunk-CQgJxfS8.js": {
+      "bytes": 21468,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "64340a3e9514b0c7530683a5d6ceb9bddf981115a2c542e475bbd5611d27bf5c"
+    },
+    "chunk-CRQM6jbh.js": {
+      "bytes": 7054,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6e21de089c1790e174b0d0736ed2b7c08bc1d517de545bcf1382643d137c9c00"
+    },
+    "chunk-CS8RxLpZ.js": {
+      "bytes": 1169,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8e76b570c4d58ecd041d42124220f930838faa104090648752951023704c9e57"
+    },
+    "chunk-CSTZtwnC.js": {
+      "bytes": 3143,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "749066bd3e7ea28ddf1df8cbe25f40e210ef24728c5869c7859cc30620f771d4"
+    },
+    "chunk-CSp1NC0u.js": {
+      "bytes": 28381,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "172f339612e99388a0e5192d0478a99064ab09f10019393851f0e2ddc19bc4e5"
+    },
+    "chunk-CVQVw2bH.js": {
+      "bytes": 5079,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6af4b85936cfcf9f2c2ab7f55bba38d6351a134e12dcf5f3a996dea9b8568f76"
+    },
+    "chunk-CXld31Ta.js": {
+      "bytes": 11091,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "63299e2d426df7670053f5149f405c666e0cb3fba229a202f44fa81a3d77a080"
+    },
+    "chunk-CYjYM5vN.js": {
+      "bytes": 353,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e7c46045d6ec5bd9ae21ba4448e7353b9b6a0bd5030c8b930d6c5d2250834579"
+    },
+    "chunk-CZMozzDb.js": {
+      "bytes": 3626,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "fbdb5266ac7a6ba16b18dceb0ec8c19c741fbb0b82e1c51c35e0670811bc9951"
+    },
+    "chunk-C_peCbsp.js": {
+      "bytes": 12008,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "dd8cef359f078907627574fa709a829a652dca2d994e64cee6b6eccdf169df1f"
+    },
+    "chunk-Cas4X0uY.js": {
+      "bytes": 32247,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "be14e38a5ccc2d5b3a2a11ef793f2e68e7b73f7d2963074eeea553ce1b5b6b9a"
+    },
+    "chunk-Cb1QS097.js": {
+      "bytes": 2403,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1636f43bee5c6070d4a76a03ec34142e0a3fd1d2757eabddb58fc305c78b669a"
+    },
+    "chunk-CcfSzcer.js": {
+      "bytes": 438,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "39103f89cb64930da8e1b93248293918e3d3839b414ffdda5739f7609b880be8"
+    },
+    "chunk-CebtCUIP.js": {
+      "bytes": 1066,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "eedc2233210923c31e1a993503e22e96f88a87a4e3509d6ac692df9f38edfd0d"
+    },
+    "chunk-CjBluZ-r.js": {
+      "bytes": 111499,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c2b4efa6c14ed21a8e323d1530b2c60f94b67c4239b47f90b621c5bf281b4b15"
+    },
+    "chunk-CkMAlTLf.js": {
+      "bytes": 1658,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8eb7fe6909f62fb6c53ff9459f12a9bdd47c5c8ea4c2da8752454ac608739b5d"
+    },
+    "chunk-CkpyjzMO.js": {
+      "bytes": 51755,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e026350a9b164204eda9a66190295664dd2986e35cf88ed83744caea188e883c"
+    },
+    "chunk-ClmtqMGU.js": {
+      "bytes": 2175,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4d6c2ae064bddf2598c249bcc2e8587ad8e97658afe807be5d7607a01778ceb4"
+    },
+    "chunk-Cndt-d-c.js": {
+      "bytes": 25118,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ae995c6650fe9e00748dfa33e82bd5fce285f4e8d37e2f06c81675ed0570d198"
+    },
+    "chunk-CoyTnyIz.js": {
+      "bytes": 900,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1ea1f70935e211414fb5a4c20444947ebd3e0188ed3a77655a5ff7f99300a66e"
+    },
+    "chunk-CrLNLSrm.js": {
+      "bytes": 4302,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "58fe488acc0e0faa7f926038104d42f3ed038f483cc6f2c2ce3afdcfdc85e4a4"
+    },
+    "chunk-Crpu6p0g.js": {
+      "bytes": 6005,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6428d29dc62b05ddb764d60968a5a4b3802e2dd2cfa2d8a7cc93a5dde6b73657"
+    },
+    "chunk-Cv2ldZ64.js": {
+      "bytes": 1021,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "22601753449086a8cc1c68beb5f5cd5b0c395482654d3792f51e3d7d45dacecf"
+    },
+    "chunk-CvgEip53.js": {
+      "bytes": 6735,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "27854bcac81b17588328e772bcba9438e46694086b04d86b88a839bc761683e0"
+    },
+    "chunk-CwQDc-4N.js": {
+      "bytes": 2096,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2e3627056df443dc4e832a6d5b780b1f82671b8248294e1f0d5af8b1474c3377"
+    },
+    "chunk-Cwo_xi4H.js": {
+      "bytes": 1191,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "429ea16f1fac5bbc382dad4a3c005787a4d448e65aad078f6a1198f6a75ce8c2"
+    },
+    "chunk-CxmBVDpf.js": {
+      "bytes": 37225,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "3d7aecc6dcc15ecb5391324e88fa543951149dbb2d0394f20f05a60df0f85616"
+    },
+    "chunk-Cxqw_92J.js": {
+      "bytes": 993,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "dfcaa97774d25a19aa8cad23f1790da9d645ae04365bc698abcc640547e642e2"
+    },
+    "chunk-CyAi1Dwu.js": {
+      "bytes": 30446,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "68023fefd059da0174c087bde7a4c2371b831ed590e97596ec65f3a36ffe95f7"
+    },
+    "chunk-CypXHP4k.js": {
+      "bytes": 1599,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d0460c6814d5167170ec579809d3b810f64ea9dd0ee57fecacba18a4ea497820"
+    },
+    "chunk-D-lYx75r.js": {
+      "bytes": 605,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "64dfbde78ec289c6fe48c4bbc74dfefdb5d598f4832fac5d836e3b4a31ba4e33"
+    },
+    "chunk-D-yR42Pt.js": {
+      "bytes": 3365,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ccad92de9272f4521055f415465ed5416d4248706ca662eef73575f27709f32a"
+    },
+    "chunk-D0OOF1Py.js": {
+      "bytes": 42259,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "65f1dab04a845b3b2893d5daabbb52d459645536c67c7174dbd5448227c350ec"
+    },
+    "chunk-D0jLLq_e.js": {
+      "bytes": 15391,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "af15757578a76e65c8f0220318ba3fa0a18617cca09bd787ff3b775ffc6f5737"
+    },
+    "chunk-D15UQvrX.js": {
+      "bytes": 42124,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "92fbe4cd2072737c79475f708bfbb041b0e7dbfeb477fab5242403e3eab8bf08"
+    },
+    "chunk-D1V84NLI.js": {
+      "bytes": 44447,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "82cf697a6e8bc7e08181ba7fd83811c4a6d694bcb66082694a54ea544ef21fcb"
+    },
+    "chunk-D1nepljX.js": {
+      "bytes": 1017,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e1195a1023a60a0b60b656b9e24dbc163fe4b44d80c516fdaacbd75d38645644"
+    },
+    "chunk-D1qyKilV.js": {
+      "bytes": 39456,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "af44120203badd98d2b3c7cf92e209765e24ee17148fc274bbdb58c5fd846b35"
+    },
+    "chunk-D23kQsQV.js": {
+      "bytes": 7907,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "99d2918e8b999526be89dbb2a1d130514517706a9fc8685c3738c6fe78f27a25"
+    },
+    "chunk-D3HdlJZg.js": {
+      "bytes": 41653,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "5dfcb9d255768aafbfd029d87c5cc24ac606b1bf4cce63c1af9056150f6eaca3"
+    },
+    "chunk-D3cbfRuh.js": {
+      "bytes": 9166,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a9eac8f0c2965b2f6314cb26b075d01608c6a69326a280ef835ecfb2ce1ec2b7"
+    },
+    "chunk-D4G8sjpm.js": {
+      "bytes": 91,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "89d1264febe9b290ccd1468454d47ae113345fc0d457d6c8545ae232d53389ca"
+    },
+    "chunk-D5AZmCRw.js": {
+      "bytes": 68282,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "272769e17ccbe09c760b1456ab0e8fd047b70884b966579a671d4b350914489c"
+    },
+    "chunk-D5_Txkvn.js": {
+      "bytes": 301,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b70233d810f1e3d4e7d321b35d7262769b257660a87e83ed1434916839c02c17"
+    },
+    "chunk-D8-qyaRL.js": {
+      "bytes": 8529,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "43159e8d5bf08af61c840018bbde03e0ea8420da764821010d8b28333287f642"
+    },
+    "chunk-D8mdrmlF.js": {
+      "bytes": 32543,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "767ecb6e59011a653c0c25fd9d2e496dac161f2fee2379e7ae7bc5acd1cf636f"
+    },
+    "chunk-DE1q-S8H.js": {
+      "bytes": 9474,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9994e07db337e94676934439d307069d4a2b402451937232b0ab61270709c67e"
+    },
+    "chunk-DE76r72y.js": {
+      "bytes": 2497,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "cbde83cbab0dcfa04c63a96f780e8494a3329579b0ffad45b23adfc07a5bd745"
+    },
+    "chunk-DF-5do65.js": {
+      "bytes": 30761,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "feec09c3e98d4fc6aedee9e202b5fa59f5800905d6c628ab942017e0c00b0a51"
+    },
+    "chunk-DG-ZJcUS.js": {
+      "bytes": 1091,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "75d8d03fc8871afaf80d7b2a50b8d649bf8670833d551ffbce2fa219ce2e463e"
+    },
+    "chunk-DGXlOEvw.js": {
+      "bytes": 4937,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4a9ca6fa782cae12602bf018423b34ee190a33294cea20448810cf061a1b89f5"
+    },
+    "chunk-DH1XWC3r.js": {
+      "bytes": 9960,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "29b72b376a9ae3d7217a0ca807a36a83fbc16de3f5ebbb480a560165553cebf3"
+    },
+    "chunk-DHV6qBWE.js": {
+      "bytes": 424,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d64c46489e3dbd965e0e19950bc02bf1901dd3d12ac67c0e99349b2f589af362"
+    },
+    "chunk-DIRSR3m-.js": {
+      "bytes": 458,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a1f2c8b258ea8868a27a4bdcfc029e8cbe064b11de4e42e968a9fd5d25c7980a"
+    },
+    "chunk-DIWsrbJ_.js": {
+      "bytes": 349,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c0f07044210300eaa806ec01dad2bcf33847d44597cb5f8e64eeddbc0b18a83f"
+    },
+    "chunk-DJI3WjeY.js": {
+      "bytes": 63,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "205fad290833564ae534bcb6a82388c046078f3628bf865f2e59bfee5c120beb"
+    },
+    "chunk-DL4zzieW.js": {
+      "bytes": 832,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c3015ec0c4d913984d160561dbdce00295455a5f27a49942a09866dd11863ed5"
+    },
+    "chunk-DNtk6Dn9.js": {
+      "bytes": 21162,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "195123c8f120bd25f23dfcaea88c2b22549abb9e0132fda64bdb2df255e0cde5"
+    },
+    "chunk-DPh7LYkW.js": {
+      "bytes": 260,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4e1ab5fefa40b6c8daaf3d659137194414666001a441ae12f8b8758ea37ad817"
+    },
+    "chunk-DQ7Kv0AQ.js": {
+      "bytes": 8716,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "5e8beb3000c59cb084be4bba1b2a4fd9c0d2089ccc5ebf38ab039c1f1a6907dc"
+    },
+    "chunk-DQeZIHjN.js": {
+      "bytes": 666,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "74cf44d5a8e265b48461820e9302153245c136b531d2505566c279f360b1b7a8"
+    },
+    "chunk-DQsaiuUu.js": {
+      "bytes": 20206,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "26e9e6795e9238af4ce60137547316e98e6a1433f7c3282448175c9c4d138218"
+    },
+    "chunk-DRTt_wBm.js": {
+      "bytes": 7772,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "24fb046e8d30b6ffb06b963d2b938d0ac80704e535e10300e1df51a592da1697"
+    },
+    "chunk-DS1WqWyl.js": {
+      "bytes": 180,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "daf90bda326fddb087c67a610128d1d8a9425ebc3f9e11f7809427b343f975b2"
+    },
+    "chunk-DUtUrFFr.js": {
+      "bytes": 755,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "72a650d09ab197da48002156e119b37a03f8f32b5be8bc3f5d4dea3fcc0975ca"
+    },
+    "chunk-DZG-Hoes.js": {
+      "bytes": 100,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c3ba11452eccc74166d0a07e604e2befce3fbd51a9800bb695c6b7b84fa4cdd6"
+    },
+    "chunk-DZcivyVh.js": {
+      "bytes": 136281,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "fdf9c3a98fdb6ff0412bfac574e11b9c882b1445e53a387c7dbd48328578d011"
+    },
+    "chunk-DZfmnA11.js": {
+      "bytes": 35917,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "018ed129868c2d6ba659d18ddf00f0a2a1fd682c32153b4e13cd43af0695b8df"
+    },
+    "chunk-D_Gb3QAT.js": {
+      "bytes": 4218,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "bb09b4a001c24877c70c1449b13cdb9d3f2b632ba4e48f0e9fbc3e32d79d3ddd"
+    },
+    "chunk-DaDHDpo3.js": {
+      "bytes": 12459,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1ca419717518127a2407dd7612793b0db020a911d356d05f96b716c53193e343"
+    },
+    "chunk-DcIkFuTk.js": {
+      "bytes": 216,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "7979439d6eeed7ebc771f559aa5297677122cca71414e1528e885b95baa4c635"
+    },
+    "chunk-DdNmiERs.js": {
+      "bytes": 33190,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c7c228638ed3a4f73456729433e27cddb3522b1ff0aec58baf97d83093fe44a7"
+    },
+    "chunk-DeKS0aD2.js": {
+      "bytes": 695,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f2f251dc4126fcba6602a57d94bb2d1602c937f5d226cb90676a2113f09e1b68"
+    },
+    "chunk-Dg_Dl9uQ.js": {
+      "bytes": 720,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "350b74fb942e55868e4fee945a2dde194f10b7c1e0f7471925d0d3af43c8578d"
+    },
+    "chunk-DjaTvzeS.js": {
+      "bytes": 1597,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e75d0061182172c380fecfd78e0866a556d4a4542521a98746aea840b000267d"
+    },
+    "chunk-Dkj-7gPG.js": {
+      "bytes": 190,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "67c1cdb6f4da8581639dfd1c04c277082ac1b8b8874e66722e4304bdec4966a2"
+    },
+    "chunk-DoIVEQz5.js": {
+      "bytes": 7976,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "05e728cfb02491c1493d17a2d2fc60f4e7da10f1c35baf6b1ff6b7662ec8c5a0"
+    },
+    "chunk-DpA1TLw7.js": {
+      "bytes": 5737,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "3bcdd99773c98aabf3ff0a6bab681d5d35f32d0355a139be1b1c0b83c48a2689"
+    },
+    "chunk-DpJhDMgE.js": {
+      "bytes": 140,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "9b06b3128732fb9a51fe7c275652e51eb8fef1a5888c45ac52b6dcc8441ec9fb"
+    },
+    "chunk-DrexXh3O.js": {
+      "bytes": 8109,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6c34db8f1c1e6885f7aee89439cbe9ec1b7663c75c06c1d5b4c3d002c601f1c3"
+    },
+    "chunk-DsMsLgX8.js": {
+      "bytes": 892,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ecc36559a65348cd45a83623ea159edcbdf5eea7d6c82c7fec29ed509d2bcbdf"
+    },
+    "chunk-DwCk6ODP.js": {
+      "bytes": 9779,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "fa1a3b499be736545a38ab035e328953169faaae3b2fa27f2c7bcbadfd9a0cb3"
+    },
+    "chunk-DyNqIn_L.js": {
+      "bytes": 2351,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4e931e280b301a0d53e2b4ca97c18865657600cff0184fd53a88b5bd0e03438d"
+    },
+    "chunk-EtLRNCE2.js": {
+      "bytes": 69706,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2ace20edff3f88907231de98a2737115f99c63e7c0e2d8ab9aecf5c01676d185"
+    },
+    "chunk-F8HpV6sh.js": {
+      "bytes": 9769,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1da74b491b8bb27458eeeb58d19d2394b933c74905cc88776355573f06a22056"
+    },
+    "chunk-J1Yp70nH.js": {
+      "bytes": 4646,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f147e00bfedd80ef2b34bd86ad03a5d13ee8daa84e691a743cdada9f8355509e"
+    },
+    "chunk-Jsqw_SQh.js": {
+      "bytes": 1169,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "25294ae6253027f8a00d0e41a395062af0696dbc3b075d0ee3f842625a1dcb34"
+    },
+    "chunk-ReK_anoV.js": {
+      "bytes": 1844,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ae32fe01051909d52ddc13c407ede84d8a71d5d5675b5e1b7499cf70f85c94a5"
+    },
+    "chunk-TTM9G5mn.js": {
+      "bytes": 8175,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "efba558f6078cb37ec1f112b9454c9b95e8ca616343ede7e87dadaf214451d69"
+    },
+    "chunk-TjVFR5mu.js": {
+      "bytes": 110984,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6e7a8bb67205b45a83589fce4688ba3270112ba2fdcab1db861a8f95f3e09985"
+    },
+    "chunk-V0fUaTsp.js": {
+      "bytes": 718,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "d97803c302d92b1d0054ec3535c21164450f4df803197f4151c80d9aee486d56"
+    },
+    "chunk-VBkvIxwV.js": {
+      "bytes": 1932,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "04d9cbb1334e67e4aa06b61b432b188028deb33e97efebee7cd14653f9477a00"
+    },
+    "chunk-VagiDOVQ.js": {
+      "bytes": 1058,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "119b87576bc3ef18f94f865054e6f321ed37f952cb8e751e7118a9ca38b1b846"
+    },
+    "chunk-XcjzLIaU.js": {
+      "bytes": 2576,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "019d821925ee715709edb2eec824f4c98d081e160db1c46cc0e820f361e5d012"
+    },
+    "chunk-ZcEe395X.js": {
+      "bytes": 12459,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4f3ea2d3a0d354fb10f905b4abf35f556c4b7b46cc57d1b4354887bc189a5b09"
+    },
+    "chunk-_4Pw30ai.js": {
+      "bytes": 9736,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e6581574a6a35f315c1d15dc612f41a5e46500978077d76ca5977f9ce97fe21f"
+    },
+    "chunk-_ZrSZmRa.js": {
+      "bytes": 15897,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "1f2d3cdfcaf05f42405253466818c96f2b8212d2baff2355fc54c11b61d74761"
+    },
+    "chunk-_vgxSKG4.js": {
+      "bytes": 908,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "563970d9d2e4c59a1c5ab6d3b7ce235d368961afc803ad556b98ccbb5f0c2b9d"
+    },
+    "chunk-aqUY_r5V.js": {
+      "bytes": 1557,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f7fa5005acf5928d43915816f2b6bc44c73eb5c8deccf791f735b78a2fc6fcc8"
+    },
+    "chunk-efKeL6YA.js": {
+      "bytes": 16983,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "5c1c92469783b5062159855d49ac406c2aac0bf82ca77c0458cfadf27f7b6327"
+    },
+    "chunk-fRFs1Fo_.js": {
+      "bytes": 9033,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f896d9a9e4e4864c02a8c53498c9ee07e5b11114ca79ddb63ac78808bca1f76e"
+    },
+    "chunk-fofiiW8q.js": {
+      "bytes": 81,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8d149564ef67fc9f450ad1d8dc369231b94516b8666ae4b5aa606408abc90d16"
+    },
+    "chunk-j72Z7kRv.js": {
+      "bytes": 26402,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "0f38c34f9288b3e610c0b0e171ab2561626a362035f1d71ad29943de7fcefdc5"
+    },
+    "chunk-km1iGzvj.js": {
+      "bytes": 258,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "a2aba77de96ef3f6ee5715196f3a68ee2539a4aa1d3922c5be0e50cd287c859f"
+    },
+    "chunk-qJi340ZP.js": {
+      "bytes": 2074,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b158e992404e34428c71a62aca34699eac30af27c2cfd90bc84a04f6cbc8db1f"
+    },
+    "chunk-qKIsPvAa.js": {
+      "bytes": 1973,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4d6b2ac9697b07f1b1775284eef5c2f79962e0022862eb92e9afd5d4d881a00f"
+    },
+    "chunk-udwtQnTu.js": {
+      "bytes": 20770,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "ae43f16bc197881a758523c8acc92067445f0896801f0360cfca5e375ff3e79f"
+    },
+    "chunk-vbmIe4B9.js": {
+      "bytes": 12510,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e50cae042ea25422a526f2b3bc7cdf7c4ff5784edb3997c05835c6b19a204072"
+    },
+    "chunk-wnodJOp6.js": {
+      "bytes": 1421,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "6f16850f6baef7be1032913f2f10c7a029256df052ad8a13f5dc04f68c1357b7"
+    },
+    "chunk-yEX790nA.js": {
+      "bytes": 82239,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "f4e7e23b37ff469f4a9a5adc321d704eceb96e49a097eb41a581146e23022525"
+    },
+    "chunk-zGQp_aAW.js": {
+      "bytes": 3342,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "8934762a96acea65c0dd6e6aaef241dd0d73d85427ab0e2f67717464f696e060"
+    },
+    "fonts/MeridianInterface-Italic-Variable.woff2": {
+      "bytes": 189104,
+      "contentType": "font/woff2",
+      "sha256": "49fd1358c4cf321d1ebd967da6d7179aa06b0d79d27456499241502eebccb411"
+    },
+    "fonts/MeridianInterface-Variable.woff2": {
+      "bytes": 165720,
+      "contentType": "font/woff2",
+      "sha256": "12e5395cf636cacb419da8bb8e426bc36b9058187feb4122d46beac7352d72d3"
+    },
+    "fonts/MeridianSans-Italic-Variable.woff2": {
+      "bytes": 130380,
+      "contentType": "font/woff2",
+      "sha256": "86818f8073dce9bd2befef4b0537b2861b08090851a21f7fe32d457ac41f0f1e"
+    },
+    "fonts/MeridianSans-Roman-Variable.woff2": {
+      "bytes": 118516,
+      "contentType": "font/woff2",
+      "sha256": "ea71f6b5b3448d81e8488bdc89222d89593176fcf47ef133b4d847471edbf152"
+    },
+    "fonts/MeridianSansMicro-Display-Variable.woff2": {
+      "bytes": 240736,
+      "contentType": "font/woff2",
+      "sha256": "bfa14fc43574cc1d1ea68a150111cd2d67738e6cc874896665c1cd9e9d64a479"
+    },
+    "fonts/MeridianSerif-Italic-Variable.woff2": {
+      "bytes": 164268,
+      "contentType": "font/woff2",
+      "sha256": "b6577e2e742c2d49ba2a8d68199a0fd685be85b9975942b357520f5028247f38"
+    },
+    "fonts/MeridianSerif-Roman-Variable.woff2": {
+      "bytes": 165716,
+      "contentType": "font/woff2",
+      "sha256": "41f5f7ea3ed5a12acaae15292e1738d20b595fc19ac0bf639dee9c11a5e42380"
+    },
+    "fonts/meridianons-variable.woff2": {
+      "bytes": 163516,
+      "contentType": "font/woff2",
+      "sha256": "bf9aae2229be6387c64cdc4ec5d627a97f6a500bf55c91722f0144d4e1acd90e"
+    },
+    "frame-shell-appdb.js": {
+      "bytes": 8885,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "2a8b7f352d8951ea539bfa1fc00ac83c9be492e25b941d6b9db6f6b656f12f43"
+    },
+    "frame-shell-base.js": {
+      "bytes": 200596,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e078deee7ad8429873397258aaec89a50c01048cb1df62d601ba00363615314f"
+    },
+    "frame-shell-broker.js": {
+      "bytes": 775343,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "b69497c34afd9c6f888ae4d7e6bf531cc6d4d0504c6790a6fa56ad39ec225d8c"
+    },
+    "frame-shell-call.js": {
+      "bytes": 397332,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "73d65802eeaccf9af01f25b94cd5487e9782b67af2c6e8bccb3776e015799746"
+    },
+    "frame-shell-chrome.js": {
+      "bytes": 2708974,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "4ea2b147032613fa106f125e1687b5a156fb864721869b5f49dad17633059fae"
+    },
+    "frame-shell-deferred.js": {
+      "bytes": 533430,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e55dd422345c2c3c5461e12a57208adacf7c329976f7041698627920d8f76a5a"
+    },
+    "frame-shell-dictate.js": {
+      "bytes": 41498,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "430c3d523393b1723aecd61061a4435e68291cecda36cccf8c368d4bc1414897"
+    },
+    "frame-shell-embed.js": {
+      "bytes": 57480,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "733792f03ce281bdfa1ac0a715b4402cfa0a009d0d24b911208b7f9a8f829fef"
+    },
+    "frame-shell-keep.js": {
+      "bytes": 35768,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "72c2fc481b98bfefed4df248339ba27a9cf86413f2250c43f8f17b9f1b552e77"
+    },
+    "frame-shell-lock.js": {
+      "bytes": 15824,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "e927c37f89c2dcac7db250204d09259fecfb19afea1c04c3eb32bbc109076077"
+    },
+    "frame-shell-speak.js": {
+      "bytes": 40876,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "fa5ad0c8bcf5c8669c4ed20ec72a632a93834059fb587e24803d18c45657e134"
+    },
+    "frame-shell.html": {
+      "bytes": 56516,
+      "contentType": "text/html; charset=utf-8",
+      "sha256": "dce495dce9f0882d3dba47c027acc0aff382b7999e6a679e0686b10980d80b9c"
+    },
+    "frame-shell.js": {
+      "bytes": 253775,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "5e3fb86a74cd2a4f803bb648469726c1f86cb24ce0d1c1fc15493e1b90c91794"
+    },
+    "i18n/frame-shell/de-DE.json": {
+      "bytes": 260269,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "dfda9cb0c388c13ab1df61954db4df14801b322fa529659f6a95e8a97e65c211"
+    },
+    "i18n/frame-shell/es-419.json": {
+      "bytes": 256127,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "8a87d7f8c5517b7a7d957fa4d2ca94aabe825fec7d9f3f67d482e2b28c5d0a2f"
+    },
+    "i18n/frame-shell/es-ES.json": {
+      "bytes": 258679,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "235995668c9c6e69b6bc198c771ec7c74d12bc248f0191aed458e8b9a6e9d880"
+    },
+    "i18n/frame-shell/fr-FR.json": {
+      "bytes": 281594,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "f89311b6db99f3e6c5d95b5d2280be621c6ddf96901f93f1deb5a4b5521c3f44"
+    },
+    "i18n/frame-shell/hi-IN.json": {
+      "bytes": 500476,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "94e49006bc43817c21408cd3eff1787ae88b3c109562ade8efc340123373b5f7"
+    },
+    "i18n/frame-shell/id-ID.json": {
+      "bytes": 229821,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "d4ee5edc0fbee671cf28123fb3e0e829bc7499b9f8f8be16f539321218d7ffbe"
+    },
+    "i18n/frame-shell/it-IT.json": {
+      "bytes": 262057,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "f05527ee286381c4a76142024bdcb4f75c75d8c8f6d801cee39702bdc112497b"
+    },
+    "i18n/frame-shell/ja-JP.json": {
+      "bytes": 300783,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "0605e87943d18a1e1ed6bc21c948d1fd5c1fa2d5c92d85e0338a731a2ad72fd9"
+    },
+    "i18n/frame-shell/ko-KR.json": {
+      "bytes": 274191,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "aafe0c5880dffa799396c32b78886c5c9be309f861c1626509c08bb51921ca5d"
+    },
+    "i18n/frame-shell/pt-BR.json": {
+      "bytes": 258411,
+      "contentType": "application/json; charset=utf-8",
+      "sha256": "2acbc6497f7b1e7fe147ebc711c4e3d899dc764bbde833acdfe6846722331083"
+    },
+    "selfie-segmenter-Dmsh48ka.js": {
+      "bytes": 333614,
+      "contentType": "text/javascript; charset=utf-8",
+      "sha256": "c97e0a1fa9e2b806f554c273bbad4746a39a4fab15c0f20c13c0f7c39efe27d0"
+    }
+  },
+  "flavour": "emulator",
+  "runtime": {
+    "contracts": [
+      "0.1.0",
+      "0.1.1",
+      "0.1.2",
+      "0.1.3",
+      "0.1.4",
+      "0.1.5",
+      "0.1.6",
+      "0.1.7",
+      "0.1.8",
+      "0.1.9",
+      "0.1.10",
+      "0.1.11",
+      "0.1.12",
+      "0.1.13",
+      "0.1.14",
+      "0.1.15",
+      "0.1.16",
+      "0.1.17",
+      "0.1.18",
+      "0.1.19",
+      "0.1.20",
+      "0.1.21",
+      "0.1.22",
+      "0.1.23",
+      "0.1.24",
+      "0.1.25",
+      "0.1.26",
+      "0.1.27",
+      "0.1.28",
+      "0.1.29",
+      "0.1.30",
+      "0.1.31",
+      "0.2.0",
+      "0.2.1",
+      "0.2.2",
+      "0.2.3",
+      "0.2.4",
+      "0.2.5",
+      "0.2.6",
+      "0.2.7",
+      "0.2.8",
+      "0.2.9",
+      "0.2.10",
+      "0.2.11",
+      "0.2.12",
+      "0.2.13",
+      "0.2.14",
+      "0.2.15",
+      "0.2.16",
+      "0.2.17",
+      "0.2.18",
+      "0.2.19",
+      "0.2.20",
+      "0.2.21",
+      "0.2.22",
+      "0.2.23",
+      "0.2.24",
+      "0.2.25",
+      "0.2.26",
+      "0.2.27",
+      "0.2.28",
+      "0.2.29",
+      "0.2.30",
+      "0.2.31",
+      "0.2.32",
+      "0.2.33",
+      "0.2.34",
+      "0.2.35",
+      "0.2.36",
+      "0.2.37",
+      "0.2.38",
+      "0.2.39",
+      "0.2.40",
+      "0.2.41",
+      "0.2.42",
+      "0.2.43",
+      "0.2.44",
+      "0.2.45",
+      "0.2.46",
+      "0.2.47",
+      "0.2.48",
+      "0.2.49",
+      "0.2.50",
+      "0.2.51",
+      "0.2.52",
+      "0.2.53",
+      "0.2.54",
+      "0.2.55",
+      "0.2.56",
+      "0.2.57",
+      "0.2.58",
+      "0.2.59",
+      "0.2.60",
+      "0.2.61",
+      "0.2.62",
+      "0.2.63",
+      "0.2.64",
+      "0.2.65",
+      "0.2.66",
+      "0.2.67",
+      "0.2.68",
+      "0.2.69",
+      "0.2.70",
+      "0.2.71",
+      "0.2.72",
+      "0.2.73",
+      "0.2.74",
+      "0.2.75",
+      "0.2.76",
+      "0.2.77",
+      "0.2.78",
+      "0.2.79",
+      "0.2.80",
+      "0.2.81",
+      "0.2.82",
+      "0.2.83",
+      "0.2.84",
+      "0.2.85",
+      "0.2.86",
+      "0.2.87",
+      "0.2.88",
+      "0.2.89",
+      "0.2.90",
+      "0.2.91",
+      "0.2.92",
+      "0.2.93",
+      "0.2.94",
+      "0.2.95",
+      "0.2.96",
+      "0.2.97",
+      "0.2.98",
+      "0.2.99",
+      "0.2.100",
+      "0.2.101",
+      "0.2.102",
+      "0.2.103",
+      "0.2.104",
+      "0.2.105",
+      "0.2.106",
+      "0.2.107",
+      "0.2.108",
+      "0.2.109",
+      "0.2.110",
+      "0.2.111",
+      "0.2.112",
+      "0.2.113",
+      "0.2.114"
+    ],
+    "hash": "manifest.ac13cc90c1eb3070.json"
+  },
+  "template": {
+    "headers": {
+      "Cache-Control": "private, no-store",
+      "Content-Security-Policy": "frame-ancestors 'self'; frame-src https://{ucHost}; script-src 'nonce-{nonce}' 'self' 'wasm-unsafe-eval'; style-src 'nonce-{nonce}'; connect-src 'self' https://{ucHost}; base-uri 'none'; object-src 'none'; form-action 'none'",
+      "Link": "<https://{ucHost}>; rel=preconnect",
+      "X-Robots-Tag": "noindex, nofollow"
+    },
+    "html": "frame-shell.html",
+    "placeholders": [
+      "html",
+      "head",
+      "title",
+      "script",
+      "style",
+      "div#frame-slot"
+    ],
+    "stamper": "ion-edge handleFrameShell",
+    "stamps": {
+      "div#frame-slot": [
+        "attr:data-frame-uuid",
+        "attr:data-frame-uchost",
+        "attr?:data-frame-tophost",
+        "attr?:data-frame-typed-routes",
+        "attr?:data-frame-post",
+        "attr?:data-frame-sites",
+        "attr?:data-frame-extras"
+      ],
+      "head": [
+        "prepend:og-meta-block",
+        "append:<meta name=\"robots\" content=\"noindex, nofollow\">",
+        "append?:<link rel=\"preconnect\" href=\"https://{ucHost}\">",
+        "append?:<meta name=\"apple-itunes-app\" content=\"app-id={iosAppId}, app-argument={viewerOrigin}/code/artifact/[{titleSlug}-]{uuid}[?sk={shareKey}]\">"
+      ],
+      "html": [
+        "attr:data-frame-uuid",
+        "attr:data-frame-uchost",
+        "attr?:data-frame-template-host",
+        "attr?:data-embedded",
+        "attr?:data-frame-kept",
+        "attr?:data-frame-withheld",
+        "attr?:data-kept-under",
+        "attr?:data-frame-footbar-offer"
+      ],
+      "script": [
+        "attr?:nonce"
+      ],
+      "style": [
+        "attr:nonce"
+      ],
+      "title": [
+        "text:{meta.title}"
+      ]
+    }
+  },
+  "v": 1
+}

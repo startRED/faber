@@ -1,0 +1,1 @@
+import{EN}from"./shared-160-NwZrjp6M.js";var kz=EN(()=>null);function PS(e){kz.set({...e,keptAt:Date.now()})}export{PS};

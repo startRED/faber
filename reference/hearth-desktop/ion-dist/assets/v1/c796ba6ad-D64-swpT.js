@@ -1,0 +1,1 @@
+var Wg=["admin_marketplace_plugins","remote_marketplace_plugins"],G3=["skills","org_skills"],GG=["orgInventory","orgInventoryItem"],P6=["plugins","remotePluginsInfinite"],h6=[...Wg,...P6,...GG,"pluginDetail",...G3];[...h6],[...h6];export{G3,GG,P6,Wg};

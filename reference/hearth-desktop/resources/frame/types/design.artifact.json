@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "key": "design",
+  "title": "Design",
+  "description": "Design canvas for websites, landing pages, screens, UI mockups, wireframes, posters, visual social posts, visuals, ads, invites and digital media: live artboards laid out on a canvas.",
+  "contract": "0.2.47",
+  "favicon": "🎨",
+  "icon": "Palette",
+  "tint": "violet",
+  "capabilities": {
+    "downloads": {},
+    "artifact": {},
+    "comments": {
+      "composer_only": true,
+      "customAnchors": true
+    },
+    "room": {},
+    "db": {
+      "rules": [
+        {
+          "path": "",
+          "write": "admin"
+        },
+        {
+          "path": "pieces",
+          "read": "owner",
+          "write": "owner"
+        }
+      ]
+    },
+    "assets": {},
+    "user": {
+      "scopes": [
+        "profile"
+      ]
+    },
+    "paste": {},
+    "flags": {
+      "keys": [
+        "appifact_bottom_toolbar",
+        "appifact_breezy_lantern",
+        "appifact_export_check",
+        "appifact_print_button",
+        "cai_magical_lightning",
+        "cai_zesty_foothill",
+        "design_artboards_at_address",
+        "design_bright_quilt",
+        "design_direct_mounts",
+        "design_draw_tools",
+        "design_phone_area_budget",
+        "design_phone_pictures",
+        "design_prototype_full_screen",
+        "design_theme_tab",
+        "design_witty_bonnet",
+        "tidal_glowing_ember"
+      ]
+    }
+  },
+  "artifact": {
+    "prod": {
+      "slug": "bcd2878f-a88d-4094-a616-8e39d8a5fd8a"
+    }
+  }
+}

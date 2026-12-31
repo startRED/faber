@@ -1,0 +1,1 @@
+function gg(e){return e==="meridian"||e==="partner"?"verified":e==="community"?"community":null}function XZ(e){if(e.type==="firstParty")return"verified";let t=e.isTierUnknown===!0?null:gg(e.verifiedTier);return t===null?(e.type==="local"||e.type==="plugin")&&e.isInternal===!0?"organization":e.sourceFeed==="custom"?"custom":"untiered":t}export{XZ,gg};

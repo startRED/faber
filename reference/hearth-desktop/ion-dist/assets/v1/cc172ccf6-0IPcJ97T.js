@@ -1,0 +1,1 @@
+import{lY,sd}from"./vendor-frame-B_qhzh0Z.js";var FA="data-host-quiet",sF=0;function NW(e){lY(()=>{if(!e)return;let t=document.documentElement;return sF+=1,t.setAttribute(FA,""),()=>{--sF,sF===0&&t.removeAttribute(FA)}},sd(e))}export{NW};

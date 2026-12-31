@@ -1,0 +1,1 @@
+import{n8}from"./shared-34-DzHjzDVU.js";export{n8 as shortcutRules};

@@ -1,0 +1,1 @@
+import{cQ}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";function od(e){let $=J9(1),{children:t}=e;return G1($,0,cQ("div","mx-auto min-h-full max-w-lg px-4 pb-8 pt-24",t))}function NA(e){let $=J9(1),{children:t}=e;return G1($,0,cQ("h1","font-voice text-secondary mb-4 text-page-title font-medium",t))}export{NA,od};

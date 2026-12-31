@@ -1,0 +1,1 @@
+var Rc=null;function wF(e,t){Rc={serverUuid:e,button:t,at:Date.now()}}function RR(){Rc=null}export{RR,Rc,wF};

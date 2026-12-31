@@ -1,0 +1,1 @@
+import{Is,Zf,sd}from"./vendor-frame-B_qhzh0Z.js";import{yW}from"./shared-160-NwZrjp6M.js";import{Cu,F7,FD}from"./ca8b34310-BvQYV-0v.js";function i8(){return FD!==null}function jj(e){return F7.subscribe(e)}function lD(e){var t=Is(e?jj:yW,i8);return Zf(()=>{e&&!t&&Cu().catch(V0)},sd(e,t)),t}function V0(){}export{i8,jj,lD};

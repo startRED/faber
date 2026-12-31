@@ -1,0 +1,1 @@
+import{Pb,qZ}from"./vendor-frame-B_qhzh0Z.js";import{J1,J9,K2,N2}from"./shared-frame-zbYlQXfH.js";import{_o}from"./c51c45b79-DL6VQEOD.js";function FZ(e){let $=J9(6),t,n;return J1($,0,e)?({name:n,...t}=e,K2($,0,e,t,n)):(t=$[1],n=$[2]),N2($,3,t,n,0)||($[5]=qZ(_o,{...t,role:"rowheader","aria-label":n}))}function Jc(){return Pb()}export{FZ,Jc};

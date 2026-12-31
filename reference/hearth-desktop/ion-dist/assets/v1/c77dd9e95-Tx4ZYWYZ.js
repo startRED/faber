@@ -1,0 +1,1 @@
+import{fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import{Is}from"./shared-160-NwZrjp6M.js";import"./shared-8-C2P60PlZ.js";import"./shared-19-CYUBPVLY.js";var Ra={},Op=fy({dialog:"closed",link:Ra,onAccessSettled:Is,onAdminSettingsAccessRead:Is,onClosed:Is,onSentToAdminSettings:Is});export{Op,Ra};

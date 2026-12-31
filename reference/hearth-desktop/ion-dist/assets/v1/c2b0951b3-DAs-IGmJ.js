@@ -1,0 +1,1 @@
+import{Hc,jG}from"./shared-0-CZC98JTC.js";import"./shared-18-BtL_wPNP.js";function AC(){return!1}function pv(){return Hc()||jG(window.location.pathname)}export{AC,pv};

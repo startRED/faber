@@ -1,0 +1,1 @@
+import{Ib}from"./shared-160-NwZrjp6M.js";function nu(e){let t=e?.closest('[role="dialog"]'),n=!1;for(let r=e?.parentElement;r&&t?.contains(r);r=r.parentElement)n&&r.scrollTop>0&&r.scrollTo({top:0,behavior:"instant"}),n||=Ib(r).getComputedStyle(r).position==="sticky";e?.focus()}export{nu};

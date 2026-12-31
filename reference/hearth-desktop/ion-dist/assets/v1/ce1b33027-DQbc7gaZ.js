@@ -1,0 +1,1 @@
+import{p4}from"./shared-160-NwZrjp6M.js";var _v=p4();_v.subscribe;export{_v};

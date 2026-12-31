@@ -1,0 +1,1 @@
+import{Zf,sd}from"./vendor-frame-B_qhzh0Z.js";import{Aa,P7,Q4,pb}from"./shared-21-D_O7kA_7.js";import{Hz}from"./shared-8-C2P60PlZ.js";function oY(e){return Hz(e.typeSlug,e.status==="ok",e.canEdit)}function iI(){let e=Q4(document);return e&&Aa(e,window),e!==null}function H0(e,t){Zf(()=>{if(!e)return;let n=t();return P7(n),pb(n,()=>P7(n))},sd(e,t))}export{H0,iI,oY};

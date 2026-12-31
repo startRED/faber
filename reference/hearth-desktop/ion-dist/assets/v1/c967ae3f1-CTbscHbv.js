@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N3}from"./shared-frame-zbYlQXfH.js";import{cQ}from"./shared-160-NwZrjp6M.js";import{tg}from"./shared-1-BzFBF8-5.js";import{jc}from"./shared-26-C9pqXJF2.js";function Ae(e){let $=J9(4),{pending:t=null}=e,{orgAccessBlockedBy:n}=cQ(),r=tg();return N3($,0,r,n,t,0)||($[3]=n||r?t0(jc,{}):t)}export{Ae};

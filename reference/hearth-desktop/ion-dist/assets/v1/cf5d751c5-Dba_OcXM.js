@@ -1,0 +1,1 @@
+import{Is,Zf,fy,sd}from"./vendor-frame-B_qhzh0Z.js";import{cN,es,yI}from"./shared-0-CZC98JTC.js";function LO(e){return yI.subscribe(e)}function kD(){return cN}var F6=fy(void 0);function Ee(e){let t=e===void 0||e,n=Is(LO,kD);return Zf(()=>{t&&es()},sd(t)),t?n:void 0}export{Ee,F6};

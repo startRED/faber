@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import{Df}from"./c129af84c-Dl1C29cx.js";var ag={fontWeight:700};function cU(e){return e?{size:"sm"}:{size:"xs",style:ag}}var yw=Df(),SF=Df(),SO=Df(),nZ=Df();export{SF,SO,cU,nZ,yw};

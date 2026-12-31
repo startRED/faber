@@ -1,0 +1,1 @@
+import{fX}from"./shared-0-CZC98JTC.js";function YD(){return fX(V0)}function V0(e){return e.appFeatures?.coworkFileCheckInForce?.status==="supported"}var F5=YD;export{F5};

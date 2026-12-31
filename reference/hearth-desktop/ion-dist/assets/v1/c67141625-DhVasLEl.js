@@ -1,0 +1,1 @@
+var $T=["hearth.com","hearth.ai","meridian.com"];function Uy(e){let t=e.toLowerCase().replace(/\.$/,"");return $T.some(e=>t===e||t.endsWith(`.${e}`))}export{Uy};

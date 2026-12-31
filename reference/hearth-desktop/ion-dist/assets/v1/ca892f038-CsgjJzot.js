@@ -1,0 +1,1 @@
+import{QL}from"./cc8498a90-BLO25UFW.js";var z_=class{constructor(e){this.init=e,this.records=this.init()}static{QL(this,"ImperativeState")}reset(){this.records=this.init()}};export{z_};

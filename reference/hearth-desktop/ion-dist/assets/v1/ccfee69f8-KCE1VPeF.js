@@ -1,0 +1,1 @@
+import{EA,Wm}from"./shared-160-NwZrjp6M.js";var ON="moment_enterprise_welcome";function qF(){let e=Wm("sessionStorage",ON);return EA(e)&&"org"in e&&"at"in e&&typeof e.org=="string"&&typeof e.at=="number"&&Date.now()-e.at<6e4?e.org:null}export{ON,qF};

@@ -1,0 +1,1 @@
+import"./shared-160-NwZrjp6M.js";var YF={roles:["primary_owner"],types:["member"],limit:1};export{YF};

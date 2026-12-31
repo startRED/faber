@@ -1,0 +1,1 @@
+import"./shared-160-NwZrjp6M.js";var nU=new Map,_v=new Set;function tY(){var e=null;for(let[t,n]of nU)n||(e=t);return e}function cJ(e,t){if(nU.get(e)!==!1)return t(),()=>void 0;let n=()=>{nU.get(e)!==!1&&(_v.delete(n),t())};return _v.add(n),()=>{_v.delete(n)}}export{_v,cJ,nU,tY};

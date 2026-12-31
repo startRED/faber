@@ -1,0 +1,1 @@
+var cJ=/^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(issues|pull)\/(\d{1,9})\b/;function wG(e){return e==="github.com"}function _I(e){return e.toLowerCase().replace(/^www\./,"")}function bb(e){var t=cJ.exec(e);return t?{host:_I(t[1]),owner:t[2],repo:t[3],kind:t[4],number:Number(t[5])}:null}export{_I,bb,cJ,wG};

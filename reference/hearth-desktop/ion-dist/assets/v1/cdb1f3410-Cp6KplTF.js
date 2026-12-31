@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{Bs}from"./shared-34-DzHjzDVU.js";import{kp}from"./cdf77de9b-CAWPdgNR.js";var gs=t0(Bs,{});function D0(e){let $=J9(1),{host:t,line:n,failed:r}=e;return G1($,0,t0(kp,{card:!0,host:t,line:n,gatedUnasked:!t,gatedFallback:gs,gatedErrorFallback:r}))}export{D0 as GlowingAvalancheCardBody};

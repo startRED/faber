@@ -1,0 +1,1 @@
+import{fy}from"./vendor-frame-B_qhzh0Z.js";var $G=fy(null);export{$G};

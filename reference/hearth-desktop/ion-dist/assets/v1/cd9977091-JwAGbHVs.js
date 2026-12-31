@@ -1,0 +1,1 @@
+import{Is}from"./vendor-frame-B_qhzh0Z.js";import{dG,eZ}from"./shared-0-CZC98JTC.js";function fF(){return!eZ()}function ea(){return Is(dG,fF)}export{ea};

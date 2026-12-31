@@ -1,0 +1,1 @@
+var $B=[["\u2018","'"],["\u2019","'"],["\u201C",'"'],["\u201D",'"']];function DF(e){let t=e;for(let[e,n]of $B)t=t.replaceAll(e,n);return t}export{DF};

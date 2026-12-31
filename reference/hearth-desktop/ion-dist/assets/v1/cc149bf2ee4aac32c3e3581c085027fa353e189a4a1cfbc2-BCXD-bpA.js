@@ -1,0 +1,1 @@
+console.assert("__eap_only__");var Ar=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,po="local_task_";function $W(e){return Ar.test(e)?`${po}${e}`:void 0}function s7(e){return lw(e)?e.slice(11):void 0}function lw(e){return e.startsWith(po)&&Ar.test(e.slice(11))}export{s7 as i,lw as n,$W as r,Ar as t};

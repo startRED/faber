@@ -1,0 +1,1 @@
+import{qZ}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{fz}from"./frame-shell-combobox-Bprraosd.js";function FG(e){let $=J9(2);return N1($,0,e,0)||($[1]=qZ(fz,{searchable:!1,...e}))}export{FG as LoadedCombobox};

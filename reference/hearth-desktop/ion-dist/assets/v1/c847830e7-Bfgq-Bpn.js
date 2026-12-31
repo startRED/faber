@@ -1,0 +1,1 @@
+import{a as hW}from"./c31ca4245-CKmmFx-X.js";var Uw={...hW,token(e,t){return e.sol()&&(e.string=e.string.replace(/[\n\r\u2028\u2029]/g," ")),hW.token(e,t)}};export{Uw as toml};

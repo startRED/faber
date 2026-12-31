@@ -1,0 +1,3 @@
+(function (exports, require, module, __filename, __dirname) { "use strict";try{(function(){var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:{},t="Error\n      at x ("+__filename+":1:1)";t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="dc209359-3e8f-484d-827b-2a98710bdaf5",e._sentryDebugIdIdentifier="sentry-dbid-dc209359-3e8f-484d-827b-2a98710bdaf5")})()}catch{}const e=require("./index.chunk-f5nm5rfn.js"),t=require("./index.chunk-emuwrh3u.js");var n=e.r({activeIdentity:()=>r});async function r(){let e=t.J_n(),n=await t.X_n();return n&&e&&t.J_n()===e?{orgUuid:n,accountUuid:e}:null}exports.n=n,exports.t=r;
+//# sourceMappingURL=index.chunk-ria45kn9.js.map
+}).apply(this,arguments);

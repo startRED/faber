@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import"./shared-1-BzFBF8-5.js";import"./shared-18-BtL_wPNP.js";import"./ca53132bd-B9DgGcYy.js";var ge={connect:"grid gap-lg @4xl:grid-cols-[minmax(0,1fr)_16rem]",settings:"grid gap-lg"};export{ge};

@@ -1,0 +1,1 @@
+import{o0}from"./c68c4283d-ek8n6Exj.js";import{wk,xC}from"./c4bf317c9-Kfh0k0pC.js";function GY(e){var t=wk(e);return{store:(t??e).getState(),show:n=>{if(t){xC(e,t);return}var r=e.getState();o0(r,"preview",n),r.setSidePane("preview")}}}export{GY};

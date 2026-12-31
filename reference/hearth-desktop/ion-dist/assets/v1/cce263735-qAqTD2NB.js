@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{EV,Sd}from"./cae5580c9-7shEfsyx.js";function jL(){let $=J9(2),e=Sd();return e?N1($,0,e,0)||($[1]=t0(EV,{surface:"signed_in",props:e})):null}export{jL as AfterSignInSlot};

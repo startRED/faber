@@ -1,0 +1,1 @@
+import{Mt}from"./c13872c01-C6GqfGu6.js";import{Sl}from"./c845b7e54-leCkwP0r.js";import{uS}from"./c68bd827d-CyfAmMvX.js";import{Dz}from"./shared-160-NwZrjp6M.js";function kO(e){return Dz("__gb__796194871",e===void 0||e)}function B5(e){return e.kind==="file"&&Sl(e)&&e.sizeBytes!==void 0&&(Mt(e.filename)?e.sizeBytes<=8388608:uS(e.filename,e.sizeBytes))}export{B5,kO};

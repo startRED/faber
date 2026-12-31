@@ -1,0 +1,1 @@
+import{sd}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./c9536131e-B2yLdsn8.js";import"./c845b7e54-leCkwP0r.js";import"./c64f6275f-DiDOOw2n.js";function pD(e){return Object.fromEntries(e.filter(({id:e,thread_root_id:t})=>e!==t).map(({id:e,created_at:t})=>sd(e,t)))}export{pD};

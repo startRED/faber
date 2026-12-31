@@ -1,0 +1,1 @@
+import{qZ}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{K_}from"./cbdcd8cf9-Dx4M2mq4.js";import{T5}from"./c7b4a7655-BOdPUZGC.js";function ml(e){let $=J9(2);return N1($,0,e,0)||($[1]=qZ(T5,{...e,copy:K_}))}export{ml};

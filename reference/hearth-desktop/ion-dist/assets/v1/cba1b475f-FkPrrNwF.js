@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import{IH}from"./shared-160-NwZrjp6M.js";import"./shared-1-BzFBF8-5.js";import{gR}from"./shared-27-kuT13x_k.js";import"./shared-18-BtL_wPNP.js";var rf={apps_card:12e4,promo:12e4,sign_up:12e4,see_plans:18e5,upgrade_offer:18e5};function cA(){IH.removeItem(gR)}export{cA,rf};

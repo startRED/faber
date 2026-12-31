@@ -1,0 +1,1 @@
+import"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";function GW(e){let{models:t}=e;return t.some(V0)}function V0(e){return e.thinking?.hidden_effort_levels?.includes("max")}export{GW};

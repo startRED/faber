@@ -1,0 +1,1 @@
+import{QL}from"./cc8498a90-BLO25UFW.js";import{cW}from"./ce5312527-Mv7Va3W_.js";var o$=QL((e,t)=>{let n;return t==="sandbox"&&(n=cW("#i"+e)),cW(t==="sandbox"?n.nodes()[0].contentDocument.body:"body").select(`[id="${e}"]`)},"getDiagramElement");export{o$};

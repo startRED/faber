@@ -1,0 +1,1 @@
+import{fy}from"./vendor-frame-B_qhzh0Z.js";function q0(){let e=new Map;return{get:t=>e.get(t),set:(t,n)=>{e.set(t,n)}}}var VX=fy(null);export{VX,q0};

@@ -1,0 +1,1 @@
+import{Zi}from"./shared-160-NwZrjp6M.js";function Rs(e){return e instanceof Zi&&(e.errorCode==="missing_client_attestation"||e.extra.reason==="missing_client_attestation")}export{Rs};

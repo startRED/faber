@@ -52,6 +52,10 @@ to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` 
 calls), so nobody else compiles. Windows is the primary platform.
 [Memory and processes](docs/product/architecture.md#architecture).
 
+Two desktop apps are mirrored under `reference/` for study and reuse: their story and reading guide are in
+[reference/README.md](reference/README.md), the word table and refresh commands in [reference/MAPPING.md](reference/MAPPING.md);
+rebuild both mirrors with `node scripts/reference-sync.mjs` after either app updates.
+
 ## Proof commands
 
 All exit 0 before shipping; inside Faber use its `verify` tool.

@@ -1,0 +1,1 @@
+import{IJ}from"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";var DD=class extends IJ{constructor(e,t,n,r){super(e,t,r),this.fnName="wiggle_download_file",this.name="WiggleFileHttpError",this.status=e,this.serverReason=n}};export{DD};

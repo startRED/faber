@@ -1,0 +1,1 @@
+import{dp}from"./shared-1-BzFBF8-5.js";function lC(e){return e.remoteStreamFirstPassComplete&&dp(e)&&!e.remoteStreamEndedBeforeConnectionStates}function z5(e){return lC(e)&&!e.remoteStreamProbesWithoutVerdict}export{lC,z5};

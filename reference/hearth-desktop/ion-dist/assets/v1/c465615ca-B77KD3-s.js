@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{PL}from"./shared-25-CIVkFzoW.js";import{T5}from"./cd51adba2-B49H1NaE.js";var kF=t0(T5,{onRetry:PL,reloads:!0});export{kF};

@@ -1,0 +1,1 @@
+import{fy}from"./vendor-frame-B_qhzh0Z.js";import{EN,Ul}from"./shared-160-NwZrjp6M.js";var xt=new WeakSet;function Dc(e,t){e!=null&&(t?xt.add(e):xt.delete(e))}function RA(e){return xt.has(e)}var Ls=Ul(new Map),PS=Ul(new Map),uv=!1;function SI(e){uv=!0;try{return e()}finally{uv=!1}}var rv=Ul(new Map),II=EN(()=>void 0),PT=fy(void 0);export{Dc,II,Ls,PS,PT,RA,SI,rv,uv};

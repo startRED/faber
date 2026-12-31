@@ -1,0 +1,9 @@
+import{TR,W4}from"./shared-160-NwZrjp6M.js";var EI=TR(()=>RegExp(`^[	
+\v\f\r -\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*`)),c$=256e3;function YS(e){let t=+!!e.startsWith("\uFEFF"),n=t+EI().exec(e.slice(t))[0].length,r=e.lastIndexOf(`
+`,n-1)+1||t;if(!e.startsWith("---",r))return null;let i=e.indexOf(`
+---
+`,r+3),a=i+5;if(i===-1&&(i=e.indexOf(`
+---\r
+`,r+3),a=i+6),i===-1)return null;let o=r+((e.codePointAt(r+3)??0)>65535?5:4);return{header:e.slice(o,Math.max(o,i)),tooLong:i-r>c$&&W4(e.slice(r,i))>c$,headerStart:o,bodyStart:a}}function iO(e){let t=/^\uFEFF?---\s*\n/.exec(e)?.[0].length;if(t===void 0)return null;let n=e.indexOf("---",t);return n===-1?null:{header:e.slice(t,n).replace(/\n$/,""),tooLong:n>c$,headerStart:t,bodyStart:n+3}}var KK=TR(()=>RegExp(`^\\uFEFF?[	
+\v\f\r -\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*---`));function pB(e){let t=KK().exec(e)?.[0].length;if(t===void 0)return null;let n=/\n---[ \t]*(?:\r?\n|$)/.exec(e.slice(t));if(!n)return null;let r=t+n.index,i=t+((e.codePointAt(t)??0)>65535?2:1);return{header:e.slice(i,Math.max(i,r)),tooLong:r-t+3>c$&&W4(e.slice(t-3,r))>c$,headerStart:i,bodyStart:r+n[0].length}}function r1(e){return/[\u0085\u2028\u2029\uFEFF]/.test(e)}function Ex(e){return/\r(?!\n|$)/.test(e)}function KS(e){return e.replace(/\r\n|[\r\u0085\u2028\u2029]/g,`
+`)}var A9=TR(()=>/(?:^|[^\p{L}\p{N}])&(?=([^ \t\r\n]))/gu),w6=TR(()=>/(?:^|[^\p{L}\p{N}])\*(?=([^ \t\r\n]))/gu);function cZ(e){let t=new Set(Array.from(e.matchAll(A9()),e=>e[1]));return Array.from(e.matchAll(w6())).some(e=>t.has(e[1]))}export{Ex,KS,YS,cZ,iO,pB,r1};

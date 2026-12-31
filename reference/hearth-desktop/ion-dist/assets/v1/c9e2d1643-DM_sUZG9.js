@@ -1,0 +1,1 @@
+import{EN}from"./shared-160-NwZrjp6M.js";var s1=EN(()=>null),_a;function mx(e){s1.set(e),R_()}function R_(){clearTimeout(_a),_a=setTimeout(()=>s1.set(null),6e4)}export{R_,mx,s1};

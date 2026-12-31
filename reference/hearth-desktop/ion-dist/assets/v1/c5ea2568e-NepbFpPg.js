@@ -1,0 +1,1 @@
+import{He}from"./rolldown-runtime-HKjlsdow.js";import{eP}from"./vendor-query-tykk9zex.js";import{HP}from"./c0f31952c-BtempLwf.js";var lq=He({channelConfigQueryFn:()=>NM,fetchChannelConfig:()=>Xi});async function Xi(e,t,n){return(await HP(e,t,n)).config??{}}function NM(e,t,n){return t===void 0?eP:()=>Xi(e,t,n)}export{Xi as n,lq as r,NM as t};

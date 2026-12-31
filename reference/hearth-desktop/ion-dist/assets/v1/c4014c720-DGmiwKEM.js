@@ -1,0 +1,1 @@
+import{kp}from"./shared-0-CZC98JTC.js";var $V=new Set,dY=new Set;function yN(e){return $V.has(kp(e))}function zW(e){return dY.add(e),()=>{dY.delete(e)}}export{$V,dY,yN,zW};

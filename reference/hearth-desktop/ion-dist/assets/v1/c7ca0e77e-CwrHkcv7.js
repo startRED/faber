@@ -1,0 +1,1 @@
+import{qZ}from"./vendor-frame-B_qhzh0Z.js";import{_k}from"./shared-frame-zbYlQXfH.js";import{FS,en}from"./shared-160-NwZrjp6M.js";function p4(e,t){return t==="rtl"||FS(e)&&!en(e)?"auto":"ltr"}function bd({as:e="bdi",children:t,...n}){let r=_k();return qZ(e,{...n,dir:p4(t??"",r),children:t})}export{bd,p4};

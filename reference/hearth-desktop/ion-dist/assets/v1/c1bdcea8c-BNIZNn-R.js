@@ -1,0 +1,1 @@
+import{ak}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import{po,vE}from"./shared-12-Djs6IjgU.js";var r5={fromQuery(e){return e.isPlaceholderData===!0?e.fetchStatus==="idle":e.status!=="pending"||e.fetchStatus==="idle"}};function V6(e){vE(ak(po),"waits",!e)}export{V6,r5};

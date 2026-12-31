@@ -1,0 +1,1 @@
+import{o4}from"./shared-8-C2P60PlZ.js";var F5={key:"dashboard",prod:"7dfcf06e-b15d-4b48-aeaf-1d6edfc6d7a0",staging:"b4c8c627-cd52-42a9-a5a3-db5b14816f8e"};function fD(e,t){return t===e.prod||t===e.staging||t===o4(e.key)}function aT(e){return fD(F5,e)}var T3=e=>e!==void 0&&aT(e.toLowerCase())?{kind:"dashboard"}:void 0;export{T3};

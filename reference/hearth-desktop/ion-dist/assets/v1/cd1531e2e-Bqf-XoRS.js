@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J1,J9,K1,RG,uo}from"./shared-frame-zbYlQXfH.js";function AC(e){var $=J9(3),{className:t,"aria-hidden":n}=e,r=J1($,0,t)?K1($,0,t,uo("h-4 self-auto",t)):$[1];return G1($,2,t0(RG,{orientation:"vertical","aria-hidden":n,"data-toolbar-separator":"",className:r}))}export{AC};

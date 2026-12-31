@@ -1,0 +1,1 @@
+var PL=new Map([["Azure","Microsoft Entra ID"],["EntraId","Microsoft Entra ID"]]);function hv(e){let t=e?.replace(/(SAML|OIDC)$/,"");return!t||t===e||t==="Generic"?null:PL.get(t)??t}export{hv};

@@ -1,0 +1,1 @@
+import{Vr}from"./shared-160-NwZrjp6M.js";import"./cc4f63639-DecTcBlh.js";import"./c2f7df145-DMc5sr5c.js";var Fr=new Map;Vr(()=>{for(let e of Fr.values())on(e),e.last=null});function uC(e){e.over=!0,clearTimeout(e.expiry),clearTimeout(e.silence),clearTimeout(e.grace)}function on(e){e.live!==null&&(uC(e.live),e.live=null)}export{Fr,uC};

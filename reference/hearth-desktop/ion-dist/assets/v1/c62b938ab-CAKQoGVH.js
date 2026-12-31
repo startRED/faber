@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";import"./shared-1-BzFBF8-5.js";import"./vendor-all-0-cM1nu4Z2.js";import"./c040cb001-C4YwrWXu.js";import"./c698f0e3d-DW_H2r-I.js";import"./c28b809a3-rD7dfs5o.js";function $C(e){return e.type==="remote"&&e.supportsIdJag===!0}export{$C};

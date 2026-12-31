@@ -1,0 +1,1 @@
+import{lY,sd}from"./vendor-frame-B_qhzh0Z.js";import{NS}from"./c4f9299b1-B0x5fqh1.js";function fC(e){var{localSessionId:t,onRead:n}=e,r=NS(t);return lY(()=>(n(r),()=>n(void 0)),sd(r,n)),null}export{fC as McpCoveredReader};import"./ce4cd95be-CC2ova1n.js";

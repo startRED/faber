@@ -1,0 +1,1 @@
+import"./shared-19-CYUBPVLY.js";import"./c393a68f5-Dmti8X-i.js";var G3={threshold:.35};export{G3};

@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{cQ}from"./shared-160-NwZrjp6M.js";function EA(){let $=J9(2),e=cQ().account?.email_address;return N1($,0,e,0)||($[1]=!1)}export{EA};

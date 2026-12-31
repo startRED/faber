@@ -1,0 +1,1 @@
+import{UX}from"./preload-helper-CUSjZa0h.js";import{_s}from"./shared-160-NwZrjp6M.js";var kS=class extends _s{constructor(){super("Not sent: the viewer may not add connectors to this organization."),this.name="ConnectorAddNotAllowedError",UX(this,"Not sent: the viewer may not add connectors to this organization.")}};export{kS};

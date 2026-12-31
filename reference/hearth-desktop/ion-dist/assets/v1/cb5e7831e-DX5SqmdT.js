@@ -1,0 +1,1 @@
+import{pv}from"./shared-160-NwZrjp6M.js";var _3="hearth-activation-spent",hP={targetOrigin:"/",delegate:"fullscreen"};function nX(e){e.source===window&&e.data===_3&&e.stopImmediatePropagation()}function vf(e){if(!pv(e))return!1;e.addEventListener("message",nX,!0);try{e.postMessage(_3,hP)}catch{}return!e.navigator.userActivation.isActive}export{vf};

@@ -1,0 +1,1 @@
+import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import{jg}from"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";import"./vendor-query-tykk9zex.js";import"./c51c6f378-Bh-H2lTo.js";import"./c623ad096-DkQL__El.js";var Yk=["iam:sso:get"];function bq(){return jg(Yk)}function h1(e){return e.roles??[]}function K8(e){return e.name}export{K8,Yk,bq,h1};

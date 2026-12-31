@@ -1,0 +1,1 @@
+import{J1,J9,K1}from"./shared-frame-zbYlQXfH.js";import{C3,KS}from"./shared-160-NwZrjp6M.js";function iL(){return va()&&!0}function va(){var $=J9(2),e=KS()?.account;return J1($,0,e)?K1($,0,e,C3(e)):$[1]}export{iL,va};

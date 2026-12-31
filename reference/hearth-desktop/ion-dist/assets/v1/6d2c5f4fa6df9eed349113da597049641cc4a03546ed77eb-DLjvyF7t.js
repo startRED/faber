@@ -1,0 +1,1 @@
+import{J9,N3}from"./shared-frame-zbYlQXfH.js";import{px}from"./shared-0-CZC98JTC.js";import{vw}from"./shared-25-CIVkFzoW.js";import{Im,LK}from"./c60c36b3c-DnxUGXhR.js";console.assert("__eap_only__");function $p(){let $=J9(4),e=px().artifacts.web_address,t=LK(),n=vw();return N3($,0,e,n,t,r=>e||t&&n!==""?`${n??""}${Im("/artifacts",r)}`:void 0)}export{$p as t};

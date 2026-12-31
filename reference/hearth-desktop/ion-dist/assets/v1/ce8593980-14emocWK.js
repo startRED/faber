@@ -1,0 +1,1 @@
+import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{$y}from"./shared-160-NwZrjp6M.js";import{BY}from"./shared-21-D_O7kA_7.js";function Mf(){let $=J9(2),e=$y("overages_upsell_disabled");return N1($,0,e,0)||($[1]=e?null:t0(BY,{standby:!0}))}export{Mf as StandbyUsageDialogs};

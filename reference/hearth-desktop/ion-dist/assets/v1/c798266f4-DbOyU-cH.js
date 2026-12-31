@@ -1,0 +1,4 @@
+import{AA,Yq,hu}from"./c33ee3014-B2bspU1b.js";import{iU}from"./c643f6a6d-BiznHjA-.js";import{t as gB}from"./c5a058668-C3CmOGzh.js";
+/*!*/
+async function Ji(e){if(typeof __DIFFS_WORKER__<"u"?__DIFFS_WORKER__:iU())throw Error(`resolveLanguage("${e}") cannot be called from a worker context. Languages must be pre-resolved on the main thread and passed to the worker via the resolvedLanguages parameter.`);let t=Yq.get(e);if(t!=null)return t;let n=(async()=>{let t=hu.get(e);if(t==null&&Object.prototype.hasOwnProperty.call(gB,e)&&(t=gB[e]),t==null)throw Error(`resolveLanguage: "${e}" not found in bundled or custom languages`);let{default:n}=await t(),r={name:e,data:n};return AA.has(e)||AA.set(e,r),r})();Yq.set(e,n);try{return await n}finally{Yq.get(e)===n&&Yq.delete(e)}}function FH(e){return AA.get(e)??Ji(e)}export{FH,Ji};
+/*! Changed by Meridian on 2026-12-01: @pierre/diffs@1.6.1 */
