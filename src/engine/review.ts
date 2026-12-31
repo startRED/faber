@@ -170,7 +170,7 @@ interface Review {
   readonly answers: [string, Verdict][];
   readonly omitted: string[];
   quotaOnly: boolean;
-  readonly sameVendor: boolean;
+  sameVendor: boolean;
 }
 export interface ReviewParts {
   /** The helpers of the conversation that may still change files, by name: a review beside them would judge half a change. */
@@ -271,12 +271,26 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
     return true;
   };
 
-  const run = async (review: Review, jobs: readonly (readonly [string, Vendor, Role])[], words: { readonly asked: string; readonly claim: string }, files: readonly string[]): Promise<void> => {
+  const halfDone = (conversation: string): string | null => {
+    const writers = writing(conversation);
+    return writers.length === 0 ? null : `The review did not start: ${writers.join(', ')} can still change files, and it would judge half a change. Wait for the report, or stop that helper if its piece is no longer needed, then ask again.`;
+  };
+  const run = async (review: Review, depth: ReviewDepth, words: { readonly asked: string; readonly claim: string }, files: readonly string[]): Promise<void> => {
     const { conversation, live, call } = review;
-    const diff = await diffOf(s, conversation, files, live.folder, () => under.get(conversation) === review).catch(() => null);
+    const [diff] = await Promise.all([diffOf(s, conversation, files, live.folder, () => under.get(conversation) === review).catch(() => null), s.routing.modelsListed()]);
     // A reply that was stopped or replaced meanwhile has no reviewers.
     if (under.get(conversation) !== review) return;
     if (s.turns.current(conversation)?.sid !== live.sid) return void under.delete(conversation);
+    // A helper that writes may have started while this waited.
+    const late = halfDone(conversation);
+    if (late !== null) {
+      under.delete(conversation);
+      return live.session.helperReply(call, false, late);
+    }
+    const picked = reviewersFor(depth, live.vendor, VENDORS.filter((v) => v !== live.vendor && hasQuota(v)));
+    const jobs = picked.map(([vendor, role]) => [`review-${randomUUID().replaceAll('-', '')}`, vendor, role] as const);
+    for (const [i, [job, vendor]] of jobs.entries()) review.pending.set(job, `${vendor} ${i + 1}`);
+    review.sameVendor = picked.length >= 2 && picked.every(([vendor]) => vendor === picked[0]?.[0]);
     const changes = diff ?? withPaths('Compare with the copy base.\n', 'Author-reported paths to check:', files, DIFF_BYTES);
     for (const [id, vendor, role] of jobs) {
       s.turns.heard(conversation, live.sid, { type: 'tool', id, name: 'Helper', input: { title: 'Review' }, parent: call });
@@ -295,8 +309,8 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
     const c = s.conversations.get(conversation);
     if (s.switches.off('review') || c?.area !== 'project') return reply('Next: stop (unavailable)');
     if (under.has(conversation)) return reply('A review of this conversation is already running; its verdict answers that call. Go on with other work and do not ask again before it comes.', false);
-    const writers = writing(conversation);
-    if (writers.length > 0) return reply(`The review did not start: ${writers.join(', ')} can still change files, and it would judge half a change. Wait for the report, or stop that helper if its piece is no longer needed, then ask again.`, false);
+    const early = halfDone(conversation);
+    if (early !== null) return reply(early, false);
     const claim = asText(field(input, 'request'));
     if (claim === null || isBlank(claim)) return reply('The review did not start: `request` is missing. Say in it what the change must do.', false);
     const files = field(input, 'files');
@@ -306,15 +320,11 @@ export const reviews = (s: Services, { writing, open }: ReviewParts) => {
     const depth = depthOf(conversation, input, files.length);
     if (depth === 'none') return reply('Next: stop (not needed for small low-risk work)');
     const words = takeChars(askedOf(c as Conversation), REQUEST_CHARS);
-    const picked = reviewersFor(depth, live.vendor, VENDORS.filter((v) => v !== live.vendor && hasQuota(v)));
-    const jobs = picked.map(([vendor, role]) => [`review-${randomUUID().replaceAll('-', '')}`, vendor, role] as const);
     const review: Review = {
-      conversation, live, call: id, files, answers: [], omitted: [], quotaOnly: true,
-      pending: new Map(jobs.map(([job, vendor], i) => [job, `${vendor} ${i + 1}`])),
-      sameVendor: picked.length >= 2 && picked.every(([vendor]) => vendor === picked[0]?.[0]),
+      conversation, live, call: id, files, answers: [], omitted: [], quotaOnly: true, pending: new Map(), sameVendor: false,
     };
     under.set(conversation, review);
-    return run(review, jobs, { asked: isBlank(words) ? claim : words, claim }, files);
+    return run(review, depth, { asked: isBlank(words) ? claim : words, claim }, files);
   };
   return {
     call,

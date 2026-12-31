@@ -72,3 +72,72 @@ test('with no reviewer connected the agent hears how to close an optional review
   const words = await answer(d, id, 'h0', piece('review'));
   for (const part of ['optional review', 'result', 'could_not_reach', 'do not claim done']) assert.ok(words.includes(part), `${part}: ${words}`);
 });
+
+const listsLate = async (t: TestContext) => {
+  const { d, id } = await lead(t, 'claude');
+  const list = d.s.routing.codexModels();
+  d.s.routing.codexModels = () => [];
+  const { promise, resolve } = Promise.withResolvers<void>();
+  d.s.routing.modelsListed = () => promise;
+  return { d, id, arrive: () => ((d.s.routing.codexModels = () => list), resolve()) };
+};
+
+test('a review asked right after Faber opens waits for the models of the account instead of calling it absent', async (t) => {
+  const { d, id, arrive } = await listsLate(t);
+  const helper = d.hire(id, 'h0', piece('review'));
+  await settled();
+  arrive();
+  assert.equal((await helper).vendor, 'codex');
+});
+
+test('the review before "done" picks its reviewers once the models are listed', async (t) => {
+  const { d, id, arrive } = await listsLate(t);
+  d.says(id, { type: 'reviewCall', id: 'rev', input: { request: 'Check it', files: [] } });
+  await settled();
+  assert.equal(d.opened.length, 0);
+  arrive();
+  await until(() => d.opened.length === 2);
+  assert.deepEqual(d.opened.map((one) => one.vendor).sort(), ['claude', 'codex']);
+});
+
+test('Stop just before the wait for the models ends the helper too', async (t) => {
+  const { d, id } = await listsLate(t);
+  d.s.sessions.room = async () => d.s.helpers.stop(id, 'an explicit stop request');
+  d.asks(id, 'h0', piece('review'));
+  await settled();
+  assert.deepEqual(d.s.helpers.running(id), []);
+});
+
+test('Stop ends a helper that waits for the models at once', async (t) => {
+  const { d, id } = await listsLate(t);
+  d.asks(id, 'h0', piece('review'));
+  await settled();
+  assert.equal(d.s.helpers.running(id).length, 1);
+  d.s.helpers.stop(id, 'an explicit stop request');
+  await settled();
+  assert.deepEqual(d.s.helpers.running(id), []);
+});
+
+test('a review that waited for the models starts beside a helper that only reads', async (t) => {
+  const { d, id, arrive } = await listsLate(t);
+  d.says(id, { type: 'reviewCall', id: 'rev', input: { request: 'Check it', files: [] } });
+  await settled();
+  d.asks(id, 'h0', piece('read'));
+  await settled();
+  arrive();
+  await until(() => d.opened.length === 3);
+});
+
+test('a review that waited for the models does not start beside a helper that writes', async (t) => {
+  const { d, id, arrive } = await listsLate(t);
+  d.says(id, { type: 'reviewCall', id: 'rev', input: { request: 'Check it', files: [] } });
+  await settled();
+  d.asks(id, 'h0', piece('build'));
+  await settled();
+  arrive();
+  await until(() => d.replies().length > 0);
+  assert.match(d.replies()[0]?.[2] ?? '', /can still change files/);
+  await until(() => d.opened.length > 0);
+  await settled();
+  assert.equal(d.opened.length, 1);
+});

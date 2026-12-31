@@ -7,7 +7,7 @@ import type { Built, CallAnswerer, Helpers, ModuleFactory, Services } from '../c
 import type { HandlersOf } from '../contract/handlers.ts';
 import { exhausted } from '../core/budget.ts';
 import { strictness, webStrictness } from '../core/model.ts';
-import { localCall, NO_ANSWER, report, REVIEW_ALMOST_UP, TIME_ALMOST_UP } from '../drivers/helper.ts';
+import { localCall, NO_ANSWER, pieceOf, readOnly, report, REVIEW_ALMOST_UP, TIME_ALMOST_UP } from '../drivers/helper.ts';
 import { field, isRecord } from '../lib/json.ts';
 import { byCodePoint, takeChars, trim } from '../lib/text.ts';
 import { Fail } from '../shared/failure.ts';
@@ -40,8 +40,8 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
   const seen = new Set<string>();
 
   const review = reviews(s, {
-    // Its session decides what a helper may do, so one still getting ready counts as writing.
-    writing: (conversation) => [...runsIn(crew, conversation).filter((run) => run.permissions !== 'plan'), ...[...starting.values()].filter((one) => one.conversation === conversation && !one.reviewer)]
+    // Its session decides what a helper may do, so one still getting ready counts as writing, unless its job only reads.
+    writing: (conversation) => [...runsIn(crew, conversation).filter((run) => run.permissions !== 'plan'), ...[...starting.values()].filter((one) => one.conversation === conversation && !one.reviewer && !one.reads)]
       .map((one) => record.name(conversation, one.call)).sort(byCodePoint),
     open: async (asking) => {
       const why = await begin(asking);
@@ -138,7 +138,7 @@ export const helpers = ((s: Services): Built<'helpers'> & { readonly port: Helpe
     const live = s.sessions.live(conversation);
     const key = keyOf(asking);
     if (!live || starting.has(key) || runs.has(key)) return null;
-    const start: Start = { conversation, call, sid: live.sid, reviewer: reviewer !== undefined, stop: new AbortController() };
+    const start: Start = { conversation, call, sid: live.sid, reviewer: reviewer !== undefined, reads: readOnly(pieceOf(asking.input)), stop: new AbortController() };
     starting.set(key, start);
     s.news.say('work', { conversation });
     const before: EngineEvent[] = [];

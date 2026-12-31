@@ -59,6 +59,7 @@ export const standIns: Replaced = {
       account: async () => Promise.reject(new Fail('error.host.notPorted', 'routing.account')),
       checkPlans: async () => {},
       renewModels: () => {},
+      modelsListed: async () => {},
       antigravityModels: () => undefined,
     },
   }),

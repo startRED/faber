@@ -156,6 +156,53 @@ test('Auto and background questions never run a Codex model the account does not
   assert.equal(unread.port.whyNot('codex', known?.id, false, 'background'), 'error.noSubscription', 'a list nobody read lists nothing');
 });
 
+test('work that needs the models of Codex right after the start waits for their first reading, and not for ever', async () => {
+  let answer = (): void => {};
+  const d = await routingDesk({
+    async codexModels() {
+      await new Promise<void>((done) => (answer = done));
+      return CODEX;
+    },
+  });
+  const seen: number[] = [];
+  const ask = (): void => void d.port.modelsListed().then(() => seen.push(d.port.codexModels().length));
+  ask();
+  await settle();
+  assert.deepEqual(seen, []);
+  d.clock.tick(20_000);
+  await settle();
+  assert.deepEqual(seen, [0], 'an account that does not answer holds nobody');
+  ask();
+  await settle();
+  assert.deepEqual(seen, [0, 0], 'and never twice in one run');
+  answer();
+  await settle();
+  ask();
+  await settle();
+  assert.deepEqual(seen, [0, 0, CODEX.length]);
+});
+
+test('a first reading that came back empty does not hide the next one under way', async () => {
+  const answers: ((list: typeof CODEX) => void)[] = [];
+  const d = await routingDesk({ codexModels: () => new Promise((done) => void answers.push(done)) });
+  let listed = -1;
+  const ask = (): void => void d.port.modelsListed().then(() => (listed = d.port.codexModels().length));
+  answers[0]?.([]);
+  await settle();
+  ask();
+  await settle();
+  assert.equal(listed, 0, 'an empty answer with nothing under way holds nobody');
+  listed = -1;
+  d.s.news.say('clis', { vendors: ['codex'] });
+  await settle();
+  ask();
+  await settle();
+  assert.equal(listed, -1);
+  answers[1]?.(CODEX);
+  await settle();
+  assert.equal(listed, CODEX.length);
+});
+
 test('Codex installed and signed in while Faber runs starts three servers of its own, and checking again starts none', async () => {
   const installed: ('claude' | 'codex')[] = ['claude'];
   let [servers, signedIn] = [0, false];

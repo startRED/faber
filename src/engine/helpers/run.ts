@@ -99,6 +99,8 @@ export interface Start {
   readonly call: string;
   readonly sid: number;
   readonly reviewer: boolean;
+  /** Its job never changes a file. */
+  readonly reads: boolean;
   readonly stop: AbortController;
   /** It was let in: until then it takes nobody's place. */
   placed?: boolean;

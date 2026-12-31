@@ -208,6 +208,9 @@ export const opening = (crew: Crew) => {
       admit(asking, lead);
       // The lead on this PC holds the memory this would wait for, and waits for the helper: one at a time goes ahead.
       if (lead.vendor !== 'local') await unlessMissing(() => s.sessions.room(`helper:${keyOf({ conversation, call })}`, conversation, start.stop.signal), undefined);
+      // Right after Faber opens, an account that is there looks absent until its models are listed.
+      leads(start);
+      await Promise.race([s.routing.modelsListed(), new Promise<void>((stopped) => start.stop.signal.addEventListener('abort', () => stopped(), { once: true }))]);
       for (let round = 0; round < ROUNDS; round += 1) {
         if (await attempt(asking, start, sink, enter)) return;
       }

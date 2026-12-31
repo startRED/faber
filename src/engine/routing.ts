@@ -31,6 +31,8 @@ import { usageOf } from './usage_view.ts';
 const SIGN_IN_LIMIT = 20_000;
 /** When a check of Antigravity at the start that got no answer is made again: a computer that just started may be too busy. */
 const LOOK_AGAIN = [15_000, 60_000, 300_000];
+/** Work that needs the first list waits this long for it, once for the whole run. */
+const FIRST_LIST_LIMIT = 20_000;
 /** Seconds a list of Codex's models serves before a sign-in check asks for it again. */
 const MODELS_FOR = 600;
 
@@ -43,7 +45,9 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const auto = autoOf(s, accounts);
   let models: readonly ModelInfo[] = [];
   let modelsReadAt = Number.NEGATIVE_INFINITY;
-  let readingModels = false;
+  let readingModels: Promise<void> | undefined;
+  let firstList: Promise<void> | undefined;
+  let forgetLimit: (() => void) | undefined;
   let closing = false;
   /** The latest reading of each window, as its CLI said it: what an earlier run read counts until its window is over. */
   const readings = new Map<string, QuotaReading>();
@@ -155,14 +159,12 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     if (!s.launcher.cli('codex')) models = [];
     else {
       if (readingModels) return;
-      readingModels = true;
-      try {
+      readingModels = (async () => {
         const found = (await s.drivers.codex.models?.(watch.codexSaid)) ?? models;
         models = s.launcher.cli('codex') ? found : [];
         modelsReadAt = accounts.now();
-      } finally {
-        readingModels = false;
-      }
+      })().finally(() => (readingModels = undefined));
+      await readingModels;
     }
     if (!closing) s.tell({ type: 'list' });
   };
@@ -194,6 +196,18 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     usage,
     vendors: auto.vendors,
     codexModels: () => models,
+    async modelsListed() {
+      if (models.length > 0 || !s.launcher.cli('codex')) return;
+      if (!readingModels) {
+        if (modelsReadAt > Number.NEGATIVE_INFINITY) return;
+        readModelsAside();
+      }
+      firstList ??= new Promise((late) => {
+        const cancel = s.clock.after(FIRST_LIST_LIMIT, late);
+        forgetLimit = () => (cancel(), late());
+      });
+      await Promise.race([readingModels?.catch(() => {}), firstList]);
+    },
     quota,
     signals,
     limited(vendor, words) {
@@ -298,6 +312,7 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
     },
     async stop() {
       closing = true;
+      forgetLimit?.();
       again?.();
       guesses.close();
       recovery.close();

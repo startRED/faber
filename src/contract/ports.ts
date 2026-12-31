@@ -523,6 +523,8 @@ export interface Routing {
    * and `isDefault` marks the recommended one.
    */
   codexModels(): readonly ModelInfo[];
+  /** Ends once `codexModels` can be trusted: at once when Codex is not here or has answered, else with the reading under way. Faber waits a few seconds in all, once per run. */
+  modelsListed(): Promise<void>;
   quota(vendor: Vendor, reading: { readonly window: string; readonly used: number; readonly resetsAt: number }): void;
   signals(vendor: Vendor, signals: Signals): void;
   /** The CLI said a limit was reached, in its own words. */
