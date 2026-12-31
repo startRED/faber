@@ -392,12 +392,11 @@ svg.i.sm { width: 14px; height: 14px; }
 .ctx-used-times { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .ctx-used :is(p, details) { grid-column: 1 / -1; overflow-wrap: anywhere; }
 /* Under a finished answer: which skills and outside tools it used, as quiet as the line beside it until it is opened. */
-.tools-line { width: fit-content; max-width: 100%; margin-top: 6px; background: transparent; color: var(--ink-3); font-size: var(--fs-xs); }
-.tools-line[open] { width: auto; }
-.tools-line > summary { width: fit-content; max-width: 100%; gap: 6px; padding: 4px 6px; margin-inline-start: -6px; border-radius: var(--r-xs); }
-.tools-line > summary > svg { flex: none; }
-.tools-line > summary > span { min-width: 0; overflow-wrap: anywhere; }
-.tools-line > ul { margin: 6px 0 2px; padding: 12px; border-radius: var(--r-sm); background: var(--s1); }
+.disclosure.tools-line { margin-top: 6px; background: transparent; color: var(--ink-3); font-size: var(--fs-xs); }
+.disclosure.tools-line > summary { width: fit-content; max-width: 100%; gap: 6px; padding: 4px 6px; margin-inline-start: -6px; border-radius: var(--r-xs); }
+.disclosure.tools-line > summary > svg { flex: none; }
+.disclosure.tools-line > summary > span { min-width: 0; overflow-wrap: anywhere; }
+.disclosure.tools-line > ul { margin: 6px 0 2px; padding: 12px; border-radius: var(--r-sm); background: var(--s1); }
 .ctx-used-name button { flex: none; max-width: 100%; }
 .ctx-tools details { min-width: 0; color: var(--ink-3); font-size: var(--fs-xs); }
 .ctx-tools details > :not(summary) { margin-top: 6px; }

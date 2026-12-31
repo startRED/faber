@@ -2522,7 +2522,7 @@ export const de: Messages = {
   'site.runApp.confirm': 'Diesen Befehl im Projekt ausführen?',
   'site.runApp.allow': 'Bestätigen und starten',
   'site.runApp.output': 'Letzte Ausgabe',
-  'reason.runApp.missing': 'In der package.json wurde kein Skript namens dev, start oder serve gefunden.',
+  'reason.runApp.missing': "Hier gibt es noch keine Seite oder App zum Öffnen: keine index.html und kein package.json mit dev, start oder serve. Bitte die KI, sie zu starten.",
   'reason.runApp.copyPending': 'Die Projektkopie wird noch vorbereitet. Versuche es erneut, sobald sie bereit ist.',
   'reason.runApp.busy': 'Die App dieser Projektkopie läuft bereits in einer anderen Unterhaltung.',
   'reason.runApp.managerMissing': 'Der Paketmanager für dieses Projekt wurde nicht gefunden.',

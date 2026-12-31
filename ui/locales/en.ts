@@ -2686,7 +2686,7 @@ export const en = {
   'site.runApp.confirm': 'Run this command in this project?',
   'site.runApp.allow': 'Confirm and run',
   'site.runApp.output': 'Recent output',
-  'reason.runApp.missing': 'No dev, start, or serve script was found in package.json.',
+  'reason.runApp.missing': "There is no page or app to open here yet: no index.html, and no dev, start or serve script in a package.json. Ask the AI to run it.",
   'reason.runApp.copyPending': 'The project copy is still being prepared. Try again when it’s ready.',
   'reason.runApp.busy': 'This project copy is already running its app in another conversation.',
   'reason.runApp.managerMissing': 'The package manager for this project could not be found.',

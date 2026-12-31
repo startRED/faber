@@ -73,7 +73,7 @@ export const allowed = (root: string, path: string, read: Var = environment): bo
 // Only the history leaves these out: in the shared `secret` they would also change what an AI may read.
 const KEY_FILES: ReadonlySet<string> = new Set(['.netrc', '_netrc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519']);
 /** Other names that sign-ins and keys go by. Only a new copy is refused: what older points hold can still go back. */
-const keyFile = (path: string): boolean => {
+export const keyFile = (path: string): boolean => {
   const name = pieceName(parts(path).at(-1)?.text ?? '').toLowerCase();
   return KEY_FILES.has(name) || /\.(?:keystore|jks|ppk|tfvars)$|^service-account[^/]*\.json$|^secrets\.(?:ya?ml|json|toml)$/.test(name);
 };

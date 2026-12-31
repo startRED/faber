@@ -1,6 +1,7 @@
 // The project's app: what may start, the address it announces, and its end. The programs are streams the test writes to.
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { get as httpGet } from 'node:http';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
@@ -117,6 +118,54 @@ test('the first local address is the page, never one cut in two, and the end tel
   assert.ok(app.closed && app.terminated === 1, 'what it started ends with it');
   assert.equal(d.held.budgets, 0);
 });
+
+test('a project of plain pages opens without a program, read only, and only what belongs on the screen', async (t) => {
+  const d = await open();
+  t.after(() => d.module.stop?.());
+  const put = (name: string, text: string): void => {
+    mkdirSync(dirname(join(d.project, name)), { recursive: true });
+    writeFileSync(join(d.project, name), text);
+  };
+  const id = d.conversation();
+  assert.equal(phaseOf(await d.start(id)), 'reason.runApp.missing');
+  put('public/index.html', 'inside');
+  const nested = await d.start(id);
+  assert.ok(nested.phase === 'running' && nested.url.endsWith('/public/'));
+  assert.equal(await (await fetch(nested.url)).text(), 'inside');
+  await d.stopApp(id);
+  put('index.html', '<h1>Olá</h1>');
+  put('css/a b.css', 'h1{}');
+  put('menu/index.html', 'menu');
+  put('.env', 'SECRET=1');
+  put('.git/config', 'x');
+  put('id_rsa', 'x');
+  put('big.txt', 'á'.repeat(400_000));
+  writeFileSync(join(d.project, '../outside.txt'), 'x');
+  const view = await d.start(id);
+  assert.ok(view.phase === 'running');
+  assert.match(view.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.equal(d.started.length, 0, 'nothing of the project runs');
+  const get = (path: string, more?: RequestInit) => fetch(new URL(path, view.url), more);
+  const home = await get('/?v=1');
+  assert.deepEqual([home.headers.get('content-type'), await home.text()], ['text/html; charset=utf-8', '<h1>Olá</h1>']);
+  assert.equal((await get('/css/a%20b.css')).headers.get('content-type'), 'text/css; charset=utf-8');
+  assert.equal((await (await get('/big.txt')).text()).length, 400_000);
+  assert.equal((await get('/big.txt', { method: 'HEAD' })).status, 200);
+  const menu = await get('/menu');
+  assert.deepEqual([menu.url, await menu.text()], [`${view.url}menu/`, 'menu']);
+  for (const no of ['/.env', '/.git/config', '/..%2foutside.txt', '/..%5coutside.txt', '/css', '/none.html', '/%', '/index.html::$DATA', '/.env.', '/.env%20', '/ENV~1', '/id_rsa']) assert.equal((await get(no)).status, 404, no);
+  assert.equal((await get('/', { method: 'POST', body: 'x' })).status, 405);
+  // A page elsewhere whose name points at this PC says its own name.
+  const other = await new Promise<number | undefined>((said) => void httpGet({ host: '127.0.0.1', port: new URL(view.url).port, headers: { Host: 'evil.example' } }, (answer) => said(answer.resume().statusCode)));
+  assert.equal(other, 403);
+  assert.equal((await d.start(id)).phase, 'running', 'the same one');
+  assert.deepEqual(await d.stopApp(id), { phase: 'idle' });
+  await assert.rejects(get('/'));
+  // A script of the project still comes first.
+  d.declares('vite');
+  assert.equal((await d.start(id)).phase, 'confirm');
+});
+const phaseOf = (view: RunAppView): string => (view.phase === 'notice' ? view.reason : view.phase);
 
 test('one that says no address in time is ended with everything it started', async () => {
   const d = await open();

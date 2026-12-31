@@ -1,6 +1,6 @@
 // Running the project's app: a dev server the person starts explicitly, owned by the conversation that started it. Only a
 // command they confirmed runs, with the scripts and package manager settings they saw; the package manager is the one of the
-// PC, never one of the project's own, and it is started without a shell.
+// PC, never one of the project's own, and it is started without a shell. A project of plain pages needs none (run_app/pages.ts).
 import { realpathSync, statSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -17,6 +17,7 @@ import type { RunAppOutput, RunAppView } from '../shared/engine.ts';
 import type { Project } from '../shared/model.ts';
 import type { Cli } from '../store/cli.ts';
 import { mayWorkAlone } from './routing/books.ts';
+import { firstPage, pages } from './run_app/pages.ts';
 import { follow, type Run } from './run_app/run.ts';
 
 /** How long a deletion, a project's removal or the close of Faber waits for an app it stopped. */
@@ -92,6 +93,13 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
     runs = [...runs.toReversed().filter((old) => old.active() || (!same(old.folder, run.folder) && (kept += 1) <= KEPT)).toReversed(), run];
   };
 
+  const started = async (id: string, run: Run): Promise<RunAppView> => {
+    remember(run);
+    // Faber closed, or the conversation went, while it started.
+    if (closing || !(await s.conversations.open(id).then(() => true, () => false))) return run.stop();
+    return run.view();
+  };
+
   const begin = async (id: string, seen: string | null): Promise<RunAppView> => {
     const running = runs.find((run) => run.owner === id && run.active());
     if (running) return running.view();
@@ -108,7 +116,12 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
     const real = await realpath(folder).catch(() => folder);
     if (runs.some((run) => run.active() && same(run.folder, real))) return notice('reason.runApp.busy');
     const found = await declared(folder);
-    if (!found) return notice('reason.runApp.missing');
+    if (!found) {
+      const place = await firstPage(real);
+      if (place === null) return notice('reason.runApp.missing');
+      const run = await pages(real, place, s.clock, { owner: id, project: project.id, folder: real }).catch(() => null);
+      return run ? started(id, run) : notice(LAUNCH);
+    }
     if (found.manager !== 'npm') return notice('reason.runApp.managerUnsupported');
     const stamp = await stampOf(found, folder).catch(() => {
       throw new Fail(LAUNCH);
@@ -131,10 +144,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
       s.log(`the project's app did not start: ${e instanceof Error ? e.name : 'unknown'}`);
       return notice(LAUNCH);
     }
-    remember(run);
-    // Faber closed, or the conversation went, while it started.
-    if (closing || !(await s.conversations.open(id).then(() => true, () => false))) return run.stop();
-    return run.view();
+    return started(id, run);
   };
 
   const end: RunningApps['end'] = async (of) => {

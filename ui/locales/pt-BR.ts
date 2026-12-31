@@ -2685,7 +2685,7 @@ export const ptBR: Messages = {
   'site.runApp.confirm': 'Quer rodar este comando no projeto?',
   'site.runApp.allow': 'Confirmar e rodar',
   'site.runApp.output': 'Últimas linhas',
-  'reason.runApp.missing': 'O package.json não tem um script dev, start ou serve.',
+  'reason.runApp.missing': "Ainda não há página nem app para abrir aqui: não achei um index.html nem um package.json com dev, start ou serve. Peça à IA para rodar.",
   'reason.runApp.copyPending': 'A cópia do projeto ainda está sendo preparada. Tente de novo quando ela estiver pronta.',
   'reason.runApp.busy': 'O app desta cópia do projeto já está rodando em outra conversa.',
   'reason.runApp.managerMissing': 'O gerenciador de pacotes deste projeto não foi encontrado.',

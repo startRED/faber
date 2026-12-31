@@ -2522,7 +2522,7 @@ export const fr: Messages = {
   'site.runApp.confirm': 'Exécuter cette commande dans le projet ?',
   'site.runApp.allow': 'Confirmer et lancer',
   'site.runApp.output': 'Dernières lignes',
-  'reason.runApp.missing': 'Aucun script dev, start ou serve n’a été trouvé dans package.json.',
+  'reason.runApp.missing': "Il n'y a pas encore de page ni d'app à ouvrir ici : pas d'index.html, ni de package.json avec dev, start ou serve. Demandez à l'IA de la lancer.",
   'reason.runApp.copyPending': 'La copie du projet est en cours de préparation. Réessayez quand elle sera prête.',
   'reason.runApp.busy': 'L’app de cette copie du projet est déjà en cours d’exécution dans une autre conversation.',
   'reason.runApp.managerMissing': 'Le gestionnaire de paquets de ce projet est introuvable.',

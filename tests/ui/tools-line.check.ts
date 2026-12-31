@@ -35,6 +35,17 @@ check('tools line: an answer names the skills and outside tools it used, counts 
   } finally { view.close(); }
 });
 
+check('tools line: a short one is one quiet line, not a box', () => {
+  useLanguage('en');
+  const view = shown([read(FIX)]);
+  try {
+    const [box, line] = [view.root.querySelector<HTMLElement>('.tools-line')!, view.root.querySelector<HTMLElement>('.tools-line summary')!];
+    equal(getComputedStyle(box).backgroundColor, 'rgba(0, 0, 0, 0)');
+    equal(getComputedStyle(line).padding, '4px 6px');
+    ok(line.offsetHeight < 32, `${line.offsetHeight} px`);
+  } finally { view.close(); }
+});
+
 check('tools line: an answer that used none says nothing', () => {
   const view = shown([{ id: 'r', name: 'Read', input: { file_path: 'a.ts' }, ok: true }, { id: 'c', name: 'Bash', input: { command: 'npm test' }, ok: true }, { ...read(PDF), ok: false }]);
   try { equal(view.root.textContent, ''); } finally { view.close(); }

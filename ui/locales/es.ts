@@ -2688,7 +2688,7 @@ export const es: Messages = {
   'site.runApp.confirm': '¿Quieres ejecutar este comando en el proyecto?',
   'site.runApp.allow': 'Confirmar y ejecutar',
   'site.runApp.output': 'Últimas líneas',
-  'reason.runApp.missing': 'No se encontró ningún script dev, start ni serve en package.json.',
+  'reason.runApp.missing': "Aún no hay ninguna página ni app para abrir aquí: no hay un index.html ni un package.json con dev, start o serve. Pide a la IA que lo ejecute.",
   'reason.runApp.copyPending': 'La copia del proyecto aún se está preparando. Vuelve a intentarlo cuando esté lista.',
   'reason.runApp.busy': 'La app de esta copia del proyecto ya se está ejecutando en otra conversación.',
   'reason.runApp.managerMissing': 'No se encontró el gestor de paquetes de este proyecto.',
