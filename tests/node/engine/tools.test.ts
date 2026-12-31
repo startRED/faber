@@ -60,6 +60,9 @@ test('a skill and a server reach a project only once the person said so, and a c
   assert.deepEqual((await start()).disabledServers, ['claude/maps']);
   await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/maps', enabled: true }, call);
   assert.deepEqual((await start()).disabledServers, []);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'codex/maps', enabled: false }, call);
+  assert.deepEqual((await start()).disabledServers, ['codex/maps']);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'codex/maps', enabled: true }, call);
   await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/claude.ai Slack', enabled: false }, call), { key: 'error.tools.unknown' });
 });
 
@@ -201,9 +204,9 @@ test('the list of servers is what the CLI said of its open session, with where e
   assert.deepEqual(lists[1]?.rows, [
     { name: 'faber-context7', source: 'catalog', status: 'ready', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: true },
-    { name: 'mine', source: 'user' },
+    { name: 'mine', source: 'user', enabled: true },
     { name: 'own-docs', source: 'own' },
-    { name: 'repo', source: 'project' },
+    { name: 'repo', source: 'project', enabled: true },
   ]);
   await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'faber-context7', enabled: false }, call);
   assert.equal((await engine.handlers.mcp_servers!({ projectId: 'p' }, call))[1]?.rows[0]?.enabled, false);

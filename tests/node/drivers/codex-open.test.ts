@@ -192,6 +192,28 @@ test('an isolated thread is held by the real rules, and one whose rules fail ope
   assert.ok(!at(broken.wires, 0).bytes.includes('thread/start'));
 });
 
+test("the person's own servers a project switched off are left out, by the names the config really has", async () => {
+  const opened = async (more: { ownConfig?: boolean }, reply: (wire: FakeServer, read: Message) => void): Promise<[unknown, Message]> => {
+    const { driver, wires } = bench();
+    open(driver, { tools: { ...told, disabledServers: ['claude/search', 'codex/gone', 'codex/maps', 'faber-docs'], ...more } });
+    await flush();
+    const wire = at(wires, 0);
+    await greet(wire);
+    const read = await wire.expect('config/read');
+    reply(wire, read);
+    const { params } = await wire.expect('thread/start');
+    return [read['params'].cwd, params.config];
+  };
+  const config = { mcp_servers: { maps: { command: 'x' }, search: { command: 'y' } } };
+  const [cwd, off] = await opened({}, (wire, read) => wire.reply(read, { config }));
+  assert.deepEqual(Object.entries(off).filter(([key]) => key.endsWith('.enabled')), [['mcp_servers.maps.enabled', false]], 'a name it does not have would refuse the thread');
+  assert.equal(off['mcp_servers.faber-docs'].enabled, false);
+  assert.equal(cwd, undefined, 'a project whose config stays out has no server to name');
+  assert.equal((await opened({ ownConfig: true }, (wire, read) => wire.reply(read, { config })))[0], process.cwd());
+  const unread = [(wire: FakeServer, read: Message) => wire.refuse(read, 'no such method'), (wire: FakeServer, read: Message) => wire.reply(read, { config: { mcp_servers: null } })];
+  for (const reply of unread) assert.equal((await opened({}, reply))[1]['mcp_servers.maps.enabled'], undefined, 'a config that cannot be read never keeps a conversation shut');
+});
+
 test('a goal the saved thread may hold is checked as it resumes, and forgotten for a new thread', async () => {
   const { driver, wires } = bench();
   open(driver, { resume: 'saved' }, { nativeGoal: 'checkStopped' });

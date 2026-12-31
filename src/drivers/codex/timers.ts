@@ -2,7 +2,7 @@
 import { beginIdleStop } from './commands.ts';
 import { compactFinished, finishTurn, shut, stopDeadline, waitingOnTree, busy, nativePending, drained } from './thread.ts';
 import type { Thread } from './thread.ts';
-import { abandonOpen, discardFork, failBeforeOpen, goalOverdue, IDLE_RESUME_UNCONFIRMED, openIfLive, OPEN_TIMEOUT } from './opening.ts';
+import { abandonOpen, configOverdue, discardFork, failBeforeOpen, goalOverdue, IDLE_RESUME_UNCONFIRMED, openIfLive, OPEN_TIMEOUT } from './opening.ts';
 import { leaveClosed, nextRecheck, releaseThreads } from './release.ts';
 import { writeLine } from './process.ts';
 import { HEALTH_GRACE, isWaiting, now, ownsProcess, publish, refreshWriters, stopServer, treeEmpty } from './service.ts';
@@ -129,11 +129,11 @@ const goalsOverdue = async (svc: Service): Promise<void> => {
     else await goalOverdue(svc, w.key);
   }
 };
-const configsOverdue = (svc: Service): void => {
+const configsOverdue = async (svc: Service): Promise<void> => {
   for (const [key, at] of [...svc.openings.exposure]) {
     if (at > now(svc)) continue;
     svc.openings.exposure.delete(key);
-    failBeforeOpen(svc, key, 'reason.codexConfigTimeout');
+    await configOverdue(svc, key);
   }
 };
 const opensOverdue = async (svc: Service): Promise<void> => {
