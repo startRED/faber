@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
-import { routingDesk, settle, until } from './support/routing_desk.ts';
+import { routingDesk, settle } from './support/routing_desk.ts';
 import { temporaryFolder } from '../temp.ts';
 
 test('an unknown tier stays unconfirmed, a nameless tier clears the plan and sign-out removes usage and choices', async () => {
@@ -86,25 +86,4 @@ test('the connected AIs, and who answers, follow the programs found now, with no
   d.subscribe('codex');
   assert.deepEqual(d.port.vendors(), ['codex']);
   assert.equal(d.port.fallback(AUTO, 'chat').vendor, 'codex');
-});
-
-test('an Antigravity that did not answer at the start is asked again, until it says who is signed in', async () => {
-  let busy = true;
-  const d = await routingDesk({
-    installed: ['gemini'], dataDir: temporaryFolder('agy-start'), settings: { setup: 'done' as never },
-    answers: (m) => (m as { id: number }).id === 1 ? [busy ? { id: 1, error: { code: 1, message: 'busy' } } : { id: 1, result: {} }]
-      : [{ id: 2, result: { sessionId: 's', _meta: { antigravity: { tier: { id: 'free-tier', name: 'Free' } } } } }],
-  });
-  const asked = () => d.opened.length;
-  await until('the check of the start', () => asked() === 1);
-  await settle();
-  assert.equal(d.port.vendors().includes('gemini'), false);
-  assert.equal(d.port.fallback({ vendor: 'gemini', model: 'gemini-4-neon' }, 'chat').vendor, 'gemini', 'the person may choose it meanwhile');
-  assert.throws(() => d.port.fallback(AUTO, 'chat'), { key: 'error.noSubscription' }, 'and Auto may not');
-  busy = false;
-  await until('the second check', () => (d.clock.tick(15_000), asked() === 2));
-  await until('its account', () => d.port.vendors().includes('gemini'));
-  d.clock.tick(3_600_000);
-  await settle();
-  assert.equal(asked(), 2, 'one that answered is not asked again');
 });

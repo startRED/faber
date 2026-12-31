@@ -277,9 +277,6 @@ check('local models: the picker lists them by name under This PC, with no effort
   deepEqual(availableChoice(options, { vendor: 'local', model: 'local-a' }), { vendor: 'local', model: 'local-a' });
   deepEqual(availableChoice(options, { vendor: 'local', model: 'local-z' }), { vendor: 'local', model: 'local-z' }, 'one that left never becomes a subscription');
   deepEqual(availableChoice(options, { vendor: 'claude', model: 'gone' }), { vendor: 'auto' });
-  const chosen = { vendor: 'gemini', model: 'gemini-4-neon', effort: 'high' } as const;
-  deepEqual(availableChoice(modelOptions(['claude']), chosen), chosen, 'nor does one of Antigravity before its account answered');
-  deepEqual(availableChoice(modelOptions(['claude', 'gemini']), { ...chosen, model: 'gone' }), { vendor: 'auto' });
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:16px;top:12px;width:min(720px,calc(100vw - 32px))';
   root.dataset.motion = 'none';

@@ -29,8 +29,6 @@ import { usageOf } from './usage_view.ts';
 
 /** How long the person waits for "is it signed in?". */
 const SIGN_IN_LIMIT = 20_000;
-/** When a check of Antigravity at the start that got no answer is made again: a computer that just started may be too busy. */
-const LOOK_AGAIN = [15_000, 60_000, 300_000];
 /** Seconds a list of Codex's models serves before a sign-in check asks for it again. */
 const MODELS_FOR = 600;
 
@@ -278,12 +276,6 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       if (next !== undefined) guesses.typing(c?.id ?? `new:${area}:${projectId ?? ''}`, text, next?.vendor);
     },
   };
-  let again: (() => void) | undefined;
-  const lookForAntigravity = async ([wait, ...later]: readonly number[]): Promise<void> => {
-    if (closing || !s.launcher.cli('gemini') || accounts.account('gemini').live.planSeenAt !== null) return;
-    const status = await antigravity.check(SIGN_IN_LIMIT).catch((error: unknown) => (s.log(`Antigravity was not checked: ${String(error)}`), 'unknown'));
-    if (status === 'unknown' && wait !== undefined && !closing) again = s.clock.after(wait, () => void lookForAntigravity(later));
-  };
   return {
     port,
     handlers,
@@ -292,13 +284,12 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
       // Nobody waits for the CLIs: until an account answered, Auto does not spend on it.
       readModelsAside();
       watch.start();
-      // The first-run cards check their own account. A person coming back gets a check in the background, so Antigravity
+      // The first-run cards check their own account. A person coming back gets one check in the background, so Antigravity
       // and its models are in the picker without a visit to Settings.
-      if (s.store.settings.now().setup) void lookForAntigravity(LOOK_AGAIN);
+      if (s.launcher.cli('gemini') && s.store.settings.now().setup) void antigravity.check(SIGN_IN_LIMIT).catch((error: unknown) => s.log(`Antigravity was not checked: ${String(error)}`));
     },
     async stop() {
       closing = true;
-      again?.();
       guesses.close();
       recovery.close();
       overload.close();

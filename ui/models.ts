@@ -163,8 +163,7 @@ export function modelRole(option: Option, options: readonly Option[]): string | 
 export function availableChoice(options: Option[], choice?: Choice): Choice {
   const option = choice && options.find((o) => o.choice.vendor === choice.vendor && o.choice.model === choice.model);
   // A model on this PC that left stays chosen, and sending says so: Auto would hand the message to a subscription.
-  // So does one of Antigravity while its account is not connected: it is checked some seconds after Faber opens.
-  if (choice && !option && (choice.vendor === 'local' || (choice.vendor === 'gemini' && !options.some((o) => o.choice.vendor === 'gemini')))) return choice;
+  if (choice?.vendor === 'local' && !option) return choice;
   if (!choice || !option) return { vendor: 'auto' };
   if (option.efforts && (!choice.effort || !option.efforts.includes(choice.effort))) return option.choice;
   return choice;
