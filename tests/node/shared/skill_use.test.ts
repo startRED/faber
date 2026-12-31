@@ -18,6 +18,18 @@ test('a skill is opened by the tool made for it or by reading its file, and its 
   assert.deepEqual(skillsOpened({ name: 'mcp__node__js', input: { code: "const dir='C:/d/guide-plugin/skills'; read([dir+'/frontend-proof/SKILL.md'].map((p)=>fs.readFile(p)))" }, ok: true }), ['faber-guide:frontend-proof']);
 });
 
+test('several skills read in one loop are all named', () => {
+  const both = ['faber:pdf', 'faber:docx'];
+  assert.deepEqual(ran(`'pdf','docx' | ForEach-Object { Get-Content "${KIT}\\\\$_\\\\SKILL.md" }`), both);
+  assert.deepEqual(ran('for n in pdf docx; do cat "/a/tools/plugin/skills/$n/SKILL.md"; done'), both);
+  assert.deepEqual(ran(`$k='${KIT}'; $g='/a/guide-plugin/skills'; foreach ($p in @("$g\\\\fix-a-bug","$k\\\\pdf")) { Get-Content "$p\\\\SKILL.md" | Select-Object -First 9 }`), ['faber-guide:fix-a-bug', 'faber:pdf']);
+  assert.deepEqual(ran(`$k='${KIT}'; foreach ($f in @("$k/pdf/SKILL.md","$k/docx/SKILL.md")) { Get-Content $f }`), both);
+  const guides = ['faber-guide:frontend-craft', 'faber-guide:frontend-proof'];
+  assert.deepEqual(ran('cat /a/guide-plugin/skills/frontend-{craft,proof}/SKILL.md'), guides);
+  assert.deepEqual(ran('foreach ($n in \'craft\',\'proof\') { gc "/a/guide-plugin/skills/frontend-$n/SKILL.md" }'), guides);
+  assert.deepEqual(ran('cat "/a/tools/plugin/skills/$name/SKILL.md"'), [], 'a name nobody can tell is not shown');
+});
+
 test('working on a skill, looking for one or failing to open it is no use of it', () => {
   for (const command of ['cat notes > /x/.agents/skills/pdf/SKILL.md', 'cat /x/.agents/skills/pdf/SKILL.md.bak', 'rg "name" /x/.claude/skills/pdf/SKILL.md', 'cat src/projects/guide/skills/fix-a-bug/SKILL.md', "cat > /x/.claude/skills/a/SKILL.md <<'E'\nhi\nE", 'git diff .claude/skills/pdf/SKILL.md | head']) assert.deepEqual(ran(command), [], command);
   assert.deepEqual(skillsOpened({ name: 'Write', input: { file_path: '/x/.claude/skills/a/SKILL.md', content: 'x' }, ok: true }), []);

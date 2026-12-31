@@ -2,7 +2,7 @@
 // of skills to skip, the relay of Faber's tools, and for a read-only session an empty folder to work in.
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { EnvChanges } from '../../native/types.ts';
 import { Fail } from '../../shared/failure.ts';
 import { anyTool, type ServerParts, type Tools } from '../claude/faber_server.ts';
@@ -49,6 +49,8 @@ export interface AgyOptions {
   readonly persona?: string;
   /** The folder names of the project's own skills that are not in use (R606): the CLI is told to skip them. */
   readonly skillsOff: readonly string[];
+  /** Where the skills this session is told of are, Faber's own and the catalog's: a read-only session may read them too. */
+  readonly skillFolders?: readonly string[];
   /** The launch checked that the folder brings nothing this CLI runs by itself, or that the person trusted it. */
   readonly ownConfig: boolean;
   /**
@@ -134,7 +136,14 @@ const placeOf = async (opts: AgyOptions, tmp: string): Promise<Place> => {
   const work = join(tmp, 'work');
   await mkdir(work);
   const out = await keptOut(opts.home, data);
-  return { work, readOnly: (tool, input) => readOnlyAllows(project, work, tool, input, out) };
+  // Only a folder of Faber's data that is where its name says: one redirected, even within the data, opens nothing.
+  const skills: string[] = [];
+  for (const folder of opts.skillFolders ?? []) {
+    const named = join(data, relative(opts.data, folder));
+    const real = await realPath(opts.cwd, folder);
+    if (real !== undefined && real !== data && inside(data, real) && inside(named, real) && inside(real, named)) skills.push(real);
+  }
+  return { work, readOnly: (tool, input) => readOnlyAllows(project, work, tool, input, out, skills) };
 };
 
 /** Faber's own tools behind a relay. A session whose relay cannot start goes on without them. */

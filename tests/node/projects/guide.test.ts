@@ -139,10 +139,12 @@ test('the guide is a folder of its own, written again when it differs and refuse
   assert.equal(await plugin(linked, 'de'), undefined);
 });
 
-test('a session is told of the guide once, by a line, by the text or by the plugin itself', async () => {
+test('a session is told of the guide once, by a list, by the text or by the plugin itself', async () => {
   const at = { dir: 'C:\\data\\guide-plugin', language: 'fr' } as const;
   const line = (await note({ kind: 'index', ...at }))!;
-  assert.ok(line.startsWith("Faber's own guide: ") && line.endsWith('The screen is shown in French.') && !line.includes('\n'));
+  assert.ok(line.startsWith("Faber's own guide: ") && line.endsWith('The screen is shown in French.') && !line.includes('\n\n'));
+  assert.ok(Buffer.byteLength(line) < 2_400, `the list has ${Buffer.byteLength(line)} bytes`);
+  for (const name of ORIGINAL_SKILLS) assert.ok(line.includes(`\n- ${name}/SKILL.md: ${frontValue(await originalSkill(name), 'description')}\n`), name);
   assert.equal(withoutNote(`${line}\n\nhello\n\nyou`), 'hello\n\nyou');
   assert.equal(withoutNote('hello\n\nyou'), 'hello\n\nyou');
   const text = (await note({ kind: 'text', language: 'fr' }))!;

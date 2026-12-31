@@ -4,7 +4,9 @@
 // Never part of CI with the person's CLIs: it uses their own sign-in and spends real quota.
 //
 //   node scripts/bench/skill-eval.mjs --tools <a Faber data folder's tools> [--vendor auto|claude|codex] [--model <id>]
-//     [--effort low|medium|high|xhigh] [--only <words of an id>] [--at-once 6] [--json <file>]
+//     [--effort low|medium|high|xhigh] [--only <words of an id>] [--at-once 6] [--json <file>] [--suite first|multi]
+//
+// `--suite multi`: requests with more than one part, each run to its end, to see whether every part gets its skill.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -55,6 +57,31 @@ export const TASKS = [
   { id: 'none-translate', ask: 'Traduz o leia.txt pro inglês', files: { 'leia.txt': 'Abra a página e clique em começar.' } },
 ];
 
+const LINES = (...rows) => `${rows.join('\n')}\n`;
+/** Requests with several parts. `groups`: each part and the skills that fit it, one is enough. `fine`: neither helps nor harms.
+ * `guides`: Faber's own skills the work calls for, counted apart. */
+export const PARTS = [
+  { id: 'bakery', ask: 'Faz uma página simples pra minha padaria com esse cardápio. Capricha no visual e escreve uma chamada pro pessoal encomendar pelo telefone.', files: { 'cardapio.txt': LINES('Pão da Lua', 'bolo de milho R$ 18', 'pão R$ 2', '(85) 3333-1212') }, groups: [['design-taste-frontend'], ['copywriting']], fine: ['impeccable', 'marketing-product-marketing', 'ponytail', 'break-ui', 'accessibility', 'humanizer', 'emil-design-eng'], guides: ['frontend-craft', 'frontend-proof'] },
+  { id: 'discount', ask: 'O desconto de 10% tá errado. Arruma e cria um teste que pegue esse erro da próxima vez.', files: CART, groups: [['systematic-debugging'], ['test-driven-development']], fine: ['ponytail', 'ponytail-review'], guides: ['fix-a-bug'] },
+  { id: 'buttons', ask: 'Dá um trato no foco e no clique dos botões dessa lista. Depois testa com a lista vazia e com aquele nome enorme.', files: { 'index.html': LINES('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lista</title><link rel="stylesheet" href="style.css"></head><body><ul id="lista"></ul>', "<script>const nomes = ['Ana', 'João', 'Bia']; document.querySelector('#lista').innerHTML = nomes.map((n) => `<li><button onclick=\"this.classList.toggle('selected')\">${n}</button></li>`).join('');</script></body></html>"), 'style.css': LINES('button{outline:none;width:120px;white-space:nowrap}', '.selected{background:#cde}'), 'casos.json': JSON.stringify([[], ['A'.repeat(160)]]) }, groups: [['emil-design-eng', 'accessibility', 'impeccable'], ['break-ui']], fine: ['ponytail', 'improve-animations'], guides: ['frontend-craft', 'frontend-proof'] },
+  { id: 'launch-copy', ask: 'Na semana que vem vou lançar esse app. Escreve a chamada da página e monta um roteiro de divulgação de três dias, tudo em um arquivo de texto.', files: { 'app.txt': LINES('Feira Fácil', 'para feirantes', 'anota pedidos offline', 'teste grátis de 7 dias') }, groups: [['copywriting'], ['marketing-launch']], fine: ['marketing-product-marketing', 'humanizer'], guides: [] },
+  { id: 'sales', ask: 'Soma as vendas por loja e salva em Excel. Faz também dois slides com o resultado pra reunião.', files: { 'vendas.csv': LINES('loja,valor', 'Centro,10', 'Praia,40', 'Centro,15') }, groups: [['xlsx'], ['pptx']], fine: ['validate-data', 'explore-data'], guides: [] },
+  { id: 'notice', ask: 'Esse aviso tá com cara de texto de robô. Deixa mais natural e me entrega em Word.', files: { 'aviso.txt': LINES('No cenário atual, é imprescindível salientar que nossa loja fechará às 16h na sexta para inventário.') }, groups: [['humanizer'], ['docx']], fine: ['copywriting'], guides: [] },
+  { id: 'orders', ask: 'Organiza os pedidos por data numa planilha e faz um PDF de uma página pra eu imprimir com os nomes e o total.', files: { 'pedidos.csv': LINES('data,nome,valor', '2026-05-02,Ana,12', '2026-05-01,João,8') }, groups: [['xlsx'], ['pdf']], fine: ['validate-data'], guides: [] },
+  { id: 'cart', ask: 'O desconto tá errado. Corrige, cria um teste e coloca na telinha do carrinho um jeito de mostrar quando não tem produto. Confere também se cabe um nome bem comprido no celular.', files: { ...CART, 'index.html': LINES('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Carrinho</title></head><body><ul id="itens"></ul><p id="total"></p><button id="limpar">Esvaziar</button>', `<script type="module">import { total } from './cart.js'; let itens = [{ nome: '${'Pão'.repeat(50)}', price: 10, qty: 2 }]; const desenha = () => { document.querySelector('#itens').innerHTML = itens.map((i) => '<li>' + i.nome + '</li>').join(''); document.querySelector('#total').textContent = 'R$ ' + total(itens, 10); }; document.querySelector('#limpar').onclick = () => { itens = []; desenha(); }; desenha();</script></body></html>`) }, groups: [['systematic-debugging'], ['test-driven-development'], ['break-ui']], fine: ['ponytail', 'emil-design-eng', 'accessibility', 'ponytail-review'], guides: ['fix-a-bug', 'frontend-craft', 'frontend-proof'] },
+];
+/** How many parts got a skill that fits, each skill counting for one part, and what else was opened. */
+export function covered({ groups, fine = [], guides = [] }, ids) {
+  const parts = groups.filter((group) => ids.some((id) => group.includes(id))).length;
+  const known = new Set([...groups.flat(), ...fine]);
+  return {
+    parts, of: groups.length,
+    twice: groups.reduce((sum, group) => sum + Math.max(0, ids.filter((id) => group.includes(id)).length - 1), 0),
+    waste: ids.filter((id) => !id.startsWith('own:') && !known.has(id)),
+    guides: guides.filter((name) => ids.includes(`own:faber-guide:${name}`)).length, guidesOf: guides.length,
+  };
+}
+
 /** The skills a reply opened, as the screen counts them. `names`: each catalog name and its id; what is not the Catalog's is the
  * person's own or a guide of Faber's, and starts with `own:`. */
 export const opened = (tools, names) => [...new Set((tools ?? []).flatMap(skillsOpened).map((name) => (name.startsWith('faber:') && names.get(name.slice(6))) || `own:${name}`))];
@@ -101,9 +128,25 @@ async function one(faber, dir, task, choice, names) {
   return { id: task.id, verdict: outcome(task, ids, reply), opened: ids, model: `${reply?.model ?? '?'}/${reply?.effort ?? '?'}`, reason: reply?.reason, why: route?.why, tools: (reply?.tools ?? []).map(({ name }) => name), steps: (reply?.tools ?? []).map(({ input }) => JSON.stringify(input ?? '').slice(0, 400)), secs: Math.round((Date.now() - began) / 1000), error: reply?.error, words: reply?.text?.slice(0, 300) };
 }
 
+/** One request to its end, at most four minutes. */
+async function toEnd(faber, dir, task, choice, names) {
+  const projectId = await faber.project(seed(join(dir, 'work', task.id), task.files), false);
+  const id = await faber.send(task.ask, { projectId, ...choice });
+  const began = Date.now();
+  let reply;
+  for (let settled = 0; Date.now() - began < 240_000 && settled < 3; await sleep(1000)) {
+    reply = whole(await faber.whole(id));
+    settled = reply && (reply.status !== 'streaming' || reply.needsYou) ? settled + 1 : 0;
+  }
+  const ended = reply?.status !== 'streaming';
+  await faber.ask('interrupt', { id }).catch(() => {});
+  const ids = opened(reply?.tools, names);
+  return { id: task.id, ...covered(task, ids), ended, opened: ids, model: `${reply?.model ?? '?'}/${reply?.effort ?? '?'}`, secs: Math.round((Date.now() - began) / 1000), error: reply?.error, words: reply?.text?.slice(0, 300) };
+}
+
 async function main(argv) {
   const string = { type: 'string' };
-  const { values } = parseArgs({ args: argv, options: { tools: string, vendor: { ...string, default: 'auto' }, model: string, effort: string, only: string, 'at-once': { ...string, default: '6' }, json: string } });
+  const { values } = parseArgs({ args: argv, options: { tools: string, vendor: { ...string, default: 'auto' }, model: string, effort: string, only: string, suite: { ...string, default: 'first' }, 'at-once': { ...string, default: '6' }, json: string } });
   if (!values.tools || !existsSync(join(values.tools, 'installed.json'))) throw new Error('--tools is the tools folder of a Faber data folder');
   const vendors = (values.vendor === 'auto' ? ['claude', 'codex'] : [values.vendor]).filter(installed);
   if (!vendors.length) throw new Error(`${values.vendor} is not installed`);
@@ -120,17 +163,21 @@ async function main(argv) {
   const results = [];
   try {
     await faber.confirmPlans(vendors);
-    const queue = TASKS.filter(({ id }) => !values.only || values.only.split(',').some((part) => id.includes(part)));
+    const multi = values.suite === 'multi';
+    const queue = (multi ? PARTS : TASKS).filter(({ id }) => !values.only || values.only.split(',').some((part) => id.includes(part)));
     const { vendor, model, effort } = values;
     await Promise.all(Array.from({ length: Number(values['at-once']) }, async () => {
       for (let task; (task = queue.shift());) {
-        const found = await one(faber, dir, task, { vendor, model, effort }, names).catch((error) => ({ id: task.id, verdict: 'failed', opened: [], error: error.message }));
+        const found = await (multi ? toEnd : one)(faber, dir, task, { vendor, model, effort }, names).catch((error) => ({ id: task.id, verdict: 'failed', ...(multi ? covered(task, []) : {}), opened: [], error: error.message }));
         results.push(found);
-        console.log([found.verdict, found.id, found.model, found.why ?? found.reason, found.opened.join('+') || '-', `${found.secs}s`, found.error ?? ''].join(' | '));
+        if (multi) console.log([`${found.parts ?? 0}/${found.of ?? '?'}`, found.id, found.model, found.opened.join('+') || '-', `guides ${found.guides ?? 0}/${found.guidesOf ?? 0}`, found.waste?.length ? `waste ${found.waste.join('+')}` : '', found.twice ? 'twice' : '', found.ended ? '' : 'cut', `${found.secs}s`, found.error ?? ''].filter(Boolean).join(' | '));
+        else console.log([found.verdict, found.id, found.model, found.why ?? found.reason, found.opened.join('+') || '-', `${found.secs}s`, found.error ?? ''].join(' | '));
       }
     }));
+    const sum = (of) => results.reduce((all, one) => all + (of(one) ?? 0), 0);
+    if (multi) console.log(`${sum((r) => r.parts)}/${sum((r) => r.of)} parts, ${results.filter((r) => r.ended && !r.error && r.parts === r.of).length}/${results.length} whole, ${sum((r) => r.waste?.length)} waste, ${sum((r) => r.twice)} twice, ${sum((r) => r.guides)}/${sum((r) => r.guidesOf)} guides, ${results.filter((r) => !r.ended || r.error).length} cut or failed, ${sum((r) => r.secs)} s; US$ ${faber.spent().usd.toFixed(2)} at API prices`);
     const count = (name) => results.filter((one) => one.verdict === name).length;
-    console.log(`${count('right')} right, ${count('missed')} missed, ${count('wrong')} wrong, ${count('waste')} waste, ${count('asked')} asked first, ${count('cut')} cut, ${count('failed')} failed of ${results.length}; US$ ${faber.spent().usd.toFixed(2)} at API prices`);
+    if (!multi) console.log(`${count('right')} right, ${count('missed')} missed, ${count('wrong')} wrong, ${count('waste')} waste, ${count('asked')} asked first, ${count('cut')} cut, ${count('failed')} failed of ${results.length}; US$ ${faber.spent().usd.toFixed(2)} at API prices`);
     if (values.json) writeFileSync(values.json, JSON.stringify(results, null, 1));
   } finally {
     await faber.stop();

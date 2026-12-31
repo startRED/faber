@@ -59,6 +59,10 @@ const serversOf = ({ area, permissions, tools }: Launch, vendor: Vendor): string
     .map(({ name }) => name)
     .filter((name) => vendor === 'gemini' || ((vendor === 'codex' || offersServers(area, permissions)) && !tools.disabledServers.includes(name)));
 
+/** What a helper hears ahead of its brief: Faber's own skills where no plugin brings them, then the catalog's. */
+const told = (prompt: string, { guideNote, skillInstructions }: Launch['tools']): string =>
+  [guideNote, withResources(prompt, skillInstructions)].filter((part) => part !== undefined).join('\n\n');
+
 export const opening = (crew: Crew) => {
   const { s } = crew;
   // Its own numbers: a word of a helper is never taken for one of a conversation's session.
@@ -183,7 +187,8 @@ export const opening = (crew: Crew) => {
       enter({
         ...chosen, job: piece.job, permissions: before.permissions, web: settings.web ?? 'live', hsid, session, folder, protected: tuning.protected ?? [],
         servers: serversOf(launch, vendor),
-        prompt: vendor === 'claude' ? withResources(prompt, tools.skillInstructions) : prompt,
+        // A Codex thread has both in its instructions; a model on this PC gets neither.
+        prompt: vendor === 'claude' || vendor === 'gemini' ? told(prompt, tools) : prompt,
         release: () => {
           disown();
           tools.release();

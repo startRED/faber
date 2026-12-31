@@ -1,11 +1,12 @@
 // The parts of the light benchmark, the router evaluation and the probes that no run has to start to be right.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { aSide, claudeResult, codexResult, entry, judgePrompt, parseRequest, parseVerdict, solved, tables } from './light-report.mjs';
 import { options, requestsIn } from './light.mjs';
 import { row, score } from './route-eval.mjs';
-import { opened, outcome, TASKS, verdict as skillVerdict, whole } from './skill-eval.mjs';
+import { covered, opened, outcome, PARTS, TASKS, verdict as skillVerdict, whole } from './skill-eval.mjs';
 import { checksOf, options as probeOptions, startsOf, verdict } from './selfdev.mjs';
 
 test('every request of the benchmark is read, in the order of its number, and a wrong one is refused', () => {
@@ -87,6 +88,14 @@ test('a skill counts as opened by the tool or by its file, and only the catalog 
   assert.deepEqual([two.status, two.acts, opened(two.tools, names)], ['streaming', ['route'], ['marketing-launch']], 'a second turn hides nothing of the first');
   assert.equal(whole({ messages: [{ role: 'user' }] }), undefined);
   assert.equal(new Set(TASKS.map(({ id }) => id)).size, TASKS.length);
+});
+
+test('a request with several parts counts each part once, and Faber\'s own skills apart', () => {
+  const task = { groups: [['taste', 'impeccable'], ['copywriting']], fine: ['ponytail'], guides: ['frontend-craft', 'frontend-proof'] };
+  assert.deepEqual(covered(task, ['taste', 'impeccable', 'ponytail', 'pdf', 'own:faber-guide:frontend-craft', 'own:mine']), { parts: 1, of: 2, twice: 1, waste: ['pdf'], guides: 1, guidesOf: 2 });
+  assert.equal(covered(task, ['impeccable', 'copywriting']).parts, 2);
+  const known = new Set(JSON.parse(readFileSync(new URL('../../src/projects/tools/tools.json', import.meta.url), 'utf8')).skills.filter(({ tier }) => tier !== 'retired').map(({ id }) => id));
+  for (const { id, groups, fine } of PARTS) for (const skill of [...groups.flat(), ...fine]) assert.ok(known.has(skill), `${id}: ${skill}`);
 });
 
 test('a probe believes the steps, not the words', () => {

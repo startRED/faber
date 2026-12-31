@@ -36,9 +36,13 @@ are the person's word. A skill of theirs is indexed by the words they wrote for 
 the lines and the offered skills equal. Projects receive a frozen, domain-grouped index of those lines capped at 6,000
 bytes (about 1,500 tokens): pins and selected guides first, then the project's own kind, then general skills. Ordinary
 wording keeps the same bytes for prompt caching, and compaction re-arms it where it went in input. Its header tells the
-model to compare the work with the lines before its first change and before each later step, load the closest one first
-even when it already knows how, a second only for a part the first does not cover, and none when none matches; a question
-about these tools is answered from the index without loading any. The header says once where a skill is read, and a line
+model to compare each step with the lines before its first change and as each new step begins, open every skill that fits a
+different part of the work as that part starts, only the closest for one same part, with no number to reach and none when no
+line fits (R646); a question about these tools is answered from the index without loading any. Faber's own skills are said to
+be apart and never counted. Measured on 2026-12-31 with eight requests of several parts (`skill-eval.mjs --suite multi`): Claude Sonnet
+5.6 went from 10 to 16 of 17 parts and from 2 to 7 whole requests, with nothing opened in vain; GPT 6.3 Astra, twice each, stayed
+level (26 and 24 of 34). Naming Faber's guides with their moments in the header took it back to 10: they were opened in place of
+the catalog's. The header says once where a skill is read, and a line
 repeats it only when its folder has another name. Skills for other kinds of project are one last line with
 only their names and where to read them (only the kinds when that does not fit), for a new folder that says nothing yet.
 Claude Code loads a folder made for the project with only the skills that fit it and the pinned ones, hardlinked from the

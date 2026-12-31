@@ -338,7 +338,7 @@ export const withoutRequest = (prompt: string): string =>
   'person asked for, ask the agent when you have a way to, and otherwise say so in your report instead of guessing.';
 /** Ahead of an Antigravity helper's prompt: its folder is empty, and only reading is allowed in the project. */
 export const fromOutside = (project: string, prompt: string): string =>
-  `Your working folder is empty on purpose. The project is at ${project}: read its files by their full path there. You can only read files in the project. ` +
+  `Your working folder is empty on purpose. The project is at ${project}: read its files by their full path there. You can only read files in the project, and the skill files listed above by their full path when there are any. ` +
   `Writing a file, running a command and reading anywhere else are refused, and there is no folder listing, so open the files the task names and the files they lead to. Change no file.\n\n${prompt}`;
 /** After the brief of a reviewer that can run no command: git would show it nothing. */
 export const withChanges = (file: string): string =>

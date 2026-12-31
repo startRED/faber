@@ -121,7 +121,7 @@ test('a Claude Code that takes no plugin folder gets the skills and the guide as
   assert.equal((await ask({ vendor: 'codex', request })).guide.kind, 'index', 'another CLI is not asked');
   takes = false;
   const helper = await ask({ helper: 'is', job: 'read' } as Parameters<typeof ask>[0]);
-  assert.deepEqual([helper.guide.kind, helper.guideNote], ['off', undefined], 'its first input carries no line');
+  assert.deepEqual([helper.guide.kind, helper.guideNote], ['index', old.guideNote], 'a helper hears the same list');
   takes = true;
   const now = await ask({ request });
   assert.deepEqual([now.plugin !== undefined, now.guide.kind, now.guideNote], [true, 'plugin', undefined]);

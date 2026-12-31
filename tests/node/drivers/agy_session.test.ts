@@ -436,6 +436,35 @@ test('a read-only session starts in its own empty folder and answers each reques
   assert.equal(process.unread, 0);
 });
 
+test('a read-only session reads the skills it was told of, and nothing else of Faber\'s data', async (t) => {
+  const [data, elsewhere] = [folder(t), folder(t)];
+  const file = (...names: string[]): string => {
+    const path = join(...(names as [string]));
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, '');
+    return path;
+  };
+  const guide = file(data, 'guide-plugin', 'skills', 'frontend-craft', 'SKILL.md');
+  const catalog = file(data, 'tools', 'kits', 'k1', 'skills', 'pdf', 'SKILL.md');
+  const refused = [file(data, 'tools', 'kits', 'k1', 'receipt.json'), file(data, 'chats.json'), file(data, 'guide-plugin', 'skills', '.npmrc'), file(elsewhere, 'secret.md')];
+  symlinkSync(elsewhere, join(data, 'guide-plugin', 'skills', 'out'), 'junction');
+  symlinkSync(elsewhere, join(data, 'moved'), 'junction');
+  symlinkSync(join(data, 'tools'), join(data, 'turned'), 'junction');
+  const skillFolders = [join(data, 'guide-plugin', 'skills'), join(data, 'tools', 'kits', 'k1', 'skills'), join(data, 'moved'), join(data, 'turned'), data];
+  const played = play(t, { permissions: 'plan', home: folder(t), data, skillFolders });
+  const { process, session } = played;
+  session.send({ text: 'Review' });
+  await ready(played);
+  await next(process, 'session/prompt');
+  const asks = [[guide, 'allow'], [catalog, 'allow'], ...[...refused, join(data, 'guide-plugin', 'skills', 'out', 'secret.md'), join(data, 'moved', 'secret.md')].map((path) => [path, 'deny'])] as [string, string][];
+  for (const [i, [path, answer]] of asks.entries()) {
+    process.say(requesting(String(i), 'read_file', 'read', { Path: path }));
+    assert.equal(await chosen(process), answer, path);
+  }
+  process.say(requesting('w', 'write_file', 'edit', { Path: guide, Content: 'x' }));
+  assert.equal(await chosen(process), 'deny', 'never a write');
+});
+
 test("a read-only session never starts in a project that holds Faber's data folder", async (t) => {
   const project = folder(t);
   const data = join(project, 'faber-data');

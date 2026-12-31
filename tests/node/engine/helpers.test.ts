@@ -791,6 +791,17 @@ test('Antigravity helps nowhere publishing waits for the person', async (t) => {
   assert.match(h.sent[0] ?? '', /decide/i);
 });
 
+test("a helper hears of Faber's own skills and the catalog's ahead of its brief, and one of Codex in its instructions", async (t) => {
+  const first = async (on: 'claude' | 'gemini' | 'codex'): Promise<string> => {
+    const d = await crewDesk(t, { on, settings: { permissions: 'dontAsk' } as Settings });
+    d.tools.delivery = { guideNote: 'GUIDES', skillInstructions: 'CATALOG' };
+    const { id } = await d.crew(0);
+    return (await d.hire(id, 'h0', { job: 'read', title: 'Read', brief: 'Find the limits.', ai: on })).sent[0] ?? '';
+  };
+  for (const on of ['claude', 'gemini'] as const) assert.match(await first(on), /^GUIDES\n\nCurrent catalog resources[^]*CATALOG\n\n[^]*Find the limits\./, on);
+  assert.doesNotMatch(await first('codex'), /GUIDES|CATALOG/);
+});
+
 test('an account with no plan or no quota left helps nobody', async (t) => {
   const d = await crewDesk(t);
   const { id } = await d.crew(0);

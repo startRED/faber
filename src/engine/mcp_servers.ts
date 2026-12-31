@@ -133,10 +133,8 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   /** How Faber's own guide reaches a session: never a request of Faber itself, and never a model on this PC, which gets its few
    * lines from the persona alone. Every session can read a file, so the words go only where the folder cannot be written. */
-  const guideFor = async ({ vendor, permissions, helper }: Start, area: Area): Promise<Guide> => {
+  const guideFor = async ({ vendor, permissions }: Start, area: Area): Promise<Guide> => {
     const plugins = vendor === 'claude' && takesPlugins(s, vendor);
-    // A helper's first input carries no line of the guide.
-    if (vendor === 'claude' && !plugins && helper === 'is') return { kind: 'off' };
     if (permissions === 'isolated' || vendor === 'local' || s.switches.off('guide')) return { kind: 'off' };
     const language = resolveLanguage(s.store.settings.now().language, systemLanguages());
     const dir = await plugin(s.dataDir, language);

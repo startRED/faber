@@ -17,7 +17,8 @@ it also uses `default`, but works in an empty `work` folder inside its own temp 
 and every access to it asks (`acp-guard-outside`). The driver answers each request itself, with no card: a `Read` whose
 path is a plain local one (a short name such as `RUNNER~1` is fine), and whose real path (junctions followed) is a
 regular file there, is allowed, except in the home folder's sign-in folders (`.claude`, `.codex`, `.gemini`, `.ssh` and
-similar) and Faber's data folder; a network or device path is refused before it is opened. A write, a command, an MCP tool, a folder and a read anywhere
+similar) and Faber's data folder, of which it may read only the skills it was told of (`skillFolders`: Faber's own and the
+session's catalog copy, each where its name says and never through a link); a network or device path is refused before it is opened. A write, a command, an MCP tool, a folder and a read anywhere
 else are refused, a question is declined, and a request without a reject option stops the session.
 Whatever it writes in its own folder is removed with the temp folder. It gets no tool server and no Faber tool.
 Other permission modes return `error.notConnected`.

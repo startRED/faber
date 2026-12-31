@@ -1,5 +1,6 @@
 // Antigravity as one of the engine's drivers: the installed program, Faber's words and the tools a start brings. What runs is
 // in session.ts; this file turns what the engine asks of every CLI into it.
+import { join } from 'node:path';
 import type { Launcher } from '../../contract/ports.ts';
 import { markedEnv } from '../../core/proc.ts';
 import { EFFORT } from '../../core/router.ts';
@@ -90,6 +91,7 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
       permissions: launch.permissions,
       leads: launch.leads && !helps(launch),
       skillsOff: launch.tools.projectSkills?.offNames ?? [],
+      skillFolders: ['dir' in launch.tools.guide ? join(launch.tools.guide.dir, 'skills') : undefined, launch.tools.skills].filter((folder) => folder !== undefined),
       ownConfig: launch.tools.ownConfig,
       bringsOwnConfig: parts.bringsOwnConfig,
       words: persona,

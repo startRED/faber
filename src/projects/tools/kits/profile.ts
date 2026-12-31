@@ -6,7 +6,7 @@ import { itemStacks, useOf } from './uses.ts';
 
 export const COMPACT_INDEX_BUDGET = 6_000;
 /** Faber does not pick catalog skills from the words of a request: the model chooses them from this index (R601). */
-export const CHOOSE = "Before your first change, and before each later step, compare the work with the use and not parts of these lines. When one matches, load the closest skill first and follow it, without waiting to be asked and also when you already know how. Load a second only for a part of the work the first does not cover. When none matches, load none.";
+export const CHOOSE = "Before your first change, and again as each new step begins, compare that step with the use and not parts of these lines. Open every skill that fits a different part of the work, each as its part starts, without waiting to be asked and also when you already know how. For one same part, open only the closest. There is no limit on how many and no number to reach: when no line fits, open none. Go on with one whose instructions you still have; open it again only when they are gone.";
 /** Replaces the keyword detector for questions about tools: the index already answers them. */
 export const ABOUT = 'A question about these skills or tools is answered from this index without loading any of them.';
 
@@ -77,7 +77,9 @@ export function profileForItem(item: Pick<ToolItem, 'id' | 'own'>, description: 
 
 /** Room kept for the line that says how many skills did not fit. */
 const MORE = 200;
-const PHASES = 'In work of several phases, look again when each one begins.';
+/** Said where the maker's own list shows both families side by side; elsewhere the guides' list says it. Naming
+ * them with their moments was measured: the model opened them in place of the catalog's, not beside them. */
+const GUIDES_APART = "Faber's own faber-guide skills are apart from these and never counted with them: open them too whenever they fit.";
 
 export interface Index {
   readonly budget: number;
@@ -100,8 +102,8 @@ interface Line {
 
 const opening = ({ native, skills }: Index): string =>
   native
-    ? `Faber catalog skills for this project, available through the native Skill tool. ${CHOOSE} ${PHASES} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available alongside these catalog skills.\n`
-    : `Faber catalog skills for this project. ${CHOOSE} Loading one is reading <name>/SKILL.md, or the file its line names. ${PHASES} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available. Paths below are relative to ${JSON.stringify(nativePath(skills))}.\n`;
+    ? `Faber catalog skills for this project, available through the native Skill tool. ${CHOOSE} ${GUIDES_APART} They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available alongside these catalog skills.\n`
+    : `Faber catalog skills for this project. ${CHOOSE} Loading one is reading <name>/SKILL.md, or the file its line names. They work within current permissions. ${ABOUT} Personal and project skills discovered natively by this CLI remain available. Paths below are relative to ${JSON.stringify(nativePath(skills))}.\n`;
 
 /** The lines by what this project most likely needs: pinned first, then its own stack; one that says nothing of its use only
  * takes the room left over. */

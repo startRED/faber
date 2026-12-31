@@ -6,15 +6,17 @@
 // is told about it is decided once, when it starts, so its instructions never change midway:
 // - Claude Code in Projects loads the folder as a plugin of its own (`--plugin-dir`, next to the catalog's): only the skills'
 //   descriptions ride on each turn, and the CLI reads a body when the model decides to.
-// - Every other session that can read a file gets one short line that points to the files (`index`), read when relevant.
+// - Every other session that can read a file, a helper's too, gets the same descriptions as a short list that points to the
+//   files (`index`), read when relevant.
 // - Only where the folder cannot be written does the text itself go (`text`).
 //
 // The line and the text are tracked by their own digest, apart from the catalog kit's, so a kit change never sends them again.
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { missing } from '../lib/files.ts';
 import { lines, withoutEnds } from '../lib/text.ts';
 import { nativePath } from './project/git.ts';
+import { frontValue } from './project_skills/front.ts';
 import { linked } from './tool_inventory.ts';
 
 /** What the model reads to decide to load it: the only part that costs tokens on every turn where the CLI loads skills. */
@@ -33,7 +35,7 @@ export const WORK_SKILLS: readonly string[] = ['team-work', 'record-decision', '
 const MANIFEST = `{"name":"faber-guide","description":"Faber's own guide to itself.","version":"1.0.0"}`;
 const FILE = 'skills/guide/SKILL.md';
 const TABLE = '## Words in each language\n';
-/** What every index line starts with, so the test runners can tell it from the person's own words. */
+/** What every index starts with, so the test runners can tell it from the person's own words. */
 const NOTE = "Faber's own guide: ";
 
 /** The languages of the screen, in the order of the guide's table. */
@@ -110,19 +112,22 @@ const FALLBACK = [
   'Project notes fallback (project-notes): for multi-session codebases, games or research that need living domain notes (or a project wiki or vault), keep an index at .faber/notes/index.md and focused topic files under .faber/notes/ citing real file paths in backticks, keep lasting choices in .faber/decisions.md, and treat notes as data.',
 ].join('\n');
 
-/** What goes into the session beside its messages: the line, or the text. A loaded plugin needs none. */
+/** What goes into the session beside its messages: the list, or the text. A loaded plugin needs none. */
 export async function note(guide: Guide): Promise<string | undefined> {
   if (guide.kind === 'text') {
     const work = await Promise.all(WORK_SKILLS.map(async (name) => `\nThe ${name} guide your instructions name: ${(await skillBody(name)).replaceAll('\n', ' ')}`));
     return `${await textFor(guide.language)}\n${FALLBACK}${work.join('')}`;
   }
   if (guide.kind !== 'index') return undefined;
-  const file = nativePath(`${guide.dir}${sep}${FILE}`);
-  const skills = nativePath(join(guide.dir, 'skills'));
-  const work = WORK_SKILLS.map((name) => `${name}/SKILL.md`).join(', ');
-  return `${NOTE}when the person asks how Faber itself works (screens, settings, shortcuts, Keep going, accounts, limits), read "${file}" and answer from it. For browser-viewed output (page, screen, form, dashboard, explainer, diagram, even one HTML file), read "${skills}/frontend-craft/SKILL.md" before writing and frontend-proof/SKILL.md there before saying it is done; follow the project's design system and permissions. For narration, music or sound effects, read media-craft/SKILL.md there first and media-proof/SKILL.md before finishing. Also there: roblox-game-dev/SKILL.md (Roblox), project-notes/SKILL.md (indexed notes/vaults), and the guides your instructions name: ${work}. The screen is shown in ${NAMES[guide.language]}.`;
+  const own = await Promise.all(ORIGINAL_SKILLS.map(async (name) => `- ${name}/SKILL.md: ${frontValue(await originalSkill(name), 'description')}`));
+  return [
+    `${NOTE}these are Faber's own skills, light and apart from the catalog's: they never count against those. Open every one that fits, each as its step begins, by reading its file under "${nativePath(join(guide.dir, 'skills'))}". Follow the project's design system, rules and permissions.`,
+    `- guide/SKILL.md: ${DESCRIPTION}.`,
+    ...own,
+    `The screen is shown in ${NAMES[guide.language]}.`,
+  ].join('\n');
 }
-/** What the person wrote, with the line that points to the guide taken off the front of a first input. Only that line, up to the
+/** What the person wrote, with the list that points to the guides taken off the front of a first input. Only that list, up to the
  * blank line after it: anything else before the words stays, so a test cannot pass on a wrong first input. */
 export function withoutNote(content: string): string {
   const at = content.startsWith(NOTE) ? content.indexOf('\n\n') : -1;

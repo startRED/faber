@@ -22,7 +22,7 @@ test('a Chat gets the guide by its line and nothing of a project or of the perso
   file(join(project, 'CLAUDE.md'), 'rules');
   const got = await start({ conversation: 'chat', helper: 'off' });
   assert.deepEqual(got.guide, { kind: 'index', dir: join(data, 'guide-plugin') });
-  assert.match(got.guideNote ?? '', /^Faber's own guide: when the person asks/);
+  assert.match(got.guideNote ?? '', /^Faber's own guide: [^]*\n- guide\/SKILL\.md: Use when the person asks/);
   assert.deepEqual([got.own.servers, got.servers, got.projectSkills, got.projectInstructions, got.startCard, got.ownConfig], [[], [], undefined, undefined, undefined, false]);
   const quiet = await start({ conversation: 'chat', helper: 'off', permissions: 'isolated' });
   assert.deepEqual([quiet.guide, quiet.guideNote], [{ kind: 'off' }, undefined], 'a request of Faber itself');

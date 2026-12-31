@@ -714,7 +714,7 @@ The first-party `roblox-game-dev` skill covers [concept, production, 3D art, pla
 
 Faber repairs its first-party guide and skills at launch. The guide follows the screen language; the skills remain in English.
 
-Claude Code in Projects can load the guide and skills as a plugin; other sessions receive a short index or, if files cannot be written safely, text instructions. These instructions do not grant authority to run commands, install software or take external actions.
+Claude Code in Projects can load the guide and skills as a plugin; every other session, and a helper of any AI, receives the same names and descriptions as a short list that points to the files or, if files cannot be written safely, text instructions. The list says they are apart from the catalog's skills and never count against them. These instructions do not grant authority to run commands, install software or take external actions.
 
 The guide reaches new and resumed sessions when needed, with its saved digest kept separate from kit identity. Check: . The guide has no Catalog card or switch and is not sent to Isolated requests.
 

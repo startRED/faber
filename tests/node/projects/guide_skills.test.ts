@@ -49,7 +49,7 @@ test('the frontend and workflow skills reach sessions without a catalog install 
   assert.equal(await plugin(data, 'en'), root);
   assert.ok(existsSync(join(root, 'skills/workflow-proof/SKILL.md')), 'an existing guide gains a skill it lacks');
   const line = (await note({ kind: 'index', dir: root, language: 'en' }))!;
-  has(line, 'frontend-craft/SKILL.md', 'frontend-proof/SKILL.md', 'workflow-proof/SKILL.md', 'even one HTML file', 'before saying it is done');
+  has(line, 'frontend-craft/SKILL.md', 'frontend-proof/SKILL.md', 'workflow-proof/SKILL.md', 'even one HTML file', 'before saying a page or screen is done');
   assert.ok(!line.includes('Khronos'));
   for (const name of ['frontend-craft', 'frontend-proof', 'workflow-proof']) {
     const skill = await originalSkill(name);

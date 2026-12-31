@@ -75,12 +75,16 @@ export const inside = (root: string, path: string, windows = WINDOWS): boolean =
  * a project that holds them. Nor may it be a sign-in file by the engine's own rule, which judges the requests of the other
  * AIs: by its name wherever it is (`.npmrc`, `.git-credentials`), or in a sign-in folder a variable moved. With `out`
  * undefined nobody knows where the sign-ins are, so nothing is read.
+ *
+ * `skills`: the real folders of the skills Faber wrote or checked for this session. They sit in Faber's data, which is kept
+ * out, and are the only files there it may read.
  */
-export const readOnlyAllows = async (project: string, work: string, tool: string, input: unknown, out: readonly string[] | undefined): Promise<boolean> => {
+export const readOnlyAllows = async (project: string, work: string, tool: string, input: unknown, out: readonly string[] | undefined, skills: readonly string[] = []): Promise<boolean> => {
   const path = str(at(input, 'file_path'));
   if (out === undefined || tool !== 'Read' || path === undefined || !localAbsolute(path)) return false;
   const real = await realPath(work, path);
-  if (real === undefined || !inside(project, real) || out.some((folder) => inside(folder, real))) return false;
+  if (real === undefined) return false;
+  if (!skills.some((folder) => inside(folder, real)) && (!inside(project, real) || out.some((folder) => inside(folder, real)))) return false;
   if (await touchesCredentials({ file_path: real }, null, (name) => process.env[name] ?? null).catch(() => true)) return false;
   return stat(real).then((found) => found.isFile(), () => false);
 };
