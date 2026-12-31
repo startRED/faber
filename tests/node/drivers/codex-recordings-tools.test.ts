@@ -337,7 +337,7 @@ test('tool servers are listed only on request, page by page, and each launch kee
   assert.deepEqual(await on.mcpStatus().value, [
     { name: 'measure', status: 'failed' },
     { name: 'own', status: 'connected' },
-    { name: 'project', status: 'disabled', fixed: true },
+    { name: 'project', status: 'disabled' },
   ]);
   const before = offHeard.events.length;
   assert.equal(await off.mcpStatus().value, null);

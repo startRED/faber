@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IDLE_RESUME_UNCONFIRMED } from '../../../src/drivers/codex/opening.ts';
-import { type CodexThread, NO_DELIVERY } from '../../../src/drivers/codex/rules.ts';
+import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
 import type { NativeGoalOpen, ThreadIdentity } from '../../../src/drivers/codex/thread.ts';
 import { threadOf } from './codex-rules.ts';
 import { bench, conversation, flush, greet, Heard, openAs, turnEnded, turnStarted, work } from './codex-wire.ts';
@@ -179,20 +179,6 @@ test('without the isolation read only the conversation that asked is let go', as
   await flush();
   assert.deepEqual([peer.heard.of('done').map(({ ok }) => ok), peer.heard.fatal], [[true], []]);
   await work(b.wire, peer, 'peer', 'next');
-});
-
-test('a conversation that only leaves some servers out opens all the same when their names never come', async () => {
-  const b = bench({ permissions: 'ask', area: 'project' });
-  await greet(b.wire);
-  const heard = new Heard();
-  b.server.openWithTools(threadOf('ask'), heard.sink, { ...NO_DELIVERY, disabledServers: ['codex/maps'] });
-  const read = await b.wire.expect('config/read');
-  await b.clock.advance(3_100);
-  const { params } = await openAs(b.wire, 'thread');
-  assert.equal(params.config['mcp_servers.maps.enabled'], undefined);
-  assert.deepEqual([heard.of('started').length, heard.fatal], [1, []]);
-  b.wire.reply(read, { config: { mcp_servers: { maps: {} } } });
-  await b.wire.quiet('a late answer opens no second thread');
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the title

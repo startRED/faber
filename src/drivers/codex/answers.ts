@@ -153,9 +153,7 @@ const serversAnswered = async (svc: Service, w: Extract<Waiting, { for: 'mcpStat
   const data = at(result, 'data');
   const cursor = at(result, 'nextCursor');
   if (at(message, 'error') !== null || !Array.isArray(data) || w.rows.length + data.length > MOST_ROWS) return w.reply.send(null);
-  // `codex_apps` is the CLI's own; a plugin's is in no config a thread could change.
-  const fixed = new Set(['codex_apps', ...data.filter((row) => str(at(row, 'pluginId')) !== undefined).map((row) => str(at(row, 'name')))]);
-  const rows = [...w.rows, ...reported(data, 'runtimeStatus').map((row) => ({ ...row, ...(fixed.has(row.name) && { fixed: true }) }))];
+  const rows = [...w.rows, ...reported(data, 'runtimeStatus')];
   if (cursor === null) return w.reply.send(rows);
   const usable = typeof cursor === 'string' && Buffer.byteLength(cursor) <= MOST_CURSOR && w.cursors.size < MOST_PAGES && !w.cursors.has(cursor);
   if (!usable) return w.reply.send(null);

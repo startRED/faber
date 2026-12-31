@@ -348,18 +348,3 @@ check('mcp-servers: a server Claude Code opens by itself is switched off for the
     equal(view.root.querySelectorAll('[data-mcp-row="claude.ai Slack"] [role="switch"]').length, 0, 'one the tool could not be told of has none');
   } finally { view.close(); }
 });
-
-check('mcp-servers: two tools with a server of one name each keep their own switch', async () => {
-  const rows = (): McpServerList['rows'] => [{ name: 'maps', source: 'user', status: 'connected', enabled: true }];
-  const view = await panel(async () => [{ vendor: 'claude', readAt: 1_700_000_000, rows: rows() }, { vendor: 'codex', readAt: 1_700_000_000, rows: rows() }]);
-  const saved: unknown[] = [];
-  api.setMcpServer = async (...given) => { saved.push(given); };
-  try {
-    await view.installed();
-    const toggle = (vendor: string) => view.root.querySelector<HTMLInputElement>(`[data-mcp-vendor="${vendor}"] [data-mcp-row="maps"] [role="switch"]`)!;
-    toggle('codex').click();
-    await tick();
-    deepEqual(saved, [['first', 'codex/maps', false]]);
-    deepEqual([toggle('claude').checked, toggle('codex').checked], [true, false]);
-  } finally { view.close(); }
-});

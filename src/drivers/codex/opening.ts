@@ -1,6 +1,5 @@
 // Opening a conversation's thread on the shared server: start, resume or fork, and every way it can fail before its first
 // turn. A server already holding the saved thread ignores new settings, so a resume lets go of it first (unsubscribe).
-import { theirNames } from '../../core/own_servers.ts';
 import { guarded } from '../contract.ts';
 import type { ConversationIdentity } from '../contract.ts';
 import { refusedWith } from './args.ts';
@@ -31,8 +30,6 @@ import { failed, type Thread } from './thread.ts';
 const START_GRACE = 30_000;
 const RESTORE_GRACE = 90_000;
 const CONFIG_GRACE = 30_000;
-/** A thread that only leaves some servers out opens with all of them rather than wait. */
-const NAMES_GRACE = 3_000;
 export const OPEN_TIMEOUT = 'reason.codexThreadOpenTimeout';
 /** Internal: this protected resume stayed queued and the driver never sent its turn. */
 export const IDLE_RESUME_UNCONFIRMED = 'reason.codexIdleResumeUnconfirmed';
@@ -107,13 +104,7 @@ const readFolder = async (svc: Service, t: Thread): Promise<{ readonly asked: As
   }
 };
 
-/** The person's own servers this project switched off. */
-const switchedOff = (svc: Service, t: Thread): string[] => theirNames((t.delivery ?? svc.greeting.tools).disabledServers, 'codex');
-/** Isolated, or a question of Faber's own: no tool server of the account may start. */
-const bare = ({ params }: Thread): boolean => params.permissions === 'isolated' || params.instructions !== undefined;
-
-/** `off`: the servers of the account to leave out. Codex refuses the thread over a name its config does not have. */
-const openPlainly = async (svc: Service, t: Thread, off: readonly string[] = []): Promise<void> => {
+const openPlainly = async (svc: Service, t: Thread): Promise<void> => {
   const read = await readFolder(svc, t);
   if (!read) return;
   const { asked, folders } = read;
@@ -132,7 +123,6 @@ const openPlainly = async (svc: Service, t: Thread, off: readonly string[] = [])
     const server = configOf(params)[`mcp_servers.${name}`];
     if (isObject(server)) server['enabled'] = false;
   }
-  for (const name of off) configOf(params)[`mcp_servers.${name}.enabled`] = false;
   skipProjectSkills(params, delivery);
   holdProjectConfig(params, folders, delivery, false);
   return sendOpen(svc, t, asked);
@@ -173,9 +163,8 @@ const unsubscribe = async (svc: Service, t: Thread, saved: string): Promise<void
   if (sent !== 'ok') await stopServer(svc);
 };
 const readConfig = async (svc: Service, t: Thread): Promise<void> => {
-  svc.openings.exposure.set(t.key, now(svc) + (bare(t) ? CONFIG_GRACE : NAMES_GRACE));
-  // A folder whose own config stays out of the thread has no server to name.
-  const params = { includeLayers: false, ...((bare(t) || (t.delivery ?? svc.greeting.tools).ownConfig) && { cwd: t.params.cwd }) };
+  svc.openings.exposure.set(t.key, now(svc) + CONFIG_GRACE);
+  const params = { includeLayers: false, cwd: t.params.cwd };
   const sent = await write(svc, { id: `faber-config-${t.key}`, method: 'config/read', params });
   if (sent !== 'ok') await stopServer(svc);
 };
@@ -197,7 +186,7 @@ export const openThread = async (svc: Service, t: Thread): Promise<void> => {
   if (opening.goal === 'check' && saved !== undefined) {
     return request(svc, 'thread/goal/get', { threadId: saved }, { for: 'goal', key: t.key, by: now(svc) + HEALTH_GRACE });
   }
-  if (bare(t) || switchedOff(svc, t).length > 0) return readConfig(svc, t);
+  if (params.permissions === 'isolated' || params.instructions !== undefined) return readConfig(svc, t);
   return openPlainly(svc, t);
 };
 export const openIfLive = async (svc: Service, key: number): Promise<void> => {
@@ -259,20 +248,15 @@ export const configAnswer = async (svc: Service, message: unknown): Promise<bool
   const config = at(result, 'config');
   const servers = at(config, 'mcp_servers');
   const readable = result === null || (isObject(config) && (isObject(servers) || !has(config, 'mcp_servers')));
-  const t = key === undefined ? undefined : svc.threads.get(Number(key));
-  if (key === undefined || (!readable && (!t || bare(t)))) return false;
+  if (key === undefined || !readable) return false;
   if (!svc.openings.exposure.delete(Number(key))) return true;
-  if (t && !bare(t)) {
-    const known = keys(servers);
-    await openPlainly(svc, t, switchedOff(svc, t).filter((name) => known.includes(name)));
-  } else if (error !== null || result === null) failBeforeOpen(svc, Number(key), 'error.projectSandbox');
-  else if (t) await openWithoutServers(svc, t, keys(servers));
+  if (error !== null || result === null) {
+    failBeforeOpen(svc, Number(key), 'error.projectSandbox');
+    return true;
+  }
+  const t = svc.threads.get(Number(key));
+  if (t) await openWithoutServers(svc, t, keys(servers));
   return true;
-};
-export const configOverdue = async (svc: Service, key: number): Promise<void> => {
-  const t = svc.threads.get(key);
-  if (t && !bare(t)) await openPlainly(svc, t);
-  else failBeforeOpen(svc, key, 'reason.codexConfigTimeout');
 };
 
 export const unsubscribed = async (svc: Service, w: Extract<Waiting, { for: 'unsubscribe' }>, message: unknown): Promise<void> => {

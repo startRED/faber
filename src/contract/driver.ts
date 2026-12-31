@@ -237,8 +237,6 @@ export interface UserTurn {
 export interface Reported {
   readonly name: string;
   readonly status?: string;
-  /** It comes with a plugin or the CLI itself: a project cannot switch it off. */
-  readonly fixed?: boolean;
 }
 
 /**
