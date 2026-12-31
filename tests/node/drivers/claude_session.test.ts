@@ -1089,6 +1089,24 @@ test('a retired session waits for its helper agent and then leaves', async () =>
   assert.ok(process.killed);
 });
 
+test('a retired session that waits for one command never works on when another ends', async () => {
+  const played = play(launch('project'));
+  const { process, session, heard } = played;
+  await registered(played);
+  const command = (id: string) => system('task_started', { task_type: 'local_bash', task_id: id });
+  process.say(command('short'), command('long'));
+  await heard.until('writers', (e) => e.active.length === 2);
+  session.retire();
+  // The CLI tells its agent by itself, and the agent begins to answer.
+  process.say(system('task_notification', { task_id: 'short', status: 'completed' }), begins);
+  assert.equal((await process.read()).request.subtype, 'interrupt', 'the conversation has another process by now');
+  process.say(result({ ...OWN_END, subtype: 'error_during_execution' }));
+  await settle();
+  assert.deepEqual([process.killed, heard.of('ownTurn')], [false, []], 'the other command goes on');
+  process.say(system('task_notification', { task_id: 'long', status: 'completed' }));
+  await heard.until('writerExit');
+});
+
 test('a retired session reads the last output of its command, within a deadline', async () => {
   for (const [deliver, missFirst, force] of [
     [true, false, false],

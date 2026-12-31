@@ -307,6 +307,9 @@ export class ClaudeDriver implements Machine<Later> {
     this.#noteWriters(msg, type);
     this.#noteTurn(msg, type);
     if (this.#unwanted && messageStarts(msg)) yield* this.#unwantedBegins();
+    // Another process has the conversation: this one only sees its commands to their end, and those outlive an interrupt. Left
+    // alone, the turn the CLI starts for an ended one would work on beside the new process, with nobody to see or stop it.
+    if (this.#retiring && !this.#closed && !this.#watch.active && messageStarts(msg)) yield* this.#control({ subtype: 'interrupt' });
     // The turn's own answer ended, so its line was taken in, echoed or not: what subagents left running say after it is no crossing.
     if (type === 'result' && !ofCommand(msg)) this.#ownRead();
     const finished = this.#background.endsReply(msg, this.#stopping) && (this.#stopping || !this.#crossed(msg));

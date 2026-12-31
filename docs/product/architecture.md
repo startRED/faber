@@ -61,6 +61,8 @@ Native addon (native/ over winproc/): process jobs, process identity and program
   the process receives no conversation identity. Resumes unsubscribe first so a loaded idle thread applies the new token.
   The first live thread takes over its prepared server without closing it, even when effort or the selected kit changes.
   A replaced thread that still owns commands releases them before the resume, because reloading would stop its terminals.
+  A replaced Claude Code process stays until its commands end and only watches them: a turn the CLI starts there by itself is
+  interrupted, so one conversation never works in two processes.
   On Codex 0.166.0 and later, closing a drained conversation can unsubscribe its thread while peers keep working.
   Faber asks for a two-second idle grace on the threads it opens, so a protected resume does not normally wait for
   the server's one-minute default.
