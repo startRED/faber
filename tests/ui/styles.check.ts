@@ -253,3 +253,13 @@ check('answers: the mark of an answer that stopped stays on the line of its word
     ok(words!.getBoundingClientRect().left > mark!.getBoundingClientRect().left && words!.getBoundingClientRect().top < mark!.getBoundingClientRect().bottom, 'side by side');
   });
 });
+
+check('answers: beside an open panel, the card of a made file keeps both buttons in view and the cost is whole', () => {
+  onPage(`<div style="width:403px"><div class="files"><div class="file"><div><span>orcamento-festa-30-pessoas-final.xlsx</span><small>5,7 kB</small><button class="btn">Salvar...</button><button class="btn">Mostrar</button></div></div></div>
+    <article class="ai"><div class="actions"><span class="foot">Pronto · atualizado agora há pouco</span><button type="button" class="iconbtn"></button><button type="button" class="iconbtn"></button><button type="button" class="iconbtn"></button><span class="when">10:22 · 46 s</span><span class="cost">US$ 0,16</span></div></article></div>`, (root) => {
+    const edge = root.querySelector('.files')!.getBoundingClientRect().right;
+    ok(root.querySelector('.file .btn:last-child')!.getBoundingClientRect().right <= edge, 'the last button is inside');
+    const cost = root.querySelector('.cost')!;
+    ok(cost.scrollWidth <= cost.clientWidth && cost.getBoundingClientRect().right <= edge + 0.5, `the cost has ${cost.clientWidth} of ${cost.scrollWidth}`);
+  });
+});
