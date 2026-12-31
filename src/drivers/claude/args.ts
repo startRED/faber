@@ -3,6 +3,7 @@
 // one. Full access bypasses approvals, keeps the person's integrations and only denies the sign-in files. Isolated disables
 // startup integrations and routes tools to Faber's working-folder policy, and a question of Faber's own has no tools at all.
 import { join } from 'node:path';
+import { theirNames } from '../../core/own_servers.ts';
 import { EFFORT } from '../../core/router.ts';
 import { guarded, type NativePoint, type Permissions } from '../contract.ts';
 import { isObject, type Json } from '../json.ts';
@@ -217,7 +218,10 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   // environment says (code.claude.com/docs/en/data-usage, 2026-12-23). This setting takes that question away and only that: what
   // goes with it is the maker's list of dangerous sites. A model on this PC tells nobody what it reads.
   const quiet = tuning.local && { skipWebFetchPreflight: true as const };
-  return [...args, '--settings', JSON.stringify({ ...settings, ...quiet, ...(Object.keys(env).length > 0 && { env }) })];
+  // What the project switched off of the servers the CLI finds by itself: it never starts them.
+  const off = theirNames(launch.tools.disabledServers).map((serverName) => ({ serverName }));
+  const denied = off.length > 0 && { deniedMcpServers: off };
+  return [...args, '--settings', JSON.stringify({ ...settings, ...quiet, ...denied, ...(Object.keys(env).length > 0 && { env }) })];
 };
 
 /** What Faber says to a project's own agent, a helper or a reviewer, after the persona. */

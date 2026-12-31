@@ -272,6 +272,13 @@ test("the catalog's and the person's servers join Faber's own only in Full acces
   }
 });
 
+test('a server Claude Code finds by itself never starts where the project switched it off', () => {
+  const off = (disabledServers: string[]) => settingsOf(argsOf(launch('project', { permissions: 'dontAsk', tools: { ...NO_TOOLS, disabledServers } }))).deniedMcpServers;
+  assert.deepEqual(off(['claude/maps', 'own-docs', 'faber-context7']), [{ serverName: 'maps' }], "the catalog's and the person's own in Faber are left out in another way");
+  // An older Claude Code drops every setting over a name it does not take.
+  assert.equal(off(['own-docs', 'claude/claude.ai Slack', 'claude/']), undefined);
+});
+
 test("the person's servers go in a file that leaves with the session, never on the command line", async () => {
   const own = { servers: [program, web], folder };
   const args = argsOf(launch('project', { permissions: 'dontAsk', tools: { ...NO_TOOLS, own } }));

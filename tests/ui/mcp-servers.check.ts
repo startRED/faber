@@ -331,3 +331,20 @@ check('mcp-servers: the person adds, edits, switches and removes their own serve
     equal(view.root.querySelector('[data-own-server]'), null);
   } finally { view.close(); }
 });
+
+check('mcp-servers: a server Claude Code opens by itself is switched off for the project from its own row', async () => {
+  const rows: McpServerList['rows'] = [{ name: 'maps', source: 'user', status: 'connected', enabled: true }, { name: 'claude.ai Slack', source: 'user', status: 'connected' }];
+  const view = await panel(async () => [{ vendor: 'claude', readAt: 1_700_000_000, rows }]);
+  const saved: unknown[] = [];
+  api.setMcpServer = async (id, name, enabled) => { saved.push([id, name, enabled]); };
+  try {
+    await view.installed();
+    const toggle = view.root.querySelector<HTMLInputElement>('[data-mcp-row="maps"] [role="switch"]')!;
+    equal(toggle.checked, true);
+    toggle.click();
+    await tick();
+    deepEqual(saved, [['first', 'claude/maps', false]]);
+    equal(view.root.querySelector<HTMLInputElement>('[data-mcp-row="maps"] [role="switch"]')!.checked, false);
+    equal(view.root.querySelectorAll('[data-mcp-row="claude.ai Slack"] [role="switch"]').length, 0, 'one the tool could not be told of has none');
+  } finally { view.close(); }
+});

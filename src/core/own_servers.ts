@@ -13,6 +13,12 @@ import { byCodePoint, trim } from '../lib/text.ts';
 export const FOLDER = 'faber-trust/own-mcp';
 /** What the CLIs list one under: never a catalog server's name, the person's own CLI server's or Faber's. */
 export const PREFIX = 'own-';
+/** Before the name of a server that Claude Code finds by itself, in the person's or the project's setup, where a project keeps what
+ * it switched off. Each open conversation starts all of them, so one that a project has no use for costs memory in every one. */
+export const THEIRS = 'claude/';
+/** Only plain names: an older Claude Code drops the whole settings, permissions included, over any other. */
+export const isTheirs = (name: string): boolean => /^claude\/[A-Za-z0-9_-]{1,128}$/.test(name);
+export const theirNames = (disabled: Iterable<string>): string[] => [...disabled].filter(isTheirs).map((name) => name.slice(THEIRS.length));
 export const MAX_SERVERS = 20;
 const MAX_NAME = 32;
 /** All saved servers together: Claude Code takes them on its command line, which Windows keeps under 32 KiB. */

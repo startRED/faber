@@ -15,9 +15,9 @@ const file = (path: string, text: string): void => {
   writeFileSync(path, text);
 };
 
-test('names and statuses keep each source, and only the catalog\'s have a switch', () => {
+test('names and statuses keep each source, and only the catalog\'s have a switch outside Claude Code', () => {
   const reported = [{ name: 'personal-reader', status: 'needs-auth' }, { name: 'project-reader', status: 'failed' }, { name: 'faber-chrome-devtools', status: 'connected' }, { name: 'own-x' }, { name: 'own-of-the-cli' }];
-  const known = { added: new Set(['faber-chrome-devtools', 'own-x']), installed: new Set(['faber-chrome-devtools', 'faber-other']), disabled: new Set(['faber-other']), project: new Set(['project-reader']) };
+  const known = { vendor: 'codex' as const, added: new Set(['faber-chrome-devtools', 'own-x']), installed: new Set(['faber-chrome-devtools', 'faber-other']), disabled: new Set(['faber-other']), project: new Set(['project-reader']) };
   assert.deepEqual(rows(reported, known), [
     { name: 'faber-chrome-devtools', source: 'catalog', status: 'connected', enabled: true },
     { name: 'faber-other', source: 'catalog', enabled: false },
@@ -26,6 +26,17 @@ test('names and statuses keep each source, and only the catalog\'s have a switch
     { name: 'personal-reader', source: 'user', status: 'needs-auth' },
     { name: 'project-reader', source: 'project', status: 'failed' },
   ]);
+});
+
+test('what Claude Code opens by itself has a switch, and its row stays while it is off', () => {
+  const known = { vendor: 'claude' as const, added: new Set<string>(), installed: new Set<string>(), disabled: new Set(['claude/maps', 'claude/reader', 'own-x']), project: new Set(['reader']) };
+  assert.deepEqual(rows([{ name: 'claude.ai Slack', status: 'connected' }, { name: 'search', status: 'connected' }], known), [
+    { name: 'claude.ai Slack', source: 'user', status: 'connected' },
+    { name: 'maps', source: 'user', enabled: false },
+    { name: 'reader', source: 'project', enabled: false },
+    { name: 'search', source: 'user', status: 'connected', enabled: true },
+  ]);
+  assert.deepEqual(rows([], { ...known, vendor: 'codex' }), [], "another tool's list does not show them");
 });
 
 test('names come only from the project\'s files, never from the person\'s own setup', async () => {

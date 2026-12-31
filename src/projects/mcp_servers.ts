@@ -3,7 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Reported } from '../contract/driver.ts';
 import { inputHash } from '../core/model.ts';
-import { PREFIX } from '../core/own_servers.ts';
+import { isTheirs, PREFIX, theirNames, THEIRS } from '../core/own_servers.ts';
 import { field } from '../lib/json.ts';
 import type { Workers } from '../lib/workers.ts';
 import { byteOrder, parseJson } from '../shared/codec/codec.ts';
@@ -94,6 +94,7 @@ export async function projectSetup(jobs: Jobs, folder: string, server: string, p
 }
 
 export interface Known {
+  readonly vendor: Vendor;
   /** What Faber handed to the session. */
   readonly added: ReadonlySet<string>;
   /** The catalog's servers on this computer. */
@@ -102,13 +103,19 @@ export interface Known {
   /** Named by the project's own files. */
   readonly project: ReadonlySet<string>;
 }
-/** One row per server, by name, with where it came from. Only the catalog's have a switch here. */
-export function rows(reported: readonly Reported[], { added, installed, disabled, project }: Known): McpServerRow[] {
+/** One row per server, by name, with where it came from. The catalog's have a switch, and the ones Claude Code opens by itself. */
+export function rows(reported: readonly Reported[], { vendor, added, installed, disabled, project }: Known): McpServerRow[] {
+  const outside = (name: string): Pick<McpServerRow, 'source' | 'enabled'> => ({
+    source: project.has(name) ? 'project' : 'user',
+    ...(vendor === 'claude' && isTheirs(THEIRS + name) ? { enabled: !disabled.has(THEIRS + name) } : {}),
+  });
   const out = new Map<string, McpServerRow>();
   for (const { name, status } of reported) {
-    const source = !added.has(name) ? (project.has(name) ? 'project' : 'user') : name.startsWith(PREFIX) ? 'own' : 'catalog';
-    out.set(name, { name, source, ...(status === undefined ? {} : { status }), ...(source === 'catalog' ? { enabled: !disabled.has(name) } : {}) });
+    const its = !added.has(name) ? outside(name) : name.startsWith(PREFIX) ? { source: 'own' as const } : { source: 'catalog' as const, enabled: !disabled.has(name) };
+    out.set(name, { name, ...its, ...(status === undefined ? {} : { status }) });
   }
   for (const name of installed) if (!out.has(name)) out.set(name, { name, source: 'catalog', enabled: !disabled.has(name) });
+  // One that is off is not in the CLI's report: without its row nobody could switch it on again.
+  if (vendor === 'claude') for (const name of theirNames(disabled)) if (!out.has(name)) out.set(name, { name, ...outside(name) });
   return [...out.values()].sort((a, b) => byteOrder(a.name, b.name));
 }

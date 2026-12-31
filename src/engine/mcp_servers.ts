@@ -6,7 +6,7 @@ import type { Guide as GuideAt, Permissions, Reported, ServerLaunch, ToolDeliver
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { Services, Tools } from '../contract/ports.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
-import { FOLDER, fullName } from '../core/own_servers.ts';
+import { FOLDER, fullName, isTheirs } from '../core/own_servers.ts';
 import { type Guide, note, plugin, resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { projectNames, rows } from '../projects/mcp_servers.ts';
 import { identity as ownIdentity, joined, session as ownSession } from '../projects/own_launch.ts';
@@ -285,14 +285,14 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
           out.push({
             vendor,
             ...(reading?.readAt === undefined ? {} : { readAt: reading.readAt }),
-            rows: rows(reading?.servers ?? [], { added: reading?.added ?? new Set(), installed, disabled: new Set(disabledMcpServers), project }),
+            rows: rows(reading?.servers ?? [], { vendor, added: reading?.added ?? new Set(), installed, disabled: new Set(disabledMcpServers), project }),
           });
         }
         return out;
       },
       // The computer's control hears it in the news of the project, and lets go.
       async set_mcp_server({ projectId, name, enabled }) {
-        if (!catalog.serves(name) && !s.store.ownServers.now().some((server) => fullName(server) === name)) throw new Fail('error.tools.unknown');
+        if (!isTheirs(name) && !catalog.serves(name) && !s.store.ownServers.now().some((server) => fullName(server) === name)) throw new Fail('error.tools.unknown');
         await s.projects.edit(projectId, (project) => {
           const others = (project.disabledMcpServers ?? []).filter((one) => one !== name);
           return { ...project, disabledMcpServers: enabled ? others : [...others, name].sort(byteOrder) };

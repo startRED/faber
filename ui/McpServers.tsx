@@ -38,13 +38,15 @@ export function McpServers(props: { revision: number; projects?: Project[]; proj
   const [groups, setGroups] = createStore<McpServerList[]>([]);
   createEffect(() => setGroups(lists() ?? []));
   const [busy, setBusy] = createSignal<string>();
-  const flip = async (name: string, enabled: boolean): Promise<boolean> => {
-    if (busy() !== undefined || props.globallyEnabled === false || props.available?.(name) === false) return false;
+  const flip = async (row: McpServerRow, enabled: boolean): Promise<boolean> => {
+    const { name, source } = row;
+    if (busy() !== undefined || off(row)) return false;
     const id = projectId()!;
     setBusy(name);
     try {
-      await api.setMcpServer(id, name, enabled);
-      if (!gone && projectId() === id) setGroups(() => true, 'rows', (row) => row.name === name && row.source === 'catalog', 'enabled', enabled);
+      // Only Claude Code's own have a switch besides the catalog's (src/core/own_servers.ts).
+      await api.setMcpServer(id, source === 'catalog' ? name : `claude/${name}`, enabled);
+      if (!gone && projectId() === id) setGroups(() => true, 'rows', (row) => row.name === name && row.enabled !== undefined && (row.source === 'catalog') === (source === 'catalog'), 'enabled', enabled);
       return true;
     } catch (error) {
       if (!gone) props.onError?.(error);
@@ -73,8 +75,8 @@ export function McpServers(props: { revision: number; projects?: Project[]; proj
               <p class="hint st-note">{group.readAt === undefined ? t('set.mcp.unread') : t('set.mcp.readAt', { at: new Date(group.readAt * 1000).toLocaleString(lang()) })}</p>
               <For each={group.rows.filter(matching)}>{(row, index) => (
                 <div data-mcp-row={row.name} data-global-off={off(row) || undefined} aria-busy={busy() === row.name}>
-                  <Show when={row.source === 'catalog'} fallback={<Opt id={`set-mcp-${group.vendor}-${index()}`} label={row.name} hint={hint(row)} />}>
-                    <Toggle id={`set-mcp-${group.vendor}-${index()}`} label={row.name} hint={off(row) ? `${hint(row)} · ${t('catalog.off')}` : hint(row)} checked={!off(row) && (row.enabled ?? true)} disabled={off(row) || (busy() !== undefined && busy() !== row.name)} onChange={(next) => flip(row.name, next)} />
+                  <Show when={row.enabled !== undefined} fallback={<Opt id={`set-mcp-${group.vendor}-${index()}`} label={row.name} hint={hint(row)} />}>
+                    <Toggle id={`set-mcp-${group.vendor}-${index()}`} label={row.name} hint={off(row) ? `${hint(row)} · ${t('catalog.off')}` : hint(row)} checked={!off(row) && (row.enabled ?? true)} disabled={off(row) || (busy() !== undefined && busy() !== row.name)} onChange={(next) => flip(row, next)} />
                     <p class="hint st-note">{t('set.mcp.nextLaunch')}</p>
                   </Show>
                 </div>

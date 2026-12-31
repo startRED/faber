@@ -163,6 +163,11 @@ test('a server switched off, changed or removed answers its drawn apps nothing',
   const b = await drawn('maps', { entry: { command: 'maps' } });
   await b.kept();
   assert.equal((await b.view()).source, 'project');
+  // The switch of a server Claude Code opens by itself.
+  await b.s.projects.edit('p', (project) => ({ ...project, disabledMcpServers: ['claude/maps'] }));
+  assert.equal(await keyOf(b.view()), 'error.app.server');
+  await b.s.projects.edit('p', (project) => ({ ...project, disabledMcpServers: [] }));
+  await b.view();
   b.setUp({ command: 'other' });
   assert.equal(await keyOf(b.view()), 'error.app.server');
 

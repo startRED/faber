@@ -54,6 +54,13 @@ test('a skill and a server reach a project only once the person said so, and a c
   await engine.handlers.remove_own_mcp_server!({ name: 'docs' }, call);
   assert.deepEqual(store.projects.now()[0]?.disabledMcpServers ?? [], [], 'a new server of the same name starts on');
   await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), { key: 'error.tools.unknown' });
+
+  // One that Claude Code finds by itself, which Faber only knows from its report.
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/maps', enabled: false }, call);
+  assert.deepEqual((await start()).disabledServers, ['claude/maps']);
+  await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/maps', enabled: true }, call);
+  assert.deepEqual((await start()).disabledServers, []);
+  await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/claude.ai Slack', enabled: false }, call), { key: 'error.tools.unknown' });
 });
 
 test('whoever has a tool server hears that it is off, changed or gone, and nothing when one comes', async () => {
