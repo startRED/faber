@@ -7,5 +7,14 @@ export function pressed(x: number, y: number): void {
   (document.querySelector('header.top') ?? document.body).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
   // These two the browser closes by itself, and only on a press it saw.
   for (const panel of document.querySelectorAll<HTMLElement>('[popover=auto]:popover-open')) panel.hidePopover();
-  if (CSS.supports('selector(select:open)')) document.querySelector<HTMLSelectElement>('select:open')?.blur();
+  openList()?.blur();
+}
+
+const openList = () => (CSS.supports('selector(select:open)') ? document.querySelector<HTMLSelectElement>('select:open') : null);
+/** While a drop-down list is open, Escape closes that list and nothing else: the page, panel or window it sits in never hears
+ * the key. Installed before anything else listens on the window. */
+export function escapeClosesList(open: () => Element | null = openList): () => void {
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && open()) e.stopImmediatePropagation(); };
+  window.addEventListener('keydown', key, true);
+  return () => window.removeEventListener('keydown', key, true);
 }

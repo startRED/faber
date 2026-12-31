@@ -4,7 +4,7 @@ import './fonts.css';
 import './styles.css';
 import { type AppEvent, api, type StorageMoveProgress } from './api.ts';
 import { App } from './App.tsx';
-import { pressed } from './bar.ts';
+import { escapeClosesList, pressed } from './bar.ts';
 import { ContextMenuHost } from './ContextMenu.tsx';
 import { installContextMenu } from './contextmenu.ts';
 import { applyLook } from './appearance.ts';
@@ -30,6 +30,7 @@ const firstFrame = () => {
 requestAnimationFrame(() => requestAnimationFrame(firstFrame));
 setTimeout(firstFrame, 150);
 moveInSteps();
+escapeClosesList();
 
 // Only a test build (`vite build --mode test`) carries the screen's checks; a production build drops this line.
 if (import.meta.env.MODE === 'test') {

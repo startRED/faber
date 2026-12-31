@@ -61,7 +61,7 @@ export function RequestWork(props: {
       <Show when={deliveries()} fallback={
         <form class="request-work-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <label>{t('requestWork.destination')}
-            <select value={projectId()} onChange={(e) => setProjectId(e.currentTarget.value)} disabled={busy()}>
+            <select class="field" value={projectId()} onChange={(e) => setProjectId(e.currentTarget.value)} disabled={busy()}>
               <option value="">&nbsp;</option>
               <For each={props.projects}>{(project) => <option value={project.id}>{project.name}</option>}</For>
             </select>

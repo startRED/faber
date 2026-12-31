@@ -22,7 +22,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, and Access and security. Tools
   groups Browser, Terminal, Projects and Git, and Voice. App groups Notifications, Shortcuts, Privacy and About. The
   Catalog is the sidebar's tab. The version titles About. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
-  Back to Faber returns to the opener. With native select options open, the first Esc dismisses only those options.
+  Back to Faber returns to the opener. With a list open, here or on any page, the first Esc closes only the list.
   Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading (41 px line), an 800 px
   reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade on the
   window's last 24 px marks more content below. At phone widths navigation wraps above the page.

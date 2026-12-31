@@ -133,7 +133,10 @@ img, svg, a { -webkit-user-drag: none; }
 .search:focus-within { box-shadow: inset 0 0 0 1px var(--line-3); color: var(--ink-2); outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; font-size: inherit; }
 .search input::placeholder { color: var(--ink-3); opacity: 1; }
-.search input::-webkit-search-cancel-button { appearance: none; }
+/* The browser draws the cross that empties a search in its own blue: this one takes the ink of the field. */
+input[type='search']::-webkit-search-cancel-button { appearance: none; width: 12px; height: 12px; margin-left: 2px; background: linear-gradient(45deg, transparent 46%, currentColor 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, currentColor 46% 54%, transparent 54%); opacity: .6; }
+input[type='search']::-webkit-search-cancel-button:hover { opacity: 1; }
+.search input::-webkit-search-cancel-button { display: none; }
 .side .areas { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 34px; padding: 4px; }
 .area { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: calc(var(--h-md) + 2px * var(--dens)); padding: 0 10px; border-radius: var(--r-sm); color: var(--ink-2); font-family: var(--nav-family); font-size: var(--nav-size); font-weight: var(--nav-weight); text-align: left; transition: background var(--dur-fast), color var(--dur-fast); }
 .area:hover { background: var(--s2); color: var(--ink); }
@@ -686,7 +689,7 @@ details.side-brief .you { margin: 0 12px 12px; }
 .rewind-files .change-counts { max-width: 45%; white-space: normal; text-align: end; }
 .rewind-conflict { display: grid; gap: 8px; font-size: var(--fs-sm); }
 .rewind-conflict > span { overflow-wrap: anywhere; }
-.rewind-conflict select { width: 100%; min-width: 0; height: var(--h-md); }
+.rewind-conflict select { max-width: none; min-width: 0; }
 .rewind-running { display: grid; justify-items: start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 .rewind-running .stop-ask { flex-wrap: wrap; }
 .rewind-limits p { margin: 0; padding: 0 12px 12px; font-size: var(--fs-sm); color: var(--ink-2); }
@@ -861,6 +864,9 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .md pre code { background: none; padding: 0; }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0 0 14px; }
 .md th, .md td { border: 1px solid var(--line-2); padding: 5px 10px; text-align: left; }
+/* A column is never narrower than its longest word: a table too wide for the page scrolls. Only a link still breaks anywhere. */
+.md :is(th, td) { overflow-wrap: break-word; }
+.md :is(th, td) a { overflow-wrap: anywhere; }
 .md :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
 .md :is(th, td)[align="center"] { text-align: center; }
 .md blockquote { margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--line-3); color: var(--ink-2); }
@@ -2007,8 +2013,11 @@ button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .kit-ope
 .motion-exit { animation: none !important; }
 html.resizing :is(.shell, .main, .side, .fold, .tour-ring) { transition: none !important; }
 @supports (appearance: base-select) {
-  :is(.chip.choose select, select.pill), select::picker(select) { appearance: base-select; }
+  select:is(.pill, .mode-pick, .field, .chip.choose *, .catalog-scope *, .always-places *), select::picker(select) { appearance: base-select; }
+  /* A long choice ends before the arrow, which each one draws itself. */
+  select:is(.mode-pick, .field, .catalog-scope *) { align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: nowrap; }
   select::picker-icon { display: none; }
+  select.field { padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-3) 50%); background-position: calc(100% - 14px) 50%, calc(100% - 10px) 50%; background-size: 4px 4px; background-repeat: no-repeat; }
   select::picker(select) { border: 0; border-radius: var(--r-md); padding: 4px; background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow); max-width: calc(100vw - 24px); max-height: min(360px, 70vh); overflow: auto; opacity: 0; transform: translateY(var(--motion-rise)) scale(var(--motion-scale)); transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in), display var(--dur-exit) allow-discrete, overlay var(--dur-exit) allow-discrete; }
   select:open::picker(select) { opacity: 1; transform: translateY(0) scale(1); transition-duration: var(--dur-ui); transition-timing-function: var(--ease-spring); }
   select option { border: 0; border-radius: var(--r-xs); padding: 8px 12px; background: var(--s2); color: var(--ink-2); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -2666,7 +2675,7 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .catalog-credit, .kit-pane li .catalog-credit { color: var(--ink-2); font-size: var(--fs-xs); line-height: 1.4; overflow-wrap: anywhere; }
 .catalog-meta, .catalog-guides { overflow-wrap: anywhere; }
 .catalog-guides { margin-top: 24px; }
-.catalog-guides .catalog-fold > summary > span:first-of-type { flex: 0 1 auto; }
+.catalog-guides .catalog-fold > summary > span:first-of-type { max-width: 60%; }
 .catalog-guide-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 24px; }
 .catalog-guide-list > .catalog-fold { min-width: 0; border-bottom: 1px solid var(--line); }
 .catalog-guide-list > .catalog-fold[open] { grid-column: 1 / -1; }

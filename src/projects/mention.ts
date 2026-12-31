@@ -79,17 +79,18 @@ function* entries(files: readonly string[]): Generator<string> {
 }
 
 /** The matches on the whole path, without case. A name that starts with the query comes first, then a name that holds it,
- * then a path that holds it; shorter paths before longer ones. Only the part of the order that is read is sorted. */
+ * then a path that holds it; in each, what is hidden (a dot starts its name or a folder over it) after the rest, and shorter
+ * paths before longer ones. Only the part of the order that is read is sorted. */
 export async function* rank(files: readonly string[], query: string): AsyncGenerator<Mention> {
   const wanted = trim(query).replaceAll('\\', '/').toLowerCase();
-  const groups: Map<number, string[]>[] = [new Map(), new Map(), new Map()];
+  const groups: Map<number, string[]>[] = Array.from({ length: 6 }, () => new Map());
   let done = 0;
   for (const entry of entries(files)) {
     if (++done % AT_ONCE === 0) await breathe();
     const path = entry.toLowerCase();
     if (!path.includes(wanted)) continue;
     const name = withoutLast(path, '/').split('/').at(-1) ?? '';
-    const group = groups[name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : 2];
+    const group = groups[(name.startsWith(wanted) ? 0 : name.includes(wanted) ? 2 : 4) + (/(^|\/)\./.test(path) ? 1 : 0)];
     const length = byteLength(entry);
     const same = group?.get(length);
     if (same) same.push(entry);

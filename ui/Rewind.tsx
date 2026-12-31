@@ -149,7 +149,7 @@ export function Rewind(props: { conversationId: string; messageId: string; point
             <ChangesPreview files={p().files} summary={(file) => <span class="change-counts">{file.unavailable ? t('rewind.unavailable') : file.conflict ? t('rewind.conflicts', { n: 1 }) : t(`rewind.fileAction.${file.action}`)}</span>}>
               {(file) => <>
                 <p class="side-meta">{t(`rewind.fileAction.${file.action}`)}</p>
-                <Show when={file.unavailable} fallback={<Show when={file.conflict}><label class="rewind-conflict"><span>{file.path}</span><select aria-label={file.path} value={saved().includes(file.path) ? 'saved' : 'keep'} onChange={(e) => setSaved((paths) => e.currentTarget.value === 'saved' ? [...paths.filter((path) => path !== file.path), file.path] : paths.filter((path) => path !== file.path))}><option value="keep">{t('rewind.keep')}</option><option value="saved">{t('rewind.saved')}</option></select></label></Show>}><p>{t('rewind.coverage')}</p></Show>
+                <Show when={file.unavailable} fallback={<Show when={file.conflict}><label class="rewind-conflict"><span>{file.path}</span><select class="field" aria-label={file.path} value={saved().includes(file.path) ? 'saved' : 'keep'} onChange={(e) => setSaved((paths) => e.currentTarget.value === 'saved' ? [...paths.filter((path) => path !== file.path), file.path] : paths.filter((path) => path !== file.path))}><option value="keep">{t('rewind.keep')}</option><option value="saved">{t('rewind.saved')}</option></select></label></Show>}><p>{t('rewind.coverage')}</p></Show>
               </>}
             </ChangesPreview>
           </div>

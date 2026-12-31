@@ -149,8 +149,8 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
 ## Completion list and earlier messages
 
 - `@` in a conversation with a working folder lists matching files and folders over the box, on the context menu's
-  surface at composer width, with no motion. The arrows highlight a row and keep it in view with an Enter key hint.
-  A long path ends in an ellipsis. `/` at the start opens the same list for the agent's commands and skills (`/btw` and
+  surface at composer width, with no motion, hidden ones (dot names) last. The arrows highlight a row
+  and keep it in view with an Enter key hint. A long path ends in an ellipsis. `/` at the start opens the same list for the agent's commands and skills (`/btw` and
   `/recap` first in an open conversation); a pick inserts the CLI's spelling without sending. Faber's `/recap` is
   labelled "Recap" and instead opens the quick question and asks at once, inserting nothing (R266).
   Claude Code's list is every skill and built-in it reports, less those that need a terminal, manage the CLI, spend

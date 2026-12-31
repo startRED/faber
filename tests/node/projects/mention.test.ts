@@ -72,4 +72,7 @@ test('a name that starts with the query comes first, and the list stays small', 
   const order: Mention[] = [];
   for await (const mention of rank(['b/x', 'a/xb', 'x/y/z'], 'x')) order.push(mention);
   assert.deepEqual(names(order), ['x/', 'b/x', 'a/xb', 'x/y/', 'x/y/z']);
+  const all: Mention[] = [];
+  for await (const mention of rank(['.env', '.tool/a.json', 'contact.html', 'index.html'], '')) all.push(mention);
+  assert.deepEqual(names(all), ['index.html', 'contact.html', '.env', '.tool/', '.tool/a.json'], 'the files a tool hides come after the person\'s own');
 });

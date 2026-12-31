@@ -1,4 +1,5 @@
 import { atSize } from './at-size.ts';
+import { escapeClosesList } from '../../ui/bar.ts';
 import { check, equal, ok } from './check.ts';
 
 // The checks that look at the real stylesheet (styles.css is part of the test build): a piece of markup is placed on the
@@ -186,5 +187,53 @@ check('catalog: a long pasted link that finds nothing wraps inside the screen', 
   onPage(`<div class="catalog-empty" style="width:400px"><p>${'w'.repeat(200)}</p></div>`, (root) => {
     const p = root.querySelector('p')!;
     ok(p.getBoundingClientRect().width <= 400 && p.scrollWidth <= 400, `the sentence is ${p.scrollWidth} wide`);
+  });
+});
+
+check("catalog: the name of one of Faber's skills keeps its line beside a long explanation", () => {
+  onPage(`<div class="catalog-guides" style="width:440px"><details class="catalog-fold"><summary><svg class="i sm"></svg><span>Test a screen</span><span class="hint">${'opens the screen on a phone '.repeat(5)}</span></summary></details></div>`, (root) => {
+    const name = root.querySelector<HTMLElement>('summary > span')!;
+    ok(name.getBoundingClientRect().height < 30, `the name is ${name.getBoundingClientRect().height} tall`);
+  });
+});
+
+check("lists: each one opens in the app's own look, not the system's blue one", () => {
+  const list = '<select><option>One</option></select>';
+  const places = [
+    '<select class="pill"></select>', '<select class="mode-pick"></select>', '<select class="field"></select>', `<label class="chip choose">${list}</label>`, `<label class="field catalog-scope"><span>Source</span>${list}</label>`,
+    `<div class="always-places"><ul><li><label>${list}</label></li></ul></div>`,
+  ];
+  onPage(places.join(''), (root) => {
+    const lists = [...root.querySelectorAll('select')];
+    equal(lists.length, places.length);
+    for (const one of lists) equal(getComputedStyle(one).appearance, 'base-select', one.parentElement!.className || one.className);
+  });
+});
+
+check('lists: Escape on an open one leaves the page where it is', () => {
+  let open: Element | null = document.body, heard = 0;
+  const stop = escapeClosesList(() => open);
+  const page = (e: KeyboardEvent) => { if (e.key === 'Escape') heard++; };
+  document.addEventListener('keydown', page);
+  const press = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  try {
+    press();
+    equal(heard, 0, 'the page did not hear it');
+    open = null;
+    press();
+    equal(heard, 1, 'with no list open it did');
+  } finally {
+    document.removeEventListener('keydown', page);
+    stop();
+  }
+});
+
+check('answers: a table never cuts a word in the middle, and a long link still wraps inside it', () => {
+  const long = 'Models with four burners usually ask for their own circuit, and a person has to check it first';
+  onPage(`<div class="md" style="width:560px"><table><tr><td><b>Installation</b></td>${`<td>${long}</td>`.repeat(3)}</tr></table><table><tr><td><a href="#">https://example.com/${'a'.repeat(300)}</a></td></tr></table></div>`, (root) => {
+    const lines = new Range(), [words, link] = root.querySelectorAll('table');
+    lines.selectNodeContents(root.querySelector('b')!);
+    equal(lines.getClientRects().length, 1, 'the first word stays whole');
+    ok(link!.scrollWidth <= 560 && words!.getBoundingClientRect().width <= 560, `the link's table is ${link!.scrollWidth} wide`);
   });
 });
