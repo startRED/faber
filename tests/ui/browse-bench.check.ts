@@ -6,6 +6,7 @@
 import { appliedLook, applyLook } from '../../ui/appearance.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 import act from '../../src/host/pane/act.js';
+import { mask } from '../../src/core/browser/mask.ts';
 import shop from '../../bench/browse/shop.html?raw';
 import article from '../../bench/browse/article.html?raw';
 import signup from '../../bench/browse/signup.html?raw';
@@ -176,8 +177,84 @@ check('browser reads: a heading stays above its text when a link reads the same,
     const heading = root.querySelector('h2')!;
     (heading.firstElementChild as HTMLElement).style.display = 'block';
     const text = agent(root).read().view.split('\nText:\n')[1]!;
-    ok(text.includes('path.join()\npath.sep\nJoins the parts.'), text);
-    ok(!text.includes('#') && !text.includes('481516'), text);
+    equal(text, '## path.join()\n### path.sep\nJoins the parts.');
+  }));
+
+check('browser reads: headings, code and tables keep the shape a person sees, and what is hidden stays out', () =>
+  onBench(`<main>Loose <b>words</b> here<br>and there
+    <h1>Guide</h1><div role="heading" aria-level="3">Part</div>
+    <div><pre><code>if (a) {\n    go();\n\n}</code></pre><p>After it.</p></div>
+    <table><thead><tr><th>Plan</th><th>Price</th><th>Note</th></tr></thead><tbody><tr><td>Basic</td><td>10</td><td></td></tr><tr><td><a href="#t">Team</a></td><td>20<br>a month</td><td>best</td></tr><tr style="display: none"><td>Old</td><td>1</td></tr></tbody></table>
+    <table><tr><td>Layout</td><td><h2>Inside</h2><p>Text</p></td></tr></table>
+    <section style="display: none"><h2>Gone</h2><p>Unseen</p></section><section style="visibility: hidden">Unseen<h2>Gone</h2></section>
+    <details><summary>More</summary><h2>Gone</h2><p>Unseen</p></details>
+    <style>.unseen {}</style><textarea>Unseen</textarea>
+  </main>`, (root) => {
+    const a = agent(root);
+    const text = a.read().view.split('\nText:\n')[1]!;
+    equal(text, ['Loose words here', 'and there', '# Guide', '### Part', '```', 'if (a) {', '    go();', '}', '```', 'After it.',
+      'Plan | Price | Note', 'Basic | 10 |', 'Team | 20 a month | best', 'Layout', '## Inside', 'Text'].join('\n'));
+    equal(a.read().view, 'Nothing changed since your last read.');
+  }));
+
+check('browser reads: the shape of a table or of code never uncovers a card number or a secret box', () =>
+  onBench(`<table><tr><td>Card</td><td>4111</td><td>1111</td><td>1111</td><td>1111</td></tr><tr><td>Code</td><td><div contenteditable="true" autocomplete="one-time-code">481516</div></td></tr></table>
+    <pre>-----BEGIN PRI\ufeffVATE KEY-----\n  keypart\n-----END PRIVATE KEY-----</pre><pre>4111\n      1111\n      1111   1111</pre>`, (root) => {
+    const text = agent(root).read().view.split('\nText:\n')[1]!;
+    equal(text.split('Code |').length, 2, text);
+    ok(!text.includes('481516') && !text.includes('keypart'), text);
+    equal(mask(text).split('[card number hidden]').length, 3, mask(text));
+  }));
+
+check('browser reads: a page with structure hides what a plain one hides, wherever it stands', () => {
+  const text = (html: string) => {
+    let out = '';
+    return onBench(html, (root) => {
+      root.querySelectorAll('[data-shadow]').forEach((host) => { host.attachShadow({ mode: 'closed' }).innerHTML = '<p>Shadow</p>'; });
+      out = mask(agent(root).read().view.split('\nText:\n')[1] ?? '');
+    }).then(() => out);
+  };
+  return (async () => {
+    // A card in cells that hold other words and digits too, or with empty cells between.
+    for (const row of ['<td>Card 2: 4111 1111</td><td>1111 1111</td>', '<td>4111 1111</td><td>1111 1111 123</td>', '<td>4111</td><td></td><td></td><td>1111</td><td>1111</td><td>1111</td>']) {
+      const out = await text(`<table><tr>${row}</tr></table>`);
+      ok(out.includes('[card number hidden]') && !out.includes('1111'), out);
+    }
+    equal(await text('<table><tr><td>World</td><td>8,021,407,192</td><td>8,091,734,930</td></tr></table>'), 'World | 8,021,407,192 | 8,091,734,930');
+    // A secret box with structure inside it.
+    for (const box of ['<div contenteditable="true" aria-label="password"><h3>hunter2</h3></div>', '<div role="textbox" aria-label="API token"><pre>hunter2</pre></div>',
+      '<div style="height: 9000px"></div><section style="content-visibility: auto"><table><tr><td contenteditable="true" aria-label="password">hunter2</td><td></td></tr></table></section>'])
+      ok(/^# Title[\s|]*$/.test(await text(`<h1>Title</h1>${box}`)), box);
+    // Words nobody sees.
+    for (const hidden of ['<details><summary>s</summary>Unseen<h2>in</h2></details>', '<details><summary>s</summary><div style="display: contents">Unseen<h2>in</h2></div></details>',
+      '<details><summary>s</summary><div style="display: contents">Unseen</div><h2>in</h2></details>', '<div style="content-visibility: hidden">Unseen<h2>in</h2></div>',
+      '<div data-shadow>Unseen<h2>in</h2></div>', '<div data-shadow><b style="display: contents">Unseen</b><h2>in</h2></div>', '<svg><text style="display: none">Unseen</text><title>Unseen</title></svg>', '<my-box data-shadow>Unseen</my-box>',
+      '<div style="height: 9000px"></div><div style="content-visibility: auto"><canvas>Unseen</canvas><details><summary>s</summary>Unseen</details><i style="visibility: hidden">Unseen</i><input value="Unseen"></div>']) {
+      const out = await text(`<h1>Title</h1>${hidden}`);
+      ok(out.startsWith('# Title') && !out.includes('Unseen') && !out.includes('in\n') && !out.includes('## in'), `${hidden}: ${out}`);
+    }
+    // Words that must stay.
+    for (const [html, kept] of [['<svg width="99" height="99"><foreignObject width="99" height="99"><div>Kept</div></foreignObject></svg>', 'Kept'], ['<svg><text y="20">Kept</text></svg>', 'Kept'],
+      ['<table><tr><td style="display: contents">Kept</td><td>b</td></tr></table>', 'Kept | b'], ['<div style="display: contents">Kept</div>', 'Kept'], ['<div style="height: 9000px"></div><div style="content-visibility: auto">Kept<h2>Far</h2></div>', 'Kept\n## Far'],
+      ['<div style="height: 9000px"></div><div style="content-visibility: auto"><p>Kept <b>on</b></p><table><tr><td>a</td><td>b</td></tr></table><pre>x\n  y</pre><p style="display: none">Unseen</p></div>', 'Kept on\na | b\n```\nx\n  y\n```']] as const) {
+      const out = await text(`<h1>Title</h1>${html}`);
+      ok(out.includes(kept) && !out.includes('Unseen'), `${html}: ${out}`);
+    }
+    ok((await text('<h1>Title</h1><img name="createRange"><p>Kept</p>')).includes('Kept'));
+    // Fields named like what the read asks a form.
+    for (const name of ['childNodes', 'nodeType', 'tagName', 'checkVisibility', 'innerText', 'shadowRoot', 'parentElement', 'contains', 'getAttribute', 'querySelector'])
+      for (const html of [`<form>Kept<h2>Sign</h2><input name="${name}"></form>`, `<form id="f">Kept<h2>Sign</h2></form><input form="f" id="${name}">`])
+        ok((await text(html)).includes('Kept'), name);
+  })();
+});
+
+check('browser reads: the shape of a very long page costs little', () =>
+  onBench(`<table>${'<tr><td>One</td><td>Two</td><td>Three</td></tr>'.repeat(3000)}</table>${'<h2>Title</h2><p>Words</p><pre>code</pre>'.repeat(1000)}<table><tr>${'<td>a</td>'.repeat(10_000)}</tr><tr>${'<td>1</td>'.repeat(2000)}</tr></table>${'<div style="content-visibility: auto"><h3>b</h3><p>a</p><pre>c</pre></div>'.repeat(4000)}`, (root) => {
+    void root.innerText;
+    const start = performance.now();
+    agent(root).read();
+    const spent = Math.round(performance.now() - start);
+    ok(spent < 5000, `${spent} ms`);
   }));
 
 check('browser reads: a number only ever reaches the control it was given for, and one that went is refused', () =>

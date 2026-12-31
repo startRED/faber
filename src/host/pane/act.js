@@ -281,6 +281,112 @@ export default (request) => {
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
     return h >>> 0;
   };
+  // Without the invisible characters that `mask.ts` drops too; before `flat`, which would make a space of some.
+  const plain = (l) => l.replace(/[\u{200b}-\u{200f}\u{ad}\u{2060}\u{feff}\u{202a}-\u{202e}\u{e0000}-\u{e007f}]/gu, '');
+  // The page's words with the structure a person sees, as Markdown writes it: `#` before a heading, code between fences with
+  // its indentation, `|` between the cells of a row. Only what holds one of these is walked; the rest is its `innerText`.
+  // Answers plain text, and `{ lines }` for what is already one of these.
+  const structured = (scope, secrets) => {
+    const HEADS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
+    const kinds = `${HEADS}, pre, tr`;
+    // The innermost ones: a row that holds code or another table is only a place where they are.
+    const special = new Set([...scope.querySelectorAll(kinds)].filter((el) => !el.querySelector(kinds) && (el.tagName !== 'TR' || el.cells.length > 1)));
+    const holders = new Set();
+    const hush = new Set(secrets);
+    // `content-visibility: auto` leaves what is far from view out of `innerText`, so it is walked too.
+    // Never looked into here: with heavy styles each look inside one costs as much as the whole page.
+    const late = new Set();
+    const look = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT, (el) => (getComputedStyle(el).contentVisibility === 'auto' ? (late.add(el), NodeFilter.FILTER_REJECT) : NodeFilter.FILTER_ACCEPT));
+    while (look.nextNode());
+    const LATE_MS = 1000;
+    let until = 0;
+    let told = false;
+    for (const el of [...special, ...late]) for (let up = el.parentElement; up && !holders.has(up); up = up === scope ? null : up.parentElement) holders.add(up);
+    // A form answers with its own field for a property a field is named after: such a page is read plain.
+    const taken = ['childNodes', 'nodeType', 'tagName', 'checkVisibility', 'innerText', 'textContent', 'shadowRoot', 'parentElement', 'contains', 'getAttribute', 'querySelector'];
+    if (!holders.size || scope.querySelector(taken.map((name) => `form [name=${name}], form [id=${name}], [form][name=${name}], [form][id=${name}]`).join())) return [String(scope.innerText || '')];
+    const range = new Range();
+    // Whether a node with no box of its own is drawn: one a shadow root gives no place is not. In a late section (`deep`) each
+    // measure, `innerText` too, would lay the whole page out again: it is walked, and only an open root is asked.
+    const drawn = (node, deep) => (deep ? !node.parentElement.shadowRoot || Boolean(node.assignedSlot) : (range.selectNodeContents(node), range.getClientRects().length > 0));
+    let out = [];
+    const words = (el, deep) => {
+      if (hush.has(el)) return '';
+      if (deep) {
+        const before = out;
+        out = [];
+        walk(el, false, true);
+        const text = out.map((part) => (typeof part === 'string' ? part : part.lines.join('\n'))).join('');
+        out = before;
+        return text;
+      }
+      let text = String(el.innerText ?? el.textContent);
+      for (const box of secrets) if (el.contains(box) && flat(box.innerText)) text = text.split(box.innerText).join(' ');
+      return text;
+    };
+    // The host hides a card number by its digits side by side (`mask.ts`): a row that has one, by the same rule, gets no `|`.
+    const maybeCard = (row) => (row.match(/\d+(?:[ .-]{1,2}\d+)*/g) ?? []).some((run) => {
+      const groups = run.match(/\d+/g);
+      return groups.some((_, from) => {
+        let digits = '';
+        for (let i = from; i < groups.length && digits.length < 19; i++) {
+          digits += groups[i];
+          if (digits.length >= 13 && digits.length <= 19 && [...digits].reverse().reduce((sum, d, at) => sum + (at % 2 ? (d * 2 > 9 ? d * 2 - 9 : d * 2) : Number(d)), 0) % 10 === 0) return true;
+        }
+        return false;
+      });
+    });
+    const say = (text) => (typeof out.at(-1) === 'string' ? (out[out.length - 1] += text) : out.push(text));
+    const walk = (parent, within, deep) => {
+      const own = getComputedStyle(parent);
+      // The own words of a closed `details`, or of what `content-visibility` hides, are not on view; its summary is.
+      const shut = (within && own.display === 'contents') || (parent.tagName === 'DETAILS' && !parent.open) || own.contentVisibility === 'hidden';
+      for (const node of parent.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (!shut && own.visibility === 'visible' && (!node.data.trim() || drawn(node, deep))) say(own.whiteSpace.startsWith('pre') ? node.data : node.data.replace(/\s+/g, ' '));
+          continue;
+        }
+        // A box that holds a secret is a control, never text.
+        if (node.nodeType !== Node.ELEMENT_NODE || /^(INPUT|TEXTAREA|IFRAME|CANVAS|VIDEO|AUDIO|OBJECT)$/.test(node.tagName) || hush.has(node)) continue;
+        const { display } = getComputedStyle(node);
+        if (display === 'contents' ? !holders.has(node) && (shut || !drawn(node, deep)) : !node.checkVisibility()) continue;
+        if (node.tagName === 'BR') say('\n');
+        else if (special.has(node)) {
+          const text = plain(words(node, deep));
+          if (!flat(text)) continue;
+          if (node.tagName === 'PRE') {
+            // Only the indentation is kept: digits spread wide could be a card number the host would not see.
+            const lines = text.split('\n').map((l) => (/^\s*\d/.test(l) ? '' : /^\s*/.exec(l)[0]) + flat(l));
+            out.push({ lines: ['```', ...lines, '```'] });
+          } else if (node.tagName === 'TR') {
+            const cells = [...node.cells].filter((c) => c.checkVisibility() || getComputedStyle(c).display === 'contents').map((c) => flat(plain(words(c, deep))));
+            const row = flat(cells.join(' '));
+            out.push({ lines: [maybeCard(row) ? row : cells.join(' | ')] });
+          } else {
+            const level = Number(/^H([1-6])$/.exec(node.tagName)?.[1] ?? node.getAttribute('aria-level')) || 2;
+            // Without the sign many pages put beside it as a link to itself.
+            const title = flat(text).replace(/\s[#¶§]$/, '');
+            if (/[\p{L}\p{N}]/u.test(title)) out.push({ lines: [`${'#'.repeat(Math.min(level, 6))} ${title}`] });
+          }
+        } else {
+          const gap = display === 'contents' || display.startsWith('inline') ? '' : '\n';
+          say(gap);
+          // The time all late sections may take; what is over it comes by scrolling, as the page itself gives it.
+          if ((deep || late.has(node)) && performance.now() > (until ||= performance.now() + LATE_MS)) {
+            if (!told) out.push({ lines: ['(Some of the page from here on is drawn only when scrolled to: scroll down and read again for it.)'] });
+            told = true;
+            continue;
+          }
+          // SVG and MathML have no `innerText`.
+          if (holders.has(node) || deep || late.has(node) || node.innerText === undefined) walk(node, shut, deep || late.has(node));
+          else say(words(node));
+          say(gap);
+        }
+      }
+    };
+    walk(scope);
+    return out;
+  };
   // What the memo of a page may weigh, under `MAX_MEMO` in rules.ts: past that it is forgotten and a long page would begin again.
   const MEMO_ROOM = 185000;
   // The page's address as the memo keeps it: a very long one by its start and its hash.
@@ -306,23 +412,21 @@ export default (request) => {
       size += c.text.length + 8;
       listed.push(c);
     }
-    // A control's words are not said twice, but a heading stays above its text though a link reads the same.
-    const heads = new Set(all('h1, h2, h3, h4, h5, h6, [role=heading]', request.within || document).map((e) => String(e.innerText || '').split('\n').map(flat).find((l) => /[\p{L}\p{N}]/u.test(l))));
     // A custom box that holds a secret is a control, never text: its words do not come back as a line either.
-    const names = new Set([...listed.map((c) => c.name).filter((n) => !heads.has(n)), ...all('[contenteditable], [role=textbox]', request.within || document).filter((e) => isSecret(e) || isCard(e)).map((e) => flat(e.textContent))]);
+    const secrets = all('[contenteditable], [role=textbox]', request.within || document).filter((e) => isSecret(e) || isCard(e));
+    const names = new Set([...listed.map((c) => c.name), ...secrets.map((e) => flat(e.textContent))]);
     const scope = request.within || document.body;
     // The host hides secrets answer by answer (`mask.ts`), and half of one would not read as a secret. So a private key, and
-    // any word too long for a piece, goes here, without the invisible characters that `mask.ts` drops too.
-    const whole = (scope ? String(scope.innerText || '') : '')
-      .split('\n')
-      .filter((l) => !names.has(flat(l)))
-      .map((l) => flat(l.replace(/[\u{200b}-\u{200f}\u{ad}\u{2060}\u{feff}\u{202a}-\u{202e}\u{e0000}-\u{e007f}]/gu, '')))
+    // any word too long for a piece, goes here.
+    const whole = (scope ? structured(scope, secrets) : [])
+      // A control's words are not said twice; a heading, a row or a line of code stays though a link reads the same.
+      .flatMap((part) => (typeof part === 'string' ? part.split('\n').filter((l) => !names.has(flat(l))).map((l) => flat(plain(l))) : part.lines))
       .join('\n')
       .replace(/-----BEGIN (?:(?!-----)[^]){0,100}?PRIVATE KEY(?:(?!-----)[^]){0,100}?-----[^]*?(?:-----END [^]{0,100}?-----|$)/g, '[private key hidden]')
       .replace(/(?<![\w.+/-])[\w.+/-]{1999,}/g, '[a very long code is left out]')
       .split('\n')
       // A line longer than an answer would never be given: it goes in pieces, never cut inside a word or a token.
-      .flatMap((l) => l.match(/.{0,1999}(?:[^\w.+/-]|$)/gu).map(flat))
+      .flatMap((l) => l.match(/.{0,1999}(?:[^\w.+/-]|$)/gu).map((piece) => piece.trimEnd()))
       .filter(Boolean);
     const weight = new TextEncoder().encode(JSON.stringify([address, fresh])).length;
     const lines = whole.slice(0, Math.max(1000, Math.floor((MEMO_ROOM - weight) / 11)));
