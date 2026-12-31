@@ -76,7 +76,7 @@ export function commitsOf(s: Services): Commits {
       const git = gitOf(s);
       if (!git) throw new Fail('error.commit.read');
       return pending(git, copy).catch((e: unknown) => {
-        throw new Fail(e instanceof Fail ? e.key : 'error.changes.read');
+        throw e instanceof Fail ? e : new Fail('error.changes.read');
       });
     },
     // Every refusal of a commit carries a detail, empty when git said nothing.

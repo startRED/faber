@@ -270,7 +270,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const changesSource = () => { const key = changesKey(); return key && `${key}\0${editsSeen()}`; };
   const [changes, { mutate: setChanges, refetch: readChanges }] = createResource(changesSource, (source) => {
     const key = source.split('\0').slice(0, 3).join('\0');
-    return api.changes(key.split('\0')[0]!).catch((): ChangeList => ({ files: [], incomplete: true, failed: true, next: '' })).then((list) => ({ key, ...list }));
+    return api.changes(key.split('\0')[0]!).catch((reason: unknown): ChangeList => ({ files: [], incomplete: true, failed: failureOf(reason).key === 'error.copy.gone' ? 'gone' : true, next: '' })).then((list) => ({ key, ...list }));
   });
   const [loadingMoreChanges, setLoadingMoreChanges] = createSignal(false);
   const changeList = () => {

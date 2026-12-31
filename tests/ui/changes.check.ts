@@ -234,6 +234,23 @@ check('conversation changes: the split view selects the first file, follows clic
   }
 });
 
+check('conversation changes: the block of a removed file is named by the lines it took away, never line 0', async () => {
+  useLanguage('en');
+  const before = api.changePatch;
+  api.changePatch = async () => ({ text: '@@ -1,3 +0,0 @@\n-a\n-b\n-c\n', binary: false, tooLarge: false });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(Changes, {
+    id: 'gone-review', files: [{ path: 'gone.txt', added: 0, removed: 3, binary: false, status: 'deleted' }], loading: false, onClose: () => {},
+  }), host);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    ok(host.querySelector('.patch-line.hunk')!.textContent!.startsWith(t('file.lines', { from: 1, to: 3 })), host.querySelector('.patch-line.hunk')!.textContent!);
+  } finally {
+    dispose(); host.remove(); api.changePatch = before;
+  }
+});
+
 check('conversation changes: failed and timed-out patch reads show a retry instead of an empty change', async () => {
   useLanguage('en');
   const before = api.changePatch;

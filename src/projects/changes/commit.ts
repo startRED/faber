@@ -41,9 +41,12 @@ async function personsList({ git, deadline }: Request, root: string, key: 'exclu
  * save with it. */
 const ignoredEverywhere = async (request: Request, root: string): Promise<string[]> => (await personsList(request, root, 'excludesFile', 'ignore')) ?? [];
 
-/** The paths that differ from `HEAD`, as git says it now, each with whether it is staged in part (staged changes and others
- * not staged). Null when git could not say in time or the list does not fit: a save is refused rather than guessed. */
-async function changed(request: Request, root: string): Promise<Map<string, boolean> | null> {
+/** `conflict`: not yet merged, never a choice. `partial`: staged changes and others not staged. `gone`: a deletion or the old name of a rename already staged, which
+ * `git add` no longer finds. */
+type Staging = 'conflict' | 'partial' | 'gone' | 'whole';
+/** The paths that differ from `HEAD`, as git says it now. Null when git could not say in time or the list does not fit: a
+ * save is refused rather than guessed. */
+async function changed(request: Request, root: string): Promise<Map<string, Staging> | null> {
   // Never into a submodule: it is not offered here, and git would start the filters its own settings name.
   const out = await whole(request, root, [...(await ignoredEverywhere(request, root)), 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty']);
   if (!out) return null;
@@ -52,12 +55,17 @@ async function changed(request: Request, root: string): Promise<Map<string, bool
     if (text === null) return null;
     const [code, path] = [text.slice(0, 2), text.slice(3)];
     // Unmerged entries (a conflict in progress) are never offered: they are not a choice of files.
-    if (code.includes('U') || code === 'AA' || code === 'DD') return null;
+    if (code.includes('U') || code === 'AA' || code === 'DD') return { code: 'UU', path };
     return (await plainSize(root, path)) === null ? null : { code, path };
   });
-  const found = new Map<string, boolean>();
-  // Taken out of git and left on the disk, a file has two records: staged as gone, and new.
-  for (const one of offered) if (one) found.set(one.path, found.has(one.path) || !/^[ ?!]| $/.test(one.code));
+  const found = new Map<string, Staging>();
+  // Taken out of git and left on the disk, a file has two records, staged as gone and new, or only the first when it is
+  // ignored: a commit of that path would put it back.
+  for (const one of offered) {
+    if (!one) continue;
+    const staged = found.has(one.path) || !/^[ ?!]| $/.test(one.code) ? 'partial' : one.code !== 'D ' ? 'whole' : exists(join(root, one.path)) ? 'partial' : 'gone';
+    found.set(one.path, one.code === 'UU' ? 'conflict' : staged);
+  }
   return found;
 }
 
@@ -66,19 +74,23 @@ async function changed(request: Request, root: string): Promise<Map<string, bool
 export async function pending(git: Executor, copy: WorkCopy): Promise<string[]> {
   const found = await changed(requestFor(git), copy.path);
   if (!found) throw refused('error.commit.read');
-  return [...found.keys()].sort(byteOrder);
+  const paths = [...found.keys()].sort(byteOrder);
+  // Git saves nothing while a file is unmerged: said here, so the screen never calls what is left saved.
+  const conflicted = paths.filter((path) => found.get(path) === 'conflict');
+  if (conflicted.length) throw refused('error.commit.conflict', few(conflicted));
+  return paths;
 }
 
-/** `paths` once each and sorted, every one in the changed list, and which of them are staged in part. A path the engine did
- * not list refuses them all: the list moved. */
-async function chosen(request: Request, root: string, paths: readonly string[]): Promise<{ wanted: string[]; partial: string[] }> {
+/** `paths` once each and sorted, every one in the changed list, with how each is staged. A path the engine did not list
+ * refuses them all: the list moved. */
+async function chosen(request: Request, root: string, paths: readonly string[]): Promise<{ wanted: string[]; staging: Map<string, Staging> }> {
   const wanted = [...new Set(paths)].sort(byteOrder);
   if (wanted.length === 0 || wanted.length > MAX_FILES) throw refused('error.commit.pick');
   if (wanted.reduce((sum, path) => sum + byteLength(path) + 1, 0) > PATH_ARGS || !wanted.every(safe)) throw refused('error.commit.changed');
   const now = await changed(request, root);
   if (!now) throw refused('error.commit.read');
-  if (!wanted.every((path) => now.has(path))) throw refused('error.commit.changed');
-  return { wanted, partial: wanted.filter((path) => now.get(path)) };
+  if (!wanted.every((path) => now.has(path) && now.get(path) !== 'conflict')) throw refused('error.commit.changed');
+  return { wanted, staging: now };
 }
 
 /** What the one cheap call that drafts a message may read: names and counts, a bounded piece of the diff and the last
@@ -223,7 +235,8 @@ export async function save(git: Executor, copy: WorkCopy, paths: readonly string
   if (text === '' || byteLength(text) > MESSAGE_BYTES || text.includes('\0')) throw refused('error.commit.message');
   const deadline = performance.now() + SAVE_TIME;
   const root = copy.path;
-  const { wanted, partial } = await chosen(requestFor(git), root, paths);
+  const { wanted, staging } = await chosen(requestFor(git), root, paths);
+  const partial = wanted.filter((path) => staging.get(path) === 'partial');
   if (partial.length) throw refused('error.commit.partial', few(partial));
   const lock = await lockInTheWay(git, root);
   if (lock !== null) throw refused('error.commit.lock', lock);
@@ -237,11 +250,14 @@ export async function save(git: Executor, copy: WorkCopy, paths: readonly string
   await needIdentity(saving);
   // What the person had staged already stays staged if this save fails; everything this save staged goes back.
   const staged = await reading(requestFor(git), root, ['diff', '--cached', '--name-only', '-z', '--no-renames', '--', ...wanted], LIST_BYTES);
-  const before = names(staged ?? Buffer.alloc(0));
-  for (const args of [['add'], ['commit', '--quiet', '--only', '-m', text]]) {
+  if (!staged) throw refused('error.commit.read');
+  const before = names(staged);
+  // Without a path `add` does nothing, and git says so as a success.
+  const toAdd = wanted.filter((path) => staging.get(path) !== 'gone');
+  for (const [args, of] of [[['add'], toAdd], [['commit', '--quiet', '--only', '-m', text], wanted]] as const) {
     let out: Output;
     try {
-      out = await asPerson(saving, args, deadline, wanted);
+      out = await asPerson(saving, args, deadline, of);
     } catch (e) {
       if (!(e instanceof GitError)) throw e;
       const killed = e.why === 'timeout';

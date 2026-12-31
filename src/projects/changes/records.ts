@@ -41,7 +41,8 @@ export interface Entry {
 }
 const numberOf = (text: string): number | null => (/^\+?\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null);
 
-/** A regular file of the listing; null for a link, a folder, a submodule and a file in conflict. */
+/** A regular file of the listing; null for a link, a folder and a submodule. A file in conflict is one, in each of its stages:
+ * the copy's own file, markers and all, is what changed. */
 export function entry(record: Buffer, source: Source): Entry | null {
   const text = textOf(record);
   if (text === null) return null;
@@ -51,7 +52,7 @@ export function entry(record: Buffer, source: Source): Entry | null {
   const fields = words(text.slice(0, tab));
   const path = text.slice(tab + 1);
   if (fields[0] !== '100644' && fields[0] !== '100755') return null;
-  if (source === 'index') return fields.length === 3 && fields[2] === '0' ? { path, size: null } : null;
+  if (source === 'index') return fields.length === 3 ? { path, size: null } : null;
   const size = numberOf(fields[3] ?? '');
   return fields.length === 4 && fields[1] === 'blob' && size !== null ? { path, size } : null;
 }

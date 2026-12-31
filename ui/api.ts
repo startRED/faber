@@ -105,7 +105,8 @@ export const stricterPick = (patch: { permissions?: PermissionMode; webSearch?: 
 export type OwnServerDraft = Required<Omit<OwnServerSaved, 'revision'>>;
 
 /** `failed`: the list could not be read at all (a folder that moved, git that did not answer): not "more files to come". */
-export type ChangeList = StoredChanges & { failed?: boolean };
+/** `failed`: the list could not be read; `'gone'`: because the conversation's copy is no longer on disk. */
+export type ChangeList = StoredChanges & { failed?: boolean | 'gone' };
 
 /** The words the shell shows by itself. Counts are `{n}` and the conversation is `{title}`; the shell fills them. */
 /** Why "keep going" stops by itself: the last part of the engine's `reason.keepGoing.*` keys. */

@@ -80,6 +80,19 @@ check('commit from changes: the tick boxes decide what is saved, the totals foll
   } finally { restore(); }
 });
 
+check('commit from changes: a file the comparison does not list but a commit would take is on the list, with its box', async () => {
+  // Saved in an earlier commit and put back by hand since: the same as the base, and still a change to save.
+  const { id, host, spies, restore } = await mount({ open: ['src/a.ts', 'src/back.ts'] });
+  try {
+    deepEqual(ticks(host).map((box) => box.getAttribute('aria-label')), [t('changes.include', { path: 'src/a.ts' }), t('changes.include', { path: 'src/back.ts' })]);
+    ticks(host)[1]!.click();
+    await settle();
+    ctrlEnter(host.querySelector<HTMLInputElement>('.commit-box input')!);
+    await settle();
+    deepEqual(spies.saved.map((call) => [call[0], call[1]]), [[id, ['src/a.ts']]]);
+  } finally { restore(); }
+});
+
 check('commit from changes: with no AI the box is empty and says so, and nothing saves until the person writes a title', async () => {
   const { host, spies, restore } = await mount({ draft: () => Promise.reject({ key: 'error.commit.noAi' }) });
   try {
@@ -198,6 +211,7 @@ check('commit from changes: the saved line stays when the save empties the list,
     const alert = failed.host.querySelector('.commit-error')!;
     ok(alert.textContent!.includes(t('commit.readFailed')), 'the failed read is said');
     ok(!failed.host.textContent!.includes(t('changes.nothingToCommit')), 'and is not shown as nothing to commit');
+    equal(failed.host.querySelector('.change-group'), null, 'nor are the files listed as already saved');
     equal(failed.host.querySelector('.commit-box'), null, 'there is nothing to write');
   } finally { failed.restore(); }
 });

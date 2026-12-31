@@ -141,7 +141,7 @@ test('nothing behind a link of a folder on the way is a file of the copy', async
 
 test('only regular files of the index and the tree are taken, and only the exact name', () => {
   for (const record of ['040000 tree a 1\tcache', '120000 blob a 1\tlink', '100644 tree a 1\twrong']) assert.equal(entry(Buffer.from(record), 'tree'), null);
-  assert.equal(entry(Buffer.from('100644 a 1\tconflict'), 'index'), null);
+  assert.equal(entry(Buffer.from('100644 a 1\tconflict'), 'index')?.path, 'conflict', 'a file in conflict is still a changed file');
   assert.equal(exactFile(Buffer.from('100644 blob a 1\tcache/auth.json\0'), 'cache', 'tree'), false);
   assert.equal(exactFile(Buffer.from('100644 blob a 1\tcache-old\0'), 'cache', 'tree'), true);
 });

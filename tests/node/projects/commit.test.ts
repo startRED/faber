@@ -27,7 +27,7 @@ interface Answers {
   heads: string[];
   /** The files of the newest commit; null when git cannot say. */
   shown: string | null;
-  staged: string;
+  staged: string | null;
   /** What HEAD names; empty when it is on no branch. */
   branch: string;
   /** The filter each file asks for, and the settings of the repository by name; null when git cannot say. */
@@ -54,7 +54,7 @@ const fake = (answers: Partial<Answers> = {}): Fake => {
         return '';
       case 'reset': return set.resetWorks && '';
       case 'show': return set.shown;
-      case 'diff': return args.includes('--cached') ? set.staged : '';
+      case 'diff': return args.includes('--cached') ? set.staged ?? false : '';
       case 'rev-parse':
         if (args.includes('--git-path')) return set.lock;
         if (args.includes('--short')) return 'abc1234\n';
@@ -89,13 +89,18 @@ const limitOf = (git: Fake, word: string): number => git.calls.find(({ args }) =
 const RESET = [['reset', '--quiet', '--', ':(top,literal)src/a.ts']];
 
 test('the list of files to save never looks inside a submodule, whose own settings could name a program to run', async () => {
-  const git = fake();
+  const git = fake({ status: ' M src/a.ts\0' });
   await pending(git, COPY);
   assert.ok(git.ran('status').length > 0 && git.ran('status').every((args) => args.includes('--ignore-submodules=dirty')));
 });
 
+test('a merge in conflict is said with its files, never offered as nothing left to save', async () => {
+  const git = fake({ status: 'UU conflict.ts\0 M src/a.ts\0' });
+  await assert.rejects(pending(git, COPY), (e) => e instanceof Fail && e.key === 'error.commit.conflict' && e.detail === 'conflict.ts');
+});
+
 test('the choice is only what git listed, never a conflict or a protected file', async () => {
-  assert.deepEqual(await pending(fake(), COPY), ['-odd name.txt', 'gone.ts', 'src/a.ts', 'src/new.ts']);
+  assert.deepEqual(await pending(fake({ status: STATUS.replace('UU conflict.ts\0', '') }), COPY), ['-odd name.txt', 'gone.ts', 'src/a.ts', 'src/new.ts']);
 });
 
 test('a list that cannot be read is an error, not an empty list', async () => {
@@ -162,6 +167,27 @@ test('calls for the person keep hooks, signing and their attributes, and every o
   // The hooks of a commit inherit its settings, and may fetch; no other call of the person's needs the network.
   const adds = personInvocation('x', ['add']).args;
   for (const network of ['credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never']) assert.deepEqual([adds.includes(network), person.includes(network)], [true, false], network);
+});
+
+test('a deletion or a rename already staged is committed, and not added again, which git refuses', async () => {
+  const git = fake({ status: 'D  old name.ts\0A  new name.ts\0 D gone.ts\0' });
+  await save(git, COPY, ['old name.ts', 'new name.ts', 'gone.ts'], 'feat: x');
+  assert.deepEqual(git.ran('add'), [['add', '--', ':(top,literal)gone.ts', ':(top,literal)new name.ts']]);
+  assert.ok(git.ran('commit')[0]!.includes(':(top,literal)old name.ts'));
+});
+
+test('a file taken out of git and still on the disk is refused: git would put it back', async () => {
+  const path = temporaryFolder('commit-kept');
+  writeFileSync(join(path, 'kept.txt'), 'still here');
+  const git = fake({ status: 'D  kept.txt\0' });
+  await assert.rejects(save(git, { ...COPY, path }, ['kept.txt'], 'feat: x'), (e) => e instanceof Fail && e.key === 'error.commit.partial' && e.detail === 'kept.txt');
+  assert.deepEqual([git.ran('add'), git.ran('commit')], [[], []]);
+});
+
+test('a save that cannot read what was staged before stops: it could not put that back', async () => {
+  const git = fake({ status: ' M src/a.ts\0', staged: null });
+  assert.equal((await refused(git, ['src/a.ts']))[0], 'error.commit.read');
+  assert.deepEqual(git.ran('add'), []);
 });
 
 test('without a git identity nothing is staged', async () => {

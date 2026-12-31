@@ -166,9 +166,15 @@ test('a conversation without a copy has no changes, and git is not asked', async
     assert.deepEqual(await s.handlers.change_patch({ id, path: 'a' }, window), { text: '', tooLarge: false, binary: false, error: 'error.changes.read' });
   }
   assert.equal(s.git.calls.length, 0);
-  project(s);
+  project(s, { copy: { ...COPY, path: base } });
   await s.handlers.changes({ id: 'one' }, window);
   assert.ok(s.git.calls.length > 0);
+});
+
+test('a copy whose folder was deleted is said, not listed as files still to be read', async () => {
+  const s = setup();
+  project(s);
+  await assert.rejects(s.handlers.changes({ id: 'one' }, window) as Promise<unknown>, refused('error.copy.gone'));
 });
 
 test('one listing runs and one waits: a newer request replaces the waiting one', async () => {

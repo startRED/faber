@@ -77,7 +77,7 @@ export function Running(props: {
   /** A file a reply named (parity P2), shown the same way. */
   file?: { conversationId: string; at: string };
   /** The conversation's changes, opened from the topbar. */
-  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void; sending?: boolean; onReview?: (security: boolean) => void; onSend?: () => void; commit?: CommitSetup };
+  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean | 'gone'; loadingMore?: boolean; onMore?: () => void; sending?: boolean; onReview?: (security: boolean) => void; onSend?: () => void; commit?: CommitSetup };
   details?: Omit<ComponentProps<typeof DetailsPane>, 'onBack' | 'onClose'>;
   /** The project map of the conversation on screen (task 206). */
   map?: Omit<ComponentProps<typeof ProjectMapPane>, 'onBack' | 'onClose'>;

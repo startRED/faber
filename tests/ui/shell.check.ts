@@ -664,6 +664,8 @@ check('shell: a conversation whose project is gone opens to be read, with one li
       equal(root.querySelector('.composer'), null, `${code}: there is no box to write in`);
       const line = root.querySelector('.dock .archived-bar');
       equal(line?.textContent, t('thread.folderGone'), `${code}: one line says why`);
+      // Only a project removed from Faber leaves a conversation like this; its folder is still on the disk.
+      if (code === 'en') ok(line?.textContent?.includes('removed from Faber'), 'the line says what happened, not that the folder is gone');
       equal(line?.querySelector('button'), null, `${code}: with nothing to press`);
       equal(document.activeElement, root.querySelector('.thread'), `${code}: focus is on the words`);
       ok(root.querySelector('.thread')!.getAttribute('aria-label') === 'Old plan', `${code}: and the words have a name`);

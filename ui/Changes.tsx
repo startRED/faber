@@ -112,14 +112,17 @@ function parse(raw: string[]): PatchLine[] {
   let before = 0;
   let after = 0;
   return raw.slice(start).map((text) => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(text);
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(text);
     if (hunk) {
       before = Number(hunk[1]);
-      after = Number(hunk[2]);
+      after = Number(hunk[3]);
     }
     const kind = hunk ? 'hunk' : text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : '';
     const numbered = !hunk && !text.startsWith('\\');
-    const block = hunk ? { first: after, last: Math.max(after, after + (hunk[3] === undefined ? 1 : Number(hunk[3])) - 1), context: hunk[4]!.trim() } : undefined;
+    // A block with no line after the change (a removed or emptied file) is named by the lines it took away, never "line 0".
+    const gone = hunk?.[4] === '0';
+    const [first, count] = gone ? [before, hunk?.[2]] : [after, hunk?.[4]];
+    const block = hunk ? { first, last: Math.max(first, first + (count === undefined ? 1 : Number(count)) - 1), context: hunk[5]!.trim() } : undefined;
     return { text, kind, block, before: numbered && kind !== 'add' ? before++ : undefined, after: numbered && kind !== 'del' ? after++ : undefined };
   });
 }
@@ -201,13 +204,13 @@ const commentTo = (id: string) => (name: string, block: string) => {
   return !!detail.taken;
 };
 
-type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
+type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean | 'gone'; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
 
 /** What follows a list that is not all there: more files to ask for, or, when nothing could be read, the reason and a way to ask again. */
-function MoreFiles(props: { incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void }) {
+function MoreFiles(props: { incomplete?: boolean; failed?: boolean | 'gone'; loadingMore?: boolean; onMore?: () => void }) {
   return (
     <Show when={props.incomplete}>
-      <p class="side-meta" role="status">{t(props.failed ? 'error.commit.read' : 'changes.incomplete')}</p>
+      <p class="side-meta" role="status">{t(props.failed === 'gone' ? 'error.copy.gone' : props.failed ? 'error.commit.read' : 'changes.incomplete')}</p>
       <button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : props.failed ? 'changes.retry' : 'changes.more')}</button>
     </Show>
   );
@@ -237,7 +240,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
   // The last reply's own changes, read only while "this request" is the view.
   const [asked] = createResource(() => (request() ? ([props.id, props.commit!.message!] as const) : undefined), ([id, message]) =>
     api.answerChanges(id, message, 0).then((page) => ({ files: page.files, error: undefined as string | undefined }), (reason: unknown) => ({ files: [] as FileChange[], error: failureText(reason) })));
-  const files = () => (request() ? asked()?.files ?? [] : props.files);
+  const files = () => (request() ? asked()?.files ?? [] : [...props.files, ...unlisted()]);
   // The files a commit may take, read again whenever the list is.
   const [takeable] = createResource(() => (props.commit ? ([props.id, props.files] as const) : undefined), ([id]) => api.commitFiles(id).then((paths) => {
     // A path that left the list is forgotten.
@@ -248,7 +251,10 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
   }, (reason: unknown) => ({ id, paths: [] as string[], error: failureText(reason) || ' ' })));
   // Never another conversation's list: the resource keeps the last answer while it reads again.
   const read = () => (takeable()?.id === props.id ? takeable() : undefined);
-  const takePaths = () => read()?.paths;
+  // A list that could not be read is no list: nothing is then said to be saved.
+  const takePaths = () => (read()?.error ? undefined : read()?.paths);
+  // What a commit would take and the comparison does not list (saved once and put back since): shown, so nothing is saved unseen.
+  const unlisted = createMemo((): FileChange[] => props.incomplete ? [] : (takePaths() ?? []).filter((path) => !props.files.some((file) => file.path === path)).map((path) => ({ path, added: 0, removed: 0, binary: false, countsKnown: false, status: 'modified' })));
   // The line that says a commit was saved belongs here, not to the box: the save empties the list and the box goes with it.
   const [saved, setSaved] = createSignal('');
   // A memo, so typing the message does not work the ticked list out again.
@@ -362,7 +368,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
 }
 
 /** Technical details' accordion of files; only the mounted view owns a patch. */
-export function ChangesFiles(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void }) {
+export function ChangesFiles(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean | 'gone'; loadingMore?: boolean; onMore?: () => void }) {
   return (<>
         <Show when={!props.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
           <Show when={props.files.length} fallback={!props.incomplete && <p class="side-meta">{t('changes.empty')}</p>}>

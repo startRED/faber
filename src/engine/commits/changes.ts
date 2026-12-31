@@ -2,6 +2,8 @@
 // with work it found half done.
 import type { Services } from '../../contract/ports.ts';
 import type { TurnRef } from '../../contract/state.ts';
+import { Fail } from '../../shared/failure.ts';
+import { exists } from '../../store/permissions/disk.ts';
 import { failedPatch, listPage, patch, recoverySnapshot } from '../../projects/changes.ts';
 import { sandboxFolder } from '../../projects/project/copy.ts';
 import type { WorkCopy } from '../../shared/model.ts';
@@ -21,7 +23,11 @@ export function changeReads(s: Services): ChangeReads {
   return {
     page: (id, cursor) => listings('', async () => {
       const [copy, git] = [await copyOf(s, id), gitOf(s)];
-      return copy && git ? listPage(git, copy, cursor) : { files: [], incomplete: false, next: null };
+      if (!copy || !git) return { files: [], incomplete: false, next: null };
+      const list = await listPage(git, copy, cursor);
+      // A folder deleted by hand has no next page: "show more" would ask for ever.
+      if (list.incomplete && !exists(copy.path)) throw new Fail('error.copy.gone');
+      return list;
     }),
     patch: (id, path) => patches(JSON.stringify([id, path]), async () => {
       const [copy, git] = [await copyOf(s, id), gitOf(s)];
