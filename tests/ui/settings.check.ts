@@ -824,10 +824,10 @@ check('settings default model follows account availability and saves Auto explic
     [...view.host.querySelectorAll<HTMLButtonElement>('.model-option')].find((o) => o.textContent === 'Gemini 4 Hydrogen')!.click();
     await tick();
     ok(chip().querySelector('.mk.gemini'));
+    // Its account answers some seconds after a start: the choice shown stays, as in the message box.
     setVendors(['claude']);
-    equal(chip().querySelector('.mk.gemini'), null);
-    setVendors(['claude', 'gemini']);
     ok(chip().querySelector('.mk.gemini'));
+    setVendors(['claude', 'gemini']);
     chip().click();
     await tick();
     view.host.querySelector<HTMLButtonElement>('.model-option')!.click();
