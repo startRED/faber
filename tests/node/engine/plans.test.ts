@@ -138,6 +138,16 @@ describe('what an action asks of the plan', () => {
       assert.equal(d.card(id, 'look')?.tool, vendor === 'local' ? 'Bash' : 'AskUserQuestion');
     }
   });
+  test('a file outside the folder opens without one, while a sign-in and a change there wait for it', async () => {
+    const d = await desk({ settings: { permissions: 'ask' } });
+    const { id } = await d.working('project');
+    await d.asks(id, 'look', 'Read', { file_path: 'F:/elsewhere/a.png' });
+    assert.notEqual(d.card(id, 'look')?.tool, 'AskUserQuestion');
+    await d.asks(id, 'key', 'Read', { file_path: 'F:/elsewhere/.env' });
+    assert.equal(d.card(id, 'key')?.tool, 'AskUserQuestion');
+    await d.asks(id, 'change', 'Write', outside);
+    assert.equal(d.card(id, 'change')?.tool, 'AskUserQuestion');
+  });
   const outside = { file_path: 'F:/elsewhere/a.ts', content: 'x' };
   const publishes = { command: 'git push' };
   test('raises its size and holds the action until a contract covers it', async () => {

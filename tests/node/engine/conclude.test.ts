@@ -17,6 +17,7 @@ let desks = 0;
 const RULE = '- Keep exports local.';
 const DONE = { recap: 'All of it.', done: true, outcome: 'done' } as WrapUp;
 const wrote = { id: 'w', name: 'Write', input: { file_path: 'a.html' }, ok: true } as ToolUse;
+const noted = { id: 'n', name: 'Edit', input: { file_path: '.faber/decisions.md' }, ok: true } as ToolUse;
 
 const desk = async (on: readonly string[] = ['conclude', 'foldNotes']): Promise<Desk & { looks: () => number; notes: (text: string) => void }> => {
   let looks = 0;
@@ -127,48 +128,59 @@ test('notes over their size are asked to be folded again only once they grew, an
   const { id } = await d.working('project');
   const long = `${RULE} [by person]\n\n${'x'.repeat(8193)}`;
   await d.notes(long);
-  await ends(d, id, { wrapUp: DONE });
+  await ends(d, id, { wrapUp: DONE, tools: [noted] });
   assert.match(asks(d, id)[0] ?? '', /tidy the project notes[\s\S]*\nFold \.faber\/decisions\.md \(8\.\d KB, target 8 KB\): merge duplicates/);
   assert.deepEqual(d.s.conversations.get(id)?.messages[1]?.foldKept, [keptOf(RULE)]);
   await d.notes(long.replace('local', 'remote'));
-  await ends(d, id, { wrapUp: DONE });
+  await ends(d, id, { wrapUp: DONE, tools: [noted] });
   assert.equal(asks(d, id).length, 1, 'one fold for a request, even when the notes are still long');
   assert.equal(d.lastOf(id).foldLost, true);
   const texts = (): string[] => d.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : []));
   await d.s.turns.sendByItself(id, 'Next task', { why: 'wake.asked' });
   await settled();
   assert.match(texts().at(-1) ?? '', /Next task\nNotice: A decision kept by the person is missing/);
-  await ends(d, id, { wrapUp: DONE }, false);
+  await ends(d, id, { wrapUp: DONE, tools: [noted] }, false);
   await d.s.turns.sendByItself(id, 'Another', { why: 'wake.asked' });
   await settled();
   assert.doesNotMatch(texts().at(-1) ?? '', /Notice:/);
 
   const same = await d.working('project');
-  await ends(d, same.id, { wrapUp: DONE });
+  await ends(d, same.id, { wrapUp: DONE, tools: [noted] });
   assert.deepEqual(asks(d, same.id), [], 'a line that changed gives nothing more to merge');
   await d.notes(long + 'y'.repeat(2048));
   const other = await d.working('project');
-  await ends(d, other.id, { wrapUp: DONE });
+  await ends(d, other.id, { wrapUp: DONE, tools: [noted] });
   assert.equal(asks(d, other.id).length, 1, 'the notes grew');
-  await ends(d, other.id, { wrapUp: DONE }, false);
+  await ends(d, other.id, { wrapUp: DONE, tools: [noted] }, false);
   const third = await d.working('project');
-  await ends(d, third.id, { wrapUp: DONE });
+  await ends(d, third.id, { wrapUp: DONE, tools: [noted] });
   assert.deepEqual(asks(d, third.id), [], 'this size was asked about');
   await d.notes('Short.');
-  await ends(d, (await d.working('project')).id, { wrapUp: DONE });
+  await ends(d, (await d.working('project')).id, { wrapUp: DONE, tools: [noted] });
   await d.notes(long);
   const fourth = await d.working('project');
-  await ends(d, fourth.id, { wrapUp: DONE });
+  await ends(d, fourth.id, { wrapUp: DONE, tools: [noted] });
   assert.equal(asks(d, fourth.id).length, 1, 'folded since, it counts from its new size');
+});
+
+test('only the conversation that wrote to a note is asked to fold it', async () => {
+  const d = await desk();
+  await d.notes(`${RULE}\n\n${'x'.repeat(8193)}`);
+  const shell = (command: string): ToolUse => ({ id: 's', name: 'Bash', input: { command }, ok: true });
+  for (const [tools, asked] of [[[], 0], [[shell('cat .faber/decisions.md')], 0], [[{ ...noted, ok: false }], 0], [[shell("cat >> .faber/decisions.md <<'E'\nx\nE")], 1]] as const) {
+    const { id } = await d.working('project');
+    await ends(d, id, { wrapUp: DONE, tools: [...tools] });
+    assert.equal(asks(d, id).length, asked, JSON.stringify(tools));
+  }
 });
 
 test('a fold that kept every decision says nothing', async () => {
   const d = await desk();
   const { id } = await d.working('project');
   await d.notes(`${RULE} [by person]\n\n${'x'.repeat(8193)}`);
-  await ends(d, id, { wrapUp: DONE });
+  await ends(d, id, { wrapUp: DONE, tools: [noted] });
   await d.notes(`${RULE} [by person]\n`);
-  await ends(d, id, { wrapUp: DONE });
+  await ends(d, id, { wrapUp: DONE, tools: [noted] });
   assert.equal(d.s.conversations.get(id)?.messages.some((m) => m.foldKept || m.foldLost), false);
 });
 
@@ -176,7 +188,8 @@ test('the short correction is only for a message the person still sees', () => {
   const said = (messages: Partial<Message>[]): Conversation => ({ messages: messages.map((m, i) => ({ id: `${i}`, role: 'assistant', text: 'x', at: 1, ...m })) }) as Conversation;
   const refused = { conclusionError: 'no' };
   assert.notEqual(correct(said([{ role: 'user' }, refused])), null);
-  assert.equal(correct(said([{ role: 'user' }, {}])), null);
+  assert.match(correct(said([{ role: 'user' }, {}])) ?? '', /do not write it again\. If something asked is left/, 'it only lacks the block');
+  assert.equal(correct(said([{ role: 'user' }, {}, { role: 'user', wake: { why: 'wake.peer' } }, { text: '' }])), null, 'the last answer said nothing');
   assert.equal(correct(said([{ role: 'user' }, refused, { role: 'user', wake: { why: 'wake.conclusion' } }, refused])), null);
   assert.equal(correct(said([{ role: 'user' }, { ...refused, text: 'before the step', tools: [{ ...wrote, at: 15 }] }])), null, 'nothing was said after its last step');
 });

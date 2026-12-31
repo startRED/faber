@@ -219,7 +219,7 @@ export const pieceOf = (input: unknown): Piece => ({
 });
 export const readOnly = ({ job }: Piece): boolean => job === 'read' || job === 'advise';
 
-export const NO_ADVISER = 'You are already the strongest model available for this piece; decide yourself.';
+export const NO_ADVISER = 'No connected AI can add to your own judgment here; decide yourself.';
 
 export interface Choosing {
   /** The lead's own model, when it is one of the table's. */

@@ -2,7 +2,9 @@
 // receipt that shows it: a command it ran, `verify`, or `look` for a page it opened, and every plan step with an executable
 // `check` must have passed after the last source edit. Faber matches each against what the agent's tools really ran after
 // its last edit to source, with no process or model call, and reads the edits themselves (`guard.ts`). A known check whose
-// exit a pipe or a `;` hid is neither believed nor sent back: Faber runs it (`rerun`). Something unproven or failing is
+// exit a pipe or a `;` hid is neither believed nor sent back: Faber runs it (`rerun`). Once a check of the finished work passed,
+// a measurement made before the last edit or an inspection told in words is shown as not confirmed (`standsUnconfirmed`); a
+// test that did not run again, a command that never passed and a failure are
 // refused at most `MAX_ASKS` times per done claim with the failing command, exit code and error output; after that Faber
 // does not accept done and downgrades the conclusion to `needs_you` with the proof diagnostics attached (hard gate, amends
 // R571, chosen by Erick, 2026-11-30; the count is per done claim).
@@ -129,14 +131,18 @@ function isLook(tool: ToolUse): boolean {
 /** The live CLI also emits one executable per line, exiting on each nonzero code before the next command. */
 const EXIT_IF_FAILED = 'if ($lastexitcode -ne 0) { exit $lastexitcode }';
 
-/** What a script sets before its commands, each to plain text: an environment variable or a preference. */
-const LITERAL = String.raw`(?:'[^']*'|"(?:[^"\x60$]|\$env:\w+\b)*"|\$env:\w+\b)`;
-const SETUP = new RegExp(String.raw`^\s*\$(?:env:\w+|ErrorActionPreference|ProgressPreference)\s*=\s*(?:Join-Path\s+)?${LITERAL}(?:[\t +]+${LITERAL})*\s*(?:;|\n)`, 'i');
+/**
+ * One thing a script sets before its commands: a variable or a setting (`$k = "…"`, `[Console]::OutputEncoding = …`). It ends
+ * before the commands start and leaves their exit alone; a block, a pipe, a function given another name or a way out of the
+ * script (`$(exit 0)`) is not one.
+ */
+const NAMED = String.raw`\s*(?:\$(?!function:|alias:)[\w:]+|\[[\w.]+\]::\w+)\s*=`;
+const SETUP = new RegExp(String.raw`^(?![^;\n]*\b(?:exit|return|break|continue|throw)\b)(?:${NAMED})+(?:'[^']*'|"(?:[^"\x60$]|\$(?!\())*"|\([^()$;\n|&{}'"\x60]*\)|\$(?!\()|[^;\n|&{}@#'"\x60=()$])*(?:;|\n)`, 'i');
 
 /** A script without what it sets first. A folder it moves to stays: PowerShell goes on where it was when there is none. */
 function afterSetup(script: string): string {
-  let text = script;
-  for (let set = SETUP.exec(text); set; set = SETUP.exec(text)) text = text.slice(set[0].length);
+  let text = script.trimStart();
+  for (let set = SETUP.exec(text); set; set = SETUP.exec(text)) text = text.slice(set[0].length).trimStart();
   return text;
 }
 
@@ -178,7 +184,8 @@ function nativeProcess(run: readonly string[]): boolean {
   const first = run[0];
   if (first === undefined) return false;
   const name = program(first);
-  if (SHELLS.includes(name)) return false;
+  // `bash all.sh` ends as its script does; a line given to a shell may hide a failure inside it.
+  if (SHELLS.includes(name)) return run.length > 1 && !(run[1] as string).startsWith('-') && !(run[1] as string).startsWith('/');
   const executable = asciiLower(first);
   return ['.exe', '.cmd', '.bat'].some((e) => executable.endsWith(e)) || runsCheck(run, 0) || NATIVE.includes(name);
 }
@@ -245,6 +252,8 @@ function receipt(tool: ToolUse): Receipt | null {
   const plain = (w: string[]): string => commandScope(w, shellScript ?? line);
   commands.push(...(proven ?? []).map((w) => commandText(plain(w))));
   commands.push(...(nested ?? []).filter(nativeProcess).map((w) => commandText(plain(w))));
+  // `TMPDIR=. bash all.sh` and `bash -lc 'bash all.sh'` are cited by the command they run.
+  commands.push(...[...(proven ?? []), ...(nested ?? []).filter(nativeProcess)].flatMap((w) => unwrapped(w, 0)));
   // A clean exit says nothing about a browser run around an `||`: such a call shows no headless proof.
   const browser = line.includes('||') ? [] : headless(commandLines(line).join('\n'));
   return { kind: check ? 'check' : 'run', commands, verifyLevel: null, browser };
@@ -461,6 +470,18 @@ export function checkRuns(c: Conversation, root: string): [string, boolean][] {
   });
 }
 
+/** The command inside what sets its environment or starts a shell for it; none when nothing wraps it. */
+function unwrapped(run: readonly string[], depth: number): string[] {
+  const at = run.findIndex((w) => !/^\w+=/.test(w));
+  if (at < 0 || depth > 2) return [];
+  const inner = run.slice(at);
+  const flag = SHELLS.includes(program(inner[0] ?? '')) ? ['-c', '-lc'].indexOf(inner[1] ?? '') + 1 : 0;
+  // An escaped `;` is a word of the command before it.
+  if (flag > 0 && inner[2]?.includes('\\')) return [];
+  if (flag > 0) return (provenSegments(inner[2] ?? '') ?? []).flatMap((w) => [commandText(w.join(' ')), ...unwrapped(w, depth + 1)]);
+  return at > 0 ? [commandText(inner.join(' '))] : [];
+}
+
 const trimTicks = (s: string): string => s.replace(/^`+|(?<!`)`+$/g, '');
 
 /** Remove the optional prose prefix without folding case-sensitive command arguments. */
@@ -481,7 +502,7 @@ function citesCommand(citation: string, line: string): boolean {
     const after = citation.slice(at + line.length);
     const enclosed = (before.endsWith('(') && after.startsWith(')')) || (before.endsWith('[') && after.startsWith(']'));
     const left = before === '' || isSpace(before.slice(-1));
-    if (enclosed || (left && (after === '' || isSpace(after.slice(0, 1))))) return true;
+    if (enclosed || (left && (after === '' || /^[,:.]?(?:\s|$)/.test(after)))) return true;
   }
   return false;
 }
@@ -813,11 +834,44 @@ function isProduct(path: string): boolean {
  * A call that changed source: an edit step that did not fail, or a shell call that writes a source file, failed or not (a
  * shell line can write its file and then fail on a later command).
  */
-function editsSource(tool: ToolUse, root: string): boolean {
+function editsSource(tool: ToolUse, root: string, scratch: ReadonlySet<string> = NONE): boolean {
+  const stays = (path: string): boolean => !scratch.has(nameOf(path, root)) && (inside(path, root) || !TEMPORARY.test(path));
   return (
     !tool.declined &&
-    ((tool.ok !== false && edited(tool).some(isProduct)) || written(tool, root).length > 0 || guard.deletedByCommand(tool).length > 0)
+    ((tool.ok !== false && edited(tool).some((path) => isProduct(path) && stays(path))) ||
+      written(tool, root).some(stays) ||
+      guard.deletedByCommand(tool).some(stays))
   );
+}
+
+const NONE: ReadonlySet<string> = new Set();
+/** A script kept in the PC's temporary folder, or in the one the CLI gives for that, is no work of the person's. */
+const TEMPORARY = /(?:^|[\\/])(?:te?mp|scratchpad)[\\/]/i;
+const nameOf = (path: string, root: string): string => guard.norm(guard.short(path, root));
+
+/**
+ * The files the request made and took away again, by their name in the project: a try-out the agent cleaned up is neither its
+ * last edit nor a lost test. A file first seen by an edit was there before, and one written again after it went is back.
+ */
+function scratchOf(tools: readonly ToolUse[], root: string): ReadonlySet<string> {
+  const made = new Map<string, 'there' | 'made' | 'gone'>();
+  const see = (path: string, isNew: boolean): void => {
+    const name = nameOf(path, root);
+    const before = made.get(name);
+    if (before === undefined) made.set(name, isNew ? 'made' : 'there');
+    else if (before === 'gone') made.set(name, 'made');
+  };
+  for (const tool of tools) {
+    if (tool.declined || tool.ok === false) continue;
+    for (const path of edited(tool)) see(path, madeNew(tool, path));
+    // A shell line does not say whether its file was there before, so what it writes is never a try-out.
+    for (const path of written(tool, root)) see(path, false);
+    for (const path of [...guard.removedByCommand(tool), ...guard.removedByChange(tool)]) {
+      const name = nameOf(path, root);
+      made.set(name, ['made', 'gone'].includes(made.get(name) ?? '') ? 'gone' : 'there');
+    }
+  }
+  return new Set([...made].filter(([, state]) => state === 'gone').map(([name]) => name));
 }
 
 /**
@@ -1104,13 +1158,16 @@ function matchesStepCheck(check: string, receipts: readonly Receipt[]): boolean 
 
 /** Whether the request under way edited any source file. */
 export function hasSourceEdits(c: Conversation, root: string): boolean {
-  return replyTools(c).some((t) => editsSource(t, root));
+  const tools = replyTools(c);
+  const scratch = scratchOf(tools, root);
+  return tools.some((t) => editsSource(t, root, scratch));
 }
 
 /** The calls since the last source edit, the edit's own remainder first; null when nothing was edited. */
 function sinceLastEdit(c: Conversation, root: string): ToolUse[] | null {
   const tools = replyTools(c);
-  const at = tools.findLastIndex((t) => editsSource(t, root));
+  const scratch = scratchOf(tools, root);
+  const at = tools.findLastIndex((t) => editsSource(t, root, scratch));
   if (at < 0) return null;
   const own = afterWrite(tools[at] as ToolUse, root);
   return [...(own ? [own] : []), ...tools.slice(at + 1)];
@@ -1210,6 +1267,24 @@ const editName = (tool: ToolUse, root: string): string => {
   return take([...files].slice(0, 3).join(', ') || (command(tool) ?? tool.name), ASK_CHARS);
 };
 
+/** What names a test or claims one ran: it has to run again. */
+const TESTED = /test|spec|check|verif|lint|smoke|e2e|suite|build|pass/i;
+
+/**
+ * Whether a proof that matches nothing after the last edit may stand beside a passing check of the finished work: a
+ * measurement, a publication or another run that passed before it and is no test, or an inspection told in words. A test has
+ * to run again, and a command that never passed is no proof.
+ */
+function standsUnconfirmed(proof: string, before: readonly Receipt[], tested: boolean): boolean {
+  const named = commandText(namedCommand(proof));
+  const cited = before.filter((r) => r.commands.some((c) => citesCommand(named, c)));
+  if (cited.length > 0) return tested && cited.every((r) => r.kind === 'run') && !TESTED.test(named);
+  const said = words(normal(proof)).map((w) => w.replace(WORD_EDGE, ''));
+  // `node x.mjs`, a path or a flag anywhere in it is a command, and so are the kinds Faber matches by name.
+  const command = NATIVE.includes(program(words(named)[0] ?? '')) || words(named).some((w) => /^-|[\\/]|\.\w{1,5}$/.test(w));
+  return !command && said.length > 3 && !TESTED.test(proof) && !said.some((w) => LOOKS.includes(w) || CHECKED.includes(w) || w === 'verify' || w === 'check');
+}
+
 /** The newest commands that passed, checks first, each short enough to be cited whole. */
 function citable(receipts: readonly Receipt[]): string[] {
   const isTest = (r: Receipt): boolean => r.kind === 'check' || r.kind === 'verify';
@@ -1218,13 +1293,32 @@ function citable(receipts: readonly Receipt[]): string[] {
   return [...new Set(lines)].filter((line) => count(line) >= NAMED_CHARS && count(line) <= ASK_CHARS).slice(0, 6);
 }
 
+/** Whether a Claude Code Write or a Codex change made this file, rather than changed one that was there. */
+const madeNew = (tool: ToolUse, path: string): boolean => (tool.name === 'Write' && (tool.output ?? '').startsWith('File created')) || guard.addedByChange(tool, path);
+
+/** The pages the request made that nothing opened since: a small model reads its own page's text and calls it working. */
+function unseenPages(tools: readonly ToolUse[], root: string, scratch: ReadonlySet<string>): string[] {
+  const pages = new Map<string, string>();
+  for (const tool of tools) {
+    if (tool.declined || tool.ok === false) continue;
+    if (isLook(tool) || (receipt(tool)?.browser.length ?? 0) > 0 || picture(tool) !== null) pages.clear();
+    for (const path of edited(tool)) {
+      const name = nameOf(path, root);
+      if (/\.html?$/i.test(path) && inside(path, root) && !guard.isTest(path) && !scratch.has(name) && madeNew(tool, path)) pages.set(name, guard.short(path, root));
+    }
+    for (const path of [...guard.removedByCommand(tool), ...guard.removedByChange(tool)]) pages.delete(nameOf(path, root));
+  }
+  return [...pages.values()];
+}
+
 /** `assess` as it would read with one more call at the end. */
 function assessWith(c: Conversation, summary: ConclusionSummary, root: string, next: ToolUse | null): Assessment | null {
   const savedBatch = c.plan?.contract?.batch ? c.plan : null;
   const plan = freshPlan(c) ?? savedBatch;
   const batch = savedBatch?.contract?.batch;
   const tools = replyTools(c);
-  const lastEdit = tools.findLastIndex((t) => editsSource(t, root));
+  const scratch = scratchOf(tools, root);
+  const lastEdit = tools.findLastIndex((t) => editsSource(t, root, scratch));
   if (lastEdit < 0 && !batch) return null;
   // A shell call that writes and then tests (`cp new.js form.js && npm test`) proves its own edit.
   const edit = lastEdit < 0 ? null : (tools[lastEdit] as ToolUse);
@@ -1239,7 +1333,7 @@ function assessWith(c: Conversation, summary: ConclusionSummary, root: string, n
   const requirements = summary.requirements ?? [];
   const confirmed = requirements.map((r) => matches(r.proof ?? '', receipts));
   const missing = requirements.filter((_, i) => !confirmed[i]).map((r) => take(r.asked, ASK_CHARS));
-  const facts = guard.facts(tools, asked(c), plan, root);
+  const facts = guard.facts(tools, asked(c), plan, root, scratch);
   const said = normal([summary.did, summary.result, summary.notDone, summary.assumed, summary.verified].map((s) => s ?? '').join(' '));
   const explained = (f: guard.Fact): boolean => guard.files(f).every((file) => said.includes(normal(file.split('/').at(-1) ?? file)));
   const problems: string[] = [];
@@ -1248,11 +1342,19 @@ function assessWith(c: Conversation, summary: ConclusionSummary, root: string, n
     problems.push('requirements is empty: list each thing the person asked, with the command, verify or look that proves it');
   }
   if (receipts.length === 0) problems.push('nothing ran after your last edit: no check, command or look');
+  // Asked once: where no browser can be had, the person reads that nobody opened it.
+  const unseen = refusals(c) === 0 ? unseenPages([...tools, ...(next ? [next] : [])], root, scratch) : [];
+  if (unseen.length > 0) problems.push(`nothing opened ${unseen.slice(0, 3).join(', ')} since you made it: open it in a hidden browser, try what the person will do there and look at a picture of it; if you cannot, tell the person nobody opened it`);
   const before = confirmed.every(Boolean) ? [] : tools.slice(0, Math.max(lastEdit, 0)).flatMap((t) => receipt(t) ?? []);
+  // With the finished work checked, what a check cannot repeat is only shown as not confirmed: sending the agent back over
+  // its wording cost a turn each time and found nothing.
+  const tested = !failed && receipts.some((r) => r.kind !== 'run' || r.browser.length > 0);
+  const checked = tested || (!failed && confirmed.some(Boolean));
   let unmatched = false;
   requirements.forEach((r, i) => {
     if (confirmed[i]) return;
     const proof = trim(r.proof ?? '');
+    if (checked && proof !== '' && standsUnconfirmed(proof, before, tested)) return;
     unmatched ||= proof !== '';
     const why = matches(proof, before) ? 'passed only before the last edit' : 'matches nothing your tools ran after the last edit';
     problems.push(proof === '' ? `"${r.asked}" names no proof` : `"${r.asked}": "${proof}" ${why}`);

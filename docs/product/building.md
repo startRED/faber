@@ -39,7 +39,8 @@ continuation followed. Once mixed, quota-aware price chooses normally. Missing q
 qualifying row or one connected maker retain normal selection; economy never forces a mix. Reviews still prefer the
 other maker. An adviser only reads and recommends an approach, the main risk and what to check, using the cheapest
 quota-priced row that clears the expert bar (hard in economy) and dominates the lead in both scores, strictly in at
-least one. It may exceed the lead's row. Without one, the lead is told to decide itself. Advisers share the three-helper
+least one. It may exceed the lead's row. Without one, the other maker's cheapest row over the same bar gives a second opinion; in economy, or with one maker, the lead is told to
+decide itself. Advisers share the three-helper
 limit. No model switches in the middle of a piece.
 
 Sources read 2026-11-11: Anthropic's [Which Claude model should you build with?, Mixing models](https://claude.dev/blog/which-claude-model-should-you-build-with/#mixing-models)

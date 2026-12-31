@@ -15,14 +15,16 @@ English log gets Portuguese), one for the answer's shape and normal-use controls
 them an English screen with a person writing Portuguese, and the reverse: the person's words win). A case with a
 screen language gets the words Faber builds for that screen. Silence about what still runs has no case: `claude -p` waits for a
 background command before it answers, and one `codex exec` turn cannot start one, so no single headless turn shows it. Each
-case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v24.json`, frozen before task 454;
+case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v29.json`, frozen before R642;
 `persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
 by itself), on the same model,
 each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A project lead's cases
 (`scripts/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
 (a lasting choice recorded and an ordinary task left out, a bug reproduced with the caller's input and the same kind of
-mistake named, a plan whose steps name files, a table as a piece, a page looked at after its last edit) and one for a
-sentence cut as a repeat. They run in Claude Code (the guide folder as a plugin), Codex (the line that points to it) and
+mistake named, a plan whose steps name files, a table as a piece, a page looked at after its last edit), one for a
+sentence cut as a repeat, and five for what went wrong in real use (R642): a question answered with no change, work told as
+delivered while the copy people use is still old, a count where the names were wanted, a night alone, and a request that
+cannot be had as stated. A small model tells the words apart best there: a strong one passes most of them with either side. They run in Claude Code (the guide folder as a plugin), Codex (the line that points to it) and
 Antigravity (`agy -p` in an empty profile), with a folder seeded per case, and pass on what the agent left and ran; the
 new side also prints whether it opened the guide. The grader is plain functions with unit tests (`scripts/persona-eval.test.mjs`, in
 `npm run test:scripts`); the run prints passes per case and side and the cost (Claude Code's figure, both CLIs' tokens),
@@ -86,6 +88,6 @@ guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most 
 0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `src/projects/guide.ts` reads only each
 `SKILL.md`; the cases never reach the app.
 
-The three guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
-`fix-a-bug`, task 454) hold rules that used to be always loaded, so their cases are the lead cases of
+The guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
+`fix-a-bug`, task 454, and `workflow-proof`, R642) hold rules that used to be always loaded, so their cases are the lead cases of
 `scripts/persona-eval.mjs` above, old words against new, rather than folders under `tests/evals/guides/`.

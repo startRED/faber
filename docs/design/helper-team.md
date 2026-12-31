@@ -10,7 +10,8 @@ Pieces declare read, build, review or advise, their kind, difficulty and tight/o
 [mixed team contract](../product/building.md#building-software-one-voice-a-team-behind-it): the first qualifying piece
 uses the other connected, allowed maker, then the mixed team returns to quota-priced selection. Economy does not force
 the mix. Hard open builds use the expert bar within the lead's cap. Advice uses a dominating expert row (hard in
-economy), is read-only, shares the three slots and refuses when no stronger qualifying row exists.
+economy), is read-only and shares the three slots. When no stronger row exists it goes to the other maker's cheapest expert row,
+and is refused only in economy or with one maker connected.
 
 The engine derives makers from existing helper-start acts after the last user message without a wake marker; automatic
 continuations and ended helpers still count. Only a real person message resets this view. No additional stored state,

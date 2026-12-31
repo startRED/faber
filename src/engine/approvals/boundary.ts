@@ -44,12 +44,17 @@ const boundary = (s: Services, id: string, tool: string, input: unknown, folder:
 };
 
 const onThisPc = (s: Services, id: string): boolean => s.sessions.live(id)?.vendor === 'local';
+const READS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 /**
  * What an action asks of the plan, which only a project has. A model on this PC has no tool to state one with, so nothing
- * waits for it: what it asks goes to the person's card.
+ * waits for it: what it asks goes to the person's card. A plan says what will change, so opening a file outside the folder
+ * asks for none: a reviewer sent to look at pictures there was held at the first one. Sign-ins and Faber's data still do.
  */
-export const planDemand = (s: Services, id: string, tool: string, input: unknown, folder: string | null): Demand =>
-  onThisPc(s, id) || s.conversations.get(id)?.area !== 'project' ? ['small', null] : boundary(s, id, tool, input, folder);
+export const planDemand = (s: Services, id: string, tool: string, input: unknown, folder: string | null): Demand => {
+  if (onThisPc(s, id) || s.conversations.get(id)?.area !== 'project') return ['small', null];
+  const demand = boundary(s, id, tool, input, folder);
+  return READS.has(tool) && demand[0] === 'normal' && demand[1] === 'outside' ? ['small', null] : demand;
+};
 
 /** Whether the plan the agent stated covers an action of this size. */
 export const planCovers = (s: Services, id: string, size: PlanSize): boolean => {

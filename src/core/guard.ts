@@ -97,8 +97,11 @@ function changedLines(tool: ToolUse): [string, ChangedLine[]][] {
   });
 }
 
-/** Test paths a command deletes: `rm`, `del`, `git rm`, `Remove-Item`, `unlink`. */
-export function deletedByCommand(tool: ToolUse): string[] {
+/** Test paths a command deletes. */
+export const deletedByCommand = (tool: ToolUse): string[] => removedByCommand(tool).filter(isTest);
+
+/** Paths a command deletes: `rm`, `del`, `git rm`, `Remove-Item`, `unlink`. */
+export function removedByCommand(tool: ToolUse): string[] {
   const line = command(tool);
   if (line === null) return [];
   return (segments(nativePowershell(tool) ?? line) ?? []).flatMap((words) => {
@@ -109,19 +112,29 @@ export function deletedByCommand(tool: ToolUse): string[] {
     if (['rm', 'del', 'erase', 'unlink', 'remove-item', 'ri'].includes(prog)) args = rest;
     else if (prog === 'git' && rest[0] === 'rm') args = rest.slice(1);
     else return [];
-    return args.filter((a) => !a.startsWith('-') && isTest(a));
+    return args.filter((a) => !a.startsWith('-'));
   });
 }
 
+/** Codex's deletions of tests. */
+const deletedByChange = (tool: ToolUse): string[] => removedByChange(tool).filter(isTest);
+
 /** Codex's deletions: a change whose kind is delete. */
-function deletedByChange(tool: ToolUse): string[] {
+export function removedByChange(tool: ToolUse): string[] {
   if (tool.name !== 'fileChange') return [];
   const gone = (v: unknown) =>
     field(v, 'delete') !== undefined || [field(v, 'type'), field(v, 'kind'), field(field(v, 'kind'), 'type')].some((k) => asText(k) === 'delete');
-  return changes(tool.input).filter(([path, v]) => gone(v) && isTest(path)).map(([path]) => path);
+  return changes(tool.input).filter(([, v]) => gone(v)).map(([path]) => path);
 }
 
-const norm = (path: string): string => path.replaceAll('\\', '/').replace(/^(\.\/)+/, '').toLowerCase();
+/** Whether Codex made this file with the change. */
+export function addedByChange(tool: ToolUse, path: string): boolean {
+  if (tool.name !== 'fileChange') return false;
+  const change = changes(tool.input).find(([p]) => p === path)?.[1];
+  return field(change, 'add') !== undefined || [field(change, 'type'), field(change, 'kind'), field(field(change, 'kind'), 'type')].some((k) => asText(k) === 'add');
+}
+
+export const norm = (path: string): string => path.replaceAll('\\', '/').replace(/^(\.\/)+/, '').toLowerCase();
 
 /** Whether a changed path is one a plan step named: the same file, or inside a named folder. */
 function named(changed: string, listed: string): boolean {
@@ -131,15 +144,18 @@ function named(changed: string, listed: string): boolean {
 }
 
 /** The path as the person knows it: the part after the working folder, else as written. */
-function short(path: string, root: string): string {
+export function short(path: string, root: string): string {
   const p = path.replaceAll('\\', '/');
   const r = root.replaceAll('\\', '/').replace(/(?<!\/)\/+$/, '');
   const rest = p.startsWith(r) ? p.slice(r.length).replace(/^\/+/, '') : '';
   return rest || p;
 }
 
-/** What Faber noticed in a request's tools, in order. `request` is the person's message, `root` the working folder. */
-export function facts(tools: readonly ToolUse[], request: string, plan: Plan | null, root: string): Fact[] {
+/**
+ * What Faber noticed in a request's tools, in order. `request` is the person's message, `root` the working folder, `scratch`
+ * the files the request made and took away again: a try-out the agent cleaned up is no lost test.
+ */
+export function facts(tools: readonly ToolUse[], request: string, plan: Plan | null, root: string, scratch: ReadonlySet<string> = new Set()): Fact[] {
   const out: Fact[] = [];
   const weakened = new Map<string, number>();
   // Markers count net of later edits: a skip or stub added then removed again before the end is no fact.
@@ -164,7 +180,7 @@ export function facts(tools: readonly ToolUse[], request: string, plan: Plan | n
     }
     for (const path of [...deletedByCommand(tool), ...deletedByChange(tool)]) deleted.add(short(path, root));
   }
-  for (const file of deleted) out.push({ kind: 'deleted', file });
+  for (const file of deleted) if (!scratch.has(norm(file))) out.push({ kind: 'deleted', file });
   for (const { file, kind, net } of marks.values()) if (net > 0) out.push({ kind, file });
   for (const [file, removed] of weakened) if (removed > 0) out.push({ kind: 'weakened', file, removed });
   const listed = plan?.steps.flatMap((s) => s.files ?? []) ?? [];

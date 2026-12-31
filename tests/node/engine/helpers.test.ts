@@ -575,6 +575,23 @@ test('reading and advising change no file, whatever the lead may do', async (t) 
   assert.equal((await d.hire(id, 'h1', { job: 'read', title: 'Read', brief: 'Find where the limits are.' })).start.launch.permissions, 'plan');
 });
 
+test('the strongest lead still gets a second opinion, from the other maker', async (t) => {
+  const advice = async (vendors: Vendor[], economy = false): Promise<string | undefined> => {
+    const d = await crewDesk(t);
+    if (economy) Object.assign(d.s.plans, { economy: () => true });
+    d.around.vendors = vendors;
+    const { id } = await d.crew(0);
+    const live = d.live.get(id);
+    assert.ok(live);
+    d.live.set(id, { ...live, vendor: 'claude', model: 'claude-opus-5-6' });
+    const { model } = (await d.hire(id, 'h0', { job: 'advise', title: 'Advice', brief: 'Is this approach right?' })).start.launch;
+    return PROFILES.find((p) => p.model === model)?.vendor;
+  };
+  assert.equal(await advice(['claude', 'codex']), 'codex');
+  await assert.rejects(advice(['claude']));
+  await assert.rejects(advice(['claude', 'codex'], true));
+});
+
 test('a helper is never looser than the agent that asked', async (t) => {
   const d = await crewDesk(t, { settings: { permissions: 'dontAsk' } as Settings });
   const { id } = await d.crew(0);

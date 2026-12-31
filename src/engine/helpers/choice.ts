@@ -88,7 +88,9 @@ export const choose = (s: Services, { conversation, live, input, piece, review }
   const pick = (): Profile | null => {
     if (only !== undefined) return profile(able, only, economy);
     const makers = [live.vendor, hadMaker(s.conversations.get(conversation), alternative) ? alternative : live.vendor];
-    return select(piece, { lead, leadVendor: live.vendor, candidates: able, makers, factor: s.routing.factor, economy });
+    // With nobody stronger, the other maker's expert still sees what the lead's own habits miss; economy pays only for more strength.
+    const second = (): Profile | null => (job !== 'advise' || lead === null || economy ? null : select(piece, { lead: null, leadVendor: 'local', candidates: able.filter((p) => p.vendor === alternative), makers, factor: s.routing.factor, economy }));
+    return select(piece, { lead, leadVendor: live.vendor, candidates: able, makers, factor: s.routing.factor, economy }) ?? second();
   };
   // The AI the person named does the piece even below the bar Faber would have picked by.
   const selected = pick() ?? (wanted ? strongestOf(able) : null);

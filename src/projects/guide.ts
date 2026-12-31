@@ -29,7 +29,7 @@ export const ORIGINAL_SKILLS: readonly string[] = [
 ];
 /** The guides that hold rules a project's instructions once carried in full: the instructions keep one line that names each,
  * and where no guide folder can be written their bodies go with the session instead. */
-export const WORK_SKILLS: readonly string[] = ['team-work', 'record-decision', 'fix-a-bug'];
+export const WORK_SKILLS: readonly string[] = ['team-work', 'record-decision', 'fix-a-bug', 'workflow-proof'];
 const MANIFEST = `{"name":"faber-guide","description":"Faber's own guide to itself.","version":"1.0.0"}`;
 const FILE = 'skills/guide/SKILL.md';
 const TABLE = '## Words in each language\n';
@@ -120,7 +120,7 @@ export async function note(guide: Guide): Promise<string | undefined> {
   const file = nativePath(`${guide.dir}${sep}${FILE}`);
   const skills = nativePath(join(guide.dir, 'skills'));
   const work = WORK_SKILLS.map((name) => `${name}/SKILL.md`).join(', ');
-  return `${NOTE}when the person asks how Faber itself works (screens, settings, shortcuts, Keep going, accounts, limits), read "${file}" and answer from it. For browser-viewed output (page, screen, form, dashboard, explainer, diagram, even one HTML file), read "${skills}/frontend-craft/SKILL.md" before writing and frontend-proof/SKILL.md there before saying it is done; follow the project's design system and permissions. For narration, music or sound effects, read media-craft/SKILL.md there first and media-proof/SKILL.md before finishing. Also there: roblox-game-dev/SKILL.md (Roblox), project-notes/SKILL.md (indexed notes/vaults), workflow-proof/SKILL.md (multi-stage proof), and the guides your instructions name: ${work}. The screen is shown in ${NAMES[guide.language]}.`;
+  return `${NOTE}when the person asks how Faber itself works (screens, settings, shortcuts, Keep going, accounts, limits), read "${file}" and answer from it. For browser-viewed output (page, screen, form, dashboard, explainer, diagram, even one HTML file), read "${skills}/frontend-craft/SKILL.md" before writing and frontend-proof/SKILL.md there before saying it is done; follow the project's design system and permissions. For narration, music or sound effects, read media-craft/SKILL.md there first and media-proof/SKILL.md before finishing. Also there: roblox-game-dev/SKILL.md (Roblox), project-notes/SKILL.md (indexed notes/vaults), and the guides your instructions name: ${work}. The screen is shown in ${NAMES[guide.language]}.`;
 }
 /** What the person wrote, with the line that points to the guide taken off the front of a first input. Only that line, up to the
  * blank line after it: anything else before the words stays, so a test cannot pass on a wrong first input. */

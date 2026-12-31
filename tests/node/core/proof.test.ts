@@ -414,6 +414,22 @@ test('the dones the benchmark had refused', () => {
   for (const [name, tools, proofs, expected] of cases) assert.deepEqual(gate(tools, proofs), expected, name);
 });
 
+test('a page the request made is opened before done, and that is asked once', () => {
+  const made = tool('Write', { file_path: '/w/index.html', content: 'x' }, true, { output: 'File created successfully at: /w/index.html' });
+  const asked = (tools: ToolUse[]): boolean => assess(tools, [['works', 'node check.mjs']]).problems.some((x) => x.includes('nothing opened index.html'));
+  const ran = bash('node check.mjs');
+  assert.ok(asked([made, ran]));
+  assert.ok(!asked([made, bash('chrome --headless --screenshot=a.png index.html'), ran]));
+  assert.ok(!asked([made, tool('Read', { file_path: '/w/a.png' }), ran]));
+  assert.ok(!asked([edit('/w/a.ts'), made, bash('rm index.html'), ran]));
+  assert.ok(!asked([edit('/w/index.html'), ran]), 'a word changed in a page that was there');
+  assert.ok(!asked([edit('/w/a.ts'), tool('Write', { file_path: 'E:/Temp/x/a.html', content: 'x' }, true, { output: 'File created successfully' }), ran]));
+  const c = conversation([made, ran]);
+  (c.messages[1] as Message).proofAsks = 1;
+  c.messages.push(message('w', 'user', 3, { wake: { why: 'wake.conclusion' } }), message('r2', 'assistant', 4));
+  assert.deepEqual(p.assess(c, summary([['works', 'node check.mjs']]), '/w')?.problems, []);
+});
+
 test('a picture from before the last edit is no look', () => {
   const edited = (ended?: number) => edit('F:/w/index.html', ended === undefined ? {} : { ended });
   assert.equal(gate([edited(50), pictureOf('F:/w/a.png', 50)], ['look']), 'done');
@@ -755,6 +771,71 @@ test('a PowerShell line that sets its environment first proves its check, as the
   assert.ok(performance.now() - started < 1000, 'a long line is read at once');
   // A line Faber cannot read: the check inside it settles it.
   assert.equal(assess([e, powershell('$x = 1; npm test -- --base x', false), bash('npm test -- --base x')], reqs).proof.failed, undefined);
+});
+
+test('once the finished work is checked, a proof no check can repeat is shown as not confirmed and not sent back', () => {
+  const e = edit('/w/src/a.ts');
+  const measured = bash('node scripts/measure.mjs --runs 5');
+  const reqs = (proof: string): [string, string][] => [['tests pass', 'npm test'], ['faster', proof]];
+  for (const [proof, stands] of [
+    ['node scripts/measure.mjs --runs 5', true],
+    ['node scripts/measure.mjs --runs 5, 1.5 s down to 1.1 s', true],
+    ['read both designs against the written brief', true],
+    ['compared both designs with the reference pictures', false],
+    ['node scripts/other.mjs', false],
+    ['ran the suite in scripts/other.mjs', false],
+    ['npm run lint', false],
+    ['the linter', false],
+    ['node custom-test.mjs', false],
+    ['All tests passed on Windows', false],
+    ['', false],
+  ] as const) {
+    const a = assess([bash('npm run lint'), bash('node custom-test.mjs'), measured, e, bash('npm test')], reqs(proof));
+    assert.equal(a.problems.length === 0, stands, proof);
+    assert.deepEqual([a.proof.confirmed, a.proof.missing], [1, ['faster']], 'the person still reads what was not confirmed');
+  }
+  assert.notEqual(assess([measured, e, bash('git status --short')], [['faster', 'node scripts/measure.mjs --runs 5']]).problems.length, 0, 'nothing checked the finished work');
+  assert.notEqual(assess([measured, e, bash('npm test'), bash('npm run lint', false)], reqs('node scripts/measure.mjs --runs 5')).problems.length, 0);
+});
+
+test('a try-out the request made and took away is neither its last edit nor a lost test', () => {
+  const done: [string, string][] = [['tests pass', 'npm test']];
+  const e = edit('/w/src/a.ts');
+  const made = tool('Write', { file_path: '/w/tests/zz.test.ts', content: 'x' }, true, { output: 'File created successfully at: /w/tests/zz.test.ts' });
+  const over = tool('Write', { file_path: '/w/tests/zz.test.ts', content: 'x' }, true, { output: 'The file /w/tests/zz.test.ts has been updated.' });
+  const problems = (tools: ToolUse[]): number => assess(tools, done).problems.length;
+  assert.equal(problems([e, bash('npm test'), made, bash('rm tests/zz.test.ts')]), 0);
+  assert.notEqual(problems([e, bash('npm test'), bash('echo x > tests/zz.test.ts; rm tests/zz.test.ts')]), 0, 'a shell line never says whether the file was new');
+  assert.notEqual(problems([e, bash('npm test'), over, bash('rm tests/zz.test.ts')]), 0, 'it was there before');
+  assert.notEqual(problems([e, bash('npm test'), bash('rm tests/zz.test.ts')]), 0);
+  assert.notEqual(problems([e, bash('npm test'), made, bash('rm tests/zz.test.ts'), made]), 0, 'it is back');
+  assert.equal(problems([e, bash('npm test'), edit('E:/Temp/claude/x/scratchpad/look.mjs')]), 0);
+  assert.notEqual(assess([edit('/tmp/p/a.ts')], done, '/tmp/p').problems.length, 0, 'a project kept in a temporary folder is a project');
+});
+
+test('a command is cited without what sets it up, a shell around it or the comma after it', () => {
+  const e = edit('/w/src/a.ts');
+  for (const [run, cited] of [
+    [bash('TMPDIR=. bash all.sh'), 'bash all.sh'],
+    [bash("bash -lc 'TMPDIR=. bash all.sh'"), 'bash all.sh'],
+    [bash('node check.mjs one'), 'node check.mjs one, all passed'],
+    [powershell('$k="$env:APPDATA/x"; node check.mjs one'), 'node check.mjs one'],
+    [powershell('[Console]::OutputEncoding=[Text.Encoding]::UTF8;node check.mjs one'), 'node check.mjs one'],
+    [powershell('$env:TEMP = $env:TMP = (Get-Location).Path\nbash all.sh'), 'bash all.sh'],
+  ] as const) assert.deepEqual(confirmed([e, run], [['works', cited]]), [true], cited);
+  for (const [run, cited] of [
+    [bash('npm test -- one.test.js'), 'npm test'],
+    [bash("bash -lc 'npm test | tail -3'"), 'npm test'],
+    [powershell('$function:node = "x"; node check.mjs one'), 'node check.mjs one'],
+    [powershell('$x = 1; if ($x) { node check.mjs one }'), 'node check.mjs one'],
+    [powershell('$x = 1 #; node check.mjs one'), 'node check.mjs one'],
+    [powershell('$x="$(1; exit 0)"; node check.mjs one'), 'node check.mjs one'],
+    [powershell('$x=$(1; exit 0); node check.mjs one'), 'node check.mjs one'],
+    [powershell('$x=(1; exit 0); node check.mjs one'), 'node check.mjs one'],
+    [bash("bash -lc 'true \\; node check.mjs one'"), 'node check.mjs one'],
+    [bash("bash -n -c 'node check.mjs one'"), 'node check.mjs one'],
+    [bash('node check.mjs one'), 'node check.mjs one; npm run e2e'],
+  ] as const) assert.deepEqual(confirmed([e, run], [['works', cited]]), [false], cited);
 });
 
 test('a refusal says what the last edit was and which commands passed after it', () => {

@@ -9,8 +9,8 @@
 // diagnosis (English helper titles on a Portuguese screen, technical words let in by a pasted log) and from the owner's rule that replies follow the person's language, or the language chosen for the
 // screen when a message has no words of its own; they should fail with the old words and pass with the new. The others
 // are normal use that both must pass. A case with `language` runs as a screen set to that language. Every case runs
-// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v24.json`, the words
-// before task 454) and the new ones (default: what `scripts/persona-eval/words.mjs` builds now), against the same model,
+// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v29.json`, the words
+// before R642) and the new ones (default: what `scripts/persona-eval/words.mjs` builds now), against the same model,
 // each in a fresh folder. The lead's cases (`scripts/persona-eval/lead-cases.mjs`, task 454) run with a project lead's
 // words and guides, in Claude Code, Codex and Antigravity. The grader is the plain functions below, tested in `scripts/persona-eval.test.mjs`. It prints passes per case
 // and side, and what it cost: Claude Code's own cost figure and every CLI's tokens. Every run is kept in
@@ -474,7 +474,7 @@ export function codexArgs(c, persona, models, home, plugin) {
   const off = [...(lead ? [] : ['shell_tool', 'unified_exec']), 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'multi_agent'].flatMap((f) => ['--disable', f]);
   const words = lead && plugin && persona.index ? `${persona.codex}\n\n${persona.index.replaceAll('@GUIDE@', plugin)}` : persona.codex;
   return ['exec', '--ignore-user-config', '-m', models.codex, '-c', `model_reasoning_effort="${models.effort}"`,
-    '-c', `developer_instructions=${JSON.stringify(words)}`, ...off, '-s', lead ? 'workspace-write' : 'read-only', '-C', home, '--skip-git-repo-check',
+    '-c', `developer_instructions=${JSON.stringify(words)}`, ...off, ...(process.platform === 'win32' ? ['-c', 'windows.sandbox="unelevated"'] : []), '-s', lead ? 'workspace-write' : 'read-only', '-C', home, '--skip-git-repo-check',
     '--ephemeral', '--color', 'never', '--json', '-'];
 }
 
@@ -548,7 +548,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(join(import.meta.dir
       effort: option(args, '--codex-effort', 'medium'),
       agy: option(args, '--agy-model', 'gemini-4-neon'),
     };
-    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v24.json'))), new: await words(option(args, '--new', '')) };
+    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v29.json'))), new: await words(option(args, '--new', '')) };
     const dir = join(ROOT, 'target', 'persona-eval');
     mkdirSync(dir, { recursive: true });
     const log = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);

@@ -56,7 +56,7 @@ test('a note’s file name cannot add an instruction line to the request to fold
   const over = [{ path: '.faber/tasks/line\nbreak.md', size: 9000, target: 8192 }];
   const named = await desk({ over, present: [] });
   const { id } = await named.working('project');
-  await named.ends(id, { tools: [wrote] });
+  await named.ends(id, { tools: [wrote, { ...wrote, input: { file_path: over[0]?.path } }] });
   const [asked] = named.asks(id);
   const fold = asked?.split('\n').filter((line) => line.includes('.faber/tasks')) ?? [];
   assert.equal(fold.length, 1);

@@ -4,6 +4,7 @@
 // It reacts to the end of a turn; the notes are read by the worker. Memory: one number for each note asked about.
 import { needsConclusion, resultKind } from '../core/conversation_state.ts';
 import { queueWaits } from '../core/model.ts';
+import { command, edited } from '../core/nudge.ts';
 import { MAX_ASKS, REFUSED, start } from '../core/proof.ts';
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
@@ -15,21 +16,39 @@ import { hasOpenPermission } from './wait/rules.ts';
 import type { Tools } from './waits/tools.ts';
 
 const CONCLUDE = 'Faber sends this, not the person: your last turn ended without concluding the task. Check what really got done, then end your closing message with the <|faber-wrap-up|> JSON block and the outcome: done only if the whole request is finished and you verified it, blocked if you cannot go on, needs_you if the next move is the person\'s. Say what is not done or not verified. Write your closing message to the person before that block.';
+const CLOSE = 'Faber sends this, not the person: your last turn ended without the closing block. The person already has your last message, so do not write it again. If something asked is left that you can do, do it now and then tell the person only what changed. Otherwise answer with the <|faber-wrap-up|> JSON block alone: done only if the whole request is finished and you verified it, blocked if you cannot go on, needs_you if the next move is the person\'s.';
 const CORRECT = 'Faber sends this, not the person: your conclusion was not accepted yet. The person already has your last message, so do not write it again. Do only what the reason below asks, then answer with the corrected <|faber-wrap-up|> JSON block alone; put a sentence before it only when something you told the person changed.';
 const TIDY = 'Faber sends this, not the person: before closing, tidy the project notes, then end your closing message with the <|faber-wrap-up|> block restating the task\'s outcome and verification.';
 const LOST = 'Notice: A decision kept by the person is missing after folding .faber/decisions.md; check and restore it.';
 const REASON = 2000;
 
 /**
- * What to say of a refused conclusion when the person already has the closing message it came with and keeps it on screen.
- * The answer to a message Faber sent folds away under the next one: that one is written again, and this answers null.
+ * What to say of a missing or refused conclusion when the person already has the closing message and keeps it on screen. The
+ * answer to a message Faber sent folds away under the next one: that one is written again, and this answers null.
  */
 export const correct = (c: Read): string | null => {
   const request = (start(c as Conversation) ?? -1) + 1;
   const told = (m: Readonly<Message>): boolean => m.role === 'assistant' && !isBlank(m.text.slice(Math.max(0, ...(m.tools ?? []).map((t) => t.at ?? 0))));
   const at = c.messages.findLastIndex(told);
   if (at < request || at < 0) return null;
-  return !c.messages[at - 1]?.wake && c.messages[at]?.conclusionError !== undefined ? CORRECT : null;
+  if (c.messages[at - 1]?.wake) return null;
+  if (c.messages[at]?.conclusionError !== undefined) return CORRECT;
+  return at === c.messages.length - 1 ? CLOSE : null;
+};
+/**
+ * Whether this conversation wrote to the note: whoever makes it grow folds it. A reviewer or a question in the same project
+ * was sent to read 16 KB of decisions with nothing in them to merge, and said so each time.
+ */
+const wroteTo = (c: Read, path: string): boolean => {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return c.messages.some((m) =>
+    m.tools?.some((t) => {
+      if (t.declined || t.ok === false) return false;
+      if (edited(t).some((file) => file.replaceAll('\\', '/').endsWith(path))) return true;
+      const line = command(t);
+      return line !== null && line.includes(name) && (/\btee\b|\bsed\b.* -i|\bopen\(|write(?:_text|File|AllText)|(?:Set|Add)-Content/i.test(line) || line.split('>').slice(1).some((to) => (to.trimStart().split(/\s/)[0] ?? '').includes(name)));
+    }),
+  );
 };
 /** One request for a missing conclusion, and one after each refusal of its proof, which stop at `MAX_ASKS`. */
 const askLeft = (c: Read): boolean => {
@@ -95,10 +114,10 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, ref
     const asks = s.switches.automatic('conclude');
     const conclude = asks && resultKind(c as Conversation) === 'unconcluded' && needsConclusion(c as Conversation);
     const refused = asks ? last.conclusionError : undefined;
-    const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => due(project, note)) : [];
+    const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => due(project, note) && wroteTo(c, note.path)) : [];
     if (!conclude && notes.length === 0 && refused === undefined) return;
     const text = [
-      (refused === undefined ? null : correct(c)) ?? (conclude ? CONCLUDE : TIDY),
+      (refused !== undefined || conclude ? correct(c) : null) ?? (conclude ? CONCLUDE : TIDY),
       ...(notes.length > 0 ? [foldText(notes)] : []),
       ...(refused === undefined ? [] : [`The previous conclusion was rejected: ${takeChars(refused, REASON)}. Correct it in the closing block.`]),
     ].join('\n');

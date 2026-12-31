@@ -68,7 +68,8 @@ test('a launch while the help is still being read uses exactly the arguments of 
   assert.ok(!withHelpPending.includes('--autocompact') && !withHelpPending.includes('--plugin-dir'), withHelpPending.join(' '));
 });
 
-// Measured 2026-11-13 and after the rules of one kind of work moved into guides: room is left for one short sentence.
+// Measured 2026-11-13, after the rules of one kind of work moved into guides, and on 2026-12-31 for the way of working of R642:
+// 2 KB more, for 14 of 16 lead cases passed against 10 (Sonnet, four samples). Room is left for one short sentence.
 test('the largest prompt Faber appends, a lead\'s and a chat\'s, stays within its byte budget', () => {
   const tuning = { replyStyle: 'own', replyStyleText: 'x'.repeat(400), assumptions: true } as const;
   const appended = (changes: Parameters<typeof launch>[1], area: 'chat' | 'project') => {
@@ -76,6 +77,6 @@ test('the largest prompt Faber appends, a lead\'s and a chat\'s, stays within it
     return args[args.indexOf('--append-system-prompt') + 1]!;
   };
   const [lead, chat] = [appended({ helper: 'offers', progress: true, leads: true }, 'project'), appended({}, 'chat')];
-  assert.ok(Buffer.byteLength(lead) <= 9500 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);
+  assert.ok(Buffer.byteLength(lead) <= 11500 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);
   assert.ok(lead.includes('xxxx') && chat.includes('xxxx'), `the prompt is the whole one: lead ${lead.length}, chat ${chat.length}`);
 });

@@ -65,7 +65,7 @@ test('the frontend and workflow skills reach sessions without a catalog install 
   assert.ok(!proof.includes('In Faber itself') && !proof.includes('<temp>'));
   const fallback = (await note({ kind: 'text', language: 'en' }))!;
   has(fallback, 'frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'isolated data by default');
-  assert.ok(!fallback.includes('workflow-proof') && !fallback.includes('Khronos'));
+  assert.ok(fallback.includes('Long and open work') && !fallback.includes('GOV.UK'), 'only the guides the instructions name go whole');
 });
 
 test('the media skills carry the natural voice recipe, recorded sounds and a proof that never stops the job', async () => {
