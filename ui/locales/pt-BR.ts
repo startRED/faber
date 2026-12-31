@@ -4469,6 +4469,7 @@ export const ptBR: Messages = {
   'notes.561.new': 'O trabalho feito numa cópia separada pode ir pra sua pasta sem GitHub: em Mudanças, depois de salvar, clique em Levar para a pasta do projeto.',
   'notes.562.better': 'Rodar meu app também abre um site feito só de páginas. Antes, o projeto precisava ter um comando pra iniciar.',
   'notes.563.fixed': 'Com servidores de ferramentas seus conectados, a lista de arquivos mudados volta a aparecer em cada resposta, e dá pra voltar pra antes de uma mensagem.',
+  'notes.564.fixed': 'Quando um endereço não abre, o navegador ao lado da conversa agora diz o motivo e como tentar de novo. Antes, a página ficava em branco.',
   'update.checking': 'Procurando atualização…',
   'set.updateCheck': "Atualizações",
   'set.updateCheckNow': "Procurar agora",

@@ -4362,6 +4362,7 @@ export const en = {
   'notes.561.new': "Work done in a separate copy can go to your project's folder without GitHub: in Changes, after saving, press Bring to the project's folder.",
   'notes.562.better': 'Run my app also opens a site made only of pages. Before, it needed a project with a command to start.',
   'notes.563.fixed': 'With tool servers of your own connected, the list of changed files shows after each answer again, and you can go back to before a message.',
+  'notes.564.fixed': 'When an address does not open, the browser beside your conversation now says why and how to try again. Before, the page stayed blank.',
   'update.checking': 'Looking for an update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Check now",

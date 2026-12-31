@@ -4482,6 +4482,7 @@ export const de: Messages = {
   'notes.561.new': 'Arbeit aus einer eigenen Kopie kommt ohne GitHub in deinen Ordner: Wähle unter Änderungen nach dem Speichern In den Projektordner holen.',
   'notes.562.better': 'Meine App starten öffnet auch eine Website, die nur aus Seiten besteht. Vorher brauchte das Projekt einen Startbefehl.',
   'notes.563.fixed': 'Mit eigenen Werkzeugservern erscheint die Liste geänderter Dateien wieder nach jeder Antwort, und du kannst vor eine Nachricht zurückgehen.',
+  'notes.564.fixed': 'Öffnet sich eine Adresse nicht, sagt der Browser neben der Unterhaltung jetzt, warum und wie du es noch einmal versuchst. Vorher blieb die Seite leer.',
   'update.checking': 'Suche nach einem Update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Jetzt suchen",

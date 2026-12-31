@@ -4482,6 +4482,7 @@ export const es: Messages = {
   'notes.561.new': 'El trabajo hecho en una copia separada puede ir a tu carpeta sin GitHub: en Cambios, después de guardar, pulsa Llevar a la carpeta del proyecto.',
   'notes.562.better': 'Ejecutar mi app también abre un sitio hecho solo de páginas. Antes, el proyecto necesitaba un comando para iniciar.',
   'notes.563.fixed': 'Con servidores de herramientas tuyos conectados, la lista de archivos cambiados vuelve a aparecer en cada respuesta y puedes volver a antes de un mensaje.',
+  'notes.564.fixed': 'Cuando una dirección no abre, el navegador junto a la conversación ahora dice por qué y cómo volver a intentarlo. Antes, la página quedaba en blanco.',
   'update.checking': 'Buscando una actualización…',
   'set.updateCheck': "Actualizaciones",
   'set.updateCheckNow': "Buscar ahora",

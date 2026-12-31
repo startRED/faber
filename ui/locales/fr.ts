@@ -4482,6 +4482,7 @@ export const fr: Messages = {
   'notes.561.new': 'Le travail fait dans une copie séparée peut aller dans votre dossier sans GitHub : dans Modifications, après l’enregistrement, choisissez Amener dans le dossier du projet.',
   'notes.562.better': 'Lancer mon app ouvre aussi un site fait uniquement de pages. Avant, le projet devait avoir une commande de démarrage.',
   'notes.563.fixed': "Avec vos propres serveurs d'outils connectés, la liste des fichiers modifiés s'affiche de nouveau après chaque réponse, et vous pouvez revenir avant un message.",
+  'notes.564.fixed': 'Quand une adresse ne s’ouvre pas, le navigateur à côté de la conversation dit maintenant pourquoi et comment réessayer. Avant, la page restait vide.',
   'update.checking': 'Recherche d’une mise à jour…',
   'set.updateCheck': "Mises à jour",
   'set.updateCheckNow': "Rechercher",
