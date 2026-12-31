@@ -489,6 +489,22 @@ test('a session that was let go counts until its processes are known to have end
   assert.equal(await keyOf(desk.restore(id, message)), 'ok');
 });
 
+test('an agent opened while the person types holds back going back only until its start is over', async () => {
+  const desk = await bench();
+  const { id, message } = await worked(desk);
+  const sid = sidOf(desk, id);
+  desk.s.news.say('sessionStarted', { conversation: id, sid, vendor: 'claude' });
+  const live = desk.live.get(id)!;
+  desk.live.set(id, { ...live, model: undefined } as never);
+  assert.deepEqual((await desk.preview(id, message)).running, [{ conversationId: id, writers: ['startup'], unknown: true }]);
+  assert.equal(desk.port.writing(id), true);
+  desk.live.set(id, { ...live, model: undefined, ready: true } as never);
+  desk.s.news.say('work', { conversation: id });
+  assert.equal(desk.port.writing(id), false, 'nor does Auto take it for work');
+  assert.deepEqual((await desk.preview(id, message)).running, []);
+  assert.equal(await keyOf(desk.restore(id, message)), 'ok');
+});
+
 test('late writer reports cannot register another check after either end of a session', async () => {
   const desk = await bench();
   const { id, message } = await worked(desk);

@@ -9,6 +9,7 @@ import { ROUTER } from '../../../src/core/route.ts';
 import { routerInstructions } from '../../../src/engine/auto/guess.ts';
 import type { Routing, Services } from '../../../src/contract/ports.ts';
 import type { Choice, Pick, Settings, Vendor } from '../../../src/shared/model.ts';
+import type { Loose } from '../drivers/replay.ts';
 import { settled } from './support/desk.ts';
 import { until } from './support/local_desk.ts';
 import { both, held, type World } from './support/start_world.ts';
@@ -213,7 +214,81 @@ test('a prepared start gives way to what began on the open process while it wait
   assert.deepEqual([w.agents.length, w.agents[0]?.killed], [1, false], 'the compaction goes on where it runs');
 }, CLAUDE));
 
-test('nothing starts for a project, a folder the person chose, a temporary chat, one at work, or an update about to install', both(async (w) => {
+test('typing again in a project opens the agent that was closed meanwhile, and the message goes to it', both(async (w) => {
+  const { s } = w.d;
+  const [due, project] = [new Set<string>(), { area: 'project', projectId: 'p' } as const];
+  Object.assign(s.copies, { due: (id: string) => due.has(id) });
+  const { id } = s.conversations.create(project);
+  await s.conversations.appendSaved(id, [
+    { id: 'u', role: 'user', text: 'Hi', at: 1 },
+    { id: 'a', role: 'assistant', text: 'Hello', at: 2, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' },
+  ]);
+  s.conversations.edit(id, 'sessions', (c) => void (c.sessions = { claude: SID }));
+  const types = (): Promise<unknown> => type(w, { vendor: 'claude' }, { ...project, conversationId: id });
+  const edits = (change: (c: Loose) => void): void => void s.conversations.edit(id, 'conversations', (c) => change(c));
+  due.add(id);
+  await types();
+  assert.equal(w.agents.length, 0, 'its copy is not made yet');
+  due.clear();
+  edits((c) => (c.projectStartPending = true));
+  await types();
+  edits((c) => { delete c.projectStartPending; c.keepGoing = { until: 1 }; });
+  await types();
+  assert.equal(w.agents.length, 0, 'its first message here is still to come, or nothing would close it');
+  edits((c) => delete c.keepGoing);
+  await types();
+  assert.deepEqual([w.agents.length, w.launcher.starts[0]?.args.includes(SID), s.sessions.live(id)?.ready], [1, true, undefined]);
+  w.agents[0]?.say({ type: 'control_response', response: { subtype: 'success', request_id: 'faber-hooks', response: {} } });
+  await until('its start is over', () => s.sessions.live(id)?.ready === true);
+  // What a new process says first of a command that died with the one before: no turn of anybody's.
+  w.agents[0]?.say(
+    { type: 'system', subtype: 'task_notification', task_id: 't', tool_use_id: 'x', status: 'stopped', summary: 'It did not finish', session_id: SID },
+    { type: 'system', subtype: 'init', session_id: SID, model: 'm', tools: [] },
+    { type: 'result', subtype: 'success', is_error: false, num_turns: 0, result: '', session_id: SID, origin: { kind: 'task-notification' } },
+  );
+  await settled();
+  assert.deepEqual([s.turns.busy(id), s.conversations.get(id)?.messages.length], [false, 2]);
+  // Nobody sent anything: it goes as after any answer, counted from the last typing.
+  w.d.clock.tick(IDLE - 1);
+  picks(w, { model: 'claude-opus-5-6' });
+  await types();
+  w.d.clock.tick(IDLE - 1);
+  assert.deepEqual([w.agents.length, w.agents[0]?.killed], [1, false], 'typing never replaces it');
+  picks(w, {});
+  await s.turns.send({ ...project, conversationId: id, text: 'Go on', images: [], files: [], choice: { vendor: 'claude' } } as never);
+  await until('the agent is asked', () => w.asked().flat().length > 0);
+  assert.equal(w.agents.length, 1);
+  w.agents[0]?.say(
+    { type: 'stream_event', parent_tool_use_id: null, session_id: SID, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Done.' } } },
+    { type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: 'Done.', session_id: SID },
+  );
+  await until('it answers', () => !s.turns.busy(id));
+  assert.deepEqual([w.d.lastOf(id)?.text, w.d.lastOf(id)?.status], ['Done.', 'done']);
+  Object.assign(s.sessions.live(id)!, { retiring: true });
+  await types();
+  assert.equal(w.agents[0]?.killed, false, 'one that is to go keeps the while it was given');
+  Object.assign(s.sessions.live(id)!, { retiring: false });
+  w.d.clock.tick(IDLE);
+  await until('unused, it goes', () => w.agents[0]!.killed);
+}, CLAUDE));
+
+test('a chat in a chosen folder opens its agent again too, which says when its start is over', both(async (w) => {
+  const { s } = w.d;
+  const { id } = s.conversations.create({ area: 'chat', workingFolder: w.d.project });
+  await s.conversations.appendSaved(id, [{ id: 'u', role: 'user', text: 'Hi', at: 1 }, { id: 'a', role: 'assistant', text: 'Hello', at: 2, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-6' }]);
+  await type(w, { vendor: 'claude' }, { conversationId: id });
+  await settled();
+  const asked = w.agents[0]?.greeted;
+  assert.equal(asked?.request.subtype, 'initialize');
+  const answers = (subtype: string): void => w.agents[0]?.say({ type: 'control_response', response: { subtype, request_id: asked.request_id, response: {} } });
+  answers('error');
+  await settled();
+  assert.equal(s.sessions.live(id)?.ready, undefined);
+  answers('success');
+  await until('its start is over', () => s.sessions.live(id)?.ready === true);
+}, CLAUDE));
+
+test('nothing starts for a new project conversation, a new one in a folder the person chose, a temporary chat, one at work, or an update about to install', both(async (w) => {
   const create = w.d.s.conversations.create;
   await type(w, { vendor: 'claude' }, { area: 'project', projectId: 'p' });
   for (const more of [{ area: 'project', projectId: 'p' }, { area: 'chat', workingFolder: w.d.project }, { area: 'chat', temporary: true }] as const) {
@@ -244,6 +319,19 @@ test('Codex gets only its server ready, the one of the level it will run at, and
   await until('another level has a server of its own', () => w.wires.length === 2);
   w.d.clock.tick(IDLE);
   await until('unused, it goes', () => w.wires[1]!.kills > 0);
+
+  // A project under way: the server is the one its next turn runs on.
+  Object.assign(w.d.s.copies, { due: () => false });
+  const project = { area: 'project', projectId: 'p' } as const;
+  const under = w.d.s.conversations.create(project).id;
+  await w.d.s.conversations.appendSaved(under, [{ id: 'u', role: 'user', text: 'Hi', at: 1 }, { id: 'a', role: 'assistant', text: 'Hello', at: 2, status: 'done', vendor: 'codex', model: 'test' }]);
+  w.d.s.conversations.edit(under, 'turns', (c) => delete c.projectStartPending);
+  await type(w, codex, { ...project, conversationId: under });
+  await until('the server of projects starts', () => w.wires.length === 3);
+  await w.d.s.turns.send({ ...project, conversationId: under, text: 'Go on', images: [], files: [], choice: codex } as never);
+  await until('it is asked', () => w.d.s.sessions.live(under) !== undefined);
+  await settled();
+  assert.equal(w.wires.length, 3);
 }, ['codex']));
 
 test('a question of Faber’s own is in flight from its sending until its cost is counted, however it ends', both(async (w) => {

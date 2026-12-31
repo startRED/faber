@@ -153,6 +153,7 @@ export const redactSink = (sink: EventSink, token: string): EventSink => {
       case 'injected':
       case 'steerFailed':
       case 'capabilities':
+      case 'ready':
       case 'reason':
         return sink(event);
       default: {

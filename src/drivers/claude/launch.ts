@@ -83,8 +83,9 @@ export const mcpTools = (launch: ClaudeLaunch): Tools => ({
 /** A helper or a reviewer that asks before it acts: nobody sees its cards, so each request is refused. */
 export const unheardHelper = ({ helper, permissions }: ClaudeLaunch): boolean => (helper === 'is' || helper === 'reviewer') && guarded(permissions);
 /** Whether a launch registers Faber's hook: a project's own sessions, which have a shell. */
-export const hooked = ({ area, instructions, helper }: ClaudeLaunch): boolean =>
-  area === 'project' && instructions === undefined && helper !== 'aside';
+export const hooked = (launch: ClaudeLaunch): boolean => launch.area === 'project' && lasting(launch);
+/** A session of its own, not a single question: it is asked to say when its start is over. */
+export const lasting = ({ instructions, helper }: ClaudeLaunch): boolean => instructions === undefined && helper !== 'aside';
 
 /** The mode Claude Code really runs: a CLI that does not list `auto` gets the nearest safer one. */
 export const modeForClaude = (mode: Permissions, flags: ClaudeFlags): Permissions => (mode === 'auto' && !flags.autoMode ? 'acceptEdits' : mode);

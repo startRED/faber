@@ -77,6 +77,8 @@ export class FakeProcess implements DriverProcess {
   #first = true;
   /** Every whole line the driver wrote. */
   readonly written: Loose[] = [];
+  /** The question of a session without Faber's hook that is only asked to say when its start is over: no part of any turn. */
+  greeted: Loose;
   /** Bytes that reached the wire, whole lines or not. */
   bytes = 0;
   readonly mismatches: string[] = [];
@@ -139,6 +141,7 @@ export class FakeProcess implements DriverProcess {
     return this.#unread.length;
   }
   #take(msg: Loose): void {
+    if (registers(msg) && msg.request.hooks === undefined) return void (this.greeted = msg);
     this.written.push(msg);
     const reader = this.#readers.shift();
     if (reader) reader(msg);

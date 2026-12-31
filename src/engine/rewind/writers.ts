@@ -46,6 +46,11 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
     return session;
   };
 
+  /** A CLI that is starting runs the person's hooks before it says anything. One got ready while they type then only waits. */
+  const starting = (id: string, session: Session): boolean => {
+    const live = s.sessions.live(id);
+    return live?.sid === session.sid && live.model === undefined && !live.ready && !session.ended;
+  };
   /** `others`: without the conversation's own turn and its session's start, for the turn that is about to begin. */
   const activity = (id: string, others = false): Activity => {
     const reported = new Set<string>();
@@ -54,11 +59,9 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       for (const writer of session.active) reported.add(writer);
       unknown ||= session.unknown;
       if (session.closing) reported.add('session-closing');
-      const live = s.sessions.live(id);
-      // A CLI that is starting runs the person's hooks before it says anything.
-      const starting = !others && live?.sid === session.sid && live.model === undefined && !session.ended;
-      if (starting) reported.add('startup');
-      unknown ||= session.closing !== undefined || starting;
+      const starts = !others && starting(id, session);
+      if (starts) reported.add('startup');
+      unknown ||= session.closing !== undefined || starts;
     }
     const writers = [...reported].sort();
     const c = s.conversations.get(id);
@@ -173,7 +176,7 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
       return ready;
     },
     active: (id: string): boolean => writes(activity(id)),
-    writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
+    writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || starting(id, session)),
     started: (conversation: string, sid: number): void => {
       sessionOf(conversation, sid);
       observe(conversation);

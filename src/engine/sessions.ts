@@ -52,6 +52,7 @@ interface Held extends LiveSession {
   readonly asked: string | null;
   model?: string;
   pages?: boolean;
+  ready?: boolean;
   retiring: boolean;
   /** The person took back something it still has: no turn begins in it by itself. */
   narrowed?: boolean;
@@ -112,7 +113,7 @@ interface Process {
 }
 
 /** Nothing in these shows that a turn ran on the session. */
-const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
+const BEFORE_WORK: ReadonlySet<EngineEvent['type']> = new Set(['started', 'ready', 'commands', 'mcpServers', 'turnStarted', 'quota', 'signals', 'context', 'contextParts', 'error', 'startReport', 'capabilities', 'reason']);
 const read = (c: Read): Conversation => c as Conversation;
 /** These show that the session read the message it was sent. */
 const READ_IT: ReadonlySet<EngineEvent['type']> = new Set(['text', 'thinking', 'tool', 'childWords', 'toolDetached', 'toolResult', 'helperDone', 'done']);
@@ -403,6 +404,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         held.pages = event.pages === true;
         held.unsaved = event.sessionId;
         return false;
+      case 'ready':
+        held.ready = true;
+        s.news.say('work', { conversation });
+        return true;
       case 'turnStarted':
       case 'capabilities':
         return true;

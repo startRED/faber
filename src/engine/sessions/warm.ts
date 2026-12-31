@@ -102,8 +102,16 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     }
     if (closing || held()) return;
     if (auto && !c?.messages.length) return readyRouter();
-    // A CLI may write in the folder as it starts, which waits for the first message to know how the files were.
-    if (where === 'project' || c?.workingFolder !== undefined || (c && s.turns.busy(c.id))) return;
+    if (c && s.turns.busy(c.id)) return;
+    if (where === 'project' || c?.workingFolder !== undefined) {
+      // A CLI may write in the folder as it starts, which waits for the first message to know how the files were.
+      if (!c?.messages.length || c.projectStartPending || (where === 'project' && s.copies.due(c.id))) return;
+      // Typing replaces nothing here, where commands go on after a turn: the message does, if it has to.
+      const live = s.sessions.live(c.id);
+      if (live) return live.retiring ? undefined : rest(c.id);
+      // On Keep going nothing would count its idle minutes.
+      if (c.keepGoing !== undefined) return;
+    }
     const before = auto && c ? heldBy(c.messages, s.sessions.live(c.id)) : null;
     const keeps = before !== null && s.launcher.cli(before.vendor) !== undefined && s.routing.whyNot(before.vendor, before.model ?? undefined, false, 'background') === null;
     const pick = keeps ? before : s.routing.fallback(choice, where, project);
@@ -113,7 +121,7 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     // Its server alone: a thread keeps the tools it began with, and those are chosen by the words.
     if (pick.vendor === 'codex') {
       const { userHooks, permissions } = levelOf(s, id);
-      return startServer(id, { area: 'chat', userHooks, permissions });
+      return startServer(id, { area: where, userHooks, permissions });
     }
     letServerGo(id);
     await prepare(id, pick, () => !closing && !held() && s.conversations.get(id) !== undefined);

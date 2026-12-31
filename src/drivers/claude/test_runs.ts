@@ -12,14 +12,14 @@ import { controlRequest } from './input.ts';
 
 /** The id of Faber's one callback. */
 const CALLBACK = 'faber-test-runs';
-/** The id of the request that registers it. Its answer (the CLI's commands, models and account) is read by nobody. */
+/** The id of the request that registers it. Nobody reads what its answer says (the CLI's commands, models and account), only that it came. */
 export const REGISTER = 'faber-hooks';
 
-/** Registers the hook: after Bash or PowerShell, and nothing else. */
-export const initialize = (): Json =>
+/** Registers the hook: after Bash or PowerShell, and nothing else. Without it, the CLI only says that its start is over. */
+export const initialize = (hook = true): Json =>
   controlRequest(REGISTER, {
     subtype: 'initialize',
-    hooks: { PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: [CALLBACK] }] },
+    ...(hook && { hooks: { PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: [CALLBACK] }] } }),
   });
 
 /**

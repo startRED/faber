@@ -325,6 +325,8 @@ export type EngineEvent =
   | { readonly type: 'commands'; readonly commands: readonly AdvertisedCommand[] }
   /** `pages`: the CLI has its maker's tool for private pages on. */
   | { readonly type: 'started'; readonly sessionId: string; readonly model: string; readonly pages?: boolean }
+  /** Its start is over, the person's own start hooks included: it only waits for a message. */
+  | { readonly type: 'ready' }
   /** The CLI took a turn. The session may have no saved history until the turn shows output. */
   | { readonly type: 'turnStarted' }
   /** The CLI began a turn nobody sent (a background command's notice, a goal going on). The engine opens a reply for it or stops it. */

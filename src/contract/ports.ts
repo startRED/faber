@@ -231,6 +231,8 @@ export interface LiveSession {
   readonly model?: string;
   /** The CLI said it can publish a private page. */
   readonly pages?: boolean;
+  /** Its start is over, the person's own start hooks included. Missing until its CLI says so, and where none does. */
+  readonly ready?: boolean;
   /** The model it was started with; null for the CLI's own. */
   readonly asked?: string | null;
   readonly effort?: Effort;

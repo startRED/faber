@@ -54,8 +54,9 @@ Native addon (native/ over winproc/): process jobs, process identity and program
   on 16 cores, starting one more program took 7.6 s with all of them at normal and 0.2 to 0.5 s with them below (2026-12-31).
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
-  conversations. So Faber never starts it when the window opens (a Chat
-  with no working folder starts it on the first keystroke, a project waits for the message) and closes it after two idle
+  conversations. So Faber never starts it when the window opens (the
+  first keystroke starts it, and only the first message of a project or a chosen folder waits to be sent: a start may
+  write there, and undo must know the files as they were) and closes it after two idle
   minutes; the next turn resumes the same session. Codex conversations share a warm app-server per area, hooks choice
   and permission mode. Each thread receives its own revocable channel token through its shell environment configuration;
   the process receives no conversation identity. Resumes unsubscribe first so a loaded idle thread applies the new token.

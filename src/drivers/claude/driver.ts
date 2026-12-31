@@ -25,7 +25,7 @@ import {
   type Tools,
 } from './faber_server.ts';
 import { allow, COMPACT_FOCUS, controlError, controlRequest, controlSuccess, deny, userMessage, wordsOf } from './input.ts';
-import type { ClaudeLaunch } from './launch.ts';
+import { type ClaudeLaunch, lasting } from './launch.ts';
 import { QuietSearch } from './quiet_search.ts';
 import { messageStarts, parseClaudeMessage, seenClaude } from './reader.ts';
 import { answer as answerHook, initialize, REGISTER, type Shorten } from './test_runs.ts';
@@ -147,7 +147,7 @@ export class ClaudeDriver implements Machine<Later> {
       await named();
       await new Promise<void>((done) => put({ kind: 'later', result: { kind: 'tree', done } }));
     };
-    if (this.#parts.shorten) yield* this.#wire.write(initialize());
+    if (lasting(this.#parts.launch)) yield* this.#wire.write(initialize(this.#parts.shorten !== undefined));
     this.#tellWriters();
   }
   *handle(input: Input<Later>): Steps {
@@ -332,7 +332,11 @@ export class ClaudeDriver implements Machine<Later> {
   *#answered(msg: unknown): Steps<boolean> {
     const response = at(msg, 'response');
     const id = str(at(response, 'request_id'));
-    if (id === REGISTER) return true;
+    // It answers once the start hooks ended.
+    if (id === REGISTER) {
+      if (at(response, 'subtype') === 'success') this.#emit({ type: 'ready' });
+      return true;
+    }
     if (id !== undefined && id === this.#usageRequest) {
       this.#usageRequest = undefined;
       if (at(response, 'subtype') === 'success') this.#emit({ type: 'contextParts', parts: contextParts(at(response, 'response')) });

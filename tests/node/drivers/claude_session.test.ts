@@ -1326,7 +1326,7 @@ test('what is sent while the process starts goes in order once it runs', async (
 
 test('a write that never ends is given up after thirty seconds and ends the process', async () => {
   const { process, session, heard, clock } = play(launch('chat'));
-  process.stdin.write = () => new Promise(() => {});
+  process.stdin.write = () => (process.killed ? Promise.reject(new WriteError(false)) : new Promise(() => {}));
   session.send({ text: 'go' });
   await clock.advance(29_999);
   assert.ok(!process.killed);
