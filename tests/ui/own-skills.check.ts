@@ -295,3 +295,22 @@ check('own skills: words not saved yet survive a delete that is undone, and noth
     equal(view.calls.save[0]!.body, 'Half an idea'); equal(view.root.querySelector('.skill-write'), null);
   } finally { view.close(); }
 });
+
+check('own skills: a link in what the AI reads has the look\'s colour, wraps and opens in the browser', async () => {
+  const view = await panel();
+  const opened: string[] = [], before = api.openLink;
+  api.openLink = async (url: string) => { opened.push(url); };
+  try {
+    await view.open('ponytail'); await view.tap('[data-sheet=read]');
+    const box = view.one('.skill-text');
+    box.style.width = '300px';
+    const link = document.createElement('a');
+    link.href = link.textContent = `https://example.com/${'a'.repeat(120)}`;
+    box.append(link);
+    ok(getComputedStyle(link).color !== 'rgb(0, 0, 238)', 'not the browser blue');
+    ok(box.scrollWidth <= box.clientWidth, `the link runs ${box.scrollWidth - box.clientWidth} px past its box`);
+    link.click();
+    deepEqual(opened, [link.href]);
+  } finally { api.openLink = before; view.close(); }
+});
+

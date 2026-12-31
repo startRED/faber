@@ -43,7 +43,8 @@ function theme() {
     foreground: token('--ink', light ? '#1f2328' : '#e8eaed'),
     cursor: token('--accent', '#9be564'),
     cursorAccent: token('--s1', light ? '#ffffff' : '#0e0f11'),
-    selectionBackground: token('--accent-soft', 'rgba(155, 229, 100, .28)'),
+    // Solid: the emulator thins it itself, and reads no color-mix(), the form of --accent-soft.
+    selectionBackground: token('--accent', '#9be564'),
     black, red, green, yellow, blue, magenta, cyan, white, brightBlack, brightRed, brightGreen, brightYellow, brightBlue, brightMagenta, brightCyan, brightWhite,
   };
 }

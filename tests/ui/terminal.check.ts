@@ -307,3 +307,35 @@ check('terminal tab: with nothing to show, the panel says what it is for and off
     }
   } finally { Object.assign(api, before); useLanguage('en'); }
 });
+
+check('terminal tab: what is selected shows in a light look', async () => {
+  useLanguage('en');
+  const root = document.documentElement, kept = root.style.cssText;
+  root.style.setProperty('--s1', '#ecf0ea');
+  root.style.setProperty('--accent', '#28604f');
+  root.style.setProperty('--accent-soft', 'color-mix(in srgb,#28604f 11%,transparent)');
+  const host = document.createElement('div');
+  host.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 640px; height: 480px';
+  document.body.append(host);
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  const link: TerminalLink = {
+    open: async () => ({ shell: 'PowerShell', cwd: 'x', replay: 'words to select\r\n', fresh: true }),
+    write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {}, status: async () => true, hear: async () => () => {},
+  };
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'light', messages: [], background: [], onPreview: async () => true, link, windows: true, settings: { shell: 'auto', fontSize: 13, scrollback: 500 } }), host);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    host.querySelector<HTMLButtonElement>('.term-open')!.click();
+    await painted(host, 'words to select');
+    const sheet = [...host.querySelectorAll('style')].map((style) => style.textContent).join('');
+    const shade = /\.xterm-selection div[^}]*background-color:\s*#([0-9a-f]{6})/.exec(sheet)?.[1];
+    ok(shade, 'the emulator says how it shades a selection');
+    // The ground's green is f0: a shade a person can see is well away from it.
+    ok(0xf0 - parseInt(shade.slice(2, 4), 16) > 25, `#${shade} can hardly be told from the ground`);
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before); root.style.cssText = kept;
+  }
+});
+

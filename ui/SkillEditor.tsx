@@ -8,7 +8,7 @@ import { StateGlyph } from './icons/kinds.tsx';
 import { findWords } from './find-words.ts';
 import { catalogName, failureText, LANGUAGES, lang, t } from './i18n.ts';
 import { glyph, isSkill, lineOf, retired, written } from './catalog-rows.tsx';
-import { Markdown } from './markdown.tsx';
+import { Markdown, openLinks } from './markdown.tsx';
 import { askAi, asks, CREATE, dropAsk, keepRequest, keepSkill, keptRequest, keptSkill, NEW, type SkillText, stopAsking } from './skill-draft.ts';
 import { fileName, MAIN, SkillChanges, SkillFacing } from './SkillReader.tsx';
 
@@ -216,7 +216,7 @@ export function SkillEditor(props: {
                 <div class="skill-folded"><p>{t('skill.original')}<Show when={lang() !== 'en'}><small>{t('skill.glance.english')}</small></Show></p><button type="button" class="btn ghost" data-skill-original-open onClick={() => { setWhole(true); queueMicrotask(() => document.getElementById(ids.body)?.focus()); }}>{t('skill.original.open')}</button></div>
               </Show>
               <Show when={look() === 'write' && above() === undefined}><textarea id={ids.body} class="field" data-skill-field="body" spellcheck={!theirs()} placeholder={t('skill.body.example')} value={now.body} {...marks('body')} onInput={(e) => setNow('body', e.currentTarget.value)} /></Show>
-              <Show when={look() === 'read'}><div class="skill-text" tabindex="0" role="region" aria-label={t('skill.body')}><Show when={now.body.trim()} fallback={<p class="hint">{t('skill.empty')}</p>}><Markdown text={now.body} /></Show></div></Show>
+              <Show when={look() === 'read'}><div class="skill-text" onClick={openLinks} tabindex="0" role="region" aria-label={t('skill.body')}><Show when={now.body.trim()} fallback={<p class="hint">{t('skill.empty')}</p>}><Markdown text={now.body} /></Show></div></Show>
               <Show when={look() === 'changed'}><SkillChanges before={first()!.body} after={now.body} none={t('skill.same')} /></Show>
               {wrong('body')}
             </Show></div>
@@ -235,7 +235,7 @@ export function SkillEditor(props: {
           <Show when={named && !fresh() && offer().proposal.name !== now.name}><p class="skill-field"><b>{t('skill.name')}</b><span>{offer().proposal.name}</span></p></Show>
           <Show when={offer().proposal.use !== now.use}><p class="skill-field"><b>{t('skill.when')}</b><span>{offer().proposal.use}</span></p></Show>
           <Show when={fresh()} fallback={<><h2>{t('skill.changed.title')}</h2><SkillChanges before={now.body} after={offer().proposal.body} none={t('skill.offer.same')} /></>}>
-            {(whole) => <div class="skill-field"><b>{t('skill.body')}</b><div class="skill-text" tabindex="0" role="region" aria-label={t('skill.body')}><Markdown text={whole().body} /></div></div>}</Show>
+            {(whole) => <div class="skill-field"><b>{t('skill.body')}</b><div class="skill-text" onClick={openLinks} tabindex="0" role="region" aria-label={t('skill.body')}><Markdown text={whole().body} /></div></div>}</Show>
         </div>}</Show></div>
         <AskPanel working={asked()?.state === 'working'} error={asked()?.error} answered={offered() && { request: offered()!.request, note: offered()!.proposal.note }} ask={ask} stop={() => stopAsking(key)}
           talk={props.talk && id ? () => props.talk!(t('skill.talk.text', { name: catalogName(id), id })) : undefined} />

@@ -4,7 +4,7 @@ import { Segmented } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { bytes, failureText, t } from './i18n.ts';
 import { countChanges, facing, lineDiff, nearChanges } from './line-diff.ts';
-import { Markdown } from './markdown.tsx';
+import { Markdown, openLinks } from './markdown.tsx';
 
 export const MAIN = 'SKILL.md';
 /** A file by what a person would call it: the skill's own sheet by its job, the others by their own path. */
@@ -35,7 +35,7 @@ export function SkillReader(props: { id: string; version?: string }) {
           <header><span>{fileName(path())}</span>
             <Show when={isMarkdown(path()) && text() !== undefined}><Segmented id="skill-look" bare label={t('skill.look')} value={raw() ? 'raw' : 'read'} options={[['read', t('skill.look.read')], ['raw', t('skill.look.raw')]]} onPick={(value) => setRaw(value === 'raw')} /></Show>
           </header>
-          <div class="skill-text" tabindex="0" role="region" aria-label={fileName(path())}>
+          <div class="skill-text" onClick={openLinks} tabindex="0" role="region" aria-label={fileName(path())}>
             <Show when={text() !== undefined} fallback={<p class="hint">{t('skill.notText')}</p>}>
               <Show when={isMarkdown(path()) && !raw()} fallback={<pre>{text()}</pre>}><Markdown text={seen()!.reading!.body ?? text()!} /></Show>
             </Show>
@@ -63,7 +63,7 @@ export function SkillGlance(props: { id: string; copy: boolean; version: string 
     <Show when={seen()} fallback={<p class="hint" role="status">{t('skill.reading')}</p>}>
       <Show when={!seen()!.failed} fallback={<div class="skill-reader-note" role="alert"><p>{seen()!.failed}</p><button type="button" class="btn secondary" onClick={() => void refetch()}>{t('catalog.retry')}</button></div>}>
         <Show when={props.copy}><p>{t('skill.glance.yours')}</p></Show>
-        <Show when={yours()} fallback={<p class="hint">{t('skill.changed.count', countChanges(lines()))}</p>}><div class="skill-text"><Markdown text={yours()} /></div></Show>
+        <Show when={yours()} fallback={<p class="hint">{t('skill.changed.count', countChanges(lines()))}</p>}><div class="skill-text" onClick={openLinks}><Markdown text={yours()} /></div></Show>
       </Show></Show>
   </div>;
 }

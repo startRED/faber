@@ -158,3 +158,33 @@ check('composer: its choices keep their text size when the conversation starts, 
     }
   });
 });
+
+check("fields: the faint words of an empty box take the look's ink, also in a box with no style of its own", () => {
+  onPage('<div class="skill-ask" style="color:var(--ink-3)"><textarea placeholder="p"></textarea><input placeholder="p"></div>', (root) => {
+    const ink = getComputedStyle(root.firstElementChild!).color;
+    for (const box of root.querySelectorAll('textarea, input')) equal(getComputedStyle(box, '::placeholder').color, ink);
+  });
+});
+
+check('sidebar: a quota sentence that wraps does not write over itself at a large text size', () => {
+  onPage('<div class="foot-row" style="--fs-xs:16px"><button class="vendor unread"><span class="unavailable">Usage shows once it reports</span></button></div>', (root) => {
+    const s = getComputedStyle(root.querySelector('.unavailable')!);
+    ok(parseFloat(s.lineHeight) >= parseFloat(s.fontSize), `lines of ${s.lineHeight} for letters of ${s.fontSize}`);
+  });
+});
+
+check('large text: a setting with a long explanation keeps its lines apart', () => {
+  onPage('<div class="settings" style="--fs-sm:17px;--fs-ui:18px"><span class="st-name">n</span><span class="st-hint">h</span><div class="acct-who"><b>b</b></div><span class="acct-plan">p</span></div>', (root) => {
+    for (const one of root.querySelectorAll('.st-name, .st-hint, b, .acct-plan')) {
+      const s = getComputedStyle(one);
+      ok(parseFloat(s.lineHeight) >= parseFloat(s.fontSize), `${one.className || one.tagName}: lines of ${s.lineHeight} for letters of ${s.fontSize}`);
+    }
+  });
+});
+
+check('catalog: a long pasted link that finds nothing wraps inside the screen', () => {
+  onPage(`<div class="catalog-empty" style="width:400px"><p>${'w'.repeat(200)}</p></div>`, (root) => {
+    const p = root.querySelector('p')!;
+    ok(p.getBoundingClientRect().width <= 400 && p.scrollWidth <= 400, `the sentence is ${p.scrollWidth} wide`);
+  });
+});
