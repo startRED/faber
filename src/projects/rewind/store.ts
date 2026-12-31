@@ -16,7 +16,7 @@ import { Fail } from '../../shared/failure.ts';
 import { BASELINE_LIMIT, Budget, FILE_LIMIT, FOLDER_LIMIT, POINT_LIMIT, RECOVERY_RESERVE, RETENTION, TOTAL_LIMIT, asFail, isKey } from './budget.ts';
 import { Batch, blobName, entryReach, readEntry, stored } from './pack.ts';
 import { PathCheck } from './policy.ts';
-import { type Bytes, type Image, type Journal, type Point, type Snapshot, journalTexts, newPool, rawOf, recordsWith } from './records.ts';
+import { type Bytes, type Image, type Journal, type Point, type Snapshot, journalTexts, newPool, pointText, rawOf, readPoint, recordsWith } from './records.ts';
 
 /** What finishing one file may add beyond its bytes: allocation rounding and the stream's own framing. */
 const ROUNDING = 64 * 1024;
@@ -107,9 +107,9 @@ interface SetAside extends Listed {
 const APART = '.json.damaged';
 /** An empty file of this name beside a journal of a later Faber says the same of it. */
 const TOLD = '.json.told';
-const wholeRecord = (text: string): Readonly<Record<string, unknown>> | null => {
+const wholeRecord = (bytes: Buffer | undefined): Readonly<Record<string, unknown>> | null => {
   try {
-    const value: unknown = JSON.parse(text);
+    const value: unknown = bytes && JSON.parse(utf8(bytes));
     return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
   } catch {
     return null;
@@ -242,7 +242,8 @@ export class Store {
     return [...this.#setAside.values()].some((one) => one.folder === folder && one.kind === 'journals' && !one.apart);
   }
   async #read(listed: readonly Listed[]): Promise<void> {
-    const records = recordsWith(newPool());
+    const pool = newPool();
+    const records = recordsWith(pool);
     const check = new PathCheck();
     const reads = this.#readAhead(listed.map(({ folder, kind, id }) => `${folder}/${kind}/${id}.json`));
     let damaged = false;
@@ -255,21 +256,20 @@ export class Store {
     };
     for (const one of listed) {
       damaged = false;
-      let undecoded = '';
+      let undecoded: Buffer | undefined;
       try {
-        const bytes = await reads.next();
+        undecoded = await reads.next();
         damaged = true;
-        undecoded = utf8(bytes);
         if (one.kind === 'points') {
-          const point = decode(records.point, undecoded);
-          undecoded = '';
+          const point = readPoint(undecoded, pool);
+          undecoded = undefined;
           const { before } = point;
           // Nothing opens what was skipped: a link into a folder nobody may read is no reason to lose the point.
           checked(point, one, point.info.id, [...before.files.keys(), ...before.absent]);
           this.points.set(one.id, point);
         } else {
-          const journal = decode(records.journal, undecoded);
-          undecoded = '';
+          const journal = decode(records.journal, utf8(undecoded));
+          undecoded = undefined;
           checked(journal, one, journal.id, journal.operations.map((operation) => operation.path));
           this.journals.set(one.id, journal);
         }
@@ -760,7 +760,7 @@ export class Store {
     this.#charges.set(name, size);
   }
   protected savePoint(point: Point): Promise<void> {
-    return this.#replaceRecord(`${point.folder}/points/${point.info.id}.json`, Buffer.from(encode(RECORDS.point, point)), false);
+    return this.#replaceRecord(`${point.folder}/points/${point.info.id}.json`, Buffer.from(pointText(point)), false);
   }
   /** Saved first and believed afterwards. */
   protected async saveJournal(journal: Journal): Promise<void> {
@@ -877,8 +877,13 @@ export class Store {
   }
   #referenced(): Set<string> {
     const names = new Set<string>();
+    // The files of a point are in few packs, most of them in the one of the file before.
+    let last = '';
+    let of = '';
     const keep = (folder: string, image: Image | null): void => {
-      if (image) names.add(image.pack === undefined ? `${folder}/${image.oid}` : `${folder}/pack-${image.pack}`);
+      if (!image || (image.pack !== undefined && image.pack === last && folder === of)) return;
+      if (image.pack !== undefined) [last, of] = [image.pack, folder];
+      names.add(image.pack === undefined ? `${folder}/${image.oid}` : `${folder}/pack-${image.pack}`);
     };
     for (const { folder, before, after } of this.points.values()) {
       for (const image of before.files.values()) keep(folder, image);

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { ProtectedRoot } from '../../../../src/native/index.ts';
 import { historyCalls } from '../../../../src/engine/rewind/calls.ts';
 import { FILE_LIMIT, RETENTION } from '../../../../src/projects/rewind/budget.ts';
-import { journalTexts, recordsWith } from '../../../../src/projects/rewind/records.ts';
+import { journalTexts, newPool, type Point, pointText, readPoint, recordsWith } from '../../../../src/projects/rewind/records.ts';
 import { decode, encode } from '../../../../src/shared/codec/json.ts';
 import { rewindJournal, rewindSavedPoint } from '../../../../src/shared/codec/projects.ts';
 import { type Between, during } from './cuts.ts';
@@ -369,6 +369,49 @@ test('points and journals are the text the shared format writes', async () => {
   assert.equal(encode(own.point, decode(own.point, point)), point);
   assert.equal(encode(rewindJournal, decode(rewindJournal, journal)), journal);
   assert.equal(encode(own.journal, decode(own.journal, journal)), journal);
+});
+test('a point is written and read with each protection once, and its text and what it says stay the same', async () => {
+  const s = await Desk.start();
+  s.write('a', 'before');
+  s.git.names = ['a'];
+  await s.capture('m1', 1);
+  const own = recordsWith();
+  const file = join(s.store, 'points', readdirSync(join(s.store, 'points'))[0] as string);
+  const point = decode(own.point, readFileSync(file, 'utf8'));
+  const image = point.before.files.get('a');
+  assert.ok(image);
+  const as = (protection: string, identity = image.identity) => ({ ...image, protection, identity });
+  const files = new Map([
+    ['a', as('\x01\xff\0')], ['b', as('\x01\xff\0')], ['c', as('')], ['d', as('\x01\xff')], ['e', as('\x01\xff\0')], ['é "protection":[1]', as('\x02')],
+    // The names of what comes after the files, and one a list of numbers would sort first.
+    ['saved', as('\x03')], ['protection', as('\x03')], ['z', as('\x01\xff\0')],
+  ]);
+  const talk = { ...point.saved, summary: 'a "protection":[1,2],"saved":{ in words' };
+  for (const over of [{}, { after: { ...point.before, files: new Map([['7', as('\x05')], ['8', as('\x05')]]) } }]) {
+    const whole: Point = { ...point, before: { ...point.before, files }, saved: talk, ...over };
+    const text = encode(own.point, whole);
+    assert.equal(pointText(whole), text);
+    assert.deepEqual(readPoint(Buffer.from(text), newPool()), decode(own.point, text));
+    // A later Faber may keep more beside the files; what is no protection of theirs is left alone.
+    const later = '{"later":{"protection":[1,2],"saved":{"protection":[1,2]}},';
+    for (const more of [text.replace(',"saved":{', `,"saved":${later}`), text.replace(',"saved":{', `,"saved" : ${later}`), text.replace('"info":{', '"info":{"protection":["x"],'), text.replace('"info":{', '"info":{"protection":[1,2],')]) {
+      assert.deepEqual(readPoint(Buffer.from(more), newPool()), decode(own.point, more));
+    }
+  }
+  // The last one is much shorter than the one before, with less than that one left of the file; and none is like another.
+  const long = 'x'.repeat(5_000);
+  const many = new Map(Array.from({ length: 300 }, (_, i) => [`f${i}`, as(`${i}`)]));
+  for (const other of [new Map([['a', as(long)], ['b', as('\x01')]]), new Map([['a', as('\x01')], ['b', as(long)]]), many]) {
+    const whole: Point = { ...point, before: { ...point.before, files: other } };
+    const text = encode(own.point, whole);
+    assert.equal(pointText(whole), text);
+    assert.deepEqual(readPoint(Buffer.from(text), newPool()), decode(own.point, text));
+  }
+  const text = encode(own.point, { ...point, before: { ...point.before, files } });
+  for (const bad of [text.slice(0, text.indexOf('"protection":[') + 16), text.slice(0, -9), text.replace('[1,255,0]', '[1,256,0]'), text.replace('[1,255,0]', '"x"'), text.replaceAll('[1,255,0]', '[1,[2],0]'), '']) {
+    assert.throws(() => readPoint(Buffer.from(bad), newPool()), bad.slice(-40));
+  }
+  assert.throws(() => readPoint(Buffer.from([0x7b, 0xff, 0x7d]), newPool()));
 });
 test('a journal written step by step is the text of the shared format, and an unchanged version is made into text once', async () => {
   const s = await Desk.start();

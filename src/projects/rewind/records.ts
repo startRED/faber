@@ -1,8 +1,10 @@
 // What the history keeps on disk (`points/*.json`, `journals/*.json`), as `rewindSavedPoint` and `rewindJournal` of
 // src/shared/codec write it. A folder's history names tens of thousands of files, so in memory their security data and
 // identities are one-byte strings instead of lists of numbers, and equal ones are shared while a history is read.
+import { randomUUID } from 'node:crypto';
 import { type Codec, type Field, type Fields, type Writing, bool, byteOrder, def, keepingUnknown, list, nullable, opt, req, set, str, struct, tuple, u64 } from '../../shared/codec/codec.ts';
-import { encode } from '../../shared/codec/json.ts';
+import { decode, encode } from '../../shared/codec/json.ts';
+import { utf8 } from '../../store/fault.ts';
 import { rewindMode, rewindSavedConversation } from '../../shared/codec/projects.ts';
 import { rewindPoint } from '../../shared/codec/model.ts';
 import type { RewindCoverage, RewindPoint } from '../../shared/model.ts';
@@ -152,7 +154,79 @@ const byteList: Codec<Bytes> = {
   },
   write: (v) => Array.from(rawOf(v)),
 };
-const imageWith = (pool: Pool): Codec<Image> => ({
+/**
+ * The files of a project have the same few protections, each about a kilobyte as numbers: three quarters of the text of a
+ * point. So a point is read and written with a short name in the place of each (`readPoint`, `pointText`), and each different
+ * one is made into text or read once. The names are new every time and no file can hold one; the text of a point stays the same.
+ */
+class Protections {
+  readonly #secret = randomUUID();
+  readonly #byName = new Map<unknown, Bytes>();
+  readonly #byBytes = new Map<Bytes, string>();
+  read(name: unknown): Bytes | undefined {
+    return this.#byName.get(name);
+  }
+  name(protection: Bytes): string {
+    const seen = this.#byBytes.get(protection);
+    if (seen !== undefined) return seen;
+    const name = `${this.#secret}:${this.#byName.size}`;
+    this.#byName.set(name, protection);
+    this.#byBytes.set(protection, name);
+    return name;
+  }
+  /** The text with every protection it names written out. */
+  written(text: string): string {
+    const lists = [...this.#byName.values()].map((protection) => JSON.stringify(byteList.write(protection, PLAIN)));
+    return text.replace(new RegExp(`"${this.#secret}:(\\d+)"`, 'g'), (_, at) => lists[Number(at)] as string);
+  }
+}
+const PROTECTION = '"protection":';
+/** Undefined for a list that is no bytes: whether that matters is for the format to say. */
+const nameOf = (list: string, names: Protections): Buffer | undefined => {
+  try {
+    return Buffer.from(`"${names.name(byteList.read(JSON.parse(list), PROTECTION))}"`);
+  } catch {
+    return undefined;
+  }
+};
+/** Bytes, because a text compares letter by letter and a point has thousands of these. */
+const named = (source: Buffer, names: Protections): Buffer => {
+  // Between these are the snapshots, and nothing that comes back as it was found. Quotes inside a text are escaped, so none of
+  // these can be part of one; a file with such a name only ends this sooner.
+  let from = Math.max(0, source.indexOf('"before":'));
+  const end = source.indexOf('"saved"', from);
+  const seen = new Map<string, Buffer>();
+  const parts: Buffer[] = [source.subarray(0, from)];
+  let list: Buffer = Buffer.alloc(0);
+  let name: Buffer = list;
+  for (;;) {
+    const at = source.indexOf(`${PROTECTION}[`, from) + PROTECTION.length;
+    if (at < PROTECTION.length || at >= end) break;
+    if (list.length === 0 || at + list.length > end || source.compare(list, 0, list.length, at, at + list.length) !== 0) {
+      const close = source.indexOf(']', at);
+      if (close < 0) break;
+      list = source.subarray(at, close + 1);
+      const text = list.toString('latin1');
+      name = seen.get(text) ?? nameOf(text, names) ?? list;
+      seen.set(text, name);
+    }
+    parts.push(source.subarray(from, at), name);
+    from = at + list.length;
+  }
+  return Buffer.concat([...parts, source.subarray(from)]);
+};
+/** A point from its file. Throws for one that is no text, no JSON or no point. */
+export const readPoint = (source: Buffer, pool: Pool): Point => {
+  const names = new Protections();
+  return decode(recordsWith(pool, names).point, utf8(named(source, names)));
+};
+/** The text of a point, as `encode` makes it. */
+export const pointText = (point: Point): string => {
+  const names = new Protections();
+  return names.written(encode(recordsWith(NO_POOL, names).point, point));
+};
+
+const imageWith = (pool: Pool, names?: Protections): Codec<Image> => ({
   read: (v, at) => {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return refuse(at, 'a saved file');
     const raw = v as Record<string, unknown>;
@@ -160,14 +234,14 @@ const imageWith = (pool: Pool): Codec<Image> => ({
     return pool.image({
       oid: str.read(raw.oid, at),
       bytes: u64.read(raw.bytes, at),
-      protection: byteList.read(raw.protection, at),
+      protection: names?.read(raw.protection) ?? byteList.read(raw.protection, at),
       identity: byteList.read(raw.identity, at),
       ...(pack === undefined ? {} : { pack }),
       offset: raw.offset === undefined ? 0 : u64.read(raw.offset, at),
     });
   },
   write: (v) => ({
-    oid: v.oid, bytes: v.bytes, protection: byteList.write(v.protection, PLAIN), identity: byteList.write(v.identity, PLAIN),
+    oid: v.oid, bytes: v.bytes, protection: names?.name(v.protection) ?? byteList.write(v.protection, PLAIN), identity: byteList.write(v.identity, PLAIN),
     ...(v.pack === undefined ? {} : { pack: v.pack }), ...(v.offset === 0 ? {} : { offset: v.offset }),
   }),
 });
@@ -178,8 +252,8 @@ const textSet = (pool: Pool): Codec<Set<string>> => ({
   write: (v, to) => set(str).write([...v], to),
 });
 /** A map keyed by path. Its keys reach the disk in the order of their bytes, as Rust writes them. */
-const filesWith = (pool: Pool): Codec<Map<string, Image>> => {
-  const image = imageWith(pool);
+const filesWith = (pool: Pool, names?: Protections): Codec<Map<string, Image>> => {
+  const image = imageWith(pool, names);
   return {
     read: (v, at) => {
       if (typeof v !== 'object' || v === null || Array.isArray(v)) return refuse(at, 'the saved files');
@@ -201,12 +275,12 @@ export interface Records {
   readonly journal: Codec<Journal>;
   readonly fields: { readonly journal: Fields<Journal>; readonly operation: Fields<FileOperation> };
 }
-export const recordsWith = (pool: Pool = NO_POOL): Records => {
+export const recordsWith = (pool: Pool = NO_POOL, names?: Protections): Records => {
   const image = imageWith(pool);
   const paths = textSet(pool);
   const text: Codec<string> = { read: (v, at) => pool.text(str.read(v, at)), write: str.write };
   const snapshot: Codec<Snapshot> = struct<Snapshot>({
-    files: req(filesWith(pool)),
+    files: req(filesWith(pool, names)),
     absent: req(paths),
     skipped: req(paths),
     complete: req(bool),
