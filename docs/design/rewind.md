@@ -5,8 +5,8 @@ The message menu's confirmation and its saved-message notice, in Chat and Projec
 
 - A person's message keeps Copy and Edit in its existing menu, followed by Go back before this message. That message
   offers Redo while its restore can be redone; if it was removed, the last remaining message offers it. Recovery lives there
-  instead, including after a restart. An empty conversation keeps that menu on its calm saved-message notice. There
-  is no toolbar action, setting or second entry point. A message whose file history is incomplete or unavailable
+  instead, including after a restart. An empty conversation keeps that menu on its calm saved-message notice. Going back is
+  also a quiet button beside Copy and Edit, and Redo one beside that notice: behind the right button alone nobody found them. A message whose file history is incomplete or unavailable
   carries no mark of its own (it stood under most messages and said nothing until going back was wanted): the confirmation
   says it, before anything is restored.
   Non-temporary default Chat folders use the same bounded file history as chosen folders and projects. Temporary chats
@@ -44,7 +44,7 @@ The message menu's confirmation and its saved-message notice, in Chat and Projec
   If exit cannot be confirmed, that conversation says Background work and explains
   that Faber has not confirmed it stopped. Check again enables restore only after confirmation.
 - The confirmation says another app with a file already open may change it after the restore. Go back and Cancel
-  are its footer. Focus stays inside, Esc cancels while idle and closing returns focus to the menu's message. Repeated
+  are its footer. It closes once all went back; files alone, or a part, wait for Close. Focus stays inside, Esc cancels while idle and closing returns focus to the menu's message. Repeated
   activation cannot launch another restore. Every state has a static word or mark; reduced and no motion need no animation.
 - Restoring, redoing and recovery reload the conversation before releasing the controls. Removed messages disappear,
   and an empty saved conversation keeps its notice and menu instead of returning to the new-chat home. Codex continues in its native session at the restored point when available. Claude continues from saved messages,

@@ -638,9 +638,8 @@ for (const grouped of [false, true]) check(`visual pieces: rewind and Redo refre
     [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')].find((entry) => entry.textContent === label)!.click();
     await until(() => document.querySelector<HTMLDialogElement>('.rewind-confirm')?.open);
   };
+  // It closes by itself once everything went back.
   const closeDialog = async () => {
-    await until(() => dialogButton(t('requestWork.close')) && !dialogButton(t('requestWork.close'))!.disabled);
-    dialogButton(t('requestWork.close'))!.click();
     await until(() => !document.querySelector('.rewind-confirm'));
   };
   try {

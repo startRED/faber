@@ -1340,6 +1340,9 @@ function Mine(props: {
             <button type="button" class="iconbtn edit" onClick={() => setEditing(props.m().text)} title={t('mine.editLabel')} aria-label={t('mine.editLabel')}>
               <Icon name="edit" small />
             </button>
+            <button type="button" class="iconbtn" data-rewind onClick={() => props.onRewind()} title={t('rewind.title')} aria-label={t('rewind.title')}>
+              <Icon name="undo" small />
+            </button>
           </div>
           <Show when={props.versions}>{(v) => <VersionArrows v={v()} onGo={(to, by) => props.onVersion?.(to, props.messageIndex, by)} />}</Show>
         </div>
@@ -1705,6 +1708,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
       <Show when={props.rewindNotice}>
         <p class="woke" classList={{ 'rewind-empty': !props.messages.length }} tabindex={props.messages.length ? undefined : 0} onContextMenu={(e) => { const available = redo(); if (!props.messages.length && available) openMenu(e, [{ id: 'rewind-redo', label: t(available.recovery ? 'rewind.recover' : 'rewind.redo'), run: () => showRestore({ id: available.messageId, role: 'user', text: '', at: 0 }, available) }], e.currentTarget); }}>
           {fromEngine(props.rewindNotice)}
+          <Show when={redo()}>{(available) => <button type="button" class="btn ghost" data-redo onClick={() => showRestore({ id: available().messageId, role: 'user', text: '', at: 0 }, available())}>{t(available().recovery ? 'rewind.recover' : 'rewind.redo')}</button>}</Show>
         </p>
       </Show>
       {/* Keep rows by message id so paging preserves their text, selection and local state. */}

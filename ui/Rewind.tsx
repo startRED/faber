@@ -74,15 +74,19 @@ export function Rewind(props: { conversationId: string; messageId: string; point
     if (!ready()) return;
     setWorking(true);
     setError(undefined);
+    let whole = false;
     try {
       const next = props.redo ? await api.rewindRedo({ conversationId: props.conversationId, id: props.redo.id, savedVersions: saved() }) : await api.rewindRestore(request());
       setResult(next);
       await props.onChanged();
+      // The conversation itself shows it went back. Files alone change out of sight, so there the window says it.
+      whole = mode() !== 'files' && !next.partial && !next.recovery && !next.kept.length && !next.failed.length;
     } catch (err) {
       setError(err);
       // Admission checks run again in the engine; work can start after a preview was read.
       void refetch();
     } finally { setWorking(false); }
+    if (whole) finish();
   };
   const recover = async () => {
     if (working()) return;

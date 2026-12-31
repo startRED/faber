@@ -136,7 +136,7 @@ Wait notes scale with the UI text token. [Proof](../dev/autonomy.md).
 ## Go back before a message
 
 Copy/Edit's menu adds Go back, Redo or pending recovery, including after restart. Its confirmation and saved-message
-notice are in [rewind.md](rewind.md). No toolbar action or setting is added.
+notice are in [rewind.md](rewind.md). The bar has its button.
 
 Faber's decision and automatic-message rows use the actor's mark beside the existing words.
 Later Auto answers show their route row only when effort changes or the stronger-model offer appears; the first answer

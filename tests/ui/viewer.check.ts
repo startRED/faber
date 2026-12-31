@@ -109,12 +109,12 @@ check('thumbs: seven pictures and two files wrap above the text inside the bubbl
   }
 });
 
-check('thumbs: the bar under a message shows only for hover or the keyboard (always on a touch screen), and has copy, edit and the time sent', () => {
+check('thumbs: the bar under a message shows only for hover or the keyboard (always on a touch screen), and has copy, edit, go back and the time sent', () => {
   const view = thread([mine({}), reply({ took: 12_000 })]);
   try {
     const bar = view.root.querySelector<HTMLElement>('.mine-bar')!;
     equal(getComputedStyle(bar).opacity, '0', 'hidden until the message is pointed at');
-    equal(bar.querySelectorAll('button').length, 2, 'copy and edit');
+    equal(bar.querySelectorAll('button').length, 3, 'copy, edit and go back');
     ok(bar.querySelector('time')!.getAttribute('datetime') === new Date(1_760_000_000_000).toISOString(), 'the time it was sent');
     ok(bar.querySelector<HTMLElement>('.when')!.title.length > 20, 'the whole date is its tooltip');
     // The reply's state line stays in view; its buttons, time and cost are what wait for the pointer.

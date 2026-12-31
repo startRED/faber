@@ -306,6 +306,20 @@ check('rewind: no changed files, unsaved file undo and expired file undo are dis
   } finally { restore(); }
 });
 
+check('rewind: a button beside Copy and Edit goes back, and is named', async () => {
+  const restore = mocks();
+  const root = stage();
+  const dispose = render(() => createComponent(Thread, { messages, from: 0, conversationId: 'rewind-check', options: [], onBranch: () => {} }), root);
+  try {
+    const back = root.querySelector<HTMLButtonElement>('.mine-bar [data-rewind]')!;
+    equal(back.getAttribute('aria-label'), t('rewind.title'));
+    equal(root.querySelector('[data-redo]'), null, 'nothing to redo yet');
+    back.click();
+    await settle();
+    ok(dialog(root).open, 'it asks first, as the menu does');
+  } finally { dispose(); root.remove(); restore(); }
+});
+
 check('rewind: redo reuses the confirmation and saved-message continuation stays a calm notice', async () => {
   const restore = mocks();
   const root = stage();
@@ -322,10 +336,12 @@ check('rewind: redo reuses the confirmation and saved-message continuation stays
     await settle();
     const redo = [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')].find((entry) => entry.textContent === t('rewind.redo'));
     ok(redo, 'a saved restore can be redone from the same menu');
-    redo.click();
+    key(redo, 'Escape');
     await settle();
-    ok(dialog(root).open);
-    button(root, t('rewind.redo')).click();
+    root.querySelector<HTMLButtonElement>('.woke [data-redo]')!.click();
+    await settle();
+    ok(dialog(root).open, 'and from the notice, with nothing to know about the right button');
+    button(dialog(root), t('rewind.redo')).click();
     await settle();
     equal(redone, 1);
   } finally { dispose(); root.remove(); restore(); }
@@ -360,9 +376,8 @@ check('rewind: restore waits for the conversation reload before releasing contro
     loaded(); await settle();
     equal(root.querySelector('.mine'), null, 'messages removed by undo disappear');
     ok(root.querySelector('.rewind-empty')?.textContent?.includes(t('note.rewind.savedMessages')));
-    ok(!button(root, t('rewind.cancel')), 'what is done cannot be cancelled: the button closes');
-    ok(!button(root, t('requestWork.close')).disabled);
-    button(root, t('requestWork.close')).click(); await settle(260);
+    await settle(260);
+    equal(document.querySelector('.rewind-confirm'), null, 'the conversation shows it went back, so the window has nothing left to say');
     const empty = root.querySelector<HTMLElement>('.rewind-empty')!;
     empty.focus(); key(empty, 'ContextMenu'); await settle();
     const entries = [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')];
