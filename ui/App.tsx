@@ -3083,6 +3083,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                     waitingOn={state().conversations.find((conversation) => conversation.id === still.id())?.waitingOn}
                                     onOpenWaitAccounts={openSetup}
                                     onWriteWaitMessage={showDock() ? focusWaitDraft : undefined}
+                                    onFollow={() => { stick = true; }}
                                     options={options()}
                                     choice={picked()}
                                     onBranch={(messageId, text, chosen) => void branch(messageId, text, chosen ?? picked())}

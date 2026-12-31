@@ -237,3 +237,19 @@ check('answers: a table never cuts a word in the middle, and a long link still w
     ok(link!.scrollWidth <= 560 && words!.getBoundingClientRect().width <= 560, `the link's table is ${link!.scrollWidth} wide`);
   });
 });
+
+check("folds: one with no arrow of its own takes the app's, never the browser's triangle", () => {
+  onPage('<details><summary>Code</summary></details><details><summary><svg class="i sm"></svg><span>Skill</span></summary></details>', (root) => {
+    const [plain, drawn] = root.querySelectorAll('summary');
+    equal(getComputedStyle(plain!).listStyleType, 'none');
+    equal(getComputedStyle(plain!, '::after').width, '5px');
+    equal(getComputedStyle(drawn!, '::after').content, 'none', 'one arrow is enough');
+  });
+});
+
+check('answers: the mark of an answer that stopped stays on the line of its words', () => {
+  onPage(`<div class="faber-act" style="width:360px"><div class="faber-act-line"><span class="st"><svg class="i sm" viewBox="0 0 24 24"></svg></span><span>${'Faber was closed while this ran. '.repeat(5)}</span><button type="button">Continue</button></div></div>`, (root) => {
+    const [mark, words] = root.querySelectorAll('.faber-act-line > span');
+    ok(words!.getBoundingClientRect().left > mark!.getBoundingClientRect().left && words!.getBoundingClientRect().top < mark!.getBoundingClientRect().bottom, 'side by side');
+  });
+});

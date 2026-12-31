@@ -806,13 +806,14 @@ check('thread: a reply Faber was closed under says so, offers Continue on the ne
   const reply = (closed: boolean) => ({ id: 'reply', role: 'assistant', text: 'Partial', at: 2, status: 'stopped', vendor: 'claude', closed }) as Message;
   const before = api.continueClosed;
   const asked: string[][] = [];
+  let followed = 0;
   api.continueClosed = async (id, turn) => { asked.push([id, turn]); };
   try {
     for (const area of ['chat', 'project'] as const) {
       // Attached, so the click reaches Solid's delegated handler.
       const host = document.createElement('div');
       document.body.append(host);
-      const dispose = render(() => createComponent(Thread, { conversationId: 'c', area, messages: [user, reply(true)], from: 0, options: [], onBranch: () => {} }), host);
+      const dispose = render(() => createComponent(Thread, { conversationId: 'c', area, messages: [user, reply(true)], from: 0, options: [], onBranch: () => {}, onFollow: () => { followed++; } }), host);
       try {
         ok(host.textContent!.includes(t('answer.closed')), area + ': the close is said');
         ok(!host.textContent!.includes(t('answer.stopped')), area + ': in place of "Stopped."');
@@ -824,6 +825,7 @@ check('thread: a reply Faber was closed under says so, offers Continue on the ne
         equal(button!.textContent, t('feedback.continuing'));
       } finally { dispose(); host.remove(); }
     }
+    equal(followed, 2, 'the view goes along with the answer it asked for');
     deepEqual(asked, [['c', 'reply'], ['c', 'reply']], 'Continue names the conversation and the cut reply');
     // An older cut reply says it, without the button; the person's own Stop says "Stopped." as before.
     const later = [{ id: 'u2', role: 'user', text: 'more', at: 3 } as Message, { ...reply(false), id: 'reply2', at: 4 }];

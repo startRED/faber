@@ -46,6 +46,10 @@ body { background: var(--frame); color: var(--ink); font-family: var(--font-ui);
 button, textarea, select, input { font: inherit; color: inherit; }
 /* Controls keep the arrow, as in a desktop app; only a link in text shows the hand (the browser's own rule for links). */
 button { cursor: default; background: none; border: 0; padding: 0; }
+/* A fold with no arrow of its own takes the app's, never the browser's black triangle. */
+:where(summary) { list-style: none; }
+:where(summary:not(:has(> svg)))::after { content: ''; display: inline-block; flex: none; width: 5px; height: 5px; margin-inline-start: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: .6; transform: translateY(-2px) rotate(45deg); }
+:where([open] > summary:not(:has(> svg)))::after { transform: translateY(1px) rotate(225deg); }
 input, textarea { caret-color: var(--accent); }
 /* A field without a rule of its own never falls back to the browser's grey, which is too faint in every look. */
 ::placeholder { color: var(--ink-3); opacity: 1; }
@@ -3000,6 +3004,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .faber-act-line .i { flex: none; }
 /* Only a line with a button breaks: long words wrap beside their mark, and the arrow stays after them. */
 .faber-act-line:not(:has(button)) { flex-wrap: nowrap; }
+/* A long sentence wraps beside its mark, never under it; only what follows goes to the next line. */
+.faber-act-line > .st + span { max-width: calc(100% - 26px); }
 .faber-act-line button { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 /* What Faber said opens from a quiet word under the line, not from a full-width box between the answer's paragraphs. */
 .faber-act .disclosure { background: transparent; color: var(--ink-3); }

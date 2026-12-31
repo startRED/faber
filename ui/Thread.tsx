@@ -542,6 +542,8 @@ interface Shared {
   /** A send of this conversation is in flight: the reply buttons wait. */
   sending?: boolean;
   onWriteWaitMessage?: () => void;
+  /** Continuing a cut reply asks for more, as sending does: the view goes along with it. */
+  onFollow?: () => void;
   onActChange?: (target: NonNullable<import('./api.ts').FaberAct['change']>) => void;
   conversationNames?: Record<string, string>;
   /** Opens another conversation, as its sidebar row does: a plan step's link (task 040). */
@@ -1157,6 +1159,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           <Show when={props.last}><button type="button" disabled={continuing()} aria-busy={continuing()} onClick={() => {
             setClosedRefused('');
             setContinuing(true);
+            props.onFollow?.();
             void api.continueClosed(props.conversationId, m().id).catch((e: unknown) => setClosedRefused(failureText(e))).finally(() => setContinuing(false));
           }}>{t(continuing() ? 'feedback.continuing' : 'answer.closedContinue')}</button></Show>
         </div></div>

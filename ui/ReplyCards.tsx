@@ -39,12 +39,14 @@ function Words(props: { text: string }) {
 export function ReplyBlocker(props: { box: WrapUp; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
   const actions = () => props.onReply ? props.box.actions ?? [] : [];
   const reason = () => props.box.summary?.couldNotReach || props.box.summary?.notDone;
+  // With no question of its own, the box names the missing thing alone ("Printing on paper."): the title says what that is.
+  const title = () => props.box.ask || (reason() ? t(props.box.summary?.couldNotReach ? 'reply.notReached' : 'reply.notDone') : props.box.summary?.result || props.box.recap);
   return (
     <div class="ask wrap-ask reply-blocker" role="group" aria-label={t('reply.blocker')}>
       <Icon name="ask" small />
       <section class="blocker-copy">
-        <p class="q"><b>{props.box.ask || reason() || props.box.summary?.result || props.box.recap}</b></p>
-        <Show when={props.box.ask && reason()}>{(text) => <p class="note"><Words text={text()} /></p>}</Show>
+        <p class="q"><b>{title()}</b></p>
+        <Show when={reason()}>{(text) => <p class="note"><Words text={text()} /></p>}</Show>
       </section>
       <div class="wrap-actions">
         {/* One filled button, the recommendation; the other replies are quiet links under it (board 4-11). */}

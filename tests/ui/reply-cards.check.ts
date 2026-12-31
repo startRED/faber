@@ -56,7 +56,8 @@ check('reply-cards: only the latest wait ticks, and the clock stops when the wai
     }));
     equal(wait(), `· ${t('reply.waiting', { time: t('time.seconds', { n: 3 }) })}`);
     ok(root.querySelector('.foot')?.textContent, 'the footer still shows the age during the wait');
-    equal(root.querySelector('.reply-blocker b')?.textContent, 'The staging page needs access.');
+    equal(root.querySelector('.reply-blocker b')?.textContent, t('reply.notReached'), 'the title says what the words under it are');
+    equal(root.querySelector('.reply-blocker .note')?.textContent, 'The staging page needs access.');
     equal(getComputedStyle(root.querySelector('.reply-blocker .q')!).opacity, '1', 'the question style leaves the blocker text visible');
     equal(root.querySelectorAll('.reply-blocker button').length, 1);
     setState('unconcluded');
