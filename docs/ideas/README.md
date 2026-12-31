@@ -23,6 +23,7 @@ for a brief each; the briefs are tasks 450 to 455. Later that day he chose the m
 | [guides-with-tests.md](guides-with-tests.md) | chosen, an AI proposal; task 451 | Adding, measuring or removing a guide; deciding whether an instruction earns its bytes |
 | [slim-standing-text.md](slim-standing-text.md) | chosen, an AI proposal; task 454 | Changing the instructions Faber appends to every session, or using hooks to enforce a rule |
 | [short-test-output.md](short-test-output.md) | built, not measured; task 455 | Changing what a tool's output looks like to the AI, or cutting tokens on equal work |
+| [phone-remote.md](phone-remote.md) | idea, the owner's; design an AI proposal | Letting a person use Faber from the phone, sending notices to it, or opening any network access to the engine |
 
 ## Raised, not discussed yet
 
@@ -36,7 +37,6 @@ curation he asked for.
 - **Starting recipes.** A new project starts on a stack Faber has guides and checks for.
 - **Quota that would expire does useful work.** Reviews and lesson-keeping run on it, instead of "burn every token".
 - **What the chat apps have.** Dictation, a quick box from anywhere, images, documents, connectors ([parity](../product/parity.md)).
-- **The phone as a remote.** A notice when Faber needs the person, and a way to answer.
 - **Compare two results.** Two AIs build the same thing; the person sees both side by side and votes blind.
 
 From a critical pass on usage limits (2026-12-03), checked on `origin/dev` at `84b8acac2`:
