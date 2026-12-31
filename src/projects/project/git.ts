@@ -53,7 +53,8 @@ export const NULL_DEVICE: string = WINDOWS ? 'NUL' : '/dev/null';
 /** What only a call of Faber's own switches off: the person's commit keeps the repository's hooks, their signing choice and what
  * their attributes for every repository say, such as which files a program of theirs encrypts first. */
 const FABERS_ONLY = [`core.hooksPath=${NULL_DEVICE}`, 'commit.gpgSign=false', `core.attributesFile=${NULL_DEVICE}`];
-/** What a commit leaves on: its hooks inherit these settings, and one may fetch as it does in the person's terminal. */
+/** What a commit and a merge leave on: their hooks inherit these settings, and one may fetch as it does in the person's terminal. */
+const WITH_HOOKS: readonly (string | undefined)[] = ['commit', 'merge'];
 const NETWORK = ['credential.helper=', 'protocol.allow=never', 'protocol.file.allow=never'];
 const FIXED: readonly string[] = [
   `core.hooksPath=${NULL_DEVICE}`,
@@ -84,12 +85,12 @@ export const invocation = (cwd: string, args: readonly string[], deadline?: numb
   args: [...FIXED_ARGS, ...args],
   ...(deadline === undefined ? {} : { deadline }),
 });
-/** A command the person asked for on the screen (saving a commit): the repository's own hooks and the person's own git
+/** A command the person asked for on the screen (saving a commit, bringing the work into their folder): the repository's own hooks and the person's own git
  * settings stay on, as they do when the person runs git; everything else stays fixed. Name files with `exactly`: a hook must
  * not inherit the switch that makes git read paths letter by letter, or its own patterns would match nothing. */
 export const personInvocation = (cwd: string, args: readonly string[], deadline?: number): Invocation => ({
   ...invocation(cwd, [], deadline),
-  args: [...(args[0] === 'commit' ? COMMIT_ARGS : PERSON_ARGS), ...args],
+  args: [...(WITH_HOOKS.includes(args[0]) ? COMMIT_ARGS : PERSON_ARGS), ...args],
 });
 
 /** One path, letter by letter, from the top of the work tree. */

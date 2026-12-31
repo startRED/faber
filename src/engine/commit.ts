@@ -1,15 +1,16 @@
 // Saving a commit from the Changes tab: the person picks files, reads a message the cheapest model drafted, and Faber
-// commits them on the conversation's own branch. Only the person on the screen reaches it; nothing is pushed or sent.
+// commits them on the conversation's own branch, and brings that branch into the project's folder when the person asks. Only the
+// person on the screen reaches it; nothing is pushed or sent.
 import type { Services } from '../contract/ports.ts';
 import { committed } from '../core/act.ts';
 import { onThisPc } from '../core/model.ts';
 import { candidates } from '../core/route.ts';
 import { lines, takeChars, trim, trimEnd, trimStart, visible, withoutEnds } from '../lib/text.ts';
-import { draftInput, onGitHub, pending, save } from '../projects/changes.ts';
+import { bring, draftInput, onGitHub, pending, save, toBring } from '../projects/changes.ts';
 import type { Executor } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, WorkCopy } from '../shared/model.ts';
-import type { CommitSaved } from '../shared/projects.ts';
+import type { CommitSaved, WorkHome } from '../shared/projects.ts';
 
 const INSTRUCTIONS =
   "Write a git commit message for the change described in the data. First line: a short subject in the imperative mood, at most 72 characters, in the style of the repository's recent subjects (a conventional-commit prefix only if they use one). " +
@@ -44,6 +45,10 @@ export interface Commits {
   github(conversation: string): Promise<boolean>;
   /** Commits exactly `paths` on the copy's own branch; never pushes. */
   save(conversation: string, paths: readonly string[], message: string): Promise<CommitSaved>;
+  /** The branch open in the project's folder and how many commits it lacks; null when there is nothing to bring. */
+  waiting(conversation: string): Promise<WorkHome | null>;
+  /** Merges what the conversation committed into that branch, if it is still the one open there; never pushes. */
+  bring(conversation: string, branch: string): Promise<WorkHome>;
   /** A draft message for `paths`: one call to the cheapest model. `error.commit.noAi` when none can be asked now. */
   message(conversation: string, paths: readonly string[]): Promise<string>;
 }
@@ -64,6 +69,28 @@ export function commitsOf(s: Services): Commits {
     if (!reply) return;
     s.conversations.message(id, reply.id, (m) => void (m.acts = [...(m.acts ?? []), committed()]));
     s.turns.show(id, reply.id, true);
+  };
+  /** One change to git for the person. Marked in the same step as the check, so a message sent while git and the repository's
+   * hooks work is queued. Every refusal carries a detail, empty when git said nothing. */
+  const alone = async <T>(id: string, failed: string, work: (git: Executor, copy: WorkCopy) => Promise<T>): Promise<T> => {
+    const copy = await planned(id, '');
+    if (writes(id)) throw new Fail('error.commit.busy', '');
+    mine.add(id);
+    const release = s.conversations.hold(id);
+    s.news.say('work', { conversation: id });
+    try {
+      const git = gitOf(s);
+      if (!git) throw new Fail(failed, '');
+      return await work(git, copy);
+    } catch (e) {
+      throw e instanceof Fail && /^error\.(commit|bring)\./.test(e.key) ? e : new Fail(failed, '');
+    } finally {
+      mine.delete(id);
+      release();
+      s.news.say('work', { conversation: id });
+      // What was sent meanwhile goes out.
+      s.turns.drain(id);
+    }
   };
   const ask = async (id: string, prompt: string): Promise<string | null> => {
     const profile = candidates(s.routing.vendors(), s.routing.codexModels().map((model) => model.id))
@@ -86,30 +113,17 @@ export function commitsOf(s: Services): Commits {
         throw e instanceof Fail ? e : new Fail('error.changes.read');
       });
     },
-    // Every refusal of a commit carries a detail, empty when git said nothing.
-    async save(id, paths, message) {
-      const copy = await planned(id, '');
-      // Marked in the same step as the check, so a message sent while git and the repository's hooks work is queued.
-      if (writes(id)) throw new Fail('error.commit.busy', '');
-      mine.add(id);
-      const release = s.conversations.hold(id);
-      s.news.say('work', { conversation: id });
-      try {
-        const git = gitOf(s);
-        if (!git) throw new Fail('error.commit.failed', '');
-        const saved = await save(git, copy, paths, message);
-        note(id);
-        return saved;
-      } catch (e) {
-        throw e instanceof Fail && e.key.startsWith('error.commit.') ? e : new Fail('error.commit.failed', '');
-      } finally {
-        mine.delete(id);
-        release();
-        s.news.say('work', { conversation: id });
-        // What was sent meanwhile goes out.
-        s.turns.drain(id);
-      }
+    save: (id, paths, message) => alone(id, 'error.commit.failed', async (git, copy) => {
+      const saved = await save(git, copy, paths, message);
+      note(id);
+      return saved;
+    }),
+    async waiting(id) {
+      const copy = await planned(id);
+      const git = gitOf(s);
+      return git ? toBring(git, copy) : null;
     },
+    bring: (id, branch) => alone(id, 'error.bring.failed', (git, copy) => bring(git, copy, branch)),
     async message(id, paths) {
       const copy = await planned(id);
       // What a model on this PC wrote does not go to a subscription for a draft nobody asked for (R622).

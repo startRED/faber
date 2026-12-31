@@ -14,7 +14,7 @@ import { ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
-import { draftInput, pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
+import { bring, draftInput, pending, recoverySnapshot, save, toBring } from '../../../src/projects/changes.ts';
 import { changed } from '../../../src/projects/verify/changes.ts';
 import { cleanup, found, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
@@ -185,6 +185,87 @@ async function savesOnlyTheChosen() {
   assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), 'a.txt\nb.txt');
   assert.equal(status(), 'A  c.txt\n');
   assert.deepEqual(await pending(service, copy), ['c.txt'], 'committed files leave the list');
+}
+
+/** What a conversation saved goes into the project's folder, or nothing there changes. */
+async function bringsIntoTheFolder() {
+  const { site, home, run, real, past } = worldAt('bring');
+  const service = serviceIn(real);
+  const copy = past('work', 'faber/work');
+  const commit = (at, file, text, subject) => { put(path.join(at, file), text); run(at, 'add', '-A'); run(at, 'commit', '-q', '-m', subject); };
+  const state = () => [run(site, 'rev-parse', 'HEAD'), run(site, 'status', '--porcelain=v1', '--untracked-files=all')].join('');
+  const untouched = async (want, name) => {
+    const before = state();
+    await assert.rejects(bring(service, copy, 'main'), want, name);
+    assert.equal(state(), before, `${name}: the folder is as it was`);
+    assert.ok(!existsSync(path.join(site, '.git/MERGE_HEAD')), name);
+  };
+  assert.equal(await toBring(service, copy), null);
+  await untouched({ key: 'error.bring.nothing' }, 'nothing saved');
+  commit(copy.path, 'a.txt', 'one\ntwo\nthree\n', 'feat: a');
+  assert.deepEqual(await toBring(service, copy), { branch: 'main', commits: 1 });
+  put(path.join(copy.path, 'later.txt'), 'x\n');
+  await untouched({ key: 'error.bring.unsaved' }, 'files not saved yet');
+  rmSync(path.join(copy.path, 'later.txt'));
+  put(path.join(site, 'a.txt'), 'mine\n');
+  await untouched({ key: 'error.bring.dirty' }, 'a file of theirs in the way');
+  assert.equal(readFileSync(path.join(site, 'a.txt'), 'utf8'), 'mine\n');
+  rmSync(path.join(site, 'a.txt'));
+  // What they have not saved in other files stays as it is, and the merge only moves the branch on.
+  put(path.join(site, 'note.txt'), 'mine\n');
+  assert.deepEqual(await bring(service, copy, 'main'), { branch: 'main', commits: 1 });
+  assert.equal(run(site, 'log', '-1', '--format=%s').trim(), 'feat: a');
+  assert.equal(readFileSync(path.join(site, 'a.txt'), 'utf8'), 'one\ntwo\nthree\n');
+  assert.equal(run(site, 'status', '--porcelain=v1'), '?? note.txt\n');
+  assert.equal(await toBring(service, copy), null);
+  // A file git ignores is theirs too, and git would write over it without a word; so is one where a folder must go.
+  put(path.join(copy.path, 'build-notes/plan.txt'), 'x\n');
+  put(path.join(copy.path, '.env'), 'theirs\n');
+  run(copy.path, 'add', '-f', '.env', 'build-notes/plan.txt');
+  run(copy.path, 'commit', '-q', '-m', 'feat: ignored files');
+  put(path.join(site, '.env'), 'SECRET=mine\n');
+  await untouched({ key: 'error.bring.dirty', detail: '.env' }, 'a file git ignores');
+  assert.equal(readFileSync(path.join(site, '.env'), 'utf8'), 'SECRET=mine\n');
+  rmSync(path.join(site, '.env'));
+  run(copy.path, 'reset', '-q', '--hard', 'main');
+  // The same name in other case is the file git takes away itself.
+  run(copy.path, 'mv', 'a.txt', 'A.txt');
+  run(copy.path, 'commit', '-q', '-m', 'refactor: a name');
+  await bring(service, copy, 'main');
+  run(copy.path, 'mv', 'A.txt', 'a.txt');
+  run(copy.path, 'commit', '-q', '-m', 'refactor: and back');
+  await bring(service, copy, 'main');
+  await assert.rejects(bring(service, copy, 'main'), { key: 'error.bring.nothing' });
+  // Both moved on, in different files: a merge in the person's name, whatever their settings say of a merge.
+  run(site, 'config', 'merge.ff', 'only');
+  commit(site, 'b.txt', 'b\n', 'feat: b');
+  commit(copy.path, 'c.txt', 'c\n', 'feat: c');
+  const hook = path.join(site, '.git/hooks/pre-merge-commit');
+  writeFileSync(hook, HOOK, { mode: 0o755 });
+  await untouched((e) => e.key === 'error.bring.failed' && e.detail.includes('lint says no'), 'their hook says no');
+  rmSync(hook);
+  await bring(service, copy, 'main');
+  assert.equal(run(site, 'log', '-1', '--format=%an %s').trim(), "Ana Merge branch 'faber/work'");
+  assert.ok(['a.txt', 'b.txt', 'c.txt'].every((name) => existsSync(path.join(site, name))));
+  commit(copy.path, 'e.txt', 'e\n', 'feat: e');
+  await assert.rejects(bring(service, copy, 'next'), { key: 'error.bring.moved', detail: 'main' }, 'the branch they read about is no longer open');
+  // The same lines on both sides: said by name before anything is touched.
+  commit(site, 'a.txt', 'one\nTWO\nthree\n', 'fix: theirs');
+  commit(copy.path, 'a.txt', 'one\n2\nthree\n', 'fix: ours');
+  await untouched({ key: 'error.bring.conflict', detail: 'a.txt' }, 'a conflict');
+  // A program of the repository's settings for joining files never starts; without it they are a conflict.
+  const trap = path.join(home, 'trapped');
+  run(site, 'config', 'merge.trap.driver', `echo ran >> "${trap.replaceAll('\\', '/')}"`);
+  put(path.join(site, '.git/info/attributes'), '* merge=trap\n');
+  await untouched({ key: 'error.bring.conflict', detail: 'a.txt' }, 'a program for joining files');
+  assert.ok(!existsSync(trap));
+  run(site, 'config', 'filter.trap.clean', 'cat');
+  put(path.join(site, '.git/info/attributes'), 'd.txt filter=trap\n');
+  run(copy.path, 'reset', '-q', '--hard', 'main');
+  commit(copy.path, 'd.txt', 'd\n', 'feat: d');
+  await untouched({ key: 'error.bring.filter', detail: 'd.txt' }, 'a program files pass through');
+  run(site, 'checkout', '-q', '--detach');
+  assert.equal(await toBring(service, copy), null, 'no branch is open there');
 }
 
 /** A project received as an archive may hold a submodule whose own settings name a program: listing the files starts none. */
@@ -682,6 +763,7 @@ clear();
 try {
   await step('a copy past the local branch counts only its own work', countsOnlyItsOwn);
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
+  await step('the work a conversation saved is brought into the folder, or nothing there changes', bringsIntoTheFolder);
   await step('the list of files to save starts nothing of a submodule’s', staysOutOfSubmodules);
   await step('a save does what the person’s own git would', savesAsThePersonWould);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);

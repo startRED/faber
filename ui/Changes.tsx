@@ -362,7 +362,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
             )}</Show>
           </div>
         </div></div>
-        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} version={version()} totals={totals()} anyOpen={!!takePaths()?.length} readError={read()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={send()} finding={hosted.loading} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); commit().onSaved(); }} />}</Show>
+        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} version={version()} totals={totals()} anyOpen={!!takePaths()?.length} readError={read()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={send()} finding={hosted.loading} alone={!hosted.loading && hosted() === ''} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); commit().onSaved(); }} />}</Show>
       </Show>
       <Show when={!props.files.length}><MoreFiles {...props} /></Show>
     </Show>

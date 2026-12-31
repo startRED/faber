@@ -2,6 +2,12 @@
 // leaves out, and reads as empty, false or none. How each is read and written is in codec/projects.ts.
 import type { Choice, ContextFill, Message, NativeRewind, Plan, QueuedTurn, RewindCoverage, RewindPoint, SavedValue, Vendor, VisualKind } from './model.ts';
 
+/** The branch open in the project's folder and how many commits of a conversation's copy it lacks. */
+export interface WorkHome {
+  branch: string;
+  commits: number;
+}
+
 export interface CommitSaved {
   commit: string;
   files: number;

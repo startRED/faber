@@ -239,6 +239,9 @@ export const api = {
   commitMessage: (id: string, paths: string[]) => invoke<string>('commit_message', { id, paths }),
   /** Commits exactly these files on the conversation's own branch; refused with an `error.commit.*` key. Never pushes. */
   commitLocal: (id: string, paths: string[], message: string) => invoke<{ commit: string; files: number }>('commit_local', { id, paths, message }),
+  /** What the project's folder still lacks of this conversation's commits, and bringing them there (the person's screen only). */
+  commitWaiting: (id: string) => invoke<{ branch: string; commits: number } | null>('commit_waiting', { id }),
+  commitBring: (id: string, branch: string) => invoke<{ branch: string; commits: number }>('commit_bring', { id, branch }),
   /** A quick question on the side (R250); refused with an `error.aside.*` key, `error.quotaOut` or `error.billedPerUse`. */
   askAside: (id: string, question: string, model?: string) => invoke<string>('ask_aside', { id, question, model }),
   stopAside: (asideId: string) => invoke<void>('stop_aside', { asideId }),

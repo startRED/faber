@@ -16,17 +16,17 @@ import { LIST_BYTES, MAX_FILES, PATH_ARGS, inWorkTree, reading, requestFor, whol
 
 const MESSAGE_BYTES = 8 * 1024;
 /** A hook may run the project's tests; this is the longest a save waits for git. */
-const SAVE_TIME = 180_000;
+export const SAVE_TIME = 180_000;
 /** Putting the staging back after a failed save gets a limit of its own: the save's may be spent, and git would be killed
  * before it started. */
 export const UNSTAGE_TIME = 20_000;
 const DIFF_BYTES = 6 * 1024;
 
-const refused = (key: string, detail = ''): Fail => new Fail(key, detail);
-const few = (paths: readonly string[]): string => takeChars(printable(paths.slice(0, 5).join(', ')), 300);
+export const refused = (key: string, detail = ''): Fail => new Fail(key, detail);
+export const few = (paths: readonly string[]): string => takeChars(printable(paths.slice(0, 5).join(', ')), 300);
 const printable = (text: string): string => text.replace(/\p{Cc}/gu, '');
 /** At most `limit` bytes as text, trimmed. */
-const said = (bytes: Buffer | null, limit: number): string => trim(bytes?.subarray(0, limit).toString() ?? '');
+export const said = (bytes: Buffer | null, limit: number): string => trim(bytes?.subarray(0, limit).toString() ?? '');
 
 /** A list of the person's for every repository, which Faber's own calls do not read: the switch that names it to one of them,
  * in the words git itself reads it from this folder. Null when git could not say which it is. */
@@ -131,19 +131,21 @@ const REASONS: readonly (readonly [RegExp, string])[] = [
   [/nothing to commit|no changes added/, 'error.commit.nothing'], [/tell me who you are|unable to auto-detect|identity unknown/, 'error.commit.identity'],
   [/hook/, 'error.commit.hook'],
 ];
-/** Git's own words say why a commit stopped: a key the screen explains, with the last of what git or a hook printed. */
+/** The last of what git or a hook printed. */
+export function lastWords(output: Buffer): string {
+  const detail = printable(lines(output.toString()).map(trim).filter(Boolean).slice(-4).join(' '));
+  return charCount(detail) > 400 ? lastChars(detail, 400) : detail;
+}
+/** Git's own words say why a commit stopped: a key the screen explains, with the last of them. */
 function whyItStopped(output: Buffer): Fail {
-  const text = output.toString();
-  const key = REASONS.find(([words]) => words.test(text.toLowerCase()))?.[1] ?? 'error.commit.failed';
-  const last = lines(text).map(trim).filter(Boolean).slice(-4).join(' ');
-  const detail = printable(last);
-  return refused(key, charCount(detail) > 400 ? lastChars(detail, 400) : detail);
+  const text = output.toString().toLowerCase();
+  return refused(REASONS.find(([words]) => words.test(text))?.[1] ?? 'error.commit.failed', lastWords(output));
 }
 const whyItFailed = (error: GitError): Fail => refused(error.why === 'timeout' ? 'error.commit.time' : 'error.commit.failed');
 
 /** The index lock of the copy's repository when one is there: another git holds it, or a hook a killed git started left it.
  * Faber never removes it (it may be the person's own git); its path is named to the person. */
-async function lockInTheWay(git: Executor, root: string): Promise<string | null> {
+export async function lockInTheWay(git: Executor, root: string): Promise<string | null> {
   const place = said(await reading(requestFor(git), root, ['rev-parse', '--git-path', 'index.lock'], 1024), 1024);
   if (place === '') return null;
   const lock = isAbsolute(place) ? place : join(root, place);
@@ -153,7 +155,7 @@ async function lockInTheWay(git: Executor, root: string): Promise<string | null>
 /** The files whose content git should pass through a program first (one that encrypts, say), when the repository's own
  * settings name that program: Faber never starts those, and would store the content as it is. A filter of the person's own
  * settings runs as always. Null when git could not say. */
-async function unfiltered(request: Request, root: string, wanted: readonly string[]): Promise<string[] | null> {
+export async function unfiltered(request: Request, root: string, wanted: readonly string[]): Promise<string[] | null> {
   // A deleted file has no content to pass.
   const files = wanted.filter((path) => exists(join(root, path)));
   if (files.length === 0) return [];
@@ -184,7 +186,7 @@ async function headHolds(git: Executor, root: string, wanted: readonly string[])
 }
 
 /** One save on its way: what it may do and undo. */
-interface Saving {
+export interface Saving {
   readonly git: Executor;
   readonly root: string;
   readonly wanted: readonly string[];
@@ -192,7 +194,7 @@ interface Saving {
   readonly deadline: number;
 }
 /** A call of the person's: their identity and settings, and the repository's hooks. */
-function asPerson({ git, root }: Saving, args: readonly string[], deadline: number, paths?: readonly string[]): Promise<Output> {
+export function asPerson({ git, root }: Saving, args: readonly string[], deadline: number, paths?: readonly string[]): Promise<Output> {
   const call = inWorkTree(root, personInvocation(root, args, deadline));
   if (!paths) return git.executePerson(call);
   const specs = paths.map(exactly);
@@ -202,7 +204,7 @@ function asPerson({ git, root }: Saving, args: readonly string[], deadline: numb
 }
 
 /** The person's name and address, without which git would stop after everything was staged. */
-async function needIdentity(saving: Saving): Promise<void> {
+export async function needIdentity(saving: Saving): Promise<void> {
   for (const key of ['user.name', 'user.email']) {
     const out = await asPerson(saving, ['config', '--get', key], saving.deadline).catch((e: unknown) => {
       throw e instanceof GitError ? refused('error.commit.failed') : e;

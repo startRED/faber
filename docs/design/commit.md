@@ -29,6 +29,14 @@ The local half of board `5-19`, in the Changes tab of a project conversation wit
   nor sends them, and the engine checks every path against the changed list it computes itself (`src/projects/changes/commit.ts`).
   Only when the copy has a remote on GitHub (`commit_github`: a GitHub host or an SSH alias), "Review the send to GitHub" (Ctrl+Enter in the title or the details too) asks the conversation's AI to prepare the pull request for the branch and to wait for the person's go-ahead; the commit box itself never pushes. Out of this: undoing one block.
 
+- **Bring the work to the project's folder** (R645). Without a GitHub to send to, and with nothing left to save, the foot of the tab says
+  how many saved commits the branch open in the project's folder lacks (`commit_waiting`) and offers "Bring to the project's
+  folder" (`commit_bring`, `src/projects/changes/bring.ts`, both reach `person`). It is a `git merge` as the person would do it: moved on when the branch can just
+  move on, else a merge commit in their name, their hooks on, no push. Whether the two fit is known first (`git merge-tree`),
+  so a conflict names its files with nothing touched. Files not saved in the copy, a merge under way, a lock, a `filter.*` of the repository's own settings,
+  their unsaved change to a file it would write, a file git ignores that it would replace, or another branch open there than the one shown refuse it too. A `merge.*.driver` of those settings never starts: its files count as a conflict. A
+  merge a hook or the time limit stops is taken back with `merge --abort`; if that fails the message says the folder needs a look.
+
 How a save stays safe:
 
 - A file with staged and unstaged changes at once is refused, by name, before anything is staged: `git add` would overwrite what the

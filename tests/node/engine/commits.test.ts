@@ -102,6 +102,23 @@ test("a saved commit runs the person's git and leaves one quiet line in the work
   assert.equal(s.drained.length, 2);
 });
 
+test('the work is brought only when nothing runs, and git’s own silence says so in the person’s words', async () => {
+  const s = setup();
+  project(s);
+  const bring = async (id = 'one') => s.handlers.commit_bring({ id, branch: 'main' }, window);
+  await assert.rejects(bring('gone'), refused('error.commit.unavailable', ''));
+  await assert.rejects(async () => s.handlers.commit_waiting({ id: 'gone' }, window), refused('error.commit.unavailable'));
+  s.working.add('one');
+  await assert.rejects(bring(), refused('error.commit.busy', ''));
+  s.working.clear();
+  assert.equal(s.git.calls.length, 0);
+  await assert.rejects(bring(), refused('error.bring.unsaved', ''), 'files are still to be saved');
+  assert.equal(committing(s.services, 'one'), false);
+  assert.ok(!s.git.calls.some(({ args }) => args[0] === 'merge'));
+  assert.equal(toWire(specOf('commit_waiting')!.result, null), null);
+  assert.deepEqual(toWire(specOf('commit_waiting')!.result, { branch: 'main', commits: 2 }), { branch: 'main', commits: 2 });
+});
+
 test('no copy, or work in progress, commits nothing and asks git nothing', async () => {
   const s = setup();
   conversation(s, 'chat', { area: 'chat', copy: COPY });

@@ -6,6 +6,7 @@ const KEYS = {
   'error.changes.read': ['changes', 'change_patch', 'answer_changes', 'answer_change_patch', 'commit_files'],
   'error.chat.deleteFailed': ['remove_damaged_conversation'],
   'error.commit.failed': ['commit_local'],
+  'error.bring.failed': ['commit_bring'],
   'error.conversationGone': [
     'conversation', 'conversation_headers', 'wake_wait', 'pick_up', 'site_tabs', 'tool_image', 'site_pictures', 'answer_pictures', 'project_rooms',
   ],

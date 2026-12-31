@@ -16,6 +16,8 @@ export const commits: LeafFactory<'commits'> = (s) => {
       commit_files: ({ id }) => saves.files(id),
       commit_github: ({ id }) => saves.github(id),
       commit_local: ({ id, paths, message }) => saves.save(id, paths, message),
+      commit_waiting: ({ id }) => saves.waiting(id),
+      commit_bring: ({ id, branch }) => saves.bring(id, branch),
       commit_message: ({ id, paths }) => saves.message(id, paths),
     },
   };

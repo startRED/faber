@@ -14,7 +14,7 @@ import {
 import {
   answerChangePatch, answerChanges, changeList, changePatch, commitSaved, fileView, goalsView, mcpServerList, mention, prView,
   projectSettingsState, projectSkillList, proofView, replacementPlan, rewindPreview, rewindRedoInfo, rewindRedoRequest,
-  rewindRequest, rewindResult, toolInventoryList, visualAnswer,
+  rewindRequest, rewindResult, toolInventoryList, visualAnswer, workHome,
 } from '../shared/codec/projects.ts';
 import {
   answerPage, aside, branchRequest, delivery, downloadAction, hookPreview, lessonChange, lessonList, lessonOutcome,
@@ -630,6 +630,18 @@ export const COMMANDS = {
     about: "Saves exactly the chosen files as one commit on the conversation's own branch, with the person's git identity and the repository's hooks; never pushes. Person reach: an agent has its own git and never reaches this command.",
     args: { id: text, paths: many(text), message: text },
     result: commitSaved,
+  },
+  commit_waiting: {
+    module: 'commits', kind: 'read', reach: 'person',
+    about: "How many commits of the conversation's copy the branch open in the project's folder lacks, so the Changes tab offers to bring them only when there are some.",
+    args: { id: text },
+    result: orNull(workHome),
+  },
+  commit_bring: {
+    module: 'commits', kind: 'write', reach: 'person',
+    about: "Merges what the conversation committed into the branch open in the project's folder, with the person's git identity and hooks; refused before anything is touched when the two do not fit; never pushes. Person reach: bringing work into the person's folder is their choice, never an agent's.",
+    args: { id: text, branch: text },
+    result: workHome,
   },
   commit_message: {
     module: 'commits', kind: 'startsTurn', reach: 'person',

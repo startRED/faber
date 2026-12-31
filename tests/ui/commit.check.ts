@@ -27,10 +27,12 @@ const patch = [
 let conversations = 0;
 type Spies = { saved: Parameters<typeof api.commitLocal>[]; asked: string[][]; onSaved: number };
 /** Mounts the Changes pane with the commit calls replaced; `restore` puts the real ones back. */
-async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[]; github?: boolean | Promise<boolean>; onSend?: () => void } = {}) {
+async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[]; github?: boolean | Promise<boolean>; waiting?: () => { branch: string; commits: number } | null; bring?: () => Promise<{ branch: string; commits: number }>; onSend?: () => void } = {}) {
   useLanguage('en');
   const id = options.id ?? `conv-${++conversations}`;
-  const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch, commitGitHub: api.commitGitHub };
+  const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch, commitGitHub: api.commitGitHub, commitWaiting: api.commitWaiting, commitBring: api.commitBring };
+  api.commitWaiting = async () => options.waiting?.() ?? null;
+  api.commitBring = async () => options.bring!();
   api.commitGitHub = async () => options.github ?? true;
   const spies: Spies = { saved: [], asked: [], onSaved: 0 };
   api.commitFiles = async () => (options.readFails ? Promise.reject({ key: 'error.commit.failed', detail: 'git went away' }) : options.open ?? ['src/a.ts', 'src/b.ts']);
@@ -49,6 +51,33 @@ async function mount(options: { id?: string; follow?: () => string; open?: strin
 const ticks = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('input.change-tick')];
 const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => { field.value = text; field.dispatchEvent(new Event('input', { bubbles: true })); };
 const ctrlEnter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+
+check('commit from changes: without GitHub, saved work is brought into the project’s folder from here', async () => {
+  let left: { branch: string; commits: number } | null = { branch: 'main', commits: 2 };
+  let refuse = true;
+  const bring = async () => { if (refuse) return Promise.reject({ key: 'error.bring.conflict', detail: 'src/a.ts' }); left = null; return { branch: 'main', commits: 2 }; };
+  const { host, spies, restore } = await mount({ open: [], github: false, onSend: () => {}, waiting: () => left, bring });
+  try {
+    const button = () => host.querySelector<HTMLButtonElement>('.commit-bring .btn');
+    equal(button()?.textContent, t('commit.bring'));
+    ok(host.querySelector('.commit-bring')!.textContent!.includes(t('commit.waiting', { n: 2, branch: 'main' })));
+    button()!.click();
+    await settle();
+    ok(host.querySelector('.commit-bring [role="alert"]')!.textContent!.includes('src/a.ts'), 'a refusal names the files and the button stays');
+    ok(!button()!.disabled);
+    refuse = false;
+    button()!.click();
+    await settle();
+    equal(button(), null, 'nothing is left to bring');
+    equal(host.querySelector('.commit-saved')?.textContent, t('commit.brought', { branch: 'main' }));
+    equal(spies.onSaved, 1);
+  } finally { restore(); }
+  for (const never of [{ open: [], github: true }, { open: ['src/a.ts'], github: false }, { open: [], github: false, readFails: true }]) {
+    const other = await mount({ ...never, onSend: () => {}, waiting: () => ({ branch: 'main', commits: 1 }) });
+    try { equal(other.host.querySelector('.commit-bring'), null, JSON.stringify(never)); }
+    finally { other.restore(); }
+  }
+});
 
 check('commit from changes: the tick boxes decide what is saved, the totals follow, and the saved commit names exactly those files', async () => {
   const { id, host, spies, restore } = await mount();

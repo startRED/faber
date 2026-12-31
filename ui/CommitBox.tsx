@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show, type Signal } from 'solid-js';
+import { createEffect, createResource, createSignal, on, Show, type Signal } from 'solid-js';
 import { api, failureOf } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
@@ -40,11 +40,30 @@ export function CommitBox(props: {
   onSend?: () => void;
   /** Whether there is a GitHub to send to is still being read: the shortcut waits for it. */
   finding?: boolean;
+  /** There is no GitHub to send to: what is saved can be brought into the project's folder here. */
+  alone?: boolean;
 }) {
   const box = () => keptFor(props.id)[0]();
   const keep = (part: Partial<Kept>) => keptFor(props.id)[1](part);
   const writing = () => !!box().asking;
   const [saving, setSaving] = createSignal(false);
+  const [bringing, setBringing] = createSignal(false);
+  // Asked once nothing is left to save: until then the next step is the save.
+  const [waiting, { refetch }] = createResource(
+    () => (props.alone && !props.anyOpen && !props.readError ? ([props.id, props.version] as const) : undefined),
+    ([id]) => api.commitWaiting(id).then((home) => home && { ...home, id }, () => null),
+  );
+  const home = () => { const now = waiting(); return props.alone && !props.anyOpen && now?.id === props.id ? now : undefined; };
+  const bring = async (to: string) => {
+    if (bringing()) return;
+    const id = props.id;
+    setBringing(true); setError('');
+    try {
+      const { branch } = await api.commitBring(id, to);
+      if (props.id === id) props.onSaved(t('commit.brought', { branch }));
+    } catch (reason) { if (props.id === id) setError(failureText(reason)); }
+    finally { setBringing(false); void refetch(); }
+  };
   const [error, setError] = createSignal('');
   // Words in either field are a message: git takes the first line written as the title.
   const words = (from: Kept) => [from.subject.trim(), from.body.trim()].filter(Boolean).join('\n\n');
@@ -106,6 +125,13 @@ export function CommitBox(props: {
     <section class="commit-foot" aria-label={t('commit.title')}>
       <Show when={props.readError}><p class="commit-error" role="alert">{t('commit.readFailed')} {props.readError?.trim()}</p></Show>
       <Show when={!props.anyOpen && !props.readError}><p class="side-meta" role="status">{t('changes.nothingToCommit')}</p></Show>
+      <Show when={home()}>{(there) => (
+        <div class="commit-bring">
+          <p class="side-meta">{t('commit.waiting', { n: there().commits, branch: there().branch })}</p>
+          <Show when={error()}><p class="commit-error" role="alert">{error()}</p></Show>
+          <button class="btn primary" disabled={bringing()} onClick={() => void bring(there().branch)}><Icon name="commit" small />{t(bringing() ? 'commit.bringing' : 'commit.bring')}</button>
+        </div>
+      )}</Show>
       <Show when={props.anyOpen}>
         <div class="commit-box">
           <div class="commit-head">
