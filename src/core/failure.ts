@@ -70,7 +70,7 @@ type List = readonly (readonly [Failure, readonly string[]])[];
 /** Decided before the plan's limit is looked for: the context's own limit, a short throttle, and what comes as a plain 500 from
  * the engine of a model on this PC. */
 const NOT_THE_PLAN: List = [
-  ['memory', ['ram critical (', 'ram low (', 'ram ran out', 'mib ram free']],
+  ['memory', ['ram critical (', 'ram low (', 'ram ran out', 'mib ram free', 'the kv pool had no room', 'the kv pool has room for']],
   ['refilled', ['autocompact is thrashing']],
   ['contextFull', ['prompt is too long', 'context_length_exceeded', 'input is too long', 'context limit reached']],
   ['rateLimit', ['not your usage limit', 'temporarily limiting requests', 'request rejected (429)', 'rate limit reached']],

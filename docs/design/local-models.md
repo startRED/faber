@@ -29,9 +29,9 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   and a game or another full-screen app is in front, which needs the card and the memory more. It begins to load while the person types in a conversation it answered last, since that
   takes one to two minutes: never with a game in front or another model loaded, and it goes after five minutes without a message
   (`loadAhead`). Another model takes its place, never under a
-  reply still being written. Basalt measures the free memory only while it loads: when other programs take it later, it refuses every
+  reply still being written. Basalt measures the free memory only as it loads: when others take it later, it refuses every
   request. Faber then has it let go of the model, and the next request of the same reply loads one that fits, slower when less of it is in
-  memory (`resize`, `src/engine/local/server.ts`); when even that finds no room, the reply says so (`reason.fail.memory`), as when none is free at its start (`error.localModel.memory`). If it dies, the replies that waited fail at once and the page shows its last words.
+  memory (`resize`, `src/engine/local/server.ts`); when even that finds no room, or the card has none, the reply says so (`reason.fail.memory`), as when none is free at its start (`error.localModel.memory`). If it dies, the replies that waited fail at once and the page shows its last words.
 - **When the choice is gone.** A conversation whose model was removed keeps it, and sending says so. It never becomes Auto,
   which would hand the message to a subscription.
 

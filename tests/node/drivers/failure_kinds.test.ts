@@ -53,6 +53,9 @@ const SAID: readonly (readonly [words: string, key: string])[] = [
   ["Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or a tool output is likely too large for the context window.", "reason.fail.refilled"],
   ["API Error: 500 RAM critical (508 MiB free < 1024 MiB hard floor): request stopped; other programs took 4866 MiB since the engine was ready. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:56421).", "reason.fail.memory"],
   ["API Error: 503 RAM ran out loading (812 MiB free); the resident copy is only 900 MiB, so something else is holding the memory", "reason.fail.memory"],
+  // Basalt 0.12.0 with a game on the same card, 2027-01-01.
+  ["API Error: 500 the KV pool had no room for this conversation to grow while every running request waited for room; the conversation is kept, so asking again continues it", "reason.fail.memory"],
+  ["API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"engine reported request exceeds the context window: prompt (59376 tokens) exceeds the context the KV pool has room for\"}}", "reason.fail.memory"],
   ["API Error: 500 RAM low (1277 MiB free < 2048 MiB guard): request stopped", "reason.fail.memory"],
   ["Credit balance is too low", "reason.fail.limit"],
   ["API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages: text content blocks must be non-empty\"}}", "reason.fail.rejected"],
