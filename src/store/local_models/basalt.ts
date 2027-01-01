@@ -32,6 +32,7 @@ const EXTRA = new Set([
   '--adapt-every',
   '--adapt-swaps',
   '--answer-room',
+  '--conversation-cache-disk-mib',
   '--conversation-cache-mib',
   '--conversation-idle-seconds',
   '--drafter',
@@ -61,8 +62,12 @@ export const packExtraOk = (words: readonly string[]): boolean => words.every((w
 /** Its names for how exactly the conversation is kept. */
 const CACHES: Readonly<Record<string, string>> = { f32: 'fp16', f16: 'fp16', bf16: 'fp16', q8_0: 'int8', q4_0: 'nvfp4' };
 
-/** Its command line for this model, on this PC only. It takes the key from a file, never from the environment. */
-export function packArguments(model: LocalModel, port: number, keyFile: string, extra: readonly string[]): string[] {
+/** The most it keeps on the disk of the conversations it read: a dozen of 100K tokens. */
+const SAVED_MIB = 16_384;
+
+/** Its command line for this model, on this PC only. It takes the key from a file, never from the environment. `saved`: the folder
+ * for the conversations it read. */
+export function packArguments(model: LocalModel, port: number, keyFile: string, extra: readonly string[], saved?: string): string[] {
   const fields: readonly (readonly [flag: string, value: string | number | null | undefined])[] = [
     ['--model', model.file],
     ['--alias', model.id],
@@ -89,6 +94,10 @@ export function packArguments(model: LocalModel, port: number, keyFile: string, 
     // Off unless asked, and then one picture makes it refuse every later request of the conversation. This way keeps nothing
     // on the card between pictures, and about 0.9 GB of the PC's memory.
     ['--vision', holdsVision(model.file) ? 'dynamic' : null],
+    // It holds one conversation at a time. Without this the one that comes back is read again from its first word, which took
+    // three of four tokens it read again in three days (measured 2026-12-31).
+    ['--conversation-cache-dir', saved],
+    ['--conversation-cache-disk-mib', saved === undefined ? null : SAVED_MIB],
   ];
   // An answer that would not fit is shortened, not refused.
   return ['serve', '--fit-max-tokens', ...fields.flatMap(([flag, value]) => (value == null ? [] : [flag, String(value)])), ...extra];

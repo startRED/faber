@@ -4857,7 +4857,7 @@ export const ptBR: Messages = {
   "local.removeDo": "Remover",
   "local.engine": "Motor",
   "local.engineProgram": "Programa que roda os modelos",
-  "local.engine.more": "O Faber usa o llama-server, do llama.cpp. Ele pode instalar o programa a partir das versões oficiais do llama.cpp quando você pede, usar o que o LM Studio instalou ou rodar o arquivo que você escolher. Para esses modelos valem as permissões do Faber; regras e hooks que você criou no Claude Code não valem.",
+  "local.engine.more": "O Faber usa o llama-server, do llama.cpp. Ele pode instalar o programa a partir das versões oficiais do llama.cpp quando você pede, usar o que o LM Studio instalou ou rodar o arquivo que você escolher. Para esses modelos valem as permissões do Faber; regras e hooks que você criou no Claude Code não valem. Uma ferramenta que você conectou entra quando você escreve o nome dela na conversa, porque ler as descrições dela demora.",
   "local.engineFound": "Usar o encontrado",
   "local.basalt": "Programa para modelos .basalt",
   "local.basalt.line": "O Basalt, para placas RTX 50. O Faber não instala: escolha o basalt.exe na pasta que você descompactou.",

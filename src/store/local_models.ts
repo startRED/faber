@@ -129,9 +129,9 @@ export function readsPictures(model: LocalModel): boolean {
 }
 
 /** The command line of the model's engine, on this PC only. The key travels in the environment (`environment`) or, for the engine
- * that only reads one, in `keyFile`: a list of processes shows neither. */
-export function argumentsOf(model: LocalModel, port: number, keyFile = ''): string[] {
-  if (isPack(model.file)) return packArguments(model, port, keyFile, wordsOf(model.extra));
+ * that only reads one, in `keyFile`: a list of processes shows neither. `saved`: `packArguments`. */
+export function argumentsOf(model: LocalModel, port: number, keyFile = '', saved?: string): string[] {
+  if (isPack(model.file)) return packArguments(model, port, keyFile, wordsOf(model.extra), saved);
   const draft = model.draft ? model.draft : null;
   const fields: readonly (readonly [flag: string, value: Loose<string | number>])[] = [
     ['--model', model.file],
@@ -269,6 +269,9 @@ export function agentEnvironment(model: LocalModel, port: number, key: string, d
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     // The first read of a long conversation takes minutes on a home PC.
     API_TIMEOUT_MS: '3600000',
+    // Its other limit, five minutes without a byte: a request that waits for another conversation's long answer gets none, was cut
+    // and went to the end of the line again, eight times before the reply failed (2.1.357, 2026-12-31).
+    API_FORCE_IDLE_TIMEOUT: '0',
     // Tools found on demand need the maker's own servers.
     ENABLE_TOOL_SEARCH: 'false',
     ...Object.fromEntries(ELSEWHERE.map((name) => [name, null])),

@@ -66,6 +66,24 @@ test('a skill and a server reach a project only once the person said so, and a c
   await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/claude.ai Slack', enabled: false }, call), { key: 'error.tools.unknown' });
 });
 
+test('a model on this PC gets a server of the person\'s only once their own words name it, and keeps it', async () => {
+  const { start, engine, tools, project, records } = await toolsBench();
+  await engine.handlers.save_own_mcp_server!({ server: { ...OWN, name: 'open-pencil' }, edit: false }, call);
+  const say = (text: string, more = {}): unknown => records.get('c')!.messages!.push({ id: text, role: 'user', text, at: 1, ...more });
+  const its = async (vendor: 'local' | 'claude' = 'local'): Promise<string[]> => (await start({ vendor })).own.servers.map((one: ServerLaunch) => one.name);
+  const standing = () => tools.standing({ conversation: 'c', vendor: 'local', permissions: 'dontAsk', folder: project });
+  say('fix the build with openpencils');
+  say('Continue in OpenPencil', { wake: { kind: 'keepGoing' } });
+  const before = await standing();
+  assert.deepEqual([await its(), await its('claude'), before.own], [[], ['own-open-pencil'], undefined], 'Faber said the name, not the person');
+  say('Now draw it in Open  Pencil, please');
+  assert.deepEqual(await its(), ['own-open-pencil']);
+  assert.notDeepEqual([(await standing()).own, (await standing()).all], [undefined, before.all], 'an open session starts again with it');
+  assert.equal(await tools.own({ conversation: 'c', vendor: 'local', permissions: 'dontAsk' }), (await standing()).own);
+  say('thanks');
+  assert.deepEqual(await its(), ['own-open-pencil']);
+});
+
 test('whoever has a tool server hears that it is off, changed or gone, and nothing when one comes', async () => {
   const { engine } = await toolsBench();
   const told: unknown[][] = [];

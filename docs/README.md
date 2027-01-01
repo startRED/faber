@@ -44,6 +44,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/makers-tools.md](design/makers-tools.md) | What Faber turns on of Claude Code's and Codex's own tools (private pages, pictures, connected apps), when a card shows, and the panel that says what was used and why |
 | [design/mcp-apps.md](design/mcp-apps.md) | The interactive apps of MCP tool servers in a reply: who is told, what is kept, the frame and its policy, the bridge and what it asks the person |
 | [design/computer-control.md](design/computer-control.md) | Computer control: the card, where it works, what is pinned, what it is not |
+| [design/local-speed.md](design/local-speed.md) | What a local model is spared: tools nobody named, a place in line lost, a conversation read twice |
 | [design/own-servers.md](design/own-servers.md) | The MCP servers the person adds: the form, where they reach, how their values are kept |
 | [design/looks.md](design/looks.md) | Themes, presets, colour, type, motion, the one grammar, idle cost, effects |
 | [design/scenes.md](design/scenes.md) | Static drawings for empty screens and first run |

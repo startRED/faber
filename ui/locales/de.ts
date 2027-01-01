@@ -4870,7 +4870,7 @@ export const de: Messages = {
   "local.removeDo": "Entfernen",
   "local.engine": "Engine",
   "local.engineProgram": "Programm, das die Modelle ausführt",
-  "local.engine.more": "Faber nutzt llama-server aus llama.cpp. Es kann ihn aus den offiziellen Versionen von llama.cpp installieren, wenn du es willst, den von LM Studio nutzen oder die Datei starten, die du wählst. Für diese Modelle gelten die Berechtigungen von Faber; Regeln und Hooks aus deinem Claude Code gelten nicht.",
+  "local.engine.more": "Faber nutzt llama-server aus llama.cpp. Es kann ihn aus den offiziellen Versionen von llama.cpp installieren, wenn du es willst, den von LM Studio nutzen oder die Datei starten, die du wählst. Für diese Modelle gelten die Berechtigungen von Faber; Regeln und Hooks aus deinem Claude Code gelten nicht. Ein Werkzeug, das du verbunden hast, kommt dazu, sobald du seinen Namen in der Unterhaltung schreibst, denn seine Beschreibungen zu lesen dauert lange.",
   "local.engineFound": "Den gefundenen nutzen",
   "local.basalt": "Programm für .basalt-Modelle",
   "local.basalt.line": "Basalt, für RTX-50-Karten. Faber installiert es nicht: Wähle basalt.exe in dem Ordner, den du entpackt hast.",

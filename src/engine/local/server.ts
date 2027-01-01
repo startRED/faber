@@ -23,6 +23,7 @@ import type { Runner } from '../../store/local_models/pc.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { type Answered, type Asked, askServer } from './ask.ts';
 import { outOfMemory, type Said, speedOf, stateOf } from './log.ts';
+import { emptySoon, holds, noteSaved, savedAt, savedFor, tidySaved } from './saved.ts';
 
 /** The characters of the engine's log that a failed start shows. */
 const TAIL = 600;
@@ -79,6 +80,8 @@ export interface Served {
   readonly model: LocalModel;
   readonly program: string;
   readonly key: string;
+  /** Where it keeps the conversations it read. */
+  saved?: string;
   port: number;
   child?: NativeChild;
   /** The system said that the program itself listens on the port. Nothing is sent there before. */
@@ -128,16 +131,58 @@ export const localServer = (s: Services, parts: ServerParts) => {
   const claimed = (id: string, reply: string | undefined): boolean =>
     reply === undefined ? [...s.conversations.loaded()].some((c) => c.id === id && c.compacting === true) : s.turns.current(id)?.reply === reply;
   /** Keeps the server for a conversation from here until its agent opened. */
-  const claim = (served: Served, id: string): void => void served.claims.set(id, s.turns.current(id)?.reply);
+  const claim = (served: Served, id: string): void => {
+    served.claims.set(id, s.turns.current(id)?.reply);
+    if (served.saved === undefined) return;
+    try {
+      noteSaved(served.saved, [id]);
+    } catch {
+      // Words without an owner would stay when it is removed: they all go when this engine ends.
+      try { emptySoon(served.saved); } catch { /* Where Faber cannot write, neither can the engine. */ }
+    }
+  };
+  /** Empties a folder that is due, unless the running engine uses it: then its end does. */
+  const tidy = (folder: string): void => {
+    if (current !== undefined && savedAt(current.model.file) === folder) return;
+    try {
+      tidySaved(folder, s.clock.now());
+    } catch (error) {
+      s.log(`what the model on this PC kept of its conversations could not be emptied: ${String(error)}`);
+    }
+  };
+  /** Its model left the list: nothing of it stays, also when another model there has the same folder. */
+  const empty = (folder: string): void => {
+    try {
+      emptySoon(folder);
+    } catch (error) {
+      s.log(`what a removed model kept of its conversations stays: ${String(error)}`);
+    }
+    tidy(folder);
+  };
+  /** A conversation the person removed leaves no words behind. The engine drops them by conversation no more finely than all. */
+  const forget = async (id: string, files: readonly string[]): Promise<void> => {
+    for (const folder of new Set(files.map(savedAt))) {
+      if (!holds(folder, id)) continue;
+      // First: the one it answered last stays on the card, and may be written down after the rest was cleared.
+      emptySoon(folder);
+      const served = current;
+      if (served && savedAt(served.model.file) === folder) {
+        if (await served.ready) await parts.ask({ port: served.port, path: '/v1/cache/clear', key: served.key, body: {}, withinMs: LET_GO_MS });
+      } else {
+        await ending;
+        tidy(folder);
+      }
+    }
+  };
   s.news.on('sessionStarted', ({ conversation }) => void current?.claims.delete(conversation));
   /** Ends the agents that wait for the person. The next message goes through `serve` again. */
   const retireIdle = (): void => {
     for (const agent of agents()) if (!agent.busy) s.sessions.retire(agent.id, false);
   };
 
-  const end = (child: NativeChild): Promise<unknown> => {
+  const end = (child: NativeChild, file: string): Promise<unknown> => {
     child.tree.terminate();
-    return (ending = child.tree.finish().catch(() => false).finally(() => child.close()));
+    return (ending = child.tree.finish().catch(() => false).finally(() => child.close()).then(() => tidy(savedAt(file))));
   };
   /** Gives the memory back now. */
   const stop = (): void => {
@@ -147,7 +192,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     current = undefined;
     served.settle(false);
     // One still starting ends as soon as it is up, and the next waits for that too.
-    if (served.child) void end(served.child);
+    if (served.child) void end(served.child, served.model.file);
     else ending = served.started.catch(() => {});
     const { progress: _, ...rest } = served.status;
     tell({ ...rest, state: 'off' });
@@ -237,7 +282,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     if (current !== served) return;
     current = undefined;
     served.settle(false);
-    if (served.child) void end(served.child);
+    if (served.child) void end(served.child, served.model.file);
     s.log('the engine of the model on this PC stopped by itself');
     const { progress: _, ...rest } = served.status;
     failed = { ...rest, state: 'failed', detail: tail };
@@ -297,11 +342,14 @@ export const localServer = (s: Services, parts: ServerParts) => {
       await ending;
       served.port = await parts.freePort();
       if (stopped()) throw new Fail('error.localModel.stopped');
+      // Only now: the engine before it may have used the same folder.
+      const saved = savedFor(served.model.file, s.clock.now(), served.claims.keys());
+      if (saved !== undefined) served.saved = saved;
       if (keyFile !== undefined) writeFileSync(keyFile, served.key, { mode: 0o600 });
       // It takes every core for minutes: below normal, the screen, the AIs and the person's own programs still come first.
-      const child = await s.native.spawn({ belowNormal: true, file: runner.program, args: argumentsOf(served.model, served.port, keyFile), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
+      const child = await s.native.spawn({ belowNormal: true, file: runner.program, args: argumentsOf(served.model, served.port, keyFile, served.saved), cwd: s.dataDir, env: markedEnv({ changes: environment(runner, served.key, parts.env('PATH'), parts.names()) }) });
       if (stopped()) {
-        await end(child);
+        await end(child, served.model.file);
         throw new Fail('error.localModel.stopped');
       }
       served.child = child;
@@ -314,7 +362,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
       if (current === served) {
         current = undefined;
         if (served.child) {
-          void end(served.child);
+          void end(served.child, served.model.file);
           tell((failed = { ...served.status, state: 'failed' }));
         }
       }
@@ -349,7 +397,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     status: (): LocalStatus | undefined => current?.status ?? failed,
     /** The last words of one that failed no longer matter. */
     forgive: () => void (failed = undefined),
-    busy, claim, retireIdle, start, stop,
+    busy, claim, forget, tidy, empty, retireIdle, start, stop,
     over: () => ending,
     /** Ends it for good, with Faber. */
     close(): void {

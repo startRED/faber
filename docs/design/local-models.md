@@ -180,8 +180,8 @@ back when it ends. Faber adds one task that reads its log.
 
 ## Limits
 
-- The person's own Claude Code rules and hooks do not apply here; Faber's permissions do. In Full access projects the tool
-  servers they connected still join, and get what the model sends them.
+- The person's own Claude Code rules and hooks do not apply here; Faber's permissions do. In Full access projects a tool
+  server they connected joins [once named](local-speed.md), and gets what the model sends it.
 - Another AI at work in Faber can open this conversation through Faber's commands, as it can any other.
 - Before opening a web page the program asks its maker whether the address is safe, sending the site's name alone.
 - In Auto a second model of the maker's judges each action. Here there is none, so Accept edits runs and the reply says so.

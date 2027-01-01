@@ -126,9 +126,19 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     if (project !== undefined && removed) for (const vendor of VENDOR_ORDER) readings.delete(keyOf(project, vendor));
   });
 
-  const disabledWith = (project: string | undefined, withheld: readonly string[]): string[] => {
+  /** A model on this PC reads the description of every tool before its first answer, and again after each summary: one server of
+   * 129 tools was 30,000 tokens, a third of what it holds (measured 2026-12-31). It gets a server of the person's once their own
+   * messages in the conversation name it, and keeps it from there. */
+  const unnamed = (conversation: string, vendor: Vendor): string[] => {
+    if (vendor !== 'local') return [];
+    const said = (s.conversations.get(conversation)?.messages ?? []).filter((m) => m.role === 'user' && !m.wake);
+    // The whole word, however it is spaced: "Open Pencil" is `openpencil`, and "digital" is not `git`.
+    const spoken = (name: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N}]/gu, '').split('').join('[^\\p{L}\\p{N}]{0,3}')}(?![\\p{L}\\p{N}])`, 'iu');
+    return s.store.ownServers.now().filter(({ name }) => !said.some(({ text }) => spoken(name).test(text))).map(fullName);
+  };
+  const disabledWith = (project: string | undefined, withheld: readonly string[], left: readonly string[] = []): string[] => {
     const switched = (project === undefined ? undefined : s.projects.get(project)?.disabledMcpServers) ?? [];
-    return [...new Set([...switched, ...withheld])].sort(byteOrder);
+    return [...new Set([...switched, ...withheld, ...left])].sort(byteOrder);
   };
 
   /** How Faber's own guide reaches a session: never a request of Faber itself, and never a model on this PC, which gets its few
@@ -196,7 +206,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
       const said = project ? [await settings.trusted(projectId), await skills.kept(projectId)] : [];
       if (version !== catalog.version()) continue;
       // Last, with nothing to wait for after it.
-      const disabled = disabledWith(projectId, withheld);
+      const disabled = disabledWith(projectId, withheld, unnamed(conversation, vendor));
       const own = ownIdentity(s.store.ownServers.now(), { area, permissions, disabled });
       return { own, all: JSON.stringify([area, projectId ?? null, disabled, own ?? null, catalogNow, said, files]) };
     }
@@ -205,7 +215,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
   const own: Tools['own'] = async ({ conversation, vendor, permissions }) => {
     const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
     const withheld = await catalog.withheld(vendor);
-    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld) });
+    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld, unnamed(conversation, vendor)) });
   };
 
   const delivery = async (start: Start): Promise<ToolDelivery> => {
@@ -219,7 +229,7 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     const ownFolder = join(s.dataDir, FOLDER);
     if (helper === 'aside') return aside(start, area, { servers: [], folder: ownFolder });
     const project = area === 'project';
-    const disabled = disabledWith(projectId, await catalog.withheld(vendor));
+    const disabled = disabledWith(projectId, await catalog.withheld(vendor), unnamed(conversation, vendor));
     const card = project ? await cardPart(start) : NOTHING;
     const own = await ownSession(s.store.ownServers.now(), { area, permissions, disabled }, ownFolder);
     const guide = await guidePart(await guideFor(start, area));

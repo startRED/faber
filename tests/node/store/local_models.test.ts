@@ -75,6 +75,7 @@ test('the key is never on the command line and the sign-in never leaves', () => 
   // Nor the conversation through a proxy or to another provider the person's environment names.
   assert.equal(agent['NO_PROXY'], 'intranet,127.0.0.1');
   assert.equal(agentEnvironment(model, 4000, 'secret')['no_proxy'], '127.0.0.1');
+  assert.equal(agent['API_FORCE_IDLE_TIMEOUT'], '0', 'a request that waits behind another conversation is not cut after five minutes');
   for (const name of ['CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS']) assert.equal(agent[name], null, name);
 });
 
@@ -229,6 +230,9 @@ test('a .basalt file gets the words of its own engine, on this PC only and with 
     for (const extra of ['--host 0.0.0.0', '--api-key=x', '--config x.json', '--web-port 1', '--script x.py', '--trace-dir x', '--hos 0.0.0.0', '-h', '--something-new']) assert.deepEqual(checked({ ...model, extra }), { error: 'error.localModel.extraPack' }, extra);
     for (const [draft, spec] of [[0, '0'], [1, '2'], [3, '4'], [null, undefined]] as const) assert.equal(after(argumentsOf({ ...model, draft }, 1), '--spec'), spec, 'it counts the token before the guesses');
     assert.ok(Number(after(argumentsOf({ ...model, topP: 0 }, 1), '--top-p')) > 0, 'it refuses 0');
+    assert.ok(!args.some((word) => word.startsWith('--conversation-cache')), 'without a folder it keeps none');
+    const keeps = argumentsOf({ ...model, extra: '--conversation-cache-disk-mib 0' }, 1, 'k.key', 'E:/kept');
+    assert.deepEqual([after(keeps, '--conversation-cache-dir'), after(keeps, '--conversation-cache-disk-mib'), keeps.slice(-2)], ['E:/kept', '16384', ['--conversation-cache-disk-mib', '0']], "the person's word comes last, and wins");
     const server = environment({ program: BASALT, libraries: [] }, 'secret', undefined, ['BASALT_BIN_DIR', 'PYTHONPATH', 'PYTHONHOME', 'TEMP']);
     assert.deepEqual(Object.keys(server).filter((name) => server[name] === null), ['BASALT_BIN_DIR', 'PYTHONPATH', 'PYTHONHOME']);
     assert.ok(!Object.values(server).includes('secret'), 'it reads the key from the file alone');

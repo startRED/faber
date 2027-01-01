@@ -16,6 +16,7 @@ switch for the project picked above, "Edit" and "Remove" (which asks once, in pl
 - npm and npx leave the project for an empty folder there before they read anything, so nothing in a repository's
   `node_modules` or `.npmrc` can stand in for the package or for `node`. Other programs start in the project's folder, and the form says so.
 - At most 20 servers and 16 KiB together.
+- A model on this PC gets one only once the person's own messages in the conversation name it ([why](local-speed.md)).
 - Sessions get them in Projects in Full access only, listed as `own-<name>`, never through a shell (`npx` resolves to
   `node` and its script).
 - A web address is https, or http for this computer only. Antigravity gets programs only, and a web row says so.

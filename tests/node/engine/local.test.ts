@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { type SessionCommand, sessionFrom, type UserTurn } from '../../../src/contract/driver.ts';
@@ -81,6 +81,65 @@ test('a .basalt file runs on the program chosen for it, beside the engine of the
   const harder = await desk.port.serve('a', model.id);
   assert.deepEqual([harder.effort, harder.server], ['xhigh', run.server], 'the next message has it, and the model does not load again');
 }));
+
+test('the other engine keeps on the disk what it read, and a removed conversation leaves nothing there', async () => {
+  const asked: string[] = [];
+  await withDesk({ parts: { ask: async ({ path: at }) => (asked.push(at), { status: 200, text: '{}' }) } }, async (desk) => {
+    mkdirSync(path.join(desk.dir, 'data'), { recursive: true });
+    const { model } = (await desk.call('add_local_model', { path: desk.write('models/Big.basalt') }))!;
+    desk.dialogs.file = desk.write(`second/${BASALT}`);
+    await desk.call('choose_local_engine', { found: false });
+    const folder = path.join(desk.dir, 'models/faber-conversations');
+    await desk.port.serve('a', model.id);
+    const { args } = desk.starts[0]!;
+    assert.equal(args[args.indexOf('--conversation-cache-dir') + 1], folder);
+    writeFileSync(path.join(folder, 'words.bin'), 'x');
+    const gone = async (conversation: string): Promise<void> => {
+      desk.services.news.say('gone', { conversation, removed: true });
+      await new Promise((done) => setTimeout(done, 20));
+    };
+    desk.starts[0]!.log('[server] engine running again');
+    await until('it is loaded', () => desk.states().at(-1) === 'ready');
+    asked.length = 0;
+    await gone('another');
+    assert.deepEqual(asked, [], 'one it never answered');
+    await gone('a');
+    assert.deepEqual(asked, ['/v1/cache/clear']);
+    assert.ok(existsSync(folder), 'the running engine still uses it');
+    await desk.call('stop_local_model', {});
+    assert.ok(!existsSync(folder), 'what it wrote after that went with it');
+
+    const words = async (conversation: string): Promise<string> => {
+      await desk.port.serve(conversation, model.id);
+      const file = path.join(folder, 'words.bin');
+      writeFileSync(file, 'x');
+      await desk.call('stop_local_model', {});
+      assert.ok(existsSync(file), 'it waits for the conversation to come back');
+      return file;
+    };
+    await words('b');
+    await gone('b');
+    assert.ok(!existsSync(folder), 'nothing runs: it goes at once');
+    const old = (desk.clock.now() - 8 * 86_400_000) / 1000;
+    for (const file of [await words('c'), path.join(folder, 'whose.json')]) utimesSync(file, old, old);
+    await desk.start();
+    assert.ok(!existsSync(folder), 'a week without use');
+    await words('d');
+    await desk.call('add_local_model', { path: desk.write('models/Second.basalt') });
+    await desk.call('remove_local_model', { id: model.id });
+    assert.ok(!existsSync(folder), 'nothing would empty it once the model left the list');
+
+    // A folder of that name with the person's own files is not Faber's, and one that cannot be made holds up no reply.
+    const again = (await desk.call('add_local_model', { path: model.file }))!.model;
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, 'notes.txt'), 'mine');
+    await desk.port.serve('e', again.id);
+    assert.ok(!desk.starts.at(-1)!.args.includes('--conversation-cache-dir'));
+    await desk.call('stop_local_model', {});
+    await desk.call('remove_local_model', { id: again.id });
+    assert.ok(existsSync(path.join(folder, 'notes.txt')));
+  })();
+});
 
 test('a model found here joins the list by itself, and one taken off stays off', plain(async (desk) => {
   desk.model('first');

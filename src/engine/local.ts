@@ -12,6 +12,7 @@ import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
 import { portHolders } from './local/port.ts';
+import { savedAt } from './local/saved.ts';
 import { localServer, sameRun, type Served, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
@@ -66,6 +67,9 @@ export const localWith =
     const fetches = localFetches(s, parts, list);
     const trial = localTrial(s, parts, list, server);
     const use = localUse(s, server, parts.wait);
+    s.news.on('gone', ({ conversation, removed }) => {
+      if (removed) void server.forget(conversation, list.now().models.map(({ file }) => file)).catch((e: unknown) => s.log(`what the model on this PC kept of a removed conversation stays until its next start: ${String(e)}`));
+    });
     const driven = (): boolean => s.launcher.cli('claude') !== undefined;
 
     /** Gives the model's memory back now, unless it is answering. A test under way ends without a result. */
@@ -176,7 +180,10 @@ export const localWith =
       save_local_model: ({ model }) => list.save(model),
       async remove_local_model({ id }) {
         if (server.current()?.model.id === id) stopModel();
+        const file = list.now().models.find((m) => m.id === id)?.file;
         await list.remove(id);
+        await server.over();
+        if (file !== undefined) server.empty(savedAt(file));
       },
       async choose_local_engine({ found }) {
         const program = found ? null : await picked(s.shell('pickFile', { filter: ENGINE_FILES }), 'error.localModel.engineFile');
@@ -198,7 +205,10 @@ export const localWith =
     return {
       port,
       handlers,
-      start: () => list.find(true).catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`)),
+      start: async () => {
+        for (const folder of new Set(list.now().models.map(({ file }) => savedAt(file)))) server.tidy(folder);
+        await list.find(true).catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`));
+      },
       stop: () => port.stop(),
     };
   };
