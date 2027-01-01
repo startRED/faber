@@ -16,10 +16,10 @@ import { newId } from '../lib/ids.ts';
 import { type KeyedMutex, keyedMutex } from '../lib/mutex.ts';
 import { type Codec, json, list } from '../shared/codec/codec.ts';
 import { ownServer, project as projectCodec, sentinelChecks } from '../shared/codec/model.ts';
-import { autoLearned, localModels, recents as recentsCodec } from '../shared/codec/store.ts';
+import { autoLearned, localModels, modelInstruction, recents as recentsCodec } from '../shared/codec/store.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, OwnServer, Project, SentinelChecks, Settings } from '../shared/model.ts';
-import type { AutoLearned, ExportWords, Ledger, LocalModels, Recents } from '../shared/store.ts';
+import type { AutoLearned, ExportWords, Ledger, LocalModels, ModelInstruction, Recents } from '../shared/store.ts';
 import type { Newest } from './records.ts';
 import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
 import { sanitized as sanitizedLearned } from './auto_learned.ts';
@@ -74,6 +74,7 @@ export interface Store extends StoreContract, Omit<Trust, 'lessons' | 'decisions
   readonly recents: KeptFile<Recents>;
   readonly ownServers: KeptFile<readonly OwnServer[]>;
   readonly localModels: KeptFile<LocalModels>;
+  readonly modelInstructions: KeptFile<readonly ModelInstruction[]>;
   readonly ledger: LedgerFile;
   readonly learned: KeptFile<AutoLearned>;
   readonly lessons: Trust['lessons'];
@@ -222,7 +223,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       removeSideChat: (id, together) => locks.run(sideFile(id), () => together ? together(sideFile(id)).then(() => rm(damagedSide(id), { force: true }).catch(() => {})) : removeSideChat(id)),
     }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
     const stored = list(projectCodec) as Codec<readonly Project[]>;
-    const [settings, projects, recents, ownServers, models, ledger, learned, toolChecks] = await Promise.all([
+    const [settings, projects, recents, ownServers, models, modelInstructions, ledger, learned, toolChecks] = await Promise.all([
       settingsFile(dataDir, disk, locks),
       small<readonly Project[]>('projects.json', stored, () => [], {
         async write(projects) {
@@ -234,6 +235,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       light('recents.json', recentsCodec, () => ({ folders: [], environments: [] }), bounded),
       small('faber-trust/own-mcp/servers.json', list(ownServer) as Codec<readonly OwnServer[]>, () => []),
       small('local-models.json', localModels, () => localModels.read({}, '')),
+      small('model-instructions.json', list(modelInstruction) as Codec<readonly ModelInstruction[]>, () => []),
       ledgerFile(dataDir, disk, locks, parts.sanitizeLedger, owner),
       light('auto-learned.json', autoLearned, () => autoLearned.read({}, ''), (l) => sanitizedLearned(l, Math.floor(clock.now() / 1000))),
       light('tool-checks.json', sentinelChecks, () => sentinelChecks.read({}, ''), sanitizedChecks),
@@ -263,6 +265,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       recents,
       ownServers,
       localModels: models,
+      modelInstructions,
       ledger,
       learned,
       lessons,
@@ -313,7 +316,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
       },
       settled: locks.settled,
       async close() {
-        for (const file of [settings, projects, groups, recents, ownServers, models, ledger, learned, toolChecks]) file.stop();
+        for (const file of [settings, projects, groups, recents, ownServers, models, modelInstructions, ledger, learned, toolChecks]) file.stop();
         await locks.settled();
         archive.search.stop();
         await archive.keepList(true);

@@ -33,7 +33,7 @@ const forked = async () => {
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => true, open: (start: SessionOpen) => (starts.push(start), sessionFrom(() => {})), retireServer: () => {}, close: async () => {} };
   const record = { id: 'x', area: 'project', projectId: 'p', title: '', messages: [], sessions: {}, nativeFork: { vendor: 'claude', point } } as unknown as Conversation;
   const { services } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({ userHooks: false }) }, groups: { now: () => [] } } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({ userHooks: false }) }, groups: { now: () => [] }, modelInstructions: { now: () => [] } } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),

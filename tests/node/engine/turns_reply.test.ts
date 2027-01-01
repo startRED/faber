@@ -159,6 +159,17 @@ test('a queued message waits for the last running tool', async (t) => {
   assert.deepEqual(state(), [['second'], [true]]);
 });
 
+test('a message that joins a running reply carries the rules of the model that writes it', async (t) => {
+  const w = await running(t);
+  const { vendor, asked, model } = w.desk.s.sessions.live(w.id)!;
+  await w.desk.s.store.modelInstructions.change(() => [{ id: 'a', name: 'Rules', text: '', rules: 'Test first.', models: [`${vendor}:${asked ?? model ?? 'sonnet'}`], on: true }]);
+  w.says(text('Working.'), step('slow'));
+  await w.desk.s.turns.send(w.asks('One more thing', w.id));
+  await w.desk.call('send_queued', { id: w.id, turnId: w.queued()[0]!.id, cut: false });
+  await settled();
+  assert.match(w.steered()[0]!, /^One more thing\n\n\[The person's standing rules[^]*\nTest first\.$/);
+});
+
 test('a waiting message can be edited until it is on its way, and then no more', async (t) => {
   const w = await running(t);
   w.says(text('Working.'), step('slow'));

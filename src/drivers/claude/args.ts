@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PLAN_DRAFTS } from '../../core/nudge.ts';
 import { theirNames } from '../../core/own_servers.ts';
 import { EFFORT } from '../../core/router.ts';
+import { cutUnits } from '../../lib/text.ts';
 import { guarded, type NativePoint, type Permissions } from '../contract.ts';
 import { isObject, type Json } from '../json.ts';
 import { ARTIFACT, PUBLISH_ENV, publishes, publishSettings } from './artifact.ts';
@@ -253,6 +254,8 @@ const sessionWords = (launch: ClaudeLaunch, world: ClaudeWorld): string => {
   if (tuning.benchPersonaOff) return card ?? '';
   return world.words.personaWith(input, draws(launch), publishes(launch) ? world.words.PAGES : '') + (area === 'project' ? projectWords(launch, world) : '');
 };
+/** What of the person's instructions a command line still holds beside everything else. */
+const WORDS_LIMIT = 12_000;
 const wordArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
   const { tuning, tools, area, permissions, flags, groupInstructions } = launch;
   const args: string[] = [];
@@ -262,10 +265,16 @@ const wordArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
   }
   // The project's written instructions, while its own sources stay out: with them the CLI reads the files itself.
   const own = area === 'project' && permissions !== 'isolated' && !settingSources(launch).includes('project');
-  if (tools.projectInstructions !== undefined && own) {
-    // The two flags together need 2.1.283; `--autocompact` came later, so a CLI that lists it takes both.
-    if (flags.autocompact) args.push('--append-system-prompt-file', tools.projectInstructions);
-    else words += "\n\nBefore working, read the project's own instructions: CLAUDE.md, or AGENTS.md without one.";
+  const project = own ? tools.projectInstructions : undefined;
+  const mine = launch.modelInstructions;
+  // It takes one such file; a command line on Windows would not hold a long text.
+  const file = project !== undefined && mine ? mine.withProject : (mine?.file ?? project);
+  // The two flags together need 2.1.283; `--autocompact` came later, so a CLI that lists it takes both.
+  if (file !== undefined && flags.autocompact) args.push('--append-system-prompt-file', file);
+  else {
+    if (mine) words += `\n\n${cutUnits(mine.text, WORDS_LIMIT)}`;
+    if (mine?.file !== undefined && mine.text.length > WORDS_LIMIT) words += `\n\nThese instructions go on in ${mine.file}: read that file before you work.`;
+    if (project !== undefined) words += "\n\nBefore working, read the project's own instructions: CLAUDE.md, or AGENTS.md without one.";
   }
   // On this PC Faber's words stand alone, without the CLI's own ahead of them.
   if (words !== '') args.push(tuning.local ? '--system-prompt' : '--append-system-prompt', words);

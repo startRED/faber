@@ -10,6 +10,7 @@ import { GlobalMemoryFold } from './GlobalMemory.tsx';
 import { Icon } from './Glyphs.tsx';
 import { LANGUAGES, t } from './i18n.ts';
 import { openShortcuts } from './Shortcuts.tsx';
+import { InstructionsSection } from './Instructions.tsx';
 import { LocalModelsSection } from './LocalModels.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, effortsOf, modelOptions, vendorName } from './models.ts';
@@ -334,7 +335,8 @@ export function Settings(props: Props) {
           </Show>
         </Show>
         <Show when={!searching()}>
-        <h1 class="display s-title">{title()}</h1>
+        {/* These two have pages of their own inside, so each draws its title. */}
+        <Show when={section() !== 'local' && section() !== 'instructions'}><h1 class="display s-title">{title()}</h1></Show>
         <Switch>
           <Match when={section() === 'general'}>
             <Group title={t('set.group.you')}>
@@ -556,7 +558,8 @@ export function Settings(props: Props) {
               <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
             </Show>
           </Match>
-          <Match when={section() === 'local'}><LocalModelsSection /></Match>
+          <Match when={section() === 'local'}><LocalModelsSection locals={props.localModels} onInstructions={() => setSection('instructions')} /></Match>
+          <Match when={section() === 'instructions'}><InstructionsSection options={defaultOptions()} locals={props.localModels} /></Match>
           <Match when={section() === 'voice'}>
             <VoiceSettings saved={props.saved} onSave={save} onError={props.onError} />
           </Match>

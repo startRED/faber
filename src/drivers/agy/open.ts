@@ -52,9 +52,9 @@ export const toolsOf = (launch: Launch): Tools => {
 
 const personaOf = (launch: Launch): string | undefined => {
   if (helps(launch) || launch.tuning.benchPersonaOff) return undefined;
-  const { userName, research, tuning, groupInstructions } = launch;
+  const { userName, research, tuning, groupInstructions, modelInstructions } = launch;
   const words = persona.personaWith({ tuning, ...(userName !== undefined && { name: userName }), ...(research && { research }) }, false);
-  return groupInstructions === undefined ? words : `${words}\n\nThe person's instructions for this chat group:\n${groupInstructions}`;
+  return [words, groupInstructions && `The person's instructions for this chat group:\n${groupInstructions}`, modelInstructions?.text].filter(Boolean).join('\n\n');
 };
 
 const HEADING = 'User request:';

@@ -9,9 +9,10 @@ export const givenAtStart = (launch: Launch, delivery: CodexDelivery, rules: Wor
   const { area, groupInstructions: group, resume, tuning } = launch;
   let words = tuning.benchPersonaOff ? '' : developerWords(area, launch, rules);
   const parts: GivenAtStart[] = [];
-  if (group && words.includes(group)) {
-    words = words.replace(group, () => '');
-    parts.push({ kind: 'group', text: group });
+  for (const [kind, own] of [['group', group], ['modelInstructions', launch.modelInstructions?.text]] as const) {
+    if (!own || !words.includes(own)) continue;
+    words = words.replace(own, () => '');
+    parts.push({ kind, text: own });
   }
   if (!isBlank(words)) parts.unshift({ kind: 'instructions', text: trim(words) });
   if (area === 'project' && delivery.startCard !== undefined) parts.push({ kind: 'card', text: delivery.startCard });

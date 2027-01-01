@@ -1,7 +1,7 @@
 // What one start of Claude Code is asked to be. The parts that belong to other modules (the persona, the catalog, the
 // permission rules) come in as plain values and small interfaces.
 import { guarded } from '../contract.ts';
-import type { Area, Guide, Permissions, ServerLaunch, Subagents, ToolDelivery as WholeDelivery, Tuning } from '../contract.ts';
+import type { Area, Guide, ModelWords, Permissions, ServerLaunch, Subagents, ToolDelivery as WholeDelivery, Tuning } from '../contract.ts';
 import type { Helper, Tools } from './faber_server.ts';
 
 /** What the installed CLI is known to accept. */
@@ -38,6 +38,7 @@ export interface ClaudeLaunch {
   readonly research?: string;
   /** The person's words for the Chat group, passed unchanged beside Faber's persona. */
   readonly groupInstructions?: string;
+  readonly modelInstructions?: ModelWords;
   readonly browse: boolean;
   readonly conversations: boolean;
   /** Told when to split a big request into a small team. */

@@ -21,15 +21,16 @@ Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sid
 - "Terminal" (beside "Changes") lists the dev server, Faber's checks and the AI's commands, with "Stop server" and "Open preview"; "Your terminal" opens your own shell (Ctrl+Tab leaves it).
 
 ## Running and attention
-The top bar's run button opens "Running now": every working conversation; amber needs the person. In asking modes, a card asks to allow or deny. The tray shows a number and notifies only when something needs the person or Keep going stops.
+The top bar's run button opens "Running now": what works; amber: needs you. Asking modes show an allow or deny card. The tray shows a number and notifies only when something needs the person or Keep going stops.
 
 ## Settings
 Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Tools and App ("Shortcuts" opens "Keyboard shortcuts"). Sections:
 - "General": "Language", "Your name", "Usage profile", "Chat working folder", "Resume work on opening", "Receive test versions", and on Windows "Keep the PC awake while the AI works" and "Open when I sign in to Windows".
 - "About": "Tutorial" with "Watch again", "Do you already use AI?".
-- "Appearance": "Look" has six looks, plus "Accent color", "Text size", "Motion", background and fonts. Nothing applies until "Use this look"; "Back to default" restores; "Look file" saves or opens a theme.
-- "AI and models": a row per AI with its state and quota; its button shows the plan; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
+- "Appearance": "Look" has six looks, plus "Accent color", "Text size", "Motion", background and fonts; "Use this look" applies, "Back to default" restores; "Look file" saves or opens a theme.
+- "AI and models": each AI's state and quota; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
 - "Local models": model files on this PC and how each runs.
+- "Instructions": what the models the person ticks always follow.
 - "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
 - "What Faber does by itself": one switch per automation.
 - "Browser": "Blocked sites", "Extensions in developer mode" and "Reload the extension on save".
@@ -39,10 +40,10 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 - "Voice": language, microphone, speech models, your words.
 - "Privacy": "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
 
-Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
+Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-"Install kit" adds its extras. Search by source or subject, then "Install". Read or copy Faber guides. Copy "Ready-made requests" or use in chat. "Your extras": "Remove" (with "Undo") or set skill use per project. "Create skill" and "Customize" work by hand or with AI. Agents use `skill_read` and propose with `skill_draft`. Only the person saves. Updates are manual. Tool servers need Node.js and "Full access". "Add server" adds yours.
+"Install kit" adds its extras. Search, then "Install". Read or copy Faber guides. Copy "Ready-made requests" or use in chat. "Your extras": "Remove" (with "Undo") or set skill use per project. "Create skill" and "Customize" work by hand or with AI. Agents use `skill_read` and propose with `skill_draft`. Only the person saves. Updates are manual. Tool servers need Node.js and "Full access". "Add server" adds yours.
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
@@ -124,6 +125,7 @@ Search or command… | Buscar ou comando… | Buscar o comando… | Chercher ou 
 Access and security | Acesso e segurança | Acceso y seguridad | Accès et sécurité | Zugriff und Sicherheit
 AI and models | IAs e modelos | IA y modelos | IA et modèles | KI und Modelle
 Local models | Modelos locais | Modelos locales | Modèles locaux | Lokale Modelle
+Instructions | Instruções | Instrucciones | Instructions | Anweisungen
 Notifications | Avisos | Avisos | Notifications | Benachrichtigungen
 Browser | Navegador | Navegador | Navigateur | Browser
 Projects and Git | Projetos e Git | Proyectos y Git | Projets et Git | Projekte und Git

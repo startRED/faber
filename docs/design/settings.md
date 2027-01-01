@@ -19,11 +19,11 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.
 
 - Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input explicitly carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
-- Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, and Access and security. Tools
+- Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, Instructions, Access and security. Tools
   groups Browser, Terminal, Projects and Git, and Voice. App groups Notifications, Shortcuts, Privacy and About. The
-  Catalog is the sidebar's tab. The version titles About. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
+  Catalog is the sidebar's tab. About has the version. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
   Back to Faber returns to the opener. With a list open, here or on any page, the first Esc closes only the list.
-  Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading (41 px line), an 800 px
+  Sections switch at once and open at the top, with no animated copies. Each page has a 34 px heading (41 px line), an 800 px
   reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade on the
   window's last 24 px marks more content below. At phone widths navigation wraps above the page.
 - One grammar for every section (`ui/controls.tsx`). A group lays out rows under a

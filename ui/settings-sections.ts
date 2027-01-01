@@ -6,6 +6,7 @@ export const GROUPS = [
     ['appearance', 'set.appearance', 'palette'],
     ['accounts', 'set.subscriptions', 'spark'],
     ['local', 'set.nav.local', 'database'],
+    ['instructions', 'set.nav.instructions', 'sheet'],
     ['access', 'set.nav.access', 'shield'],
     ['automatic', 'set.nav.automatic', 'wand'],
   ]],

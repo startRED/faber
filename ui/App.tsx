@@ -2179,7 +2179,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         choice={picked()}
         modelContext={{
           vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(), running: composerRunning(), gone: goneModel(),
-          openAccounts: openSetupFor, checkAccounts: checkComposerAccounts,
+          openAccounts: openSetupFor, checkAccounts: checkComposerAccounts, openInstructions: () => openSettings('instructions'),
         }}
         onChoice={pickChoice}
         mode={accessMode()}

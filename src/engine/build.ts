@@ -23,6 +23,7 @@ import { goalsWith } from './goals.ts';
 import { pulls } from './pulls.ts';
 import { tools } from './tools.ts';
 import { browser } from './browser.ts';
+import { instructions } from './instructions.ts';
 import { local } from './local.ts';
 import { app } from './app.ts';
 import { offsetOf } from './clock_offset.ts';
@@ -41,7 +42,7 @@ type Ports = { readonly [N in PortName]: ModuleFactory<N> };
 const routing: ModuleFactory<'routing'> = (s) => routingWith({ offset: (ms) => offsetOf(s, ms) })(s);
 const goals: ModuleFactory<'goals'> = goalsWith((s) => ({ offset: (ms) => offsetOf(s, ms) }));
 const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
-const LEAVES = { app, apps, commits, dictation, library, memory, projectSummary, shell, storage, terminals, testing };
+const LEAVES = { app, apps, commits, dictation, instructions, library, memory, projectSummary, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules and the door to their tools. */
 export type World = Omit<Services, PortName | keyof LatePorts | 'answer'>;

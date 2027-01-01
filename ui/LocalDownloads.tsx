@@ -2,7 +2,6 @@
 // download is. Nothing is asked of the site before the person presses a button.
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { api, type LocalModelsView, type LocalOffer, type LocalVersion } from './api.ts';
-import { Group, Opt } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { bytes, compact, failureText, fromEngine, t } from './i18n.ts';
 import { attempt } from './refused.ts';
@@ -67,36 +66,12 @@ export function LocalDownloads(props: { view?: LocalModelsView; busy: boolean; r
   );
 
   return (
-    <Group title={t('local.get')}>
-      <For each={downloads().map((d) => d.id)}>
-        {(id) => {
-          const d = () => downloads().find((one) => one.id === id)!;
-          return (
-            <Show when={downloads().some((one) => one.id === id)}>
-              <div class="local-head" data-download={id}>
-                <span class="st-text">
-                  <span class="st-name">{d().engine ? t('local.engineProgram') : d().name}</span>
-                  <progress class="local-bar" max={d().size} value={d().done} aria-label={d().name} />
-                  <span class="st-hint">{localDownloadLine(d())}</span>
-                  <Show when={d().error}>{(why) => <span class="st-hint local-problem" role="alert">{fromEngine(why())}</span>}</Show>
-                </span>
-                <Show when={d().state !== 'installing'}>
-                  <Show when={d().state === 'paused'} fallback={<button type="button" class="btn" disabled={props.busy} aria-label={t('local.pauseOf', { name: d().name })} onClick={() => void act(id, 'pause')}>{t('local.pause')}</button>}>
-                    <button type="button" class="btn" disabled={props.busy} aria-label={t('local.resumeOf', { name: d().name })} onClick={() => void act(id, 'resume')}>{t('local.resume')}</button>
-                  </Show>
-                  <button type="button" class="btn ghost" disabled={props.busy} aria-label={t('local.cancelOf', { name: d().name })} onClick={() => void act(id, 'cancel')}>{t('local.cancel')}</button>
-                </Show>
-              </div>
-            </Show>
-          );
-        }}
-      </For>
-      <Opt id="set-local-search" label={t('local.search')} hint={t('local.search.line')} htmlFor="local-search">
-        <form class="local-search" onSubmit={(e) => { e.preventDefault(); void search(words()); }}>
-          <input id="local-search" class="field" type="search" maxLength={300} spellcheck={false} autocomplete="off" placeholder={t('local.search.hint')} value={words()} onInput={(e) => setWords(e.currentTarget.value)} />
-          <button type="submit" class="btn" disabled={asking() === 'search'}>{t(asking() === 'search' ? 'local.searching' : words().trim() ? 'local.searchDo' : 'local.popular')}</button>
-        </form>
-      </Opt>
+    <section class="local-get">
+      <h2>{t(props.view?.models.length ? 'local.get' : 'local.get.first')}</h2>
+      <form class="local-search" data-opt="set-local-search" onSubmit={(e) => { e.preventDefault(); void search(words()); }}>
+        <span class="local-find"><Icon name="search" small /><input id="local-search" class="field" type="search" maxLength={300} spellcheck={false} autocomplete="off" aria-label={t('local.search')} title={t('local.search.line')} placeholder={t('local.search.hint')} value={words()} onInput={(e) => setWords(e.currentTarget.value)} /></span>
+        <button type="submit" class="btn" disabled={asking() === 'search'}>{t(asking() === 'search' ? 'local.searching' : words().trim() ? 'local.searchDo' : 'local.popular')}</button>
+      </form>
       <Show when={failed()}><p class="hint local-problem local-empty" role="alert">{failed()}</p></Show>
       <Show when={offers()?.length === 0}><p class="hint local-empty" role="status">{t('local.noResults')}</p></Show>
       <For each={offers()}>
@@ -128,9 +103,30 @@ export function LocalDownloads(props: { view?: LocalModelsView; busy: boolean; r
           );
         }}
       </For>
-      <Opt id="set-local-folder" label={t('local.folder')} hint={props.view?.folder}>
-        <button type="button" class="btn ghost" disabled={props.busy} onClick={() => void props.run('folder', () => api.chooseLocalFolder())}>{t('local.folderChange')}</button>
-      </Opt>
-    </Group>
+      <Show when={downloads().length}><p class="local-coming">{t('local.getting')}</p></Show>
+      <For each={downloads().map((d) => d.id)}>
+        {(id) => {
+          const d = () => downloads().find((one) => one.id === id)!;
+          const name = () => (d().engine ? t('local.engineProgram') : d().name);
+          return (
+            <Show when={downloads().some((one) => one.id === id)}>
+              <div class="local-download" data-download={id}>
+                <div>
+                  <span class="local-far"><span>{name()}</span><span>{localDownloadLine(d())}</span></span>
+                  <progress class="local-bar" max={d().size} value={d().done} aria-label={name()} />
+                  <Show when={d().error}>{(why) => <span class="st-hint local-problem" role="alert">{fromEngine(why())}</span>}</Show>
+                </div>
+                <Show when={d().state !== 'installing'}>
+                  <Show when={d().state === 'paused'} fallback={<button type="button" class="btn ghost" disabled={props.busy} aria-label={t('local.pauseOf', { name: d().name })} onClick={() => void act(id, 'pause')}>{t('local.pause')}</button>}>
+                    <button type="button" class="btn ghost" disabled={props.busy} aria-label={t('local.resumeOf', { name: d().name })} onClick={() => void act(id, 'resume')}>{t('local.resume')}</button>
+                  </Show>
+                  <button type="button" class="btn ghost" disabled={props.busy} aria-label={t('local.cancelOf', { name: d().name })} onClick={() => void act(id, 'cancel')}>{t('local.cancel')}</button>
+                </Show>
+              </div>
+            </Show>
+          );
+        }}
+      </For>
+    </section>
   );
 }

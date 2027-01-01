@@ -9,7 +9,7 @@ import { LOCAL_JOBS } from '../../../src/engine/local/look.ts';
 import { listenersIn } from '../../../src/engine/local/port.ts';
 import { BASALT } from '../../../src/store/local_models/basalt.ts';
 import { SERVER } from '../../../src/store/local_models/pc.ts';
-import { modelOf } from '../../../src/store/local_models.ts';
+import { askedOf, modelOf } from '../../../src/store/local_models.ts';
 import { temporaryFolder } from '../temp.ts';
 import { gguf, keyOf, PID, until, withDesk } from './support/local_desk.ts';
 
@@ -76,10 +76,12 @@ test('a .basalt file runs on the program chosen for it, beside the engine of the
   assert.ok(!desk.starts[0]!.args.includes(kept), 'a list of processes would show it');
   await until('the key left the disk', () => !readdirSync(path.join(desk.dir, 'data')).some((name) => name.endsWith('.key')));
 
-  assert.deepEqual(['effort' in run, 'pictures' in run], [false, false], 'nobody chose, and the file holds no part for pictures');
+  assert.deepEqual([run.effort, 'pictures' in run], ['high', false], 'nobody chose, and the file holds no part for pictures');
   await desk.call('save_local_model', { model: { ...model, effort: 'xhigh' } });
   const harder = await desk.port.serve('a', model.id);
   assert.deepEqual([harder.effort, harder.server], ['xhigh', run.server], 'the next message has it, and the model does not load again');
+  assert.equal((await desk.port.serve('a', model.id, 'low')).effort, 'low', 'the conversation chose');
+  assert.equal((await desk.port.serve('a', model.id, 'medium')).effort, 'xhigh', 'it has no such level');
 }));
 
 test('the other engine keeps on the disk what it read, and a removed conversation leaves nothing there', async () => {
@@ -241,7 +243,7 @@ test('the choice is in the picker only while a model is saved and something here
   desk.dialogs.file = desk.write('first.gguf', gguf());
   const { model } = (await desk.call('add_local_model', {}))!;
   assert.deepEqual(desk.said, ['clis local']);
-  assert.deepEqual(desk.port.choices(), [{ id: model.id, name: 'first' }]);
+  assert.deepEqual(desk.port.choices(), [{ id: model.id, name: 'first', context: model.context }]);
   assert.equal(desk.port.whyMissing(model.id), null);
   desk.installed.clear();
   assert.deepEqual([desk.port.choices(), desk.port.whyMissing(model.id)], [[], 'error.localModel.driver']);
@@ -554,6 +556,34 @@ test('only who listens on the port of this PC counts, in whatever language the s
     '  TCP    192.168.0.2:40000      0.0.0.0:0              LISTENING       6',
   ].join('\r\n');
   assert.deepEqual([listenersIn(table, 40_000), listenersIn(table, 4000), listenersIn(table, 1)], [[4242, 77], [5], []]);
+});
+
+test('a model taken off the list and put back is the same model, so what names it still finds it', plain(async (desk) => {
+  desk.dialogs.file = desk.write('first.gguf', gguf());
+  const { model } = (await desk.call('add_local_model', {}))!;
+  await desk.call('remove_local_model', { id: model.id });
+  assert.equal((await desk.call('add_local_model', {}))!.model.id, model.id);
+  desk.dialogs.file = desk.write('second.gguf', gguf());
+  assert.notEqual((await desk.call('add_local_model', {}))!.model.id, model.id);
+}));
+
+test('a conversation asks a level of a model on this PC only when the person picked one there', () => {
+  assert.deepEqual([askedOf({ vendor: 'local', model: 'a' }, 'medium'), askedOf({ vendor: 'local', model: 'a', effort: 'low' }, 'medium'), askedOf(undefined, 'high')], [undefined, 'low', 'high']);
+});
+
+test('an engine of .gguf files says which levels its model has, and they are kept for the person to choose from', async () => {
+  const asked: string[] = [];
+  const ask = async ({ path: at }: { path: string }) => (asked.push(at), { status: 200, text: JSON.stringify({ chat_template_caps: { reasoning_effort_levels: ['none', 'low', 'medium', 'high'] } }) });
+  await withDesk({ parts: { ask }, starts: (start) => void setImmediate(() => start.log('0.24.428.961 I srv  server_run_i: model loaded')) }, async (desk) => {
+    const model = desk.model('first');
+    assert.equal((await desk.port.serve('a', model.id, 'low')).effort, undefined, 'nobody knows its levels yet');
+    await until('the levels are kept', () => desk.port.choices()[0]?.efforts !== undefined);
+    assert.deepEqual(desk.port.choices(), [{ id: model.id, name: model.name, context: model.context, efforts: ['low', 'medium', 'high'], effort: 'high' }]);
+    assert.equal((await desk.port.serve('a', model.id, 'low')).effort, 'low');
+    await desk.call('save_local_model', { model: { ...model, name: 'Renamed' } });
+    assert.equal(desk.port.choices()[0]?.efforts?.length, 3, 'a save from a screen that did not know them keeps them');
+    assert.deepEqual(asked.filter((at) => at === '/props').length, 1);
+  })();
 });
 
 test('nothing is said to another program that took the port', async () => {

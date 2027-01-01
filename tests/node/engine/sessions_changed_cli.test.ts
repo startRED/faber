@@ -37,7 +37,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, modelInstructions: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),

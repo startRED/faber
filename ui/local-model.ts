@@ -47,14 +47,26 @@ export function localFace(status: LocalStatus | undefined): string {
   }
 }
 
-/** What the test says about a model here. One step of an agent reads about 2,000 tokens and writes about 500: past 40 seconds
- * a person waits, and past 2 minutes a task of ten steps takes the whole evening. */
+/** One step of an agent reads about 2,000 tokens and writes about 500: past 40 seconds a person waits, and past 2 minutes a task
+ * of ten steps takes the whole evening. */
+const paceOf = (measured: LocalMeasured) => {
+  const step = 2000 / Math.max(measured.read, 0.01) + 500 / Math.max(measured.write, 0.01);
+  return step <= 40 ? 'good' : step <= 120 ? 'slow' : 'tooSlow';
+};
+/** What the test says about a model here. */
 export function localVerdict(measured: LocalMeasured | null | undefined): { line: string; warn: boolean } {
   if (!measured) return { line: t('local.untested'), warn: false };
-  const step = 2000 / Math.max(measured.read, 0.01) + 500 / Math.max(measured.write, 0.01);
-  const pace = step <= 40 ? 'good' : step <= 120 ? 'slow' : 'tooSlow';
+  const pace = paceOf(measured);
   const line = t(`local.verdict.${pace}`, { read: Math.round(measured.read), write: Math.round(measured.write) });
   return { line: measured.tools ? line : `${line} ${t('local.verdict.noTools')}`, warn: !measured.tools || pace === 'tooSlow' };
+}
+
+/** The same verdict in the few words of a line that already says other things. */
+export function localPace(measured: LocalMeasured | null | undefined): { line: string; warn: boolean } {
+  if (!measured) return { line: t('local.short.untested'), warn: false };
+  if (!measured.tools) return { line: t('local.short.noTools'), warn: true };
+  const pace = paceOf(measured);
+  return { line: t(`local.short.${pace}`), warn: pace === 'tooSlow' };
 }
 
 /** How far a download is, or why it stopped. */

@@ -38,7 +38,7 @@ export function inherit(source: Readonly<Conversation>, target: Conversation, ve
     const kit = source.sessionKits?.[vendor];
     if (kit && kit[0] === fork.point.session) {
       target.sessionKits = { ...target.sessionKits, [vendor]: kit };
-      for (const key of ['sessionStartCards', 'sessionResourceDigests', 'sessionGuideDigests'] as const) {
+      for (const key of ['sessionStartCards', 'sessionResourceDigests', 'sessionGuideDigests', 'sessionInstructionDigests'] as const) {
         const value = source[key]?.[vendor];
         if (value !== undefined) target[key] = { ...target[key], [vendor]: value } as never;
       }

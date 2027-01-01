@@ -10,6 +10,7 @@ import { of as lookOf } from '../core/look.ts';
 import { contextMessages, fallbackNote, holdQueue, newMessage, runsInBackground, vendorDriver, vendorNamed } from '../core/model.ts';
 import { of as offerOf } from '../core/nudge.ts';
 import { candidates } from '../core/route.ts';
+import { followed, rulesReminder } from '../core/model_instructions.ts';
 import { EFFORT, sameModel } from '../core/router.ts';
 import { apiPriceForPrompt } from '../core/usage.ts';
 import { newEpoch } from '../lib/ids.ts';
@@ -45,7 +46,7 @@ import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { cacheHealth } from './cache_health.ts';
 import { isCliCommand, missedPictures, withMissed, sessionWasLost, unheard, withAttachments, withHistory } from './turns/history.ts';
-import { effortOf } from '../store/local_models.ts';
+import { askedOf, effortOf } from '../store/local_models.ts';
 import { cleanTmp } from '../store/permissions.ts';
 import { newFiles } from '../store/workspace.ts';
 import { naming } from './turns/naming.ts';
@@ -263,7 +264,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // A session given the whole history has the person's words already.
     const whole = work.whole || (fresh && before.length > 0) ? text : s.sessions.context.pinned(c.id, text);
     const told = s.waits.withLost(c.id, whole);
-    return inTheirLanguage(told, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
+    const rules = rulesReminder(followed(s.store.modelInstructions.now(), work.pick.vendor, available(s, work.pick).model));
+    return inTheirLanguage(rules === undefined ? told : `${told}\n\n${rules}`, c.messages.findLast((m) => m.role === 'user' && !m.wake)?.text ?? '');
   };
   const inTheirLanguage = (text: string, words: string): string => withLanguageNote(text, words, resolveLanguage(s.store.settings.now().language, systemLanguages()));
   /** An update of Faber or of a tool is being put in: the restart would cut what starts now. */
@@ -327,8 +329,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       m.vendor = pick.vendor;
       if (pick.model === null) delete m.model;
       else m.model = pick.model;
-      // How hard a model on this PC thinks is its own setting, not the conversation's.
-      const effort = pick.vendor === 'local' ? effortOf(s.store.localModels.now().models.find(({ id }) => id === pick.model)) : pick.effort;
+      // A model on this PC has levels of its own.
+      const effort = pick.vendor === 'local' ? effortOf(s.store.localModels.now().models.find(({ id }) => id === pick.model), askedOf(s.conversations.get(turn.conversation)?.choice, pick.effort)) : pick.effort;
       if (effort) m.effort = effort;
       else delete m.effort;
       // Sent again, it keeps why it was chosen. What moved it to another AI said so already.
@@ -480,7 +482,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const turn: Turn = { ...newStream(reply), conversation: id, reply: reply.id, sid: 0, retried: false, resumed: false, admitted: false, steering: [], pressed: new Set() };
     open.set(id, turn);
     s.conversations.edit(id, 'turns', (r) => {
-      if (!keepChoice) r.choice = { ...asked.choice, ...(auto ? {} : { effort: asked.choice.effort ?? 'medium' }) };
+      if (!keepChoice) r.choice = { ...asked.choice, ...(auto || asked.choice.vendor === 'local' ? {} : { effort: asked.choice.effort ?? EFFORT }) };
       if (auto && !keepChoice) delete r.choice?.effort;
       delete r.stopped;
       // In the same write as the message it becomes: on the disk it is always in one of the two.
@@ -1381,14 +1383,17 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     inQueue(conversation, (queued) => queued.map(({ sending, ...q }) => (q.id === id || !sending ? q : { ...q, sending })));
     showQueue(conversation);
   };
-  const joinedText = (c: Read, item: QueuedTurn): string => {
-    const words = inTheirLanguage(withFiles(c, item.text, item.attachments), item.text);
+  const joinedText = (c: Read, item: QueuedTurn, live: LiveSession | undefined): string => {
+    const pick: ModelPick | undefined = live && { vendor: live.vendor, model: live.asked ?? live.model ?? null, effort: EFFORT, reason: '', pace: null };
+    const rules = pick && rulesReminder(followed(s.store.modelInstructions.now(), pick.vendor, available(s, pick).model));
+    const said = withFiles(c, item.text, item.attachments);
+    const words = inTheirLanguage(rules === undefined ? said : `${said}\n\n${rules}`, item.text);
     return maybeRead.has(item.id) ? `${MAYBE_READ}\n\n${words}` : words;
   };
   const hand = (turn: Turn, live: LiveSession, item: QueuedTurn): void => {
     const c = s.conversations.get(turn.conversation) as Read;
     turn.steering.push(item.id);
-    live.session.steer({ text: joinedText(c, item), images: item.images ?? [] }, item.id);
+    live.session.steer({ text: joinedText(c, item, live), images: item.images ?? [] }, item.id);
   };
   /** The CLI took a message in: it joins the conversation, and what answers it is a new reply under it. */
   const takenIn = (turn: Turn, tag: string | undefined): void => {
@@ -1442,7 +1447,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (!item.wake) computerOf(s)?.turn(conversation, reply.id, !held);
     watch.listen(refOf(turn));
     reach.set(reply.id, true);
-    record(turn, s.sessions.live(conversation)?.given ?? [], joinedText(c, item));
+    record(turn, s.sessions.live(conversation)?.given ?? [], joinedText(c, item, s.sessions.live(conversation)));
     maybeRead.delete(item.id);
     s.news.say('listed', { conversation });
     showQueue(conversation);
@@ -1970,7 +1975,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       if (choice.vendor !== 'auto' && !vendorNamed(choice.vendor)) throw new Fail('error.noSubscription');
       await loaded(id);
       const { effort, ...rest } = choice;
-      const stored: Choice = choice.vendor === 'auto' ? rest : { ...rest, effort: effort ?? EFFORT };
+      // A model on this PC that was given no level follows its own setting, also one its engine says later.
+      const stored: Choice = choice.vendor === 'auto' ? rest : choice.vendor === 'local' ? choice : { ...rest, effort: effort ?? EFFORT };
       s.conversations.edit(id, 'turns', (c) => {
         c.choice = stored;
         // The person's waiting messages follow the chip too; Faber's own read it when they start.

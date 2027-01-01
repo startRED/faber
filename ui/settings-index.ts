@@ -40,7 +40,7 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-local-add', 'local.file', 'local.file.line', 'local'],
   ['set-local-search', 'local.search', 'local.search.line', 'local'],
   ['set-local-folder', 'local.folder', undefined, 'local'],
-  ['set-local-engine', 'local.engineProgram', 'local.engine.more', 'local'],
+  ['set-local-engine', 'local.programs', 'local.engine.more', 'local'],
   ['set-permissions', 'set.permissions', 'set.permissions.dontAsk.line', 'access'],
   ['set-hooks', 'set.hooksBody', 'set.hooksHint', 'access'],
   ['set-trust', 'set.faberTrust', 'set.faberTrustHint', 'access'],

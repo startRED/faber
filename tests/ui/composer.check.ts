@@ -693,7 +693,7 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     ok(root.querySelector('.model-content .seg-ctl button[aria-pressed="true"]'));
     equal(root.querySelector('.model-content > header b')?.textContent, t('model.conversation'));
     ok(root.querySelector('.model-content > header .model-find > svg'), 'the search has its magnifier');
-    equal(root.querySelector('.model-efforts b')?.textContent, t('effort.of', { model: 'Claude Opus' }), 'the effort title names the model');
+    equal(root.querySelector('.model-efforts b')?.textContent, t('effort.here'), 'the title says how far the effort reaches');
     equal(root.querySelector('.model-efforts .seg-ctl')?.getAttribute('aria-labelledby'), root.querySelector('.model-efforts b')?.id);
   } finally { dispose(); root.remove(); }
 });

@@ -17,7 +17,7 @@ const opened = async (vendor: 'claude' | 'codex', identity: () => string) => {
   const driver = { probe: async () => {}, runs: (mode: string) => mode, canFork: () => true, open: () => ((starts += 1), { close: () => {}, retire: () => {} }), retireServer: () => {}, close: async () => {} };
   const record = { id: 'x', area: 'chat', title: '', messages: [], sessions: {} } as unknown as Conversation;
   const { services } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({ userHooks: false }) }, groups: { now: () => [] } } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({ userHooks: false }) }, groups: { now: () => [] }, modelInstructions: { now: () => [] } } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => null }),

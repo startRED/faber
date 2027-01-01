@@ -79,7 +79,7 @@ async function each<T>(items: readonly T[], work: (item: T) => Promise<unknown>)
 export function atRest(c: Conversation, installed: readonly string[]): Conversation {
   const {
     // The AI's own memory of it is one file both would write; without it the edition gives the AI the words again.
-    sessions: _s, sessionKits: _k, sessionStartCards: _c, sessionResourceDigests: _r, sessionGuideDigests: _g, tentative: _t, costBase: _b,
+    sessions: _s, sessionKits: _k, sessionStartCards: _c, sessionResourceDigests: _r, sessionGuideDigests: _g, sessionInstructionDigests: _sid, tentative: _t, costBase: _b,
     codexPlan: _p, codexGoalIntent: _i, nativeFork: _f, rewindNative: _n, context: _x,
     // Work that goes on without the person.
     queued: _q, keepGoing: _a, waitingOn: _w, pendingParentReport: _m, goalFix: _o, browser: _z,

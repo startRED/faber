@@ -481,7 +481,7 @@ export const kitReport: Codec<KitReport> = struct<KitReport>({
 });
 
 export const sentPart: Codec<SentPart> = struct<SentPart>({
-  kind: req(word<'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'byFaber' | 'before' | 'after' | 'message' | 'server' | 'faberTools' | 'mode'>()),
+  kind: req(word<'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'byFaber' | 'before' | 'after' | 'message' | 'server' | 'faberTools' | 'mode' | 'modelInstructions'>()),
   cut: some(bool),
   name: opt(str),
   text: opt(str),
@@ -969,6 +969,7 @@ export const conversation: Codec<Conversation> = struct<Conversation>({
   sessionStartCards: some(map(tuple(str, str), vendor)),
   sessionResourceDigests: some(map(str, vendor)),
   sessionGuideDigests: some(map(str, vendor)),
+  sessionInstructionDigests: some(map(str, vendor)),
   tentative: some(map(str, vendor)),
   commandGate: some(bool),
   costBase: some(map(costBase, vendor)),

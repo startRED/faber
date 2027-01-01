@@ -92,6 +92,7 @@ export const developerWords = (area: Area, t: CodexThread, words: WordRules): st
     if (t.leads) parts.push(words.LEADS);
   }
   if (t.groupInstructions !== undefined) parts.push(`\n\nThe person's instructions for this chat group:\n${t.groupInstructions}`);
+  if (t.modelInstructions !== undefined) parts.push(`\n\n${t.modelInstructions.text}`);
   if (t.permissions === 'isolated') parts.push(ISOLATED_SEARCH);
   return parts.join('');
 };

@@ -5,6 +5,7 @@
 // still owns; what is about the turn goes on to `turns.heard`.
 import { isDeepStrictEqual } from 'node:util';
 import { contextMessages, resumable, vendorDriver } from '../core/model.ts';
+import { followed, instructionWords } from '../core/model_instructions.ts';
 import { settle as settleCost } from '../core/usage.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -15,6 +16,7 @@ import { Fail } from '../shared/failure.ts';
 import type { AdvertisedCommand, Area, Conversation, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { stamp } from '../store/cli.ts';
+import { askedOf } from '../store/local_models.ts';
 import { groupFiles } from './groups.ts';
 import { isCliCommand, withAttachments } from './turns/history.ts';
 import { offersHelper, subagentModels } from './helpers/subagents.ts';
@@ -27,7 +29,8 @@ import { compaction } from './compact.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
 import { heardStart } from './tools/start_reports.ts';
-import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
+import { forModel as instructionsFor } from '../projects/project_instructions.ts';
+import { beforeFirst, changeOf, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { RULE_WAIT, Takings } from './sessions/taken_back.ts';
@@ -63,6 +66,8 @@ interface Held extends LiveSession {
   readonly cli: string;
   /** What the chat's group says and the files it has: another file is another session, which is told of it. */
   readonly group: string;
+  /** The person's instructions for its model, as it was told them. */
+  readonly words: string | undefined;
   /** The files of the chat's group, until the first message took them along. */
   files?: GroupFiles;
   readonly research: ReturnType<typeof researchPhase>;
@@ -560,7 +565,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (vendor === 'gemini' && level.permissions !== 'ask' && level.permissions !== 'dontAsk') throw new Fail('error.antigravity.permissions');
     return level;
   };
-  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks, toPublish }: Level, folder: string, tuning: Tuning, group: string, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
+  const launchOf = async (conversation: string, record: Read, pick: Pick, { permissions, userHooks, toPublish }: Level, folder: string, tuning: Tuning, group: string, words: string | undefined, from: string | null, mode: StartMode): Promise<Omit<Planned, 'tools'> & { launch: SessionOpen['launch'] }> => {
     const { area } = record;
     const research = researchPhase(record.messages, permissions);
     const project = area === 'project';
@@ -577,7 +582,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       delivery.release();
       throw new Fail('error.skills.uncovered');
     }
-    const { kit, resume, reset, tools } = sessionKit({ vendor: pick.vendor, record, delivery, resume: from, mode });
+    const { kit, resume, reset, tools } = sessionKit({ vendor: pick.vendor, record, delivery, instructions: words, resume: from, mode });
+    const modelInstructions = words === undefined ? undefined : await instructionsFor(words, delivery.projectInstructions, s.dataDir, pick.vendor === 'claude' || local);
     const launch: SessionOpen['launch'] = {
       area,
       cwd: folder,
@@ -595,6 +601,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.title === '' ? {} : { title: record.title }),
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
+      ...(modelInstructions ? { modelInstructions } : {}),
       ...(research === undefined ? {} : { research }),
       browse: !local && fullTools && !s.tools.windowless,
       conversations: !local && project,
@@ -677,7 +684,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
-    const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
+    const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined, askedOf(s.conversations.get(conversation)?.choice, pick.effort)) } : settings;
     const due = mode === 'turn' && ((await computerOf(s)?.due(conversation, { vendor, permissions })) ?? false);
     const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
@@ -696,8 +703,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (native && mode === 'prepare') return null;
     const runs = s.drivers[vendor].runs(permissions);
     const group = groupOf(conversation, record);
+    const words = instructionWords(followed(s.store.modelInstructions.now(), vendor, pick.model));
     const goal = nativeGoalOf(record, vendor);
-    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group ? JSON.stringify([group.instructions, group.files.map((f) => f.id)]) : '', research: researchPhase(record.messages, permissions), own: before.own };
+    const wanted = { vendor, goalHeld: goal === 'checkStopped', effort: pick.effort, cli: JSON.stringify(cli), permissions, userHooks, runs, folder, group: group ? JSON.stringify([group.instructions, group.files.map((f) => f.id)]) : '', research: researchPhase(record.messages, permissions), own: before.own, words };
     const held = open.get(conversation);
     const same = held !== undefined && !held.retiring && held.asked === pick.model && Object.entries(wanted).every(([name, value]) => held[name as keyof typeof wanted] === value) && isDeepStrictEqual(held.tuning, tuning);
     const reused = (live: Held): Started => {
@@ -727,7 +735,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     }
     const saved = resumable(read(record), vendor);
     const from = saved ?? (forks ? forked.point.session : null);
-    const { launch, kit, resume, reset } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', from, mode);
+    const { launch, kit, resume, reset } = await launchOf(conversation, record, pick, level, folder, tuning, group?.instructions ?? '', words, from, mode);
     let given: readonly Given[];
     let files: GroupFiles | undefined;
     let stale: boolean;
@@ -871,8 +879,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       held.untold = false;
       held.prepared = false;
       delete held.files;
+      const changed = changeOf(held.kit);
       const ahead = firstOf(held.kit, text);
-      return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
+      return files ? { ahead, body: changed + withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: changed + text, images };
     },
     start(conversation, pick, mode, stands = () => true) {
       // What is only got ready never replaces a process at work, and never holds back a message: that one starts its own.

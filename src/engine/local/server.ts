@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type LocalRun, type Session, type SessionCommand, sessionFrom } from '../../contract/driver.ts';
 import type { Services } from '../../contract/ports.ts';
 import { markedEnv } from '../../core/proc.ts';
+import { field } from '../../lib/json.ts';
 import { lineCutter } from '../../lib/jsonl.ts';
 import { lower } from '../../lib/priority.ts';
 import type { NativeChild } from '../../native/types.ts';
@@ -237,6 +238,19 @@ export const localServer = (s: Services, parts: ServerParts) => {
       s.log(`the model's processes keep their priority: ${String(error)}`);
     }
   };
+  /** An engine of `.gguf` files says which levels of effort its model tells apart, from llama.cpp's builds of 2026-11-16 on. They
+   * are kept, for the person to choose from before the next load. */
+  const levelsOf = async (served: Served): Promise<void> => {
+    if (!served.loaded || !served.held || isPack(served.model.file)) return;
+    const { status, text } = await parts.ask({ port: served.port, path: '/props', key: served.key, withinMs: 5000 });
+    if (status !== 200) return;
+    const caps = field(field(JSON.parse(text), 'chat_template_caps'), 'reasoning_effort_levels');
+    const efforts = Array.isArray(caps) ? caps.filter((level) => typeof level === 'string') : [];
+    const kept = (): LocalModel | undefined => s.store.localModels.now().models.find(({ id }) => id === served.model.id);
+    if (!kept() || isDeepStrictEqual(kept()?.efforts ?? [], efforts)) return;
+    await s.store.localModels.change((saved) => ({ ...saved, models: saved.models.map((m) => (m.id === served.model.id ? { ...m, efforts } : m)) }));
+    s.news.say('listed', {});
+  };
   const said = (served: Served, { state, progress, speed, read, write, again }: Said): void => {
     if (current !== served) return;
     if (state !== 'loading' && state !== 'off' && !served.loaded) {
@@ -244,6 +258,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
       served.settle(true);
       served.waiting.splice(0).forEach(release);
       lowerAll(served);
+      levelsOf(served).catch(() => {});
     }
     const already = served.asleep;
     served.asleep = state === 'off';
@@ -357,6 +372,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
       void read(served, child);
       await listens(child);
       served.held = true;
+      levelsOf(served).catch(() => {});
       watch(served);
     } catch (e) {
       if (current === served) {

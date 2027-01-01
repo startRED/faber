@@ -857,6 +857,26 @@ test('a new session hears why it gets the history: another AI answered, or Faber
   }
 });
 
+test("the person's rules for the model go after every message to it, and a command of its CLI goes alone", async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  ends(desk, id);
+  await settled();
+  await desk.s.store.modelInstructions.change(() => [{ id: 'a', name: 'How to work', text: '', rules: 'Test before you say it is done.', models: ['claude:sonnet'], on: true }]);
+  const hears = async (text: string): Promise<string> => {
+    await desk.s.turns.send(asks(text, { conversationId: id }));
+    const words = sent(desk).at(-1) ?? '';
+    ends(desk, id);
+    await settled();
+    return words;
+  };
+  // Nobody named a model: it is the one Faber starts then.
+  for (const text of ['First', 'Second']) assert.match(await hears(text), new RegExp(`${text}\\n\\n\\[The person's standing rules[^]*\\nTest before you say it is done\\.$`));
+  assert.equal(await hears('/context'), '/context');
+  await desk.s.store.modelInstructions.change((all) => all.map((one) => ({ ...one, models: ['claude:opus'] })));
+  assert.doesNotMatch(await hears('Third'), /standing rules/);
+});
+
 test('a message whose files are saved while something is taken back waits for a turn of its own', async (t) => {
   for (const narrowed of [false, true]) {
     const desk = await deskOf(t);

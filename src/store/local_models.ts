@@ -6,7 +6,8 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import { AGENT_MARK } from '../core/proc.ts';
 import { byteLength, isSpace, takeChars, trim } from '../lib/text.ts';
-import type { Effort } from '../shared/model.ts';
+import type { Choice, Effort } from '../shared/model.ts';
+import type { LocalChoice } from '../shared/engine.ts';
 import type { LocalMeasured, LocalModel, LocalPc, RemoteFile, SavedDownload } from '../shared/store.ts';
 import { sanitizeArchivePath } from './install.ts';
 import { BASALT, isPack, packArguments, packExtraOk } from './local_models/basalt.ts';
@@ -82,8 +83,9 @@ export function suited(file: string, id: string, header: Header, pc: LocalPc): L
 
 type Loose<T> = T | null | undefined;
 const within = (value: Loose<number>, least: number, most: number): boolean => value == null || (value >= least && value <= most);
-/** The levels these models tell apart: to them "medium" is "high" and "max" is "xhigh". */
-const EFFORTS = new Set(['low', 'high', 'xhigh']);
+const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh'];
+/** The levels Basalt's models tell apart: to them "medium" is "high" and "max" is "xhigh". */
+const PACK_EFFORTS: readonly Effort[] = ['low', 'high', 'xhigh'];
 const cacheOk = (kind: Loose<string>): boolean => kind == null || CACHE_TYPES.has(kind);
 
 /** The model with its name cut, or the error key of the first value the engine would refuse or that would leave the agent
@@ -106,7 +108,7 @@ export function checked(given: LocalModel): { model: LocalModel } | { error: str
     within(model.minP, 0, 1) &&
     cacheOk(model.cacheK) &&
     cacheOk(model.cacheV) &&
-    (model.effort == null || EFFORTS.has(model.effort));
+    (model.effort == null || EFFORTS.some((level) => level === model.effort));
   if (!fits) return { error: 'error.localModel.value' };
   // Where it listens, its key and its name are Faber's: another address would open the model to the network.
   // The engine reads `--api_key` as `--api-key`.
@@ -117,8 +119,26 @@ export function checked(given: LocalModel): { model: LocalModel } | { error: str
   return { model };
 }
 
-/** How hard the model thinks, when the person chose; one told not to think at all has none. */
-export const effortOf = (model: LocalModel | undefined): Effort | undefined => (model && model.thinking !== 0 && model.effort ? (model.effort as Effort) : undefined);
+/** The levels a person can choose from, least first; none for a model told not to think, or whose engine tells none apart. */
+export const effortsOf = (model: LocalModel | undefined): readonly Effort[] => {
+  if (!model || model.thinking === 0) return [];
+  return isPack(model.file) ? PACK_EFFORTS : EFFORTS.filter((level) => model.efforts?.includes(level));
+};
+/** How hard the model thinks: as the conversation asks where that is one of its levels, else as its own setting says. A
+ * conversation from before the levels were offered keeps "medium", which the first engine's models do not have. */
+export const effortOf = (model: LocalModel | undefined, asked?: string | null): Effort | undefined => {
+  const levels = effortsOf(model);
+  const set = [asked, model?.effort].find((one) => levels.some((level) => level === one));
+  // Unasked, the CLI says "high" in every request; an engine without that level would refuse it.
+  return (set as Effort | undefined) ?? (levels.includes('high') ? 'high' : levels.at(-1));
+};
+/** The effort a conversation asks of a model on this PC: only the person's own pick in it, never what Faber falls back to. */
+export const askedOf = (choice: Choice | undefined, effort: Effort): Effort | undefined => (choice?.vendor === 'local' ? (choice.effort ?? undefined) : effort);
+/** The model as the picker shows it. */
+export const choiceOf = (model: LocalModel): LocalChoice => {
+  const effort = effortOf(model);
+  return { id: model.id, name: model.name, context: model.context, ...(effort && { efforts: [...effortsOf(model)], effort }) };
+};
 /** Whether the model's engine starts able to read pictures. */
 export function readsPictures(model: LocalModel): boolean {
   const args = argumentsOf(model, 0);

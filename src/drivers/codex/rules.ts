@@ -123,6 +123,7 @@ export interface CodexThread {
   readonly research?: 'plan' | 'report';
   /** The person's Chat group words, passed unchanged beside Faber's persona. */
   readonly groupInstructions?: string;
+  readonly modelInstructions?: { readonly text: string };
   readonly permissions: Permissions;
   /** Resets the server's sticky Plan mode once, after resuming a thread approved to run. */
   readonly leavePlan?: boolean;

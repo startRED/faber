@@ -10,6 +10,7 @@ import {
 import {
   attachment, chatGroup, conversationHeaders, exportWords, globalMemoryView, localModel, localOffer, localVersion,
   memoryEdit, memoryList, messageSearch, recentsView, storageUsage, transcriptEntry,
+  modelInstruction,
 } from '../shared/codec/store.ts';
 import {
   answerChangePatch, answerChanges, changeList, changePatch, commitSaved, fileView, goalsView, mcpServerList, mention, prView,
@@ -18,7 +19,7 @@ import {
 } from '../shared/codec/projects.ts';
 import {
   answerPage, aside, branchRequest, delivery, downloadAction, hookPreview, lessonChange, lessonList, lessonOutcome,
-  localAdded, localModelsView, localTested, localUse, mcpAppCall, mcpAppView, room, runAppOutput, runAppView,
+  instructionFile, localAdded, localModelsView, localTested, localUse, mcpAppCall, mcpAppView, room, runAppOutput, runAppView,
   sendRequest, sitePicture, terminalOpened, waitCheck, warmRequest,
 } from '../shared/codec/engine.ts';
 import {
@@ -1549,6 +1550,30 @@ export const COMMANDS = {
     about: 'Free the memory the model holds now, or stop its test; the next message loads it again.',
     args: {},
     result: nothing,
+  },
+  model_instructions: {
+    module: 'instructions', kind: 'read', reach: 'person',
+    about: 'What you want the models you picked to follow in every conversation, with the models of each.',
+    args: {},
+    result: list(modelInstruction),
+  },
+  save_model_instruction: {
+    module: 'instructions', kind: 'write', reach: 'person',
+    about: 'Add an instruction, or change the one with that id. It holds from the next message. Answers the whole list.',
+    args: { instruction: typed(modelInstruction, 'faber_engine::model_instructions::ModelInstruction') },
+    result: list(modelInstruction),
+  },
+  remove_model_instruction: {
+    module: 'instructions', kind: 'write', reach: 'person',
+    about: 'Delete an instruction. Answers the ones left.',
+    args: { id: text },
+    result: list(modelInstruction),
+  },
+  read_instruction_file: {
+    module: 'instructions', kind: 'read', reach: 'person',
+    about: 'The text of the .md or .txt file the person picks, for an instruction; nothing when they picked none.',
+    args: {},
+    result: orNull(instructionFile),
   },
   dictation_status: {
     module: 'dictation', kind: 'read', reach: 'person',

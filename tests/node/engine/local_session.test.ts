@@ -42,7 +42,7 @@ const played = (options: DeskOptions, run: (played: Played) => Promise<void>) =>
     });
     const port = (made: object) => (() => ({ port: made })) as never;
     const at = { between: async () => {} };
-    const world = { ...desk.services, launcher, drivers: { local }, store: { ...desk.services.store, settings: { now: () => ({}) }, groups: { now: () => [] } } };
+    const world = { ...desk.services, launcher, drivers: { local }, store: { ...desk.services.store, settings: { now: () => ({}) }, groups: { now: () => [] }, modelInstructions: { now: () => [] } } };
     const ports: Partial<Record<PortName, unknown>> = {
       sessions,
       local: port(desk.port),

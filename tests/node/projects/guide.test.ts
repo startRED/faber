@@ -70,8 +70,8 @@ test('every setting and section of the product map is in the guide', () => {
   assert.deepEqual([...seen].sort(), Object.keys(SETTINGS).sort());
   for (const key of ['set.tourAgain', 'area.chat', 'area.projects', 'area.catalog', 'set.label', 'set.projects.checks', 'set.projects.copies', 'keys.title', 'set.nav.shortcuts']) names(key);
   const sections = section(map, 'Settings screen').split('\n').flatMap((line) => /^- \*\*(.*?)\*\*/.exec(line)?.[1] ?? []);
-  assert.deepEqual(sections, ['General', 'About', 'Access and security', 'Notifications', 'Projects and Git', 'Appearance', 'AI and models', 'Local models', 'Browser', 'Voice', 'Terminal']);
-  for (const key of ['set.general', 'set.nav.access', 'set.nav.notifications', 'set.projects', 'set.appearance', 'set.subscriptions', 'set.nav.local', 'set.nav.browser', 'set.nav.terminal', 'set.privacy']) names(key);
+  assert.deepEqual(sections, ['General', 'About', 'Access and security', 'Notifications', 'Projects and Git', 'Appearance', 'AI and models', 'Local models', 'Instructions', 'Browser', 'Voice', 'Terminal']);
+  for (const key of ['set.general', 'set.nav.access', 'set.nav.notifications', 'set.projects', 'set.appearance', 'set.subscriptions', 'set.nav.local', 'set.nav.instructions', 'set.nav.browser', 'set.nav.terminal', 'set.privacy']) names(key);
 });
 
 test('every shortcut of the screen is in the guide', () => {

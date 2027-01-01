@@ -16,3 +16,11 @@ export function keepFocusIn(e: KeyboardEvent, dialog: HTMLElement | undefined | 
     (e.shiftKey ? last : first).focus();
   }
 }
+
+/** Puts the person on a page that just opened, at its title or the control it was opened from. A title takes focus this way only:
+ * Tab never stops at it. */
+export function land(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  if (!el.matches(FOCUSABLE)) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}

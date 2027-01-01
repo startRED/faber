@@ -329,8 +329,10 @@ export interface LocalModel {
   parallel: number;
   /** The most tokens it thinks before it answers. */
   thinking?: number | null;
-  /** How hard it thinks, one of `EFFORTS` in src/store/local_models.ts; only the engine of `.basalt` files is known to follow it. */
+  /** How hard it thinks, one of `EFFORTS` in src/store/local_models.ts; a conversation may ask for another of its levels. */
   effort?: string | null;
+  /** The levels its `.gguf` engine said the model tells apart, once it was loaded. */
+  efforts?: string[];
   /** Minutes without a request before its memory is freed; 0 keeps it loaded. */
   idleMinutes: number;
   gpuLayers?: number | null;
@@ -365,6 +367,20 @@ export interface LocalMeasured {
   tools: boolean;
 }
 
+/**
+ * What the person wants the models they picked to follow, in every conversation those answer (`model-instructions.json`, R648).
+ */
+export interface ModelInstruction {
+  id: string;
+  name: string;
+  text: string;
+  /** Short lines that go with every message too. */
+  rules: string;
+  /** The models that follow it, each as `vendor:model`. */
+  models: string[];
+  on: boolean;
+}
+
 /** Everything saved: the models and, when the person chose one, the engine that runs them. */
 export interface LocalModels {
   engine?: string;
@@ -373,6 +389,8 @@ export interface LocalModels {
   models: LocalModel[];
   /** Files the person took off the list: found again, they stay off. */
   hidden?: string[];
+  /** The ids those files had: one that comes back is the same model to what names it (a conversation, an instruction). */
+  hiddenIds?: Record<string, string>;
   /** Where the models the person downloads go, when they chose a folder. */
   folder?: string;
   /** What is still coming, in the order it was asked for. */

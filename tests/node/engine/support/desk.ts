@@ -20,6 +20,7 @@ import { eventBus } from '../../../../src/lib/bus.ts';
 import { testClock } from '../../../../src/lib/clock.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
 import type { Area, Conversation, Message, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
+import type { ModelInstruction } from '../../../../src/shared/store.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
 import { childOnStartOf, summary } from '../../../../src/store/row.ts';
@@ -97,6 +98,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
     localModels: kept({ models: [] }),
+    modelInstructions: kept<readonly ModelInstruction[]>([]),
     archive: {
       async childOnStart(id: string) {
         const child = disk.get(id);

@@ -1,7 +1,7 @@
 // What the engine asks of the disk (src/store). Every write is atomic and answers once it is on the disk; a failure is a
 // `Fail` with the key of the fault (`error.save.*`). The small whole files (settings, projects, groups) are read once at the
 // start and answered from memory after that; whole conversations are read and written off the main loop's critical path.
-import type { AutoLearned, ChatGroup, ConversationHeaders, ExportWords, Lesson, LocalModels, Recents } from '../shared/store.ts';
+import type { AutoLearned, ChatGroup, ConversationHeaders, ExportWords, Lesson, LocalModels, ModelInstruction, Recents } from '../shared/store.ts';
 import type { KeptDecision } from '../shared/kept.ts';
 import type { Conversation, Message, OwnServer, Project, SentinelChecks, Settings, Summary } from '../shared/model.ts';
 import type { Codec } from '../shared/codec/codec.ts';
@@ -105,6 +105,7 @@ export interface Store extends Omit<Trust, 'lessons' | 'decisions'> {
   readonly recents: KeptFile<Recents>;
   readonly ownServers: Kept<readonly OwnServer[]>;
   readonly localModels: Kept<LocalModels>;
+  readonly modelInstructions: Kept<readonly ModelInstruction[]>;
   readonly ledger: LedgerFile;
   readonly learned: Kept<AutoLearned>;
   readonly lessons: KeptByProject<readonly Lesson[]>;

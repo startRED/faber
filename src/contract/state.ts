@@ -39,6 +39,7 @@ export interface FieldsOf {
     | 'sessionStartCards'
     | 'sessionResourceDigests'
     | 'sessionGuideDigests'
+    | 'sessionInstructionDigests'
     | 'tentative'
     | 'costBase'
     | 'codexGoalIntent'

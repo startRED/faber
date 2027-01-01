@@ -1,7 +1,7 @@
 // How the shapes of ../engine.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f32, f64, i32, json, list, map, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, u32, u64, word } from './codec.ts';
-import type { AccountStatus, AnswerPage, Aside, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
-import { area, backgroundCommand, backgroundList, choice, contextFill, contextPart, fileReceipt, image, message, permissionMode, plan, project, queuedTurn, quotaReading, runningItem, runningList, settings, summary, usagePartRow, usageRow, usageTotals, vendor, vendorUsage } from './model.ts';
+import type { AccountStatus, AnswerPage, Aside, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, InstructionFile, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
+import { area, backgroundCommand, backgroundList, choice, contextFill, contextPart, effort, fileReceipt, image, message, permissionMode, plan, project, queuedTurn, quotaReading, runningItem, runningList, settings, summary, usagePartRow, usageRow, usageTotals, vendor, vendorUsage } from './model.ts';
 import { attachment, chatGroup, lesson, lessonState, localModel } from './store.ts';
 import { uncleanExit } from './projects.ts';
 
@@ -172,9 +172,17 @@ export const localModelsView: Codec<LocalModelsView> = struct<LocalModelsView>({
   downloads: req(list(localDownload)),
 });
 
+export const instructionFile: Codec<InstructionFile> = struct<InstructionFile>({
+  name: req(str),
+  text: req(str),
+});
+
 export const localChoice: Codec<LocalChoice> = struct<LocalChoice>({
   id: req(str),
   name: req(str),
+  context: opt(u32),
+  efforts: some(list(effort)),
+  effort: opt(effort),
 });
 
 export const localAdded: Codec<LocalAdded> = struct<LocalAdded>({

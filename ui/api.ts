@@ -8,7 +8,7 @@ import type {
   RewindPoint, Settings, SiteTabs, ToolUse, Vendor, Versions, VisualPiece, WebSearch,
 } from '../src/shared/model.ts';
 import type {
-  Attachment, ChatGroup, GlobalMemoryCategory, GlobalMemoryView, LocalModel, LocalOffer, LocalVersion, MemoryList,
+  Attachment, ChatGroup, GlobalMemoryCategory, GlobalMemoryView, LocalModel, LocalOffer, LocalVersion, MemoryList, ModelInstruction,
   MessageSearch, RecentsView, StorageUsage, TranscriptEntry,
 } from '../src/shared/store.ts';
 import type {
@@ -17,7 +17,7 @@ import type {
   RewindResult, ToolInventoryList,
 } from '../src/shared/projects.ts';
 import type {
-  AnswerPage, Aside, HookPreview, LessonChange, LessonList, LessonOutcome, LocalModelsView, LocalUse, McpAppView, Room,
+  AnswerPage, Aside, HookPreview, InstructionFile, LessonChange, LessonList, LessonOutcome, LocalModelsView, LocalUse, McpAppView, Room,
   RunAppOutput, RunAppView, SendRequest, TerminalOpened,
 } from '../src/shared/engine.ts';
 import type {
@@ -46,7 +46,7 @@ export type {
 export type {
   Attachment, ChatGroup, EnvironmentView, FolderView, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference,
   GlobalPromotionCandidate, Lesson, LessonState, LocalMeasured, LocalModel, LocalOffer, LocalVersion, MemoryEntry,
-  MemoryFile, MemoryList, MessageHit, MessageSearch, RecentsView, StorageUsage, TranscriptEntry,
+  MemoryFile, MemoryList, MessageHit, MessageSearch, ModelInstruction, RecentsView, StorageUsage, TranscriptEntry,
 } from '../src/shared/store.ts';
 export type {
   AnswerChangePatch, AnswerChanges, ChangePatch, FileChange, FileView, GoalRow, GoalsView, McpServerList, McpServerRow,
@@ -54,7 +54,7 @@ export type {
   RewindRedoRequest, RewindRequest, RewindResult, StorageMoveOutcome, ToolInventoryList,
 } from '../src/shared/projects.ts';
 export type {
-  AccountStatus, AnswerPage, Aside, HookPreview, LessonChange, LessonList, LessonOutcome, LocalChoice, LocalDownload,
+  AccountStatus, AnswerPage, Aside, HookPreview, LessonChange, LessonList, LessonOutcome, InstructionFile, LocalChoice, LocalDownload,
   LocalModelsView, LocalStatus, LocalUse, McpAppView, ModelInfo, Room, RunAppOutput, RunAppView, SendRequest,
   TerminalOpened,
 } from '../src/shared/engine.ts';
@@ -430,6 +430,12 @@ export const api = {
   installLocalEngine: () => invoke<void>('install_local_engine'),
   localDownload: (id: string, action: 'pause' | 'resume' | 'cancel') => invoke<void>('local_download', { id, action }),
   chooseLocalFolder: () => invoke<boolean>('choose_local_folder'),
+  modelInstructions: () => invoke<ModelInstruction[]>('model_instructions'),
+  /** Adds it, or changes the one with its id; like the next one, it answers the whole list. */
+  saveModelInstruction: (instruction: ModelInstruction) => invoke<ModelInstruction[]>('save_model_instruction', { instruction }),
+  removeModelInstruction: (id: string) => invoke<ModelInstruction[]>('remove_model_instruction', { id }),
+  /** The text of the file the person picks; picking none answers null. */
+  readInstructionFile: () => invoke<InstructionFile | null>('read_instruction_file'),
   removeOwnMcpServer: (name: string) => invoke<void>('remove_own_mcp_server', { name }),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
   /** The first frame is painted: the shell may show the window (it stays hidden until then). */

@@ -1158,7 +1158,7 @@ export interface BranchOf {
  * (a tool server, a mode), and the address of its text. Equal texts share one file.
  */
 export interface SentPart {
-  kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'byFaber' | 'before' | 'after' | 'message' | 'server' | 'faberTools' | 'mode';
+  kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'byFaber' | 'before' | 'after' | 'message' | 'server' | 'faberTools' | 'mode' | 'modelInstructions';
   /** The kept text is only the start of what was sent. */
   cut?: boolean;
   name?: string;
@@ -1267,6 +1267,8 @@ export interface Conversation {
   sessionResourceDigests?: Partial<Record<Vendor, string>>;
   /** Digest of the line that told each native session of Faber's own guide (R18); kept apart so a kit that changes never resends it. */
   sessionGuideDigests?: Partial<Record<Vendor, string>>;
+  /** The person's instructions for the model (R648) that each native session has, by their digest. */
+  sessionInstructionDigests?: Partial<Record<Vendor, string>>;
   /**
    * A session id whose first turn was accepted but has not shown any output yet. It is not resumable like `sessions` (the CLI may
    * not have saved it), but a restart after a crash resumes it instead of starting a session that knows nothing of the turn.

@@ -59,7 +59,7 @@ export const localList = (s: Services, parts: PcParts) => {
   const look = (file: string): Promise<Seen> => s.workers.run('localModel', file, parts.home);
   /** The model of a file, with the settings LM Studio keeps for it or, without any, the ones that suit it and this PC. */
   const made = async ({ file, header, kept }: Seen): Promise<LocalAdded> => {
-    const id = `local-${randomBytes(6).toString('hex')}`;
+    const id = now().hiddenIds?.[file] ?? `local-${randomBytes(6).toString('hex')}`;
     if (kept) return { model: { ...kept, id }, imported: true };
     return { model: suited(file, id, header ?? { architecture: '', experts: isPack(file), drafts: false, silent: false }, await parts.pc()), imported: false };
   };
@@ -109,7 +109,7 @@ export const localList = (s: Services, parts: PcParts) => {
       await change((saved) => {
         const kept = named(saved, model.id);
         const same = isDeepStrictEqual(argumentsOf(kept, 0), argumentsOf(model, 0));
-        const next = { ...model, ...(same && kept.measured && { measured: kept.measured }) };
+        const next = { ...model, ...(kept.efforts && { efforts: kept.efforts }), ...(same && kept.measured && { measured: kept.measured }) };
         return { ...saved, models: saved.models.map((m) => (m.id === model.id ? next : m)) };
       });
     },
@@ -117,7 +117,7 @@ export const localList = (s: Services, parts: PcParts) => {
     remove: (id: string): Promise<void> =>
       change((saved) => {
         const gone = saved.models.find((m) => m.id === id);
-        return gone ? { ...saved, models: saved.models.filter((m) => m !== gone), hidden: [...(saved.hidden ?? []), gone.file] } : saved;
+        return gone ? { ...saved, models: saved.models.filter((m) => m !== gone), hidden: [...(saved.hidden ?? []), gone.file], hiddenIds: { ...saved.hiddenIds, [gone.file]: gone.id } } : saved;
       }),
     /** The engine the person chose, kept for the files it reads; null goes back to the one found on this PC. */
     async choose(program: string | null): Promise<void> {

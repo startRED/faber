@@ -14,6 +14,7 @@ const KEYS = {
   'error.export.read': ['conversation_markdown'],
   'error.export.write': ['export_conversation'],
   'error.file.show': ['show_damaged_conversation'],
+  'error.instruction.file': ['read_instruction_file'],
   'error.lesson.unavailable': ['learn_from_answer'],
   'error.localModel.start': ['local_use'],
   'error.media.gone': ['media_grant'],
@@ -33,6 +34,7 @@ const KEYS = {
   'error.store.write': [
     'save_piece_value', 'move_to_project', 'remove_project', 'global_memory_add', 'global_memory_remove', 'global_memory_promote', 'global_memory_dismiss',
     'local_models', 'install_local_engine', 'local_download', 'choose_local_folder', 'add_local_model', 'save_local_model', 'remove_local_model', 'choose_local_engine',
+    'model_instructions', 'save_model_instruction', 'remove_model_instruction',
   ],
   'error.terminal.close': ['terminal_close'],
   'error.terminal.none': ['terminal_write', 'terminal_resize'],

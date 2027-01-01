@@ -123,6 +123,13 @@ export interface ToolDelivery {
   release(): void;
 }
 
+/** The person's instructions for a model: the text, and for a CLI that reads a file, that file and the one with the project's too. */
+export interface ModelWords {
+  readonly text: string;
+  readonly file?: string;
+  readonly withProject?: string;
+}
+
 /** What one start is asked to be, for every CLI. */
 export interface Launch {
   readonly area: Area;
@@ -145,6 +152,8 @@ export interface Launch {
   readonly research?: 'plan' | 'report';
   /** The person's words for the Chat group, passed unchanged beside Faber's persona. */
   readonly groupInstructions?: string;
+  /** The person's words for the model that answers (R648), on every session of theirs with it; never a helper's. */
+  readonly modelInstructions?: ModelWords;
   readonly browse: boolean;
   readonly conversations: boolean;
   /** Told when to split a big request into a small team. */
@@ -201,7 +210,7 @@ export interface Given {
   readonly text?: string;
 }
 /** What a driver itself hands over at the start; the rest is added by `sessions` and `turns`. */
-export type GivenAtStart = Given & { readonly kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' };
+export type GivenAtStart = Given & { readonly kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'modelInstructions' };
 
 /** One CLI. `src/drivers/index.ts` builds the four; the local models are driven by the `claude` one. */
 export interface Driver {

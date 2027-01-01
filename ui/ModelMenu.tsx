@@ -3,7 +3,10 @@ import { rise } from './motion.ts';
 import { DEFAULT_EFFORT, type Choice, type Vendor } from './api.ts';
 import type { ComposerAccounts } from './setup.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
-import { t } from './i18n.ts';
+import { failureText, t } from './i18n.ts';
+import { FollowSwitch } from './Instructions.tsx';
+import { follows, instructions, keyOf, loadInstructions, setFollows } from './instructions.ts';
+import { localStatus } from './local-model.ts';
 import { type autoDecision, type Option, bars, effortsOf, modelRole, prettyModel, scoreOf, vendorName } from './models.ts';
 
 interface ConversationModels {
@@ -18,6 +21,8 @@ interface ConversationModels {
   /** Opens the account cards on the AI the person pressed. */
   openAccounts: (vendor: Vendor) => void;
   checkAccounts?: () => void;
+  /** Opens the page that writes the instructions of the models. */
+  openInstructions?: () => void;
 }
 
 const VENDORS: Vendor[] = ['claude', 'codex', 'gemini', 'local'];
@@ -27,6 +32,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [group, setGroup] = createSignal<Choice['vendor']>('auto');
+  const [problem, setProblem] = createSignal<string>();
   let trigger!: HTMLButtonElement;
   let panel: HTMLDivElement | undefined;
   let position = () => {};
@@ -74,6 +80,9 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     setGroup(props.choice.vendor);
     setOpen(true);
     props.conversation?.checkAccounts?.();
+    setProblem(undefined);
+    // Without them the menu still chooses a model; the page of the instructions says what is wrong.
+    if (props.conversation?.openInstructions) void loadInstructions().catch(() => {});
   };
   const close = () => { if (panel?.matches(':popover-open')) panel.hidePopover(); setOpen(false); };
   const pick = (option: Option) => {
@@ -131,8 +140,10 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     const score = scored(option);
     return score && t('model.measured', { iq: score.iq, minutes: Math.max(1, Math.round(score.secs / 60)), cost: score.cost.toFixed(2), effort: t(`effort.${score.effort}`) });
   };
+  const inMemory = (option: Option) => localStatus()?.id === option.choice.model && !['off', 'failed'].includes(localStatus()!.state);
   const row = (option: Option) => <button type="button" class="model-option" aria-pressed={selected(option)} aria-description={measured(option)} title={measured(option)} onClick={() => pick(option)}>
     <span>{option.label}<Show when={option.version}>{(version) => <> <span class="model-version">{version()}</span></>}</Show><Show when={props.conversation && modelRole(option, props.options)}>{(role) => <small>{role()}</small>}</Show></span>
+    <Show when={props.conversation && option.choice.vendor === 'local'}><span class="model-here">{t(inMemory(option) ? 'model.inMemory' : 'model.loadsOnSend')}</span></Show>
     <Show when={selected(option)}><Icon name="check" small /></Show>
     <Show when={scored(option)}>{(score) => <span class="model-bars" aria-hidden="true">
       <span style={{ '--fill': bars(score()).iq }}><b>{score().iq}</b></span><span style={{ '--fill': bars(score()).speed }} /><span style={{ '--fill': bars(score()).saving }} />
@@ -140,11 +151,25 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   </button>;
   const effortControl = () => <Show when={showEffort()}>
     <div class="model-efforts">
-      <b id={`${id}-effort`}>{t('effort.of', { model: currentOption()?.label ?? label() })}</b>
+      <b id={`${id}-effort`}>{props.conversation ? t('effort.here') : t('effort.of', { model: currentOption()?.label ?? label() })}</b>
       <div class="seg-ctl" role="group" aria-labelledby={`${id}-effort`}>
         <For each={efforts()}>{(level) => <button type="button" aria-pressed={effort() === level} onClick={() => props.onChoice({ ...props.choice, effort: level })}>{t(`effort.${level}`)}</button>}</For>
       </div>
     </div>
+  </Show>;
+  /** What the chosen model follows in every conversation: each with its switch, for that model alone. */
+  const instructionList = () => <Show when={props.conversation?.openInstructions && props.choice.model && instructions()?.length}>
+    <section class="model-instructions" aria-labelledby={`${id}-instructions`}>
+      <header>
+        <span id={`${id}-instructions`}>{t('ins.ofModel', { model: currentOption()?.label ?? label() })}</span>
+        <button type="button" onClick={() => { close(); props.conversation?.openInstructions?.(); }}>{t('ins.editShort')}</button>
+      </header>
+      <For each={instructions()!.map((one) => one.id)}>{(key) => <Show when={instructions()?.find((one) => one.id === key)}>{(one) => {
+        const on = () => follows(one(), keyOf(props.choice));
+        return <label classList={{ off: !on() }}><span>{one().name}</span><FollowSwitch label={one().name} on={on()} change={(next) => setFollows(one(), keyOf(props.choice), next)} onError={(error) => setProblem(failureText(error))} /></label>;
+      }}</Show>}</For>
+      <Show when={problem()}><p role="alert">{problem()}</p></Show>
+    </section>
   </Show>;
   const search = () => <span class="model-find"><Icon name="search" small /><input class="model-search" type="search" aria-label={t('model.search')} placeholder={t('model.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} /></span>;
   const shownModels = createMemo(() => models().filter((option) => {
@@ -235,7 +260,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
               <For each={shownModels().filter((option) => query().trim() || option.current !== false)}>{row}</For>
               <Show when={shownModels().length === 0}><p class="model-empty" role="status">{query().trim() ? t('model.noMatches') : t('model.noneYet', { name: vendorName(group() as Vendor) })}</p></Show>
               <Show when={shownModels().some(scored)}><p class="model-sub">{t('model.source')}</p></Show>
-              <Show when={!query().trim() && group() === props.choice.vendor}>{effortControl()}</Show>
+              <Show when={!query().trim() && group() === props.choice.vendor}>{effortControl()}{instructionList()}</Show>
               <Show when={!query().trim() && shownModels().some((option) => option.current === false)}>
                 <details open={shownModels().some((option) => option.current === false && selected(option))} onToggle={() => position()}>
                   <summary>{t('model.older')}<Icon name="right" small /></summary>

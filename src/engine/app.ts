@@ -22,7 +22,9 @@ import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.ts';
 import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
+import { choiceOf as localChoiceOf } from '../store/local_models.ts';
 import { sayOffset } from './clock_offset.ts';
+import { picked } from './picked.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
@@ -92,7 +94,7 @@ const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppSt
   const antigravity = orWhenMissing(() => s.routing.antigravityModels(), undefined);
   // A window opened while a model loads, or after it failed, hears it here: the news of it went out before.
   const localStatus = orWhenMissing(() => s.local.status(), undefined);
-  const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
+  const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(localChoiceOf);
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
     background: s.sessions.commands.list(),
@@ -180,13 +182,6 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
   return after;
 };
 
-const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwise: string): Promise<string | null> => {
-  try {
-    return (await dialog).path;
-  } catch (e) {
-    throw e instanceof Fail && e.key === 'error.host.noWindow' ? e : new Fail(otherwise);
-  }
-};
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {

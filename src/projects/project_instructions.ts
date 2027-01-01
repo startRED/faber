@@ -14,6 +14,7 @@ import { replaceForeign } from '../lib/files.ts';
 import { revision } from '../lib/ids.ts';
 import { byteLength, lines, trim, withoutLast, words } from '../lib/text.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
+import type { ModelWords } from '../contract/driver.ts';
 
 /** Together, what a session gets; about 16,000 tokens. The rest is named, for the AI to read when it needs it. */
 export const TOTAL_BYTES = 64 * 1024;
@@ -209,7 +210,9 @@ async function sweep(dir: string, now: number): Promise<void> {
 /** The text as a file the CLI can be given, shared by every session with the same instructions. */
 export async function file(folder: string, home: string | undefined, data: string): Promise<string | undefined> {
   const wanted = await text(folder, home);
-  if (wanted === undefined) return undefined;
+  return wanted === undefined ? undefined : kept(wanted, data);
+}
+async function kept(wanted: string, data: string): Promise<string | undefined> {
   const dir = join(data, FOLDER);
   const path = join(dir, `${revision(wanted).slice(0, 32)}.md`);
   if (await readFile(path, 'utf8').then((kept) => kept === wanted, () => false)) return path;
@@ -221,4 +224,13 @@ export async function file(folder: string, home: string | undefined, data: strin
   } catch {
     return undefined;
   }
+}
+
+/** The person's instructions for the model (R648) as the CLI can be given them: alone, and after the project's own, as it takes one
+ * file only. Without `files` the text is all the CLI needs. */
+export async function forModel(text: string, project: string | undefined, data: string, files: boolean): Promise<ModelWords> {
+  if (!files) return { text };
+  const own = project === undefined ? undefined : await readFile(project, 'utf8').catch(() => undefined);
+  const [file, withProject] = await Promise.all([kept(`${text}\n`, data), own === undefined ? undefined : kept(`${own}\n${text}\n`, data)]);
+  return { text, ...(file === undefined ? {} : { file }), ...(withProject === undefined ? {} : { withProject }) };
 }

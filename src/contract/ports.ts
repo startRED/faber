@@ -902,7 +902,7 @@ export interface Browser {
 }
 export interface Local {
   /** The server of a model on this PC, started when needed. */
-  serve(conversation: string, model: string | undefined): Promise<LocalRun>;
+  serve(conversation: string, model: string | undefined, effort?: string | null): Promise<LocalRun>;
   /** The person types to this model: it loads now, unless a game is in front or another one is there. Unused, it goes again. */
   loadAhead(model: string | undefined): Promise<void>;
   whyMissing(model: string | undefined): string | null;

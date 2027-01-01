@@ -15,6 +15,7 @@ import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
+import type { ModelInstruction } from '../../../src/shared/store.ts';
 import { quietChanges, quietWaits } from './support/quiet.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
@@ -56,7 +57,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command, prefix: [] }) }, drivers: { claude: driver, codex: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, modelInstructions: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
@@ -787,8 +788,9 @@ test('removing a conversation closes what its replaced processes still run; one 
   assert.deepEqual(at.done, ['close', 'close 2']);
 });
 
+const DATA = temporaryFolder('sessions-');
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
-const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare' | 'compact'; canFork?: boolean; due?: boolean }) => {
+const starting = async (vendor: string, rules: { mode?: () => string; paused?: boolean; blocked?: boolean; toPublish?: boolean; uncovered?: boolean; hooks?: boolean; codexPlan?: boolean; meanwhile?: () => void; copy?: () => null; own?: string; switches?: string; tuning?: object; delivery?: object; record?: object; first?: 'prepare' | 'compact'; canFork?: boolean; due?: boolean; instructions?: ModelInstruction[] }) => {
   const opened: SessionOpen['launch'][] = [];
   const starts: SessionOpen[] = [];
   let [delivered, released, held] = [0, 0, 0];
@@ -803,7 +805,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
     return { servers: [], own: { servers: [] }, disabledServers: [], guide: { kind: 'off' }, projectSkills: { uncovered: rules.uncovered ?? false }, ...rules.delivery, release: () => (released += 1) };
   };
   const { services } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] } } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock: { now: () => 0, steady: () => 0, after: () => () => {} }, dataDir: DATA, log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver, codex: driver, gemini: driver }, store: { settings: { now: () => ({ userHooks: rules.hooks ?? false }) }, groups: { now: () => [] }, modelInstructions: { now: () => rules.instructions ?? [] } } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [], vendors: () => [], whyNot: () => 'error.notConnected' }),
@@ -817,7 +819,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       changes: port({ ...quietChanges, writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
-  const start = (mode: 'turn' | 'prepare' | 'compact' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
+  const start = (mode: 'turn' | 'prepare' | 'compact' = 'turn'): Promise<string | undefined> => services.sessions.start('x', { vendor, model: rules.instructions ? 'm' : null, effort: null, reason: '' } as never, mode).then(() => undefined, (e: { key?: string }) => e.key ?? String(e));
   const say = (event: object): void => starts.at(-1)?.sink(event as EngineEvent);
   return { error: await start(rules.first), opened, starts, left, start, record, say, services, delivered: () => delivered, kept: () => delivered - released, held: () => held };
 };
@@ -1080,6 +1082,33 @@ test('a session is told of the guide and the catalog once, and saves that only a
   assert.match(first(other.services, 'hello'), /new words\n\nhello$/);
   assert.doesNotMatch(first(other.services, 'hello'), /the guide/);
 });
+
+for (const vendor of ['claude', 'codex'] as const) {
+  test(`${vendor} starts with the person's instructions for its model, and one that goes on hears once that they changed`, async () => {
+    const instructions: ModelInstruction[] = [{ id: 'a', name: 'How to work', text: 'Test first.', rules: '', models: [`${vendor}:m`], on: true }];
+    const { opened, services, say, record, start } = await starting(vendor, { instructions });
+    assert.match(opened[0]?.modelInstructions?.text ?? '', /## How to work\n\nTest first\./);
+    assert.equal(first(services, 'hello'), 'hello', 'its system prompt has them');
+    say({ type: 'started', sessionId: 's1', model: 'm' });
+    say({ type: 'text', text: 'hi' });
+    await start();
+    assert.equal(opened.length, 1, 'nothing changed');
+    instructions[0] = { ...instructions[0]!, text: 'Answer first.' };
+    await start();
+    assert.deepEqual([opened.length, opened[1]?.resume], [2, 's1'], 'the same conversation goes on');
+    if (vendor === 'claude') assert.equal(first(services, '/compact'), '/compact', 'a command goes alone');
+    assert.match(first(services, 'more'), /^\[The person's standing[^]*replace[^]*Answer first\.\n\nmore$/);
+    assert.equal(first(services, 'more'), 'more');
+    say({ type: 'started', sessionId: 's1', model: 'm' });
+    say({ type: 'text', text: 'hi' });
+    // After Faber was closed: known ones are not told again, and switched off they are taken back.
+    const saved = { sessions: record.sessions, sessionKits: record.sessionKits, sessionResourceDigests: record.sessionResourceDigests, sessionInstructionDigests: record.sessionInstructionDigests };
+    assert.equal(first((await starting(vendor, { instructions, record: saved })).services, 'hello'), 'hello');
+    const off = await starting(vendor, { instructions: [{ ...instructions[0]!, on: false }], record: saved });
+    assert.equal(off.opened[0]?.modelInstructions, undefined);
+    assert.match(first(off.services, 'hello'), /^\[The person switched off[^]*\n\nhello$/);
+  });
+}
 
 for (const previous of ['a', 'b']) {
   test(`Codex resumes with changed skill text once (${previous} to a)`, async () => {

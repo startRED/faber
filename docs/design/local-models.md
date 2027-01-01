@@ -39,8 +39,8 @@ model list under "This PC", next to the subscriptions, and its settings are the 
 
 A home PC reads slowly (about 50 tokens a second on an 8 GB card with a 34 GB mixture-of-experts model), so every
 word before the person's own is time they wait. The agent starts with its own short instructions, seven tools (read,
-write, edit, two searches, commands, web page), no personal plugins, hooks or connected servers, only the thinking effort chosen for it and no
-subagents. In Projects it also has Faber's checks and the helper tool. Permission cards, saved points, changes and the
+write, edit, two searches, commands, web page), no personal plugins, hooks or connected servers, the effort chosen for the conversation, the person's instructions
+for it ([Instructions](instructions.md)) and no subagents. In Projects it also has Faber's checks and the helper tool. Permission cards, saved points, changes and the
 undo work as with any other AI. `Tuning.local` (`src/drivers/claude.ts`) is the one switch.
 
 Faber asks it for no plan and no closing block, because it has no tool for the first and nothing teaches it the second: the
@@ -64,7 +64,7 @@ gives up, the line under the reply says to send "continue", which goes on from t
 
 Only when a subscription is connected, and one piece at a time. Faber adds the person's own messages, word for word, to every
 piece a local lead hands over, and tells the other AI to judge the piece by them (`with_request`, `src/drivers/helper.ts`).
-The person can turn that off for each model ("Send your request to the AI that helps", on by default): the other AI then gets the
+The person can turn that off for each model ("Send your request too", on by default): the other AI then gets the
 brief alone and is told that a model on this PC wrote it and that the person's messages were left out (`without_request`). It
 counts from the next piece on, and only the person can change it. When the choice cannot be read, the piece is refused. A model
 taken off the list and added again starts with it on, as with its other settings. The rest of this section stays the same either way.
@@ -88,26 +88,39 @@ Auto, helpers, reviews, titles and every other automatic job never pick a local 
 
 ## The settings page
 
-`ui/LocalModels.tsx`, one row per model with its file, its size and what the test said of it.
+`ui/LocalModels.tsx`. The model at work (loaded, being tested or stopped by itself) has a panel: what it is doing, how fast it writes and
+reads (the test's speeds until it does), what it uses of the PC, and in one line its effort, the size of its conversation, how many
+instructions it follows and its file's size. The others are one line each. "Settings" opens the page of one model; the way back returns
+to its button. At the foot, a quiet table has the folder, the programs and the models taken off the list; the programs unfold
+from "Change", and by themselves while the one a model needs is missing.
 
 **Models join the list by themselves** (R625). When Faber opens and when the page is shown, it looks in LM Studio's folder, in
 its own and in the one the person chose for downloads, reads the first bytes of each new file
 (`src/store/local_models/gguf.ts`) and leaves out what cannot lead a conversation: a model that turns text into numbers, an
-add-on, one made for less than 16K tokens. A model the person takes off the list stays off and waits at the bottom with "Add".
-"Choose file…" takes any `.gguf`, the first part when it comes in parts.
+add-on, one made for less than 16K tokens. A model the person takes off the list stays off and waits at the foot with "Put it back".
+"Bring a model file" takes any `.gguf`, the first part when it comes in parts.
 
 **Its settings come ready.** The ones LM Studio kept for that same file win (matched by publisher, repository and file name,
 wherever the file is; read once, never written). Without them (`LocalModel::suited`): 64K tokens of context for a mixture of
 experts or a card with 16 GB, 32K for the others, never past what the model was made for; the cache at `q8_0`, half the memory of
 `f16`; and three tokens guessed ahead when the model has the heads for it.
 
-**What matters most** is the first choice shown: speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the
-context, which is what costs memory and time. Everything else waits under *Advanced*: the context as a number, thinking limit,
-thinking effort (`.basalt` files only: low, high or extra high; it goes with each request, so the model does not load again), idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
-guessed ahead (MTP), the expert cache, cache precision, the word choices (temperature, top P, top K, min P, repeat penalty) and any
-other option of the engine. For a `.basalt` file the ones its engine decides alone are left out.
+**Effort** (R648) is how hard new conversations start thinking; the model menu changes it in one conversation. The levels are the
+model's own: low, high and extra high for a `.basalt` file; for a `.gguf` one, what its engine says the model tells apart (`/props`,
+asked once it is loaded and kept with its settings), so the page says they show up after the first load. It goes with each request,
+so the model does not load again. A conversation that asks for a level the model does not have uses the model's own.
 
-**Send your request to the AI that helps** is the other choice shown (see "Handing work to another AI").
+**Conversation size** is speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the context, which is what costs
+memory and time. **Free the memory** is after how many minutes without a message, or never.
+
+**Instructions it follows** has every instruction with a switch for this model, and "New" opens the editor with it ticked.
+
+**Send your request too** is for when it asks another AI for help (see "Handing work to another AI").
+
+**Advanced** is three folds that say what was set without opening: *Memory and speed* (the context as a number, thinking limit,
+conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens guessed ahead (MTP), the
+expert cache, cache precision), *Choice of words* (temperature, top P, top K, min P, repeat penalty) and *Other options* of the engine.
+For a `.basalt` file the ones its engine decides alone are left out.
 
 **Test** (`src/engine/local/trial.ts`) answers "is it any good here?" in two to four minutes. It loads the model as it is set,
 reads about 2,000 tokens of made-up code and writes 200. A shorter round goes first and does not count: it also brings the file into
@@ -184,10 +197,10 @@ back when it ends. Faber adds one task that reads its log.
   server they connected joins [once named](local-speed.md), and gets what the model sends it.
 - Another AI at work in Faber can open this conversation through Faber's commands, as it can any other.
 - Before opening a web page the program asks its maker whether the address is safe, sending the site's name alone.
-- In Auto a second model of the maker's judges each action. Here there is none, so Accept edits runs and the reply says so.
+- In Auto a second model of the maker's judges each action. Here is none, so Accept edits runs and the reply says so.
 - A reply whose model says nothing for 30 minutes, not even in its log, is stopped, and a summary after two hours.
 - On macOS and Linux a crash of Faber can leave the server running.
-- Claude Code's makers do not support other models behind it; an update can break it.
+- Claude Code's makers do not support other models in it; an update can break it.
 - The CLI's web search does not work through a local server. The agent opens pages by address.
 - Pictures: a `.basalt` file that holds the part that reads them (`vision/mmproj`) starts with `--vision dynamic`, which keeps
   nothing on the card between pictures and about 0.9 GB of memory; `--vision off` in the other options turns it off. For a GGUF file

@@ -1,6 +1,6 @@
 // The shapes of what the engine answers and says. A value in memory is its JSON: an absent property is a field the file
 // leaves out, and reads as empty, false or none. How each is read and written is in codec/engine.ts.
-import type { Area, BackgroundCommand, BackgroundList, Choice, ContextFill, ContextPart, FileReceipt, Image, Message, PermissionMode, Plan, Project, QueuedTurn, QuotaReading, RunningItem, RunningList, Settings, Summary, UsagePartRow, UsageRow, UsageTotals, Vendor, VendorUsage } from './model.ts';
+import type { Area, BackgroundCommand, BackgroundList, Choice, ContextFill, ContextPart, Effort, FileReceipt, Image, Message, PermissionMode, Plan, Project, QueuedTurn, QuotaReading, RunningItem, RunningList, Settings, Summary, UsagePartRow, UsageRow, UsageTotals, Vendor, VendorUsage } from './model.ts';
 import type { Attachment, ChatGroup, Lesson, LessonState, LocalModel } from './store.ts';
 import type { UncleanExit } from './projects.ts';
 
@@ -249,6 +249,18 @@ export interface OwnEngine {
 export interface LocalChoice {
   id: string;
   name: string;
+  /** The most tokens its conversation holds. */
+  context?: number;
+  /** How hard it can be asked to think, least first; none while its engine tells no levels apart. */
+  efforts?: Effort[];
+  /** The one a new conversation starts with. */
+  effort?: Effort;
+}
+
+/** A text the person brought from a file, for a new instruction or in place of one's text. */
+export interface InstructionFile {
+  name: string;
+  text: string;
 }
 
 /** A model just added, and whether LM Studio's settings for it came along. */

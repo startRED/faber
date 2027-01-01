@@ -88,8 +88,7 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
       }
     }
   }
-  // How long it thinks is one of its own settings, so it has no effort to choose.
-  for (const m of local) options.push({ label: m.name, choice: { vendor: 'local', model: m.id }, efforts: [], current: true });
+  for (const m of local) options.push({ label: m.name, choice: { vendor: 'local', model: m.id, ...(m.effort && { effort: m.effort }) }, efforts: m.efforts ?? [], current: true });
   return options;
 }
 

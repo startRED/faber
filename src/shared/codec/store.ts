@@ -1,7 +1,7 @@
 // How the shapes of ../store.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f32, f64, list, loose, map, nullable, numberMap, oneOf, opt, orNull, req, some, str, struct, tagged, tuple, u32, u64, u8, word } from './codec.ts';
 import type { UsagePartTotals, UsagePoint } from '../model.ts';
-import type { AdoptedFile, AdoptedKind, AgentSummary, Attachment, AutoLearned, AutoLearnedKind, AutoLearnedMark, ChatGroup, ChildOnStart, Cli, ConversationHeader, ConversationHeaders, EnvironmentView, ExportWords, FolderView, GlobalMemory, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference, GlobalPromotionCandidate, GroupFile, GroupMove, IndexedSummary, LearningKind, Ledger, LedgerDailySample, LedgerFolded, LedgerReading, LedgerWork, Lesson, LessonChecked, LessonRefusal, LessonSkill, LessonSort, LessonState, LessonWhy, ListFile, ListRow, LocalFit, LocalMeasured, LocalModel, LocalModels, LocalOffer, LocalPassed, LocalPc, LocalVersion, MemoryEdit, MemoryEntry, MemoryFile, MemoryList, MessageHeader, MessageHighlight, MessageHit, MessageSearch, ProjectBudget, Recents, RecentsView, RecordEarlier, RecordPart, RelocationRecord, RemoteFile, ReplyIndex, RulesRecord, SavedDownload, SavedEnvironment, StorageKinds, StorageUsage, TranscriptCallRecord, TranscriptEntry, TranscriptKind, TranscriptPage, UnixChatRecord, VendorLedger } from '../store.ts';
+import type { AdoptedFile, AdoptedKind, AgentSummary, Attachment, AutoLearned, AutoLearnedKind, AutoLearnedMark, ChatGroup, ChildOnStart, Cli, ConversationHeader, ConversationHeaders, EnvironmentView, ExportWords, FolderView, GlobalMemory, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference, GlobalPromotionCandidate, GroupFile, GroupMove, IndexedSummary, LearningKind, Ledger, LedgerDailySample, LedgerFolded, LedgerReading, LedgerWork, Lesson, LessonChecked, LessonRefusal, LessonSkill, LessonSort, LessonState, LessonWhy, ListFile, ListRow, LocalFit, LocalMeasured, LocalModel, LocalModels, ModelInstruction, LocalOffer, LocalPassed, LocalPc, LocalVersion, MemoryEdit, MemoryEntry, MemoryFile, MemoryList, MessageHeader, MessageHighlight, MessageHit, MessageSearch, ProjectBudget, Recents, RecentsView, RecordEarlier, RecordPart, RelocationRecord, RemoteFile, ReplyIndex, RulesRecord, SavedDownload, SavedEnvironment, StorageKinds, StorageUsage, TranscriptCallRecord, TranscriptEntry, TranscriptKind, TranscriptPage, UnixChatRecord, VendorLedger } from '../store.ts';
 import { area, role, runStateName, status, summary, toolUse, usageLearned, usagePartTotals, usagePoint, usageSpan, usageStretch, usageWeights, vendor } from './model.ts';
 
 /** One zero per hour of the week. */
@@ -236,6 +236,7 @@ export const localModel: Codec<LocalModel> = struct<LocalModel>({
   parallel: def(u32, () => 1),
   thinking: nullable(u32),
   effort: opt(str),
+  efforts: some(list(str)),
   idleMinutes: def(u32, () => 10),
   gpuLayers: nullable(u32),
   cpuExperts: nullable(u32),
@@ -256,6 +257,15 @@ export const localModel: Codec<LocalModel> = struct<LocalModel>({
   measured: opt(localMeasured),
 }, { extra: true });
 
+export const modelInstruction: Codec<ModelInstruction> = struct<ModelInstruction>({
+  id: req(str),
+  name: req(str),
+  text: def(str, () => ''),
+  rules: def(str, () => ''),
+  models: def(list(str), () => []),
+  on: def(bool, () => true),
+}, { extra: true });
+
 export const savedDownload: Codec<SavedDownload> = struct<SavedDownload>({
   id: req(str),
   name: req(str),
@@ -269,6 +279,7 @@ export const localModels: Codec<LocalModels> = struct<LocalModels>({
   basalt: opt(str),
   models: def(list(localModel), () => []),
   hidden: some(list(str)),
+  hiddenIds: opt(map(str) as Codec<Record<string, string>>),
   folder: opt(str),
   downloads: some(list(savedDownload)),
   passed: some(list(struct<LocalPassed>({ file: req(str), size: req(f64), at: req(f64) }))),

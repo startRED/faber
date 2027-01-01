@@ -45,7 +45,7 @@ Providers sit at the left, those being checked, signed out or not installed too,
 The right side shows Auto's explanation or the chosen provider's models. Search spans available providers and older
 models, folded otherwise. A measured row says what the model is for, from its scores beside the same AI's others, with
 bars for intelligence, speed and savings at Medium or, once chosen, its effort; the smartest first. The current
-model's efforts use the shared segmented control, with Ctrl+M and arrow, Enter and Escape navigation. Settings keeps the model-only one.
+model's efforts use the segmented control: Ctrl+M, arrows, Enter, Escape. Under it, [instructions](instructions.md). Settings: only the model.
 
 Another model resets effort to Medium when available; the same one keeps a supported effort.
 Auto removes manual effort. Chat, Projects and the default model setting show the connected Antigravity account's

@@ -7,7 +7,7 @@ import type { HandlersOf } from '../contract/handlers.ts';
 import type { Built, Local, Services } from '../contract/ports.ts';
 import { Fail } from '../shared/failure.ts';
 import { loopbackOrigin } from '../store/install.ts';
-import { effortOf, readsPictures } from '../store/local_models.ts';
+import { choiceOf, effortOf, readsPictures } from '../store/local_models.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
@@ -16,6 +16,7 @@ import { savedAt } from './local/saved.ts';
 import { localServer, sameRun, type Served, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
+import { picked } from './picked.ts';
 import { testSource } from './tools/test_source.ts';
 
 export interface LocalParts extends FetchParts, ServerParts {}
@@ -50,13 +51,6 @@ const AHEAD_MS = 5 * 60_000;
 const MODEL_FILES = { name: 'GGUF, Basalt', extensions: ['gguf', 'basalt'] };
 /** The engine is one program; other systems name it without an ending, so nothing is filtered there. */
 const ENGINE_FILES = process.platform === 'win32' ? { name: 'llama-server, Basalt', extensions: ['exe'] } : null;
-const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwise: string): Promise<string | null> => {
-  try {
-    return (await dialog).path;
-  } catch (e) {
-    throw e instanceof Fail && e.key === 'error.host.noWindow' ? e : new Fail(otherwise);
-  }
-};
 
 export const localWith =
   (partsOf: (s: Services) => LocalParts) =>
@@ -95,7 +89,7 @@ export const localWith =
     };
 
     const port: Local = {
-      async serve(conversation, id): Promise<LocalRun> {
+      async serve(conversation, id, asked): Promise<LocalRun> {
         const saved = list.now();
         const model = valid(list.named(saved, id));
         if (trial.testing() !== undefined) throw new Fail('error.localModel.testing');
@@ -112,7 +106,7 @@ export const localWith =
         await served.started;
         if (server.current() !== served) throw new Fail('error.localModel.stopped');
         if (watched !== served) yieldToPlay(served);
-        return { server: served.number, port: served.port, context: served.model.context, name: served.model.name, ...(effortOf(model) && { effort: effortOf(model) }), ...(readsPictures(served.model) && { pictures: true }) };
+        return { server: served.number, port: served.port, context: served.model.context, name: served.model.name, ...(effortOf(model, asked) && { effort: effortOf(model, asked) }), ...(readsPictures(served.model) && { pictures: true }) };
       },
       async loadAhead(id) {
         const free = (): boolean => server.current() === undefined && trial.testing() === undefined;
@@ -135,7 +129,7 @@ export const localWith =
       },
       environment: server.environment,
       status: server.status,
-      choices: () => (driven() ? list.now().models.map(({ id, name }) => ({ id, name })) : []),
+      choices: () => (driven() ? list.now().models.map(choiceOf) : []),
       working: () => fetches.working() || trial.testing() !== undefined,
     };
 

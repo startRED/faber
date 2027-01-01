@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, Show } from 'solid-js';
-import { api, type LocalUse } from './api.ts';
-import { bytes, percent, t } from './i18n.ts';
+import { api, type LocalMeasured, type LocalUse } from './api.ts';
+import { amount, bytes, percent, t } from './i18n.ts';
 import { everyWhileShown } from './idle.ts';
 import { localFace, localSpeed, localStateLine, localStatus } from './local-model.ts';
 import { TopMeter } from './TopMeter.tsx';
@@ -9,8 +9,9 @@ import { TopMeter } from './TopMeter.tsx';
 const EVERY = 2000;
 
 /** How fast the loaded model reads and writes, and how much of this PC it uses now. The PC is only looked at while this is on a
- * screen somebody sees: opening it starts the looks and closing it ends them. */
-export function LocalUseFigures(props: { id: string }) {
+ * screen somebody sees: opening it starts the looks and closing it ends them. `wide` is the panel of Settings: the speeds large, with
+ * the ones of the test until it reads or writes, beside the use of the PC. */
+export function LocalUseFigures(props: { id: string; wide?: boolean; measured?: LocalMeasured | null }) {
   const [use, setUse] = createSignal<LocalUse>();
   let asking = false;
   let gone = false;
@@ -27,7 +28,8 @@ export function LocalUseFigures(props: { id: string }) {
   onCleanup(() => { gone = true; });
   const speeds = () => {
     const now = localStatus()?.id === props.id ? localStatus() : undefined;
-    return ([['read', now?.read], ['write', now?.write]] as const).filter(([, speed]) => speed);
+    const [read, write] = [now?.read ?? props.measured?.read, now?.write ?? props.measured?.write];
+    return (props.wide ? [['write', write], ['read', read]] as const : [['read', read], ['write', write]] as const).filter(([, speed]) => speed);
   };
   const rows = () => {
     const now = use();
@@ -43,12 +45,14 @@ export function LocalUseFigures(props: { id: string }) {
     ];
   };
   return (
-    <div class="local-use">
+    <div class="local-use" classList={{ wide: props.wide }}>
       <Show when={speeds().length}>
         <dl class="ctx-parts local-speeds">
-          <For each={speeds()}>{([way, speed]) => <div><dt>{t(`local.use.${way}`)}</dt><dd>{localSpeed(speed!)}</dd></div>}</For>
+          <For each={speeds()}>{([way, speed]) => <div><dt>{t(`local.use.${way}`)}</dt><dd><Show when={props.wide} fallback={localSpeed(speed!)}><b class="display">{amount(speed!, speed! < 10 ? 1 : 0)}</b> {t('local.perSecond')}</Show></dd></div>}</For>
         </dl>
       </Show>
+      <div class="local-using">
+      <Show when={props.wide}><p>{t('local.use.now')}</p></Show>
       <Show when={use()} fallback={<p class="ctx-none">{t('local.use.looking')}</p>}>
         <dl class="local-loads">
           {/* By place, so a new reading moves the bar that is there. */}
@@ -59,7 +63,7 @@ export function LocalUseFigures(props: { id: string }) {
               return (
                 <div>
                   <dt>{name}</dt>
-                  <dd><Show when={row()?.line}><span class="local-of">{row()?.line}</span></Show> <span class="local-share">{percent(share())}</span></dd>
+                  <dd><Show when={row()?.line}><span class="local-of">{row()?.line}</span></Show> <Show when={!props.wide || !row()?.line}><span class="local-share">{percent(share())}</span></Show></dd>
                   <span class="meter" aria-hidden="true"><i style={{ 'clip-path': `inset(0 ${100 - Math.round(share() * 100)}% 0 0)` }} /></span>
                 </div>
               );
@@ -67,6 +71,7 @@ export function LocalUseFigures(props: { id: string }) {
           </For>
         </dl>
       </Show>
+      </div>
     </div>
   );
 }

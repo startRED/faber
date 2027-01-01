@@ -397,6 +397,11 @@ test('each role hears its own words after the persona', () => {
   assert.match(words(argsOf(launch('project', { tools }))), /\n\nCARD[^]*read the project's own instructions/);
   const trusted = argsOf(launch('project', { tools, flags: NEWER, tuning: { projectSettings: true } }));
   assert.ok(!trusted.includes('--append-system-prompt-file'), 'the CLI reads them itself');
+  // The person's instructions for the model go in the one file the CLI takes, with the project's where Faber gives those.
+  const modelInstructions = { text: 'MINE', file: 'C:/data/mine.md', withProject: 'C:/data/both.md' };
+  const file = (more: Loose, area: 'chat' | 'project' = 'project'): string | undefined => after(argsOf(launch(area, { tools, flags: NEWER, modelInstructions, ...more })), '--append-system-prompt-file');
+  assert.deepEqual([file({}), file({ tuning: { projectSettings: true } }), file({ tools: NO_TOOLS }, 'chat')], ['C:/data/both.md', 'C:/data/mine.md', 'C:/data/mine.md']);
+  assert.ok(words(argsOf(launch('chat', { modelInstructions }))).endsWith('\n\nMINE'), 'an older CLI hears them in words');
 });
 
 test("a project lead sets its own subagents' models by role, and no other session does", () => {

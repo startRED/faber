@@ -446,7 +446,7 @@ check('palette: the composer footer opens the box in command mode: the ">" prefi
 
 check('palette: every page of Settings is found by its name', async () => {
   const titles: Record<string, Key> = {
-    general: 'set.general', appearance: 'set.appearance', accounts: 'set.subscriptions', local: 'set.nav.local', access: 'set.nav.access',
+    general: 'set.general', appearance: 'set.appearance', accounts: 'set.subscriptions', local: 'set.nav.local', instructions: 'set.nav.instructions', access: 'set.nav.access',
     automatic: 'set.nav.automatic', browser: 'set.nav.browser', terminal: 'set.nav.terminal', projects: 'set.projects', voice: 'set.voice',
     notifications: 'set.nav.notifications', privacy: 'set.privacy', about: 'set.nav.about',
   };
