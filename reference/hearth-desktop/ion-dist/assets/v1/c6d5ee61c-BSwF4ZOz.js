@@ -1,1 +1,0 @@
-function LR({block:e,file:t,options:n}){return{id:crypto.randomUUID(),name:t.name,previewUrl:URL.createObjectURL(t),file:t,status:"ready",block:e,source:n.source,...n.contextNote&&{contextNote:n.contextNote},...n.nativePath&&{nativePath:n.nativePath},...n.rewound&&{rewound:!0}}}export{LR};

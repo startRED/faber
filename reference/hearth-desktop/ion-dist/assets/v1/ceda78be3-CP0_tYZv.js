@@ -1,1 +1,0 @@
-import{Zf,sd}from"./vendor-frame-B_qhzh0Z.js";import{Na}from"./shared-160-NwZrjp6M.js";var bE=Na(!1),_a=Na([]),zz=Na([]);function BT(e){Zf(()=>{if(!e)return;let t={name:e};return zz.set([...zz.read(),t]),()=>zz.set(zz.read().filter(e=>e!==t))},sd(e))}export{BT,_a,bE,zz};

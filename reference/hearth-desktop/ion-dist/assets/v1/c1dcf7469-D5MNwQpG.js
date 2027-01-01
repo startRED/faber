@@ -1,1 +1,0 @@
-import{Q$,Zf,sd}from"./vendor-frame-B_qhzh0Z.js";function ef(e,t){let{0:n,1:r}=Q$(e&&!t),i=e&&(n||!t);i!==n&&r(i);let a=e&&!i;return Zf(()=>{if(!a)return;let e=setTimeout(()=>r(!0),1e3);return()=>clearTimeout(e)},sd(a)),a}export{ef};

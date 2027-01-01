@@ -1,1 +1,0 @@
-import{ju,nX}from"./preload-helper-CUSjZa0h.js";import{os}from"./shared-0-CZC98JTC.js";var lb={id:"directory_manage_portal_page",tier:"T2",largeClosure:!0,load:()=>Promise.reject(ju(Error(nX("not in this build")))),...0},Rz=os(lb);export{Rz,lb};

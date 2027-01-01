@@ -1,1 +1,0 @@
-import{Yv}from"./c08dea7f2-BgFLAOoE.js";var u$=0,OZ=0;function fe(e){return new Promise(t=>{if(performance.now()<OZ){t(void 0);return}let n=!1,r=setTimeout(()=>{n=!0,++u$===2&&(u$=0,OZ=performance.now()+6e4),t(void 0)},300);Yv(e).then(e=>{clearTimeout(r),n||(u$=0),t(e)})})}export{fe};

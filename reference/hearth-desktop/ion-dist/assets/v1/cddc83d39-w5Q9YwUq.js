@@ -1,1 +1,0 @@
-var k3=/swiftshader|llvmpipe|softpipe|basic render driver|software/i;function hD(e){try{let t=e.getExtension("WEBGL_debug_renderer_info"),n=e.getParameter(t?t.UNMASKED_RENDERER_WEBGL:e.RENDERER);return typeof n=="string"&&k3.test(n)}catch{return!1}}export{hD};

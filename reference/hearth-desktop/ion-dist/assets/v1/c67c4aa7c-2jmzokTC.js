@@ -1,1 +1,0 @@
-import{Ef}from"./shared-1-BzFBF8-5.js";import"./shared-34-DzHjzDVU.js";function sx(e){return e.skill||e.presents_as==="skill"?"skill":"plugin"}function Vy(e,t){let n=e=>Ef(e)>=Ef(t)?e:t;return{notifiedAt:n(e.notifiedAt),seenAt:n(e.seenAt)}}function wS(e,t){return Ef(e.notifiedAt)>=Ef(t)?e:{...e,notifiedAt:t}}export{Vy,sx,wS};

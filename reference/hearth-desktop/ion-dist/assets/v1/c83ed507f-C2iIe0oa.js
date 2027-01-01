@@ -1,1 +1,0 @@
-import{fy}from"./vendor-frame-B_qhzh0Z.js";import{vi}from"./shared-160-NwZrjp6M.js";var mK=fy({});function WZ(e,t,n){try{t(n)}catch(t){vi("post_auth_observer_failed",t,{recovered:!0,extra:{callback:e}})}}export{WZ,mK};

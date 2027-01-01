@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";import"./shared-1-BzFBF8-5.js";var _s=Math.random(),zL=Date.now();function Vw(){return document.visibilityState==="hidden"}function Gd(){Vw()||(zL=Math.max(zL,Date.now()))}document.addEventListener("visibilitychange",Gd);export{Vw,_s,zL};

@@ -1,1 +1,0 @@
-import{KL,cQ,sd}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{Na}from"./shared-160-NwZrjp6M.js";import{mF}from"./vendor-all-0-cM1nu4Z2.js";function pV(){let $=J9(1);return N0($,0,0)||($[0]=cQ("span","sr-only",sd(" ",KL(mF,"(opens in new tab)","yZs9WUVaoC"))))}var W5=Na(null);export{W5,pV};

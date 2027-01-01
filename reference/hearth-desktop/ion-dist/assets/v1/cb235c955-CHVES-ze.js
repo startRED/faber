@@ -1,1 +1,0 @@
-var dE="Widget",yC=e=>e.replaceAll("no hearth.ai page","no Hearth app page").replace(/(^|\. )hearth\.ai/g,"$1The Hearth app").replaceAll("hearth.ai","the Hearth app"),AS="Listing the widget's tools was stopped.";export{AS,dE,yC};

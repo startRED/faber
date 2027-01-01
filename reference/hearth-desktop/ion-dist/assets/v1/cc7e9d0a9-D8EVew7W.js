@@ -1,1 +1,0 @@
-import{Zk,aX}from"./cbe4c2ce8-D4uQF6ZJ.js";var kK=Zk(),Ap=aX(),dl=function(){let e=this.data();(e.micromarkExtensions??=[]).push(kK),(e.fromMarkdownExtensions??=[]).push(Ap)};export{dl};

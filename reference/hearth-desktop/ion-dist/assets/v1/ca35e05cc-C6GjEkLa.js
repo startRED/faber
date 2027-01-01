@@ -1,1 +1,0 @@
-import{I2,J2,J9}from"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import{fp}from"./shared-3-BfenJk3e.js";import"./vendor-all-0-cM1nu4Z2.js";var BU=e=>{let $=J9(3),{data:t}=fp();return J2($,0,t?.features,e)?I2($,0,t?.features.find(t=>t.feature===e),t?.features,e):$[2]};function hE(e){let t=BU(e);return t===void 0||(t.is_setting_hidden??!0)}export{hE};

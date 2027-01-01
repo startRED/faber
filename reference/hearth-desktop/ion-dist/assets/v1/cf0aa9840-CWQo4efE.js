@@ -1,1 +1,0 @@
-import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var Wn=hu(Sw("personalLabel","Personal","NDx+B0BTac","personalDetail","Only you","yaicSElWIF","organizationLabel","Organization","K56Dims7Up","organizationDetailNamed","Everyone at {orgName}","sWEJ11mSJ5","organizationDetail","Everyone in your organization","St414FjUU3"));export{Wn};

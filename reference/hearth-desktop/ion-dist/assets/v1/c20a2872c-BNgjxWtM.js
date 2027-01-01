@@ -1,1 +1,0 @@
-import{e2}from"./shared-160-NwZrjp6M.js";import{iS,wh}from"./c1b5a7c24-C7PgYIJV.js";function El(e,t){let n=e2(e)?e:{};return iS("browser_batch",n)!==void 0||wh("browser_batch",n).includes(t)}export{El as batchMayRun};

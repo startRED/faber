@@ -1,1 +1,0 @@
-function ZI(e){return e.preventDefault()}export{ZI};

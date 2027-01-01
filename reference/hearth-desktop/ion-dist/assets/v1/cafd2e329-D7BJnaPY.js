@@ -1,1 +1,0 @@
-function DT(e){let t=e.closest("section")?.querySelector("[data-settings-group-title]");return t?.setAttribute("tabindex","-1"),t??null}export{DT};

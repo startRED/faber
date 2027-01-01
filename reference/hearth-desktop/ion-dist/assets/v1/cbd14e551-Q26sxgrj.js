@@ -1,1 +1,0 @@
-import{IM,t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J2,J9,K2,uo}from"./shared-frame-zbYlQXfH.js";function Rj(e){let $=J9(4),{name:t,id:n,className:r}=e,i=IM()==="rtl",a=i?"ltr":void 0,o=i&&"[&:where(:root[dir=rtl]_*)]:text-right",s=J2($,0,r,o)?K2($,0,r,o,uo(r,o)):$[2],c=`/${t}`;return G1($,3,t0("span",{id:n,dir:a,className:s,children:c}))}export{Rj};

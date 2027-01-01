@@ -1,1 +1,0 @@
-import{ZS}from"./shared-160-NwZrjp6M.js";import{Pa,_1,bX,pV,rH}from"./shared-21-D_O7kA_7.js";var p8=rH(()=>{let e=Pa({title:_1(ZS),description:ZS,bullets:bX(pV(bX(ZS),12))});return Pa({title:ZS,options:_1(pV(e,8)),summary:ZS})});export{p8};

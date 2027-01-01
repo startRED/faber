@@ -1,1 +1,0 @@
-import{qZ,t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9,N1}from"./shared-frame-zbYlQXfH.js";import{gP}from"./shared-3-BfenJk3e.js";function HY(e){let $=J9(3),t=N1($,0,e,0)||($[1]=qZ(e.coachmark.Callout,{...e}));return G1($,2,t0(gP,{componentName:"CoachmarkCallout",fallback:null,resetOn:e.coachmark.experienceKey,unreported:!0,children:t}))}export{HY};

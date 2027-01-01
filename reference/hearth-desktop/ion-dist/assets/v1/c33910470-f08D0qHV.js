@@ -1,1 +1,0 @@
-import{ak,fy,lY,sd}from"./vendor-frame-B_qhzh0Z.js";var Ce=fy(!1);function ff(){return ak(Ce)}var FR=fy(null);function Bu(e){let{requestId:t,children:n}=e,r=ak(FR);return lY(()=>r?.(t),sd(r,t)),n}export{Bu,Ce,FR,ff};

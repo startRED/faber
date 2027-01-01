@@ -1,1 +1,0 @@
-import{D_,Wb,pN}from"./vendor-zod-DV5amn4w.js";var qO=pN({message:D_(),buttonText:D_().optional(),buttonHref:D_().optional(),iconName:D_().optional(),pictogramName:D_().optional(),variant:Wb(["main","neutral","warning","danger"]).optional()});export{qO};

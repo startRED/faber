@@ -1,1 +1,0 @@
-import{KL,t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{mF}from"./vendor-all-0-cM1nu4Z2.js";import{rh}from"./ca72cfe90-CYVsp-1V.js";function Y$(){let $=J9(1);return N0($,0,0)||($[0]=t0(rh,{zone:"settings",entry:"settings_section_not_loaded_line",offPage:!0,children:KL(mF,"Couldn\u2019t load these settings.","5uB/CEIdc1")}))}export{Y$};

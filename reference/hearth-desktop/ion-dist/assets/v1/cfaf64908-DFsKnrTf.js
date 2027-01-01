@@ -1,1 +1,0 @@
-import{XC,uA}from"./ceff75ef7-Bh2OqsOr.js";function kR(e){let t=e instanceof Error?e.cause:void 0;throw t instanceof XC&&(t.code===uA.DeadlineExceeded||t.cause instanceof TypeError)?t:e}export{kR};

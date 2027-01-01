@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{z3}from"./cc83549c5-Dm9LBNLW.js";import{Mx,P5}from"./c9a702318-CdGmD5QO.js";function DO(){return z3()?t0(Mx,{}):t0(P5,{})}export{DO};

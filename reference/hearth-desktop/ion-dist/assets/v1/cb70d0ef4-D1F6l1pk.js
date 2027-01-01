@@ -1,1 +1,0 @@
-var Ju={tileSize:80,iconSize:48,glyphSize:40};export{Ju};

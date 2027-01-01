@@ -1,1 +1,0 @@
-function tb(e){return e?`&page=${encodeURIComponent(e)}`:""}var rq={pageQuery:e=>Object.fromEntries(new URLSearchParams(`offset=${e}`)),getNextPageParam:(e,t)=>{if(e.has_more)return`${t.reduce((e,t)=>e+t.plugins.length,0)}${tb(e.next_page)}`}};export{rq,tb};

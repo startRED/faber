@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-0-CZC98JTC.js";import"./shared-22-DDkJMu2S.js";import"./cba138f17-BVIgvl3h.js";import{th}from"./ca8b34310-BvQYV-0v.js";function YU(e){return th(e)&&e?.environmentKind!=="bridge"}export{YU};

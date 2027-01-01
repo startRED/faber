@@ -1,1 +1,0 @@
-import{KL,t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9,N0,ml}from"./shared-frame-zbYlQXfH.js";import{mF}from"./vendor-all-0-cM1nu4Z2.js";function G5(e){var $=J9(2),{size:t="sm"}=e,n=N0($,0,0)||($[0]=KL(mF,"Ant only","7QT7WO8Wtz"));return G1($,1,t0(ml,{variant:"neutral",size:t,className:"in-data-plugin-pane:hidden",children:n}))}export{G5};

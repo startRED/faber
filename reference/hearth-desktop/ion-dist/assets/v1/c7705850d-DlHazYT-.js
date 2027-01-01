@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";function $f(){let $=J9(1);return N0($,0,0)||($[0]=null)}export{$f as default};

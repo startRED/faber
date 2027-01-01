@@ -1,1 +1,0 @@
-import{qZ}from"./vendor-frame-B_qhzh0Z.js";import{J2,J9,K2}from"./shared-frame-zbYlQXfH.js";import{fl,wE}from"./cb27e636a-CVksa5y3.js";function Sy(e){var $=J9(3),t=fl("code",!0);return J2($,0,t,e)?K2($,0,t,e,t?qZ(wE,{draw:t,atCaret:!0,...e}):null):$[2]}export{Sy as SuggestedTaskMessageMic};

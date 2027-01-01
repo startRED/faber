@@ -1,1 +1,0 @@
-import{V8,fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";import{UZ}from"./c13872c01-C6GqfGu6.js";function AQ(e){return UZ(e)||/\.pdf$/i.test(e)}var tF=fy(null);function mY(){return V8(tF)}var TJ=fy(null);export{AQ,TJ,mY,tF};

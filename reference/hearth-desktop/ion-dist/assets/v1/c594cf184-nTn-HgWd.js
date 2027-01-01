@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";import"./shared-3-BfenJk3e.js";import"./shared-0-CZC98JTC.js";function Qm(){}function V0(e){var{known:t,asking:n,approvals:r}=e;return t.length>0||n!==void 0||r!==void 0}export{Qm,V0};

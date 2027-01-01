@@ -1,1 +1,0 @@
-function g3(e,t){return["cc-channel-project-config",e,t]}function a8(e,t){return["cc-channel-rc-preapproval",e,t]}function KG(e){var t=e?.owner_device_disabled;return typeof t=="boolean"?t:void 0}export{KG,a8,g3};

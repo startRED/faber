@@ -1,5 +1,0 @@
-(function (exports, require, module, __filename, __dirname) { "use strict";try{(function(){var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:{},t="Error\n      at x ("+__filename+":1:1)";t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="4a051991-ffce-46f0-99c9-37678118aa54",e._sentryDebugIdIdentifier="sentry-dbid-4a051991-ffce-46f0-99c9-37678118aa54")})()}catch{}
-//! symbol-dispose-prelude: defines Symbol.dispose and Symbol.asyncDispose if missing, for this bundle's `using`.
-if(typeof Symbol.dispose!="symbol")try{Symbol.dispose=Symbol.for("Symbol.dispose")}catch{}if(typeof Symbol.asyncDispose!="symbol")try{Symbol.asyncDispose=Symbol.for("Symbol.asyncDispose")}catch{}var e=["meridian","customEndpoint","mesa","vertex","foundry","meridianAws","mantle","gateway"],t=/^meridian[A-Z][A-Za-z0-9]*$/,n=new Set(e);function r(e){return typeof e=="string"&&n.has(e)}exports.n=function(e){return r(e)||typeof e=="string"&&t.test(e)},exports.r=r,exports.t=e;
-//# sourceMappingURL=index.chunk-mqw0iu9r.js.map
-}).apply(this,arguments);

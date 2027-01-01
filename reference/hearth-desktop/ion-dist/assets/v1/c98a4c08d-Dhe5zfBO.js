@@ -1,1 +1,0 @@
-var Ac='[class*="anchor-name:--second-header"]';function gU(e){return!e.matches(`${Ac}, [data-pane-rows-below-first] *`)&&ar(e)}function ar(e){return e.checkVisibility?.({visibilityProperty:!0})!==!1&&!(Number(getComputedStyle(e).zIndex)<0)}export{Ac,ar,gU};

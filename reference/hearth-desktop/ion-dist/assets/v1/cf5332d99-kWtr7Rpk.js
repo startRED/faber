@@ -1,1 +1,0 @@
-import{KC}from"./shared-27-kuT13x_k.js";async function br({sessionId:e,prompt:t="",model:n,selectedFiles:r,mainChat:i}){await(await KC({timeoutMs:1e4}))({...i,sessionId:e,message:t,model:n,userSelectedFiles:r,sessionType:"main_chat",requiresLocalSession:!0})}export{br as startMainChat};

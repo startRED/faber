@@ -1,1 +1,0 @@
-import{Vr}from"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";import{BW}from"./shared-1-BzFBF8-5.js";import{Q2}from"./shared-8-C2P60PlZ.js";Vr(()=>void Reflect.deleteProperty(globalThis,"__artifactClicked"));function PH(e){Object.assign(window,{__artifactClicked:{uuid:e?.toLowerCase(),at:Date.now(),micOn:()=>Q2.read()||BW.read()}})}export{PH};

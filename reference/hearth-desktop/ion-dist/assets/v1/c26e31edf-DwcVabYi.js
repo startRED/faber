@@ -1,1 +1,0 @@
-import{u2}from"./shared-0-CZC98JTC.js";import{FG}from"./shared-1-BzFBF8-5.js";var Pm=new WeakMap;function w9(e,t,n){if(n===void 0||!Object.hasOwn(e.remoteServers,t)||FG(e.remoteTools,t)?.some(e=>e.name===n.name))return e;let r=u2(Pm,e,()=>new WeakMap);return u2(r,n,()=>({...e,remoteTools:{...e.remoteTools,[t]:[...FG(e.remoteTools,t)??[],n]}}))}export{w9};

@@ -1,1 +1,0 @@
-import{D_}from"./vendor-zod-DV5amn4w.js";import{fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";D_().catch(""),fy(!1);function OA(e,t){let n=e.toLowerCase(),r=t.toLowerCase();return n.startsWith("*.")?r.endsWith(n.slice(1)):r===n}export{OA};

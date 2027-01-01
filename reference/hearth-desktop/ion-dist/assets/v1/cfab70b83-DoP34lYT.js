@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{lM}from"./frame-shell-comments-DMxQkC3p.js";function B8(e){var $=J9(1),{note:t,field:n,mic:r,keep:i,onKeep:a}=e;return G1($,0,t0(lM,{value:t,canSubmit:!0,onSubmit:a,editor:n,beforeSend:r,sendAction:i}))}export{B8 as ElementNoteBox};import"./frame-shell-pills-DOybYJwG.js";

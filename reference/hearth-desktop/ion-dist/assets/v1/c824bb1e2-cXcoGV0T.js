@@ -1,1 +1,0 @@
-import{_t,s_}from"./shared-160-NwZrjp6M.js";import{Ht}from"./shared-18-BtL_wPNP.js";var Ox=!1,sy;function HQ(){Ox=s_()==="/logout/all-sessions",sy??=_t(e6)}function e6(){Ox=!1}function ev(){let e=Ox?{}:null;return Ox=!1,e}Ht("all-sessions-sign-out",ev)!==null&&HQ();export{HQ,Ox,e6};

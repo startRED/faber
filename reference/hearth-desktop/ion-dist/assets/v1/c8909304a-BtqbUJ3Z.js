@@ -1,1 +1,0 @@
-import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var uA=hu(Sw("pickerTriggerName","{label}: {value}","TZPy/C/d14"));function XA(e,t,n){return e.formatMessage(uA.pickerTriggerName,{label:t,value:n})}export{XA};

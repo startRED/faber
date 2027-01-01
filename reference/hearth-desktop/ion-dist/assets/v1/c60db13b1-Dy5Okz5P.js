@@ -1,1 +1,0 @@
-import{hA}from"./c06cf64bb-BZ8XyCHv.js";import{_e}from"./c0d4bdf18-wlzAteyw.js";import{wk}from"./c1128a44c-BmhjFFpq.js";import{iM}from"./ca8b34310-BvQYV-0v.js";function a_(e){return"parent_tool_use_id"in e&&e.parent_tool_use_id?!1:e.type==="result"?!("isSyntheticResult"in e&&e.isSyntheticResult)&&!hA(e):wk(e)||_e(e)&&iM(e)===void 0}export{a_};

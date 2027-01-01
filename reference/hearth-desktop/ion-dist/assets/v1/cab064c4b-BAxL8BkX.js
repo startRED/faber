@@ -1,1 +1,0 @@
-import{ak,t0}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";import"./shared-0-CZC98JTC.js";import{Di}from"./shared-25-CIVkFzoW.js";import{rQ}from"./c4b8f49cd-DFC6uRW_.js";function eo(e){return t0(Di,{href:e,webBehavior:"new-tab",desktopBehavior:"open-in-browser",rel:"noopener"})}function nY(e){return ak(rQ)?eo(e):void 0}export{eo,nY};

@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{xT}from"./shared-18-BtL_wPNP.js";var oT=xT.__built("cai_mighty_star");function rX(){let $=J9(1);return N0($,0,0)||($[0]=t0(oT,{page:"mark",className:"h-full",gatedFallback:null,gatedUnasked:!0}))}export{rX as TeamOfferMark};

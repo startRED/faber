@@ -1,1 +1,0 @@
-import"./shared-frame-zbYlQXfH.js";import"./shared-160-NwZrjp6M.js";import{m6}from"./shared-1-BzFBF8-5.js";function DA(e){return m6(e,{avoid:!0,nearWindowBottomOnly:!0,controlsOnly:!0})}export{DA};

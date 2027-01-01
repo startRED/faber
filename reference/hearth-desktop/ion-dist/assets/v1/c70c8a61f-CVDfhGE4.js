@@ -1,1 +1,0 @@
-import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";hu(Sw("caption","Marketplace default","WPEOzL6fqi","item","Use marketplace default","gV0ojHSgzC","itemDescription","This marketplace\u2019s \u201CDefault access\u201D is \u201C{value}\u201D. This plugin will follow it again.","3FFKFHuNWd"));export{};

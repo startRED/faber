@@ -1,1 +1,0 @@
-import{Zf,sd}from"./vendor-frame-B_qhzh0Z.js";import{x$,z3}from"./shared-8-C2P60PlZ.js";function aZ(e,t){t!==""&&z3(e,t)}function Tg(e,t,n){let r=n!==void 0&&n;Zf(()=>{r?x$(e):t&&aZ(e,t)},sd(e,t,r))}export{Tg};

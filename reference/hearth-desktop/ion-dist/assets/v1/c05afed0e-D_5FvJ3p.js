@@ -1,1 +1,0 @@
-import{V8,fy}from"./vendor-frame-B_qhzh0Z.js";var Gg=fy(!0);function VC(){return V8(Gg)}export{Gg,VC};

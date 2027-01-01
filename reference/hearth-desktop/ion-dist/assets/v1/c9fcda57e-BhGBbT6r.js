@@ -1,1 +1,0 @@
-import{ms,sI}from"./shared-0-CZC98JTC.js";import{Vg}from"./shared-26-C9pqXJF2.js";var tl=new WeakSet;function kW(){let e=sI(V0),t=Vg();return e&&!t}function V0(e){return ms(e,"tidal_willow_main")==="mountable"}export{kW,tl};

@@ -1,1 +1,0 @@
-import"./shared-frame-zbYlQXfH.js";import{EN}from"./shared-160-NwZrjp6M.js";var Zn=EN(()=>new Map);function em(e,t){return Zn.set(new Map(Zn.read()).set(e,t)),()=>{var n=new Map(Zn.read());n.get(e)===t&&n.delete(e)&&Zn.set(n)}}export{Zn,em};

@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";var U1={fontSize:"2rem",lineHeight:1.2};export{U1};

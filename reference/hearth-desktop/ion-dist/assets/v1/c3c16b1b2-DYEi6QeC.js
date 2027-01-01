@@ -1,1 +1,0 @@
-import{eF}from"./shared-160-NwZrjp6M.js";var rK,Vp=!1;function pU(){let e=eF?.bootstrapStateStore;if(e&&!Vp){Vp=!0,e.onStateChange(e=>void(rK=e?.downloadsHost));try{rK=e.getStateSync()?.downloadsHost}catch{}}return rK??"downloads.hearth.ai"}export{pU};

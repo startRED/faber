@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{Xc}from"./shared-8-C2P60PlZ.js";function SQ(e){let $=J9(1),{entry:t,children:n}=e;return G1($,0,t0(Xc,{zone:"page",entry:t===void 0?"connector_trouble_mark":t,offPage:!0,children:n}))}export{SQ};

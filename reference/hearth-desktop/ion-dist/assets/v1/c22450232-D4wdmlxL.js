@@ -1,1 +1,0 @@
-function m4(e){return e==null||e===""}function MC({manifest:e,userConfig:t}){if(!e.user_config)return!1;let n=t||{};for(let[t,r]of Object.entries(e.user_config))if(r.required){let e=n[t];if(m4(e)||Array.isArray(e)&&(e.length===0||e.some(m4)))return!0}return!1}export{MC};

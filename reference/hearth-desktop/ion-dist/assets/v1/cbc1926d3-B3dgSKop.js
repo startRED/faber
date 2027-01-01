@@ -1,1 +1,0 @@
-import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{bx}from"./shared-160-NwZrjp6M.js";import{QC}from"./vendor-all-0-cM1nu4Z2.js";function s8(){var $=J9(2),e=QC();return N1($,0,e,(t,n)=>{if(typeof t!="string"){let{formatMessage:r}=e;return r(t,n)}return bx(n===void 0?{id:t,intl:e}:{id:t,intl:e,dangerouslyVisiblePublicValues:n})})}export{s8};

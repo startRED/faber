@@ -1,1 +1,0 @@
-import{W6,Xz,sd}from"./vendor-frame-B_qhzh0Z.js";import{_v}from"./ce1b33027-DQbc7gaZ.js";var ZE=new Map;function fN(e,t){return ZE.set(e,t),queueMicrotask(_v.notify),()=>{ZE.get(e)===t&&(ZE.delete(e),queueMicrotask(_v.notify))}}function qq({screen:e}){let t=Xz(t=>{let n=t?.closest('[role="dialog"]');return n?fN(n,e):void 0},sd(e));return W6("span",{hidden:!0,ref:t})}export{qq};

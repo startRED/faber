@@ -1,1 +1,0 @@
-import{zP}from"./shared-19-CYUBPVLY.js";import{NZ}from"./cd81af31c-BmhXRnnK.js";var Oa,EU=()=>Oa??=/[^\p{ASCII}]/u,t0=e=>{let t=e.toLowerCase();return EU().test(t)?zP(NZ(t)):t},S8=(e,...t)=>{let n=t0(e.trim());return n===""||t.some(e=>typeof e=="string"&&t0(e).includes(n))};export{S8,t0};

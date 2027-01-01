@@ -1,3 +1,0 @@
-(function (exports, require, module, __filename, __dirname) { "use strict";try{(function(){var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:{},t="Error\n      at x ("+__filename+":1:1)";t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="deb27430-7fcb-49d0-8cc1-bf568611222e",e._sentryDebugIdIdentifier="sentry-dbid-deb27430-7fcb-49d0-8cc1-bf568611222e")})()}catch{}require("./index.chunk-f5nm5rfn.js");const e=require("./index.chunk-emuwrh3u.js"),t=require("./index.chunk-h6teold3.js");exports.countSsoReturnSetAside=function(){return t.logWithoutAccountIfAnalyticsAllowed("desktop_sso_return_set_aside",null,{accountId:e.ivn(),orgId:e.avn()})};
-//# sourceMappingURL=index.chunk-fkny04x2.js.map
-}).apply(this,arguments);

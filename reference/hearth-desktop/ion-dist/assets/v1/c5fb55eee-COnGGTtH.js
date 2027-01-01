@@ -1,1 +1,0 @@
-import{$t}from"./shared-160-NwZrjp6M.js";import{Hc,NL}from"./shared-0-CZC98JTC.js";function fJ(e,t){let n=["memory_settings",{orgUuid:t}];try{return e.getQueryData(n)?.memory_mode!=="off"&&!$t()&&!Hc()&&!NL()}catch{return!1}}export{fJ as cardinalUnfocusedCheck};

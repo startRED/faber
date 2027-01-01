@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";import"./shared-0-CZC98JTC.js";import"./vendor-query-tykk9zex.js";var FJ={claims:[]},nL=[400,403,409];function RY(e){return`/api/organizations/${e}/hearth_in_slack/workspace_claims`}export{FJ,RY,nL};

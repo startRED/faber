@@ -1,1 +1,0 @@
-import{on}from"./shared-0-CZC98JTC.js";function n0(){on("frame_artifact_drawer")?.preload("direct")}export{n0};

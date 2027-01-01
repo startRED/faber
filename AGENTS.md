@@ -10,6 +10,7 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 ## Rules
 
 - Code, comments, docs and commit messages in English. Original code only: never copy TL-ADE, TL-Control or TL-Orchestrator.
+- This repository holds only Faber (R650): a copy, mirror or decompiled build of another app never enters it, not even for study.
 - Never read, copy, store or forward CLI credentials or session tokens (`~/.claude`, `~/.codex`, Antigravity's sign-in). Users sign
   in through each CLI's own flow, and the CLI binaries run unmodified.
 - Never bundle third-party tools, skills, models or MCP servers: the curated catalog downloads them from their source.
@@ -51,10 +52,6 @@ to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` 
 `assets/` what app and screen both read. `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process
 calls), so nobody else compiles. Windows is the primary platform.
 [Memory and processes](docs/product/architecture.md#architecture).
-
-Two desktop apps are mirrored under `reference/` for study and reuse: their story and reading guide are in
-[reference/README.md](reference/README.md), the word table and refresh commands in [reference/MAPPING.md](reference/MAPPING.md);
-rebuild both mirrors with `node scripts/reference-sync.mjs` after either app updates.
 
 ## Proof commands
 

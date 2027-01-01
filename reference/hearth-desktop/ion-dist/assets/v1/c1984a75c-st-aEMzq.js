@@ -1,1 +1,0 @@
-import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{FS,Uy}from"./shared-3-BfenJk3e.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";import"./shared-12-Djs6IjgU.js";import"./ca7a9bbb9-B7ePiIcA.js";function zh(e){return!!e?.id&&!NI(e)&&!FS(e)}function NI(e){return Uy(e).includes("cowork-scheduled")}var pe=hu(Sw("untitled","Untitled","3kbIhS7KZS"));export{NI,pe,zh};

@@ -1,1 +1,0 @@
-import{Sw}from"./vendor-frame-B_qhzh0Z.js";import{hu}from"./vendor-all-0-cM1nu4Z2.js";var _Q=hu(Sw("auto","System","ghSj3dz9nV","light","Light","A0UsqIrpdq","dark","Dark","BX2/DcCVek"));export{_Q};

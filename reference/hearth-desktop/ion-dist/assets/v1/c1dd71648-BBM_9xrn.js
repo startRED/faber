@@ -1,1 +1,0 @@
-import{PC}from"./cb84d9127-DADdrp9T.js";function a0(e,t){var{entrypoint:n,historical:r}=e;return!r&&(n===void 0||/^(remote|sdk-ts$)/.test(String(n)))&&!!t?.tags?.some(e=>PC(e)==="b48a38450e999d136c21167610cf0415")}export{a0};

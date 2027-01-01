@@ -1,1 +1,0 @@
-import{ak,t0}from"./vendor-frame-B_qhzh0Z.js";import{HV}from"./shared-frame-zbYlQXfH.js";import{Mz}from"./shared-160-NwZrjp6M.js";import{Nt}from"./shared-1-BzFBF8-5.js";function KT(){return ak(Nt)}var jW=({type:e,children:t})=>{let{websiteBaseUrl:n}=Mz(),r=KT()?.[e];return t0(HV,{external:!0,href:`${n}/legal/${r?`archive/${r}`:e}`,children:t})};export{KT,jW};

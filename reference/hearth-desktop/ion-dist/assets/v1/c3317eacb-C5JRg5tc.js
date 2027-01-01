@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{$K}from"./shared-160-NwZrjp6M.js";import{et}from"./c698f0e3d-DW_H2r-I.js";function Bt(){let $=J9(2),e=$K();return N1($,0,e,0)||($[1]=e==="hearth_pro"||e==="hearth_max"?null:t0(et,{}))}export{Bt};

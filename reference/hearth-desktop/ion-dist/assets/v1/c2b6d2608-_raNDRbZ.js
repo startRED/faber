@@ -1,1 +1,0 @@
-import{ak,fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";function dq(){return()=>void 0}var Bw={inline:!1,captureGuardedSnapToBottom:dq},rM={...Bw,startsOnOwnPage:!0},E0=fy(Bw);function $j(){return ak(E0)}export{$j,Bw,E0,rM};

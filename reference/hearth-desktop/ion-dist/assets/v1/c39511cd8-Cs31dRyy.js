@@ -1,1 +1,0 @@
-import{Na,Qh}from"./shared-160-NwZrjp6M.js";import{t$}from"./shared-0-CZC98JTC.js";var Js=Na(!1);t$("projects-setup-starting",x$,{holdsClientNavigation:!1});function x$(){return Js.read()}function _w(){return Qh(Js)}export{Js,_w,x$};

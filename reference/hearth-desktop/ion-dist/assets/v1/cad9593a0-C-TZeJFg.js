@@ -1,1 +1,0 @@
-import{OG,S9,YY}from"./c9785bf41-DKZIDXuF.js";function hQ(e){var t=new Set;if(e==="")return t;var n=S9(e);for(let[r,i]of OG)(r.startsWith(e)||n.includes(r))&&t.add(i);return t}export{hQ as iconsForSearch,YY as projectAppearanceFromName};

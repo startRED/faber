@@ -1,1 +1,0 @@
-import{cQ}from"./vendor-frame-B_qhzh0Z.js";import{G1,J9}from"./shared-frame-zbYlQXfH.js";import{h8}from"./shared-18-BtL_wPNP.js";function OO(e){let $=J9(1),{className:t,children:n}=e,r=h8()?"section":"main";return G1($,0,cQ(r,t,n))}export{OO};

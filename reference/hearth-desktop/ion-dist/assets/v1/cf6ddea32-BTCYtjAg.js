@@ -1,1 +1,0 @@
-import{ZY,bQ,y1}from"./shared-160-NwZrjp6M.js";function nI(){let e=navigator.userAgent,t=/(?:Electron|HearthDesktop)\//.test(e)?y1(e):null;return t!==null&&!ZY(t.version,">=2.110.0",{includePrerelease:!0})}function RU(){return nI()||bQ()}function r$(){return typeof HTMLIFrameElement<"u"&&"credentialless"in HTMLIFrameElement.prototype&&!RU()}export{r$};

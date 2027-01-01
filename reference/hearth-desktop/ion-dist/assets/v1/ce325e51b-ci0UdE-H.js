@@ -1,1 +1,0 @@
-import"./shared-22-DDkJMu2S.js";import"./cebf5e0b3-DbTZlgdX.js";function AK(e,t){var n=t?.serverMethods??[];return e==="auth_publickey_rejected"&&t?.reason===e&&t.traced&&t.marker==="permission_denied"&&t.keyAuthenticated!==!0&&n.length>0&&n.every(e=>e.startsWith("gssapi-"))?"kerberos_only":void 0}export{AK};

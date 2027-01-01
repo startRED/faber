@@ -1,1 +1,0 @@
-import{V8,qZ}from"./vendor-frame-B_qhzh0Z.js";import{J1,J9,K2,N4}from"./shared-frame-zbYlQXfH.js";import{HW,Xc}from"./shared-8-C2P60PlZ.js";function rh(e){let $=J9(8),t,n;J1($,0,e)?({children:t,...n}=e,K2($,0,e,t,n)):(t=$[1],n=$[2]);let r=V8(HW),i=!r&&t;return N4($,3,t,r,n,i,0)||($[7]=qZ(Xc,{...n,wants:r,fallback:i,children:t}))}export{rh};

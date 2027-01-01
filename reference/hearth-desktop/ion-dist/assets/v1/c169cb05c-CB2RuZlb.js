@@ -1,1 +1,0 @@
-import"./shared-1-BzFBF8-5.js";import"./cb27dab29-Cepm89Uu.js";var qv=[" (pinned).png"," (pinned), close-up.png"];function a2(e,t){return`comment-${e}-${t}.png`}export{a2,qv};

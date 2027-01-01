@@ -1,1 +1,0 @@
-import{EA}from"./shared-160-NwZrjp6M.js";function tm(e){return EA(e)&&typeof e.type=="string"}export{tm};

@@ -1,1 +1,0 @@
-import{zg}from"./c29abee16-Bf9FmOvm.js";var Il=new class extends zg{tokenize(e){return e.slice()}join(e){return e}removeEmpty(e){return e}};function lq(e,t,n){return Il.diff(e,t,n)}export{lq};

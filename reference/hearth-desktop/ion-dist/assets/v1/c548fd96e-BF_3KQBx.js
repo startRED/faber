@@ -1,1 +1,0 @@
-import{lY,sd,t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{AK}from"./shared-32-C-qa5qCI.js";import{n$}from"./shared-8-C2P60PlZ.js";function v_(e){let $=J9(1),{onParts:t}=e;return lY(()=>t(n$),sd(t)),N0($,0,0)||($[0]=t0(AK,{logsHoldoutExposure:!1}))}export{v_ as SmallPageZoneManager};

@@ -1,1 +1,0 @@
-import{t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N0}from"./shared-frame-zbYlQXfH.js";import{Wx}from"./shared-3-BfenJk3e.js";import{Fl}from"./c0edbdfc8-vCRf91yZ.js";function g6(){let $=J9(1);return N0($,0,0)||($[0]=t0(Fl,{waiting:!0,children:t0(Wx,{fill:!0})}))}export{g6};

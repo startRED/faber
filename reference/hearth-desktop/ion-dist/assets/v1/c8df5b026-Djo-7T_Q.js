@@ -1,1 +1,0 @@
-import{db}from"./shared-frame-zbYlQXfH.js";import{fJ}from"./c09f6b4e5--OKafswM.js";var xW={coordinateGetter:fJ,get scrollBehavior(){return db()?"instant":"smooth"}};export{xW};

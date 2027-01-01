@@ -1,1 +1,0 @@
-import{Ck}from"./shared-0-CZC98JTC.js";import{lc}from"./shared-160-NwZrjp6M.js";function dr(){return lc}var CX=new WeakMap;function ti(e,t){if(t==="press")return!0;let n=CX.get(e),r=n===void 0?0:e.isFetching({queryKey:Ck.transcript(n),exact:!0});return e.isFetching({queryKey:Ck.transcriptPrefix})-r<2}export{CX,dr,ti};

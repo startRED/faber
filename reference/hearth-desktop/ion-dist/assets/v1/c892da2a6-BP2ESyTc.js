@@ -1,1 +1,0 @@
-import{J9,N2}from"./shared-frame-zbYlQXfH.js";import{L9}from"./shared-27-kuT13x_k.js";import{Gd}from"./shared-18-BtL_wPNP.js";import{p5}from"./c698f0e3d-DW_H2r-I.js";function Xb(){let $=J9(3),e=L9(),t=p5();return N2($,0,t,e,n=>t(n)==="rtl"&&!Gd.test(n)?"rtl":e(n))}export{Xb};

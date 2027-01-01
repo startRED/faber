@@ -1,1 +1,0 @@
-import{Hs,cJ,sd,t0}from"./vendor-frame-B_qhzh0Z.js";import{J9,N1}from"./shared-frame-zbYlQXfH.js";import{Eu}from"./cde75e6e1-Biwk6mlH.js";import{v$}from"./c7c45fc60-C3ACEALO.js";function qP(e){let $=J9(2),{inProject:t}=e;return N1($,0,t,0)||($[1]=t?Hs(cJ,sd(" ",t0(v$,{}))):t0(Eu,{}))}export{qP};

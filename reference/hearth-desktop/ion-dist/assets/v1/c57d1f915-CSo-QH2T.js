@@ -1,1 +1,0 @@
-import{QL}from"./cc8498a90-BLO25UFW.js";function b1(e,t){e.accDescr&&t.setAccDescription?.(e.accDescr),e.accTitle&&t.setAccTitle?.(e.accTitle),e.title&&t.setDiagramTitle?.(e.title)}QL(b1,"populateCommonDb");export{b1};

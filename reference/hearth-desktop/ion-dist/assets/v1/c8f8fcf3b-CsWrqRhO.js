@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import{EN,sc}from"./shared-160-NwZrjp6M.js";function eV(e){return sc(e)??e}var Hc=EN(()=>({}));function ch(e,t){let n=eV(e);Hc.read()[n]!=="twoPage"&&Hc.set({...Hc.read(),[n]:t})}var aP=EN(()=>0);function Tu(){aP.set(aP.read()+1)}export{Hc,Tu,aP,ch,eV};

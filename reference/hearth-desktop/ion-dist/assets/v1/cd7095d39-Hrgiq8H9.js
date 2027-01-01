@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import"./shared-160-NwZrjp6M.js";var Vu=(1n<<64n)-1n,p2=new TextEncoder,hb=Date.UTC(9999,0,1);export{Vu,hb,p2};

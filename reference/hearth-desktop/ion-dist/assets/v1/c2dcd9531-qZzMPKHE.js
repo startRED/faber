@@ -1,1 +1,0 @@
-import{mM}from"./shared-160-NwZrjp6M.js";import{j2}from"./shared-27-kuT13x_k.js";import{wz}from"./ccf952bf8-ioe5Dijq.js";function fN(e,t){let n=wz(t),{ready:r,offByAdmin:i}=j2(),a=mM("hearth-ai:activity:get");return r?n&&i&&a:void 0}export{fN as useSmartReportsCardTargeting};

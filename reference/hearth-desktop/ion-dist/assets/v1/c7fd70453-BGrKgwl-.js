@@ -1,1 +1,0 @@
-import{Ul}from"./shared-160-NwZrjp6M.js";var xq=Ul(new Map);function Ks(e,t="read"){var n=e.join("|"),r=xq.get(n)??{readMarks:0};xq.set(n,r);var i=r.readMarks;return e=>{if(t==="readMark")r.readMarks+=1;else if(r.readMarks!==i)return;r.snapshot=e}}export{Ks,xq};

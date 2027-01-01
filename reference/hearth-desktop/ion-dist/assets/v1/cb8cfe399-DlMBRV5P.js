@@ -1,1 +1,0 @@
-function Ko(e,t,n){let r=n+1,i=Math.floor(e/r);return i>=t&&i>=2?{whole:!0,fit:i,left:e-r*t}:{whole:!1,fit:i,left:0}}export{Ko};

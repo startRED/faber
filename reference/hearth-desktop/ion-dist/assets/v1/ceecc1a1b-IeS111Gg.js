@@ -1,1 +1,0 @@
-import{fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-frame-zbYlQXfH.js";var Rn="28px",CZ=fy(!1),ik=fy(void 0),Zq=fy(void 0),b_=fy(void 0);function CH(e){return/[,;\u02CC\u060C\u201A\u3001]/.test(e.normalize("NFKC"))}export{CH,CZ,Rn,Zq,b_,ik};

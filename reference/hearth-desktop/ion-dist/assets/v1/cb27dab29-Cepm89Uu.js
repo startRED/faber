@@ -1,1 +1,0 @@
-import"./shared-8-C2P60PlZ.js";function Nw(e){return e.kind==="text"||e.kind==="narration_summary"}function cT(e){return e.serverNotice===!0}function MS(e){return"ev"in e}function fa(e){return e.channel?.transport===void 0&&e.channel?.storedForAuthor!==!0}export{MS,Nw,cT,fa};

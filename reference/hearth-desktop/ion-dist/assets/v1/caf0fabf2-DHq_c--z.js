@@ -1,1 +1,0 @@
-import{Ae,HR,pN}from"./vendor-zod-DV5amn4w.js";import"./shared-12-Djs6IjgU.js";var RB=Ae(()=>pN({start_hour:HR().int().min(0),end_hour:HR().int().max(24)}).refine(e=>e.start_hour<e.end_hour).nullish().transform(e=>e??null));export{RB};

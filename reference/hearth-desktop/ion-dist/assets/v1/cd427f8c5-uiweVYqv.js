@@ -1,1 +1,0 @@
-import"./c98ab6e79-D5gLjF_g.js";function z7(e,t){return e==="bridge"||e==="remote"&&t?.environmentKind==="bridge"}function xd(e){return Math.max(0,20-e)}function oQ(e,t){return e+t<=20}export{oQ,xd,z7};

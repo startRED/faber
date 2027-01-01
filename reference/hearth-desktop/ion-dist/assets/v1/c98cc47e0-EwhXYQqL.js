@@ -1,1 +1,0 @@
-import"./shared-160-NwZrjp6M.js";var MW=new Set(["inline","fullscreen","pip","sidebar"]),oj=["open","copy","prompt","press","toggle","fold"],PD=["kit_load","kit_draw"],YV=new Map([["uimk:drawn",{drawn:!0}],["viz:cards:load-error",{failed:"kit_load"}],["uimk:limit",{failed:"kit_draw"}],...oj.map(e=>[`uimk:action:${e}`,{pressed:e}])]);export{MW,PD,YV,oj};

@@ -1,1 +1,0 @@
-var tY=globalThis["hearth.simulator"]?.Simulator;export{tY};

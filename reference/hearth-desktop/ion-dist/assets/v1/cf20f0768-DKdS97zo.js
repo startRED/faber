@@ -1,1 +1,0 @@
-var PD="artifact_export:";function zR(e){return`${PD}${e.format}:${e.reason??"none"}`}function IW(e){if(!e.startsWith(PD))return null;let t=e.slice(16).split(":");return t.length!==2||!t[0]||!t[1]?null:{format:t[0],reason:t[1]==="none"?null:t[1]}}function Lg(e,t){return t||(IW(e.chat_feedback?.reason??"")===null?void 0:"")}export{IW,Lg,zR};

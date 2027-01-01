@@ -1,1 +1,0 @@
-var pN=new Set(["assets.hearth.ai","assets-proxy.meridian.com"]);function oJ(e){if(!e.startsWith("https://"))return!1;let t;try{t=new URL(e)}catch{return!1}return t.protocol==="https:"&&pN.has(t.hostname)&&t.port===""&&t.username===""&&t.password===""}export{oJ,pN};

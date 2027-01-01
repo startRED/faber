@@ -1,1 +1,0 @@
-var my=null;function aU(e){return my=e,()=>{my=null}}export{aU,my};

@@ -1,1 +1,0 @@
-import{Q$,ak,fy}from"./vendor-frame-B_qhzh0Z.js";import"./shared-26-C9pqXJF2.js";import{TN}from"./shared-3-BfenJk3e.js";function $W(){let{0:e}=Q$(TN);return e}var Cq=fy(!1);function E6(){let e=$W(),t=ak(Cq);return e||t?"data-[starting-style]:opacity-100 data-[starting-style]:scale-100 starting:opacity-100 starting:scale-100":void 0}export{$W,Cq,E6};

@@ -1,3 +1,0 @@
-(function (exports, require, module, __filename, __dirname) { "use strict";try{(function(){var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:{},t="Error\n      at x ("+__filename+":1:1)";t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="8f604ba2-59be-482f-9bfd-89d165c96d28",e._sentryDebugIdIdentifier="sentry-dbid-8f604ba2-59be-482f-9bfd-89d165c96d28")})()}catch{}require("./index.chunk-f5nm5rfn.js");const e=require("./index.chunk-emuwrh3u.js");exports.promptForSiteCheckApproval=function(){e.bit(e.syn[e.jyn()],e.zLn().formatMessage({defaultMessage:"Approve to let Hearth use websites",id:"3Po0wqmC1M"}))};
-//# sourceMappingURL=index.chunk-gz0xfbv1.js.map
-}).apply(this,arguments);

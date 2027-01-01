@@ -1,1 +1,0 @@
-import"./vendor-frame-B_qhzh0Z.js";import{S9}from"./shared-160-NwZrjp6M.js";import"./shared-12-Djs6IjgU.js";var As=[5e3,15e3,45e3,12e4],CH=null,YO=0;function Yp(){CH!==null||YO>=As.length||(CH=setTimeout(()=>{CH=null,YO+=1,S9(),Yp()},As[YO]))}function t$(){CH!==null&&(clearTimeout(CH),CH=null),YO=0}export{Yp,t$};

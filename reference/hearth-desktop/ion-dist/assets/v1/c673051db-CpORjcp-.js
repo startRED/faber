@@ -1,1 +1,0 @@
-import{lY,sd}from"./vendor-frame-B_qhzh0Z.js";import{Na}from"./shared-160-NwZrjp6M.js";var qr=Na(0);function OA(e){lY(()=>{if(e)return qr.set(qr.read()+1),V0},sd(e))}function V0(){return qr.set(qr.read()-1)}export{OA,qr};

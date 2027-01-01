@@ -1,1 +1,0 @@
-import{Ce,iI,zt}from"./shared-0-CZC98JTC.js";function ol(){return iI("1.37937.0")}function bk(e){if(!ol())return;var t=(e instanceof Error?e.message:String(e)).replace(Ce,"").trimEnd().replace(zt,"").trimEnd();return zt.exec(t)?.[1]}var up=["sidebar"],ew=["sidebar"],Zv=["inline",...ew];export{Zv,bk,ew,ol,up};

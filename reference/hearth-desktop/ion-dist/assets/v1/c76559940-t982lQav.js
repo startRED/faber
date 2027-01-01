@@ -1,1 +1,0 @@
-import"./shared-8-C2P60PlZ.js";import"./shared-19-CYUBPVLY.js";var jo={pages:"yvx3dx",slides:"1kx2xer",design:"1i165xb","design-system":"1xy2oeo",dashboard:"1gx6mjj",whiteboard:"1itqhhz",sheet:"144tnnn"},kl=jo;function lS(e){return e.formatMessage({defaultMessage:"3D build",id:"pwNqZiLYRq"})}export{jo,kl,lS};
