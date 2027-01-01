@@ -3,6 +3,7 @@ import { t } from './i18n.ts';
 import { browserKey } from './keys.ts';
 import { chosenWords } from './markdown.tsx';
 import { spelling } from './shell.ts';
+import { pictureItems } from './Viewer.tsx';
 
 // Right-click in Faber. The browser's own menu (Back, Reload, Print...) never shows. Where a menu helps, it is Faber's: a
 // row, a message, selected text or a text field opens `openMenu`; anywhere else nothing opens at all.
@@ -201,7 +202,7 @@ export function openField(e: MouseEvent, field: HTMLInputElement | HTMLTextAreaE
 let installed = false;
 let keyAt = 0;
 
-/** Wires the page once: text fields and selected text get their menu, every other right-click is only stopped (rows and
+/** Wires the page once: text fields, selected text and pictures get their menu, every other right-click is only stopped (rows and
  * messages open theirs from their own handler, which runs before this one), and the browser's reload, print and save
  * shortcuts do nothing. */
 export function installContextMenu(): void {
@@ -218,7 +219,10 @@ export function installContextMenu(): void {
       const field = fieldOf(target);
       if (field) return openField(e, field, !!spelling && e.isTrusted);
       const chosen = selectionAt(e);
-      if (chosen) openMenu(e, [copyChosen(...chosen)]);
+      if (chosen) return openMenu(e, [copyChosen(...chosen)]);
+      // A picture that is a link keeps the answer's menu, which has the link's items too.
+      const picture = target?.closest('a[href]') ? [] : pictureItems(target);
+      if (picture.length) openMenu(e, picture);
     },
     true,
   );

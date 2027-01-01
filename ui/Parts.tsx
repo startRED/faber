@@ -1,6 +1,7 @@
 import { createResource, For, Match, Switch } from 'solid-js';
 import { api, type Part } from './api.ts';
 import { t } from './i18n.ts';
+import { openViewer } from './Viewer.tsx';
 
 /** A picture a tool returned. Its bytes are read while the step is open and let go with it. */
 function Picture(props: { conversationId: string; call: string; n: number; part: Extract<Part, { type: 'image' }> }) {
@@ -8,7 +9,11 @@ function Picture(props: { conversationId: string; call: string; n: number; part:
   return (
     <Switch fallback={<p class="note">{t('step.picture.gone')}</p>}>
       <Match when={data.loading}>{null}</Match>
-      <Match when={data()}>{(base64) => <img class="step-picture" alt={t('step.picture')} src={`data:${props.part.mime};base64,${base64()}`} />}</Match>
+      <Match when={data()}>{(base64) => (
+        <button type="button" class="step-picture" aria-label={t('viewer.open', { name: t('step.picture') })} onClick={(e) => openViewer(e.currentTarget.firstElementChild as HTMLImageElement)}>
+          <img data-view alt={t('step.picture')} src={`data:${props.part.mime};base64,${base64()}`} />
+        </button>
+      )}</Match>
     </Switch>
   );
 }

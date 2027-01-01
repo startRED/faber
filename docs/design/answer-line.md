@@ -167,3 +167,9 @@ about 30 seconds while that answer waits for an after picture; another conversat
 shows the last one's pictures. Nothing moves. A row's pictures load once it scrolls into view, as data URLs through
 `site_picture`, and go with the row (`tests/ui/before-after.check.ts`). The engine reads no record over 64 KiB, at most
 the newest 500 records and three pages each, and follows no link or junction.
+
+## The picture viewer
+
+The arrows also reach pictures out of sight. A click on the picture, + or its button enlarges it to its own size, or to twice what fits when that is larger; the same again
+or − fits it. Copy (button, Ctrl+C, right-click) puts a PNG on the clipboard. The buttons stand in one column beside the
+picture, under the window's bar, which stays above the viewer.

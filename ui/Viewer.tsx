@@ -1,15 +1,17 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api } from './api.ts';
+import type { MenuItem } from './contextmenu.ts';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
+import { pressed } from './keys.ts';
 import { attempt } from './refused.ts';
 import { level, millis } from './motion.ts';
 
 // The full-screen picture viewer. Its DOM exists only while it is open: opening mounts it on the body, closing takes it away.
 // It holds no state of its own between uses, and the pictures it moves between are read from the page when it opens.
-type Shot = {
+export type Shot = {
   src: string;
   alt: string;
   href?: string;
@@ -23,13 +25,59 @@ type Shot = {
 const VIEWABLE = 'img[data-view], .md img';
 let opened = false;
 
+/** Pictures that are not drawn as they are: out of sight, folded behind "+N" or named by a link. The arrows still reach them. */
+export const unseen = new WeakMap<Element, Shot[]>();
+const UNSEEN = '.reply-media-shell, .thumb-more, a[data-file]';
+
+/** The picture as a PNG, the one format every program pastes. A moving picture gives its first frame. */
+async function png(src: string): Promise<Blob> {
+  const image = new Image();
+  // A picture of the conversation comes from another origin; without this the canvas refuses to give its pixels back.
+  image.crossOrigin = 'anonymous';
+  image.src = src;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext('2d')!.drawImage(image, 0, 0);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done));
+  if (!blob) throw new Error('the picture has no pixels');
+  return blob;
+}
+
+/** Puts a picture on the clipboard, for another program or the message box to paste. */
+export async function copyPicture(src: string): Promise<void> {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': await png(src) })]);
+  } catch {
+    throw 'error.picture.copy';
+  }
+}
+
+/** What a right-click on a picture offers; nothing when the target is not one. */
+export function pictureItems(target: Element | null): MenuItem[] {
+  // From the keyboard the target is what has the focus: the button around the picture, or the viewer.
+  if (target?.matches('button, .viewer')) target = target.querySelector(':scope > img, .viewer-img');
+  if (!(target instanceof HTMLImageElement) || !target.matches(`${VIEWABLE}, .viewer-img`)) return [];
+  const picture = target;
+  const src = target.currentSrc || target.src;
+  return [
+    ...(target.matches('.viewer-img') ? [] : [{ id: 'view-picture', label: t('viewer.larger'), run: () => picture.click() }]),
+    { id: 'copy-picture', label: t('viewer.copy'), run: () => attempt(() => copyPicture(src)) },
+  ];
+}
+
 /** Opens `img` full screen. The pictures of its conversation (or of the composer it sits in) are the ones the arrows move between. */
 export function openViewer(img: HTMLElement, gallery?: Shot[], index?: number, release?: () => void): (() => void) | undefined {
   if (opened) { release?.(); return; }
   opened = true;
   const scope = img.closest('.composer') ?? img.closest('.col') ?? document.body;
-  const seen = [...scope.querySelectorAll<HTMLImageElement>(VIEWABLE)].filter((el) => el === img || el.getClientRects().length > 0);
-  const shots = gallery ?? seen.map((el) => ({ src: el.currentSrc || el.src, alt: el.alt }));
+  const seen = [...scope.querySelectorAll<HTMLElement>(`${UNSEEN}, ${VIEWABLE}`)].filter((el) => {
+    const holder = el.closest(UNSEEN);
+    return (el === holder ? unseen.has(el) : !holder || !unseen.has(holder)) && (el.contains(img) || el.getClientRects().length > 0);
+  });
+  const found = seen.map((el): Shot[] => unseen.get(el) ?? [{ src: (el as HTMLImageElement).currentSrc || (el as HTMLImageElement).src, alt: (el as HTMLImageElement).alt }]);
+  const shots = gallery ?? found.flat();
   const host = document.createElement('div');
   host.dataset.motion = level(img);
   document.body.append(host);
@@ -47,7 +95,7 @@ export function openViewer(img: HTMLElement, gallery?: Shot[], index?: number, r
     () => (
       <Viewer
         shots={shots}
-        index={index ?? Math.max(0, seen.findIndex((image) => image === img))}
+        index={index ?? found.slice(0, Math.max(0, seen.findIndex((el) => el.contains(img)))).flat().length}
         origin={img}
         full={level(img) === 'full'}
         done={close}
@@ -103,7 +151,35 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
     return image?.shot === current ? image.src : undefined;
   };
   const last = () => props.shots.length - 1;
+  // How wide the picture is drawn while enlarged: its own size, or twice what fits when that is not larger.
+  const [wide, setWide] = createSignal<number>();
+  const [copied, setCopied] = createSignal(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(copiedTimer));
+  const copy = () => {
+    const src = source();
+    if (src) attempt(() => copyPicture(src).then(() => {
+      setCopied(true);
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => setCopied(false), 1200);
+    }));
+  };
+  /** Enlarges the picture around a point of the window (its middle from a key or the button), or fits it again. */
+  const zoom = (on: boolean, x = innerWidth / 2, y = innerHeight / 2) => {
+    if (on === (wide() !== undefined) || !picture?.naturalWidth) return;
+    if (!on) return void setWide(undefined);
+    // Measured at rest, not while it still grows out of its thumbnail.
+    for (const animation of picture.getAnimations()) animation.finish();
+    const before = picture.getBoundingClientRect();
+    const [px, py] = [(x - before.left) / before.width, (y - before.top) / before.height];
+    setWide(Math.max(picture.naturalWidth, before.width * 2));
+    const after = picture.getBoundingClientRect();
+    picture.parentElement!.scrollBy({ left: after.left + px * after.width - x, top: after.top + py * after.height - y, behavior: 'instant' });
+  };
   const move = (by: number) => {
+    if (Math.min(last(), Math.max(0, at() + by)) === at()) return;
+    setWide(undefined);
+    setCopied(false);
     setAt((i) => Math.min(last(), Math.max(0, i + by)));
     // The arrow that was pressed goes away at either end, and with it the focus: it stays in the dialog, which still takes Esc and the arrows.
     if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
@@ -141,6 +217,12 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
         if (e.key === 'Escape') close();
         else if (e.key === 'ArrowLeft') move(-1);
         else if (e.key === 'ArrowRight') move(1);
+        else if (e.key === 'Home') move(-last());
+        else if (e.key === 'End') move(last());
+        else if (wide() !== undefined && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) picture?.parentElement?.scrollBy({ top: e.key === 'ArrowUp' ? -120 : 120 });
+        else if (pressed(e, 'copyPicture')) copy();
+        else if (!e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=')) zoom(true);
+        else if (!e.ctrlKey && !e.metaKey && e.key === '-') zoom(false);
         else if (e.key === 'Tab') {
           // The screen's own focus trap (a side panel, a first-run step) must not pull the focus out from under the viewer.
           e.stopPropagation();
@@ -150,7 +232,7 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
         e.stopPropagation();
       }}
     >
-      <div class="viewer-stage" onClick={(e) => e.target === e.currentTarget && close()}>
+      <div class="viewer-stage" classList={{ enlarged: wide() !== undefined }} onClick={(e) => e.target === e.currentTarget && close()}>
         <Show when={source()} keyed fallback={<span role="status">
           {t(loaded()?.shot === shot() ? 'media.gone' : 'file.loading')}
           <Show when={loaded()?.shot === shot() && shot().href}>{href =>
@@ -172,7 +254,9 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
                 class="viewer-img"
                 classList={{ fresh: swapping }}
                 src={src}
+                style={{ width: wide() && `${wide()}px` }}
                 alt={shot().alt}
+                onClick={(e) => e.detail < 2 && zoom(wide() === undefined, e.clientX, e.clientY)}
                 onError={() => {
                   const current = shot();
                   if (current.href && source() === src) setLoaded({ shot: current, src: undefined });
@@ -182,6 +266,15 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
           }}
         </Show>
       </div>
+      <Show when={source()}>
+        <button type="button" class="viewer-btn copy" aria-label={t(copied() ? 'answer.copied' : 'viewer.copy')} title={t(copied() ? 'answer.copied' : 'viewer.copy')} onClick={copy}>
+          <span class="swap" classList={{ done: copied() }}><Icon name="copy" /><Icon name="check" /></span>
+        </button>
+        <button type="button" class="viewer-btn zoom" aria-label={t(wide() === undefined ? 'viewer.zoom' : 'viewer.fit')} title={t(wide() === undefined ? 'viewer.zoom' : 'viewer.fit')} onClick={() => zoom(wide() === undefined)}>
+          <Icon name="expand" />
+        </button>
+      </Show>
+      <span class="sr-only" role="status">{copied() ? t('answer.copied') : ''}</span>
       <button type="button" class="viewer-btn close" aria-label={t('viewer.close')} title={t('viewer.close')} onClick={close}>
         <Icon name="close" />
       </button>

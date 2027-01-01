@@ -69,8 +69,9 @@ The newest finished reply's foot line says its state, its work time and what the
   with icon, name and kind) wrap at 8 px gaps, with "+N" as the fifth tile past five. The bubble is at most 88% or 560 px,
   with 12 × 16 px padding and 1.55 leading. At heights up to 540 px it uses 6 × 12 px padding and 40 × 28 px pictures.
   Composer thumbnails are 56 px with a remove button on hover and focus. The dark viewer grows from the thumbnail
-  and returns to it. Its arrows and ← → browse pictures, Esc or an outside click closes it, and Tab stays inside.
-  It counts them. Reply pictures, galleries and [an answer's pages before and after](answer-line.md#before-and-after) use it too. Video-site cards open the side panel.
+  and returns to it. Its arrows and ← → browse, Esc or an outside click closes it, and Tab stays inside.
+  [More](answer-line.md#the-picture-viewer).
+  It counts them. Replies and [an answer's pages before and after](answer-line.md#before-and-after) use it too. Video-site cards open the side panel.
 - In a narrow column a message's bar goes under its bubble.
 - Reading width, text selection, scroll anchoring and the latest-message control are in [reading.md](reading.md).
 - Loading earlier messages keeps already drawn top-level message rows and their text nodes by message id. Streaming

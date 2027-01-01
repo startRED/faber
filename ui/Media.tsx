@@ -4,7 +4,7 @@ import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 import { api, failureOf } from './api.ts';
 import type { ReplyWebOptions } from './ReplyWebMedia.tsx';
-import { openViewer } from './Viewer.tsx';
+import { openViewer, unseen } from './Viewer.tsx';
 
 const pictures = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg)$/i;
 const videos = /\.(?:mp4|webm)$/i;
@@ -154,7 +154,12 @@ export function mediaSession(id: string, folder: string, web?: Accessor<ReplyWeb
           return;
         }
         if (url) {
-          const close = openViewer(origin, [{ src: url, alt: ref.name }], 0, () => {
+          // A link joins the conversation's pictures while it is open, so the arrows work from it too.
+          const shot = [{ src: url, alt: ref.name }];
+          const link = origin.matches('a[data-file]');
+          if (link) unseen.set(origin, shot);
+          const close = openViewer(origin, link ? undefined : shot, undefined, () => {
+            unseen.delete(origin);
             release(url);
             if (request === requested) closePopup = undefined;
           });
@@ -260,6 +265,24 @@ export function ReplyMedia(props: { media: MediaRef; session?: Session; thumb?: 
       setSource(undefined);
       if (url) session.release(url);
     });
+  });
+  // The viewer's arrows reach this picture also while it is out of sight, when its bytes are let go.
+  createEffect(() => {
+    const session = scope();
+    const { kind, name, path } = props.media;
+    if (props.thumb || kind !== 'picture' || !session || status() === 'gone' || status() === 'error') return;
+    unseen.set(figure, [{
+      alt: name,
+      href: props.webAllowed ? path : undefined,
+      load: async () => {
+        const src = props.webAllowed
+          ? await session.grantWeb(path, () => figure.isConnected && !document.hidden && !!props.webAllowed?.())
+          : await session.grant(path);
+        if (!src) throw 'error.media.closed';
+        return { src, release: () => session.release(src) };
+      },
+    }]);
+    onCleanup(() => unseen.delete(figure));
   });
   const ready = () => setStatus('ready');
   const failed = () => setStatus('error');

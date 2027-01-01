@@ -1,7 +1,10 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
-import type { Message } from '../../ui/api.ts';
+import { api, type Message } from '../../ui/api.ts';
+import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
+import { closeMenu, installContextMenu } from '../../ui/contextmenu.ts';
+import { ResultParts } from '../../ui/Parts.tsx';
 import { quoted, ToEnd } from '../../ui/Floating.tsx';
 import { LANGUAGES, useLanguage, t } from '../../ui/i18n.ts';
 import { spoken, voiceFor } from '../../ui/speech.ts';
@@ -223,6 +226,74 @@ check('viewer: a picture inside an answer opens the same viewer', () => {
   } finally {
     leaveViewer();
     view.close();
+  }
+});
+
+check('viewer: the arrows also reach the pictures folded behind +N', () => {
+  const view = thread([mine({ images: Array.from({ length: 7 }, () => ({ mediaType: 'image/png', base64: PNG })) })]);
+  try {
+    view.root.querySelector<HTMLButtonElement>('.thumb-open')!.click();
+    equal(document.querySelector('.viewer-count')!.textContent, t('viewer.count', { n: 1, total: 7 }));
+  } finally {
+    leaveViewer();
+    view.close();
+  }
+});
+
+check('viewer: pictures of the steps open it, the arrows join them, it enlarges, and a right-click copies as PNG', async () => {
+  installContextMenu();
+  const root = surface();
+  const toolImage = api.toolImage;
+  api.toolImage = async (_id, call) => (call === 'one' ? PNG : GIF);
+  const copied: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async ([item]: ClipboardItem[]) => void copied.push((await item!.getType('image/png')).type) } });
+  const parts = (call: string, mime: string) => createComponent(ResultParts, { conversationId: 'steps', call, parts: [{ type: 'image', mime, stored: { pages: 1, bytes: 70, hash: call } }] });
+  const dispose = render(() => [parts('one', 'image/png'), parts('two', 'image/gif'), createComponent(ContextMenuHost, {})], root);
+  const press = (key: string, more = {}) => document.querySelector('.viewer')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+  const rightClick = (on: Element) => on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 5 }));
+  const until = async (done: () => unknown) => { for (let i = 0; i < 100 && !done(); i++) await settle(20); };
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('.cmenu:not(.leaving) [role=menuitem]')];
+  try {
+    await until(() => root.querySelectorAll('.step-picture img').length === 2);
+    const small = root.querySelector<HTMLImageElement>('.step-picture img')!;
+    rightClick(small);
+    await settle();
+    equal(items().map((item) => item.textContent).join(), [t('viewer.larger'), t('viewer.copy')].join());
+    items()[1]!.click();
+    await until(() => copied.length === 1);
+    equal(copied.join(), 'image/png');
+    small.parentElement!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await settle();
+    equal(items().length, 2, 'the keyboard, with the focus on its button, gets the same menu');
+    items()[0]!.click();
+    const big = () => document.querySelector<HTMLImageElement>('.viewer-img')!;
+    await until(() => big()?.naturalWidth);
+    ok(big().src.startsWith('data:image/png'), 'the menu opens the picture');
+    const fitted = big().getBoundingClientRect().width;
+    big().click();
+    equal(big().getBoundingClientRect().width, fitted * 2, 'a click enlarges');
+    press('-');
+    equal(big().getBoundingClientRect().width, fitted, 'minus fits it again');
+    press('+');
+    press('ArrowLeft');
+    ok(document.querySelector('.viewer-stage.enlarged'), 'an arrow with nowhere to go keeps it enlarged');
+    press('ArrowRight');
+    await until(() => big()?.src.startsWith('data:image/gif'));
+    ok(big().src.startsWith('data:image/gif'), 'the next step follows');
+    equal(document.querySelector('.viewer-stage.enlarged'), null, 'and it starts fitted');
+    press('c', { ctrlKey: true });
+    await until(() => copied.length === 2);
+    equal(copied.join(), 'image/png,image/png', 'Ctrl+C copies, a GIF as PNG too');
+    rightClick(big());
+    await settle();
+    equal(items().map((item) => item.textContent).join(), t('viewer.copy'), 'the open picture offers only the copy');
+  } finally {
+    closeMenu();
+    leaveViewer();
+    dispose();
+    root.remove();
+    api.toolImage = toolImage;
+    delete (navigator as { clipboard?: unknown }).clipboard;
   }
 });
 

@@ -50,6 +50,8 @@ export const SHORTCUTS = {
   // Alt and not Ctrl: Up alone recalls earlier messages in the message box, and Ctrl+Up moves the caret by paragraph.
   previous: { group: 'anywhere', label: 'keys.previous', caps: ['alt', 'up'], alt: 'arrowup' },
   next: { group: 'anywhere', label: 'keys.next', caps: ['alt', 'down'], alt: 'arrowdown' },
+  // Only while the picture viewer is open; anywhere else the browser's own copy stays.
+  copyPicture: { group: 'anywhere', label: 'keys.copyPicture', caps: ['ctrl', 'C'], ctrl: 'c' },
   menu: { group: 'anywhere', label: 'keys.menu', caps: ['shift', 'f10'], also: ['menukey'] },
   sheet: { group: 'anywhere', label: 'keys.title', caps: ['?'] },
   close: { group: 'anywhere', label: 'keys.close', caps: ['esc'] },

@@ -81,6 +81,7 @@ test('media is read by token, in pieces, and every refusal has its own answer', 
   };
   const whole = await respondMedia(new Request(url), read);
   assert.deepEqual([whole.status, whole.headers.get('content-length'), whole.headers.get('accept-ranges')], [200, '3', 'bytes']);
+  assert.equal(whole.headers.get('access-control-allow-origin'), 'faber://app', 'only the screen may read the pixels');
   const piece = await respondMedia(new Request(url, { headers: { range: 'bytes=1-1' } }), read);
   assert.deepEqual([piece.status, piece.headers.get('content-range'), [...new Uint8Array(await piece.arrayBuffer())]], [206, 'bytes 1-1/3', [2]]);
   assert.match(piece.headers.get('content-security-policy') ?? '', /sandbox/);

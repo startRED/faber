@@ -25,6 +25,7 @@ import { Icon, VendorMark } from './Glyphs.tsx';
 import { readCommand, type CommandKind } from './commands.ts';
 import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind, type ToolKind } from './icons/kinds.tsx';
 import { ResultParts } from './Parts.tsx';
+import { pictureItems } from './Viewer.tsx';
 import { QuotaCard } from './QuotaCard.tsx';
 import { SignInCard } from './SignInCard.tsx';
 import { StallNote } from './StallNote.tsx';
@@ -918,6 +919,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
         void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
       })] : []),
+      ...pictureItems(e.target instanceof Element ? e.target : null),
       ...(address ? [{ id: 'copy-link', label: t('menu.copyLink'), run: () => void navigator.clipboard.writeText(address) }] : []),
       { ...copyItem(copied(m())), run: () => void copyAnswer(copied(m())) },
       { ...copyItem(copied(m())), id: 'copy-marks', label: t('menu.copyMarks'), hint: t('menu.copyMarks.hint') },

@@ -1,8 +1,8 @@
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import type { Image } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { openViewer } from './Viewer.tsx';
+import { openViewer, unseen } from './Viewer.tsx';
 
 /** What a file card says it is: the extension in capitals ("PDF"), or the plain word when the name has none. */
 const PICTURE = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif)$/i;
@@ -61,7 +61,7 @@ export function Strip(props: { images?: Image[]; files?: string[] }) {
       <div class="thumbs">
         <For each={shown()}>{(piece, i) => <div class="thumb-slot" classList={{ late: all() && i() >= SHOWN - 1 }} style={{ '--i': i() - (SHOWN - 1) }}><Thumb name={piece.name} src={piece.src} /></div>}</For>
         <Show when={folded()}>
-          <button type="button" class="thumb thumb-more" aria-label={t('thumb.more', { n: pieces().length - (SHOWN - 1) })} onClick={() => setAll(true)}>
+          <button ref={(el) => createEffect(() => unseen.set(el, pieces().slice(SHOWN - 1).flatMap(({ name, src }) => (src ? [{ src, alt: name }] : []))))} type="button" class="thumb thumb-more" aria-label={t('thumb.more', { n: pieces().length - (SHOWN - 1) })} onClick={() => setAll(true)}>
             +{pieces().length - (SHOWN - 1)}
           </button>
         </Show>

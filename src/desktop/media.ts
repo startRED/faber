@@ -1,8 +1,11 @@
 // Pictures, sounds and films of a conversation, read a piece at a time from the engine under a token it granted.
 import type { MediaRead } from '../contract/events.ts';
+import { SCREEN_ORIGIN } from './rules.ts';
 
 const TOKEN = /^faber-media:\/\/localhost\/([a-f0-9]{32})$/;
 const HEADERS = {
+  // Faber's own screen alone may read the pixels, to copy a picture.
+  'Access-Control-Allow-Origin': SCREEN_ORIGIN,
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'none'; sandbox",
