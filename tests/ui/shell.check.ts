@@ -857,13 +857,21 @@ check('screen: it reads as an app, with no system scrollbar and no stray selecti
   answer.textContent = 'An answer';
   document.body.append(answer);
   const button = document.createElement('button');
-  document.body.append(button);
+  const clickable = document.createElement('div');
+  clickable.innerHTML = '<details><summary>Fold</summary></details><label><input type="checkbox"></label><div role="option">Row</div><button><code>x</code></button>';
+  document.body.append(button, clickable);
   try {
     equal(selects(getComputedStyle(answer)), 'text', 'an answer is selectable');
-    equal(getComputedStyle(button).cursor, 'default', 'a button shows the arrow, never the hand');
+    equal(getComputedStyle(answer).cursor, 'auto', 'with the text cursor');
+    equal(getComputedStyle(button).cursor, 'pointer', 'a button shows the hand');
+    for (const one of clickable.querySelectorAll('summary, label, input, [role], code'))
+      equal(getComputedStyle(one).cursor, 'pointer', `${one.tagName} shows the hand`);
+    button.disabled = true;
+    equal(getComputedStyle(button).cursor, 'not-allowed', 'a button that is off says so');
   } finally {
     answer.remove();
     button.remove();
+    clickable.remove();
   }
 });
 

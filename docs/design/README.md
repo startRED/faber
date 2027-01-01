@@ -47,9 +47,9 @@ Native pieces and generated pages have their own [visual-answer rules](visual-an
 - Areas whose content can grow scroll; they never cut content off. Every scrollbar is the screen's own (`ui/styles.css`): no
   arrows, no track, a thin rounded thumb while the pointer is over the list. `scrollbar-width` and `scrollbar-color` stay unset,
   since in WebView2 they bring the system bar back with its arrows.
-- It is an app, not a page: the chrome's words are not selectable and keep the arrow cursor; answers, messages, code, files,
-  errors and fields are selectable with the text cursor. Buttons, rows and menus show the arrow, never the hand; only a link
-  in text does (`scripts/checks/arrow-cursor.test.mjs` checks it). Pictures and links never drag, and no list bounces past its
+- It is an app, not a page: the chrome's words are not selectable and keep the arrow; answers, messages, code, files,
+  errors and fields are selectable with the text cursor. What a click acts on shows the hand, and the barred circle
+  while it is off, from one rule in `ui/styles.css` (`scripts/checks/cursor.test.mjs`). Pictures and links never drag, and no list bounces past its
   end (`tests/ui/shell.check.ts` checks both).
 - Faber's browser is a native view over the window, above everything the screen draws. Anything that can lie over its box
   (the picture viewer, a menu, a dialog, a toast) makes the page leave the window while it is there (`covered` in

@@ -39,7 +39,7 @@ export function PictureCrop(props: { src: string; partName?: string; target?: ()
     cancel();
     props.onDone({ mediaType: 'image/png', base64 }, props.partName);
   };
-  const area = (overlay: boolean) => <div class="picture-crop-image" classList={{ 'picture-crop-overlay': overlay }} onPointerDown={(event) => {
+  const area = (overlay: boolean) => <div class="picture-crop-image" classList={{ 'picture-crop-overlay': overlay, picking: active() }} onPointerDown={(event) => {
     if (!active()) return;
     event.currentTarget.setPointerCapture(event.pointerId); const p = point(event); setStart(p); setEnd(p);
   }} onPointerMove={(event) => { if (start()) setEnd(point(event)); }} onPointerUp={(event) => {
