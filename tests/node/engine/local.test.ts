@@ -496,6 +496,18 @@ test('a server that dies ends the reply that waited, and says what it said', pla
   assert.equal(desk.port.status()?.state, 'loading', 'the next message tries again');
 }));
 
+test('an engine that found no memory to load in says so to the reply that waited', plain(async (desk) => {
+  const model = desk.model('first');
+  await desk.port.serve('a', model.id);
+  desk.conversation('waits', true);
+  // Basalt 0.12.0, 2027-01-01, with a game open.
+  desk.starts[0]!.log('[server] error: first did not load: RAM ran out loading (914 MiB free); the resident copy is only 0 MiB, so something else is holding the memory (other programs, or file pages read while loading)');
+  desk.starts[0]!.log('[server] stopped');
+  desk.starts[0]!.dies();
+  await until('the reply ends', () => desk.heard.length === 1);
+  assert.deepEqual(desk.heard, [{ id: 'waits', event: { type: 'error', message: 'error.localModel.memory', fatal: true } }]);
+}));
+
 test('an engine whose log says it another way is asked whether the model is loaded', async () => {
   let said = '';
   const lowered: number[] = [];

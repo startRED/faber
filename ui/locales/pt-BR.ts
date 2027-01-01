@@ -5021,6 +5021,7 @@ export const ptBR: Messages = {
   "error.localModel.busy": "O modelo local está respondendo em outra conversa. Espere terminar ou pare por lá.",
   "error.localModel.start": "O modelo local não ligou. Tente de novo ou escolha outro motor em Configurações, Modelos locais.",
   "error.localModel.stopped": "O modelo local parou sozinho. Em Configurações, Modelos locais, você vê o que ele disse; diminuir o contexto costuma resolver.",
+  "error.localModel.memory": "O modelo local não coube na memória livre deste PC: outros programas estão usando. Feche o mais pesado, que costuma ser um jogo, e envie a mensagem de novo.",
   "error.localModel.file": "Esse arquivo não serve. Escolha um modelo .gguf ou .basalt deste PC e, se ele vem em partes, a primeira.",
   "error.localModel.full": "A lista está cheia. Remova um modelo que você não usa mais.",
   "error.localModel.already": "Esse modelo já está na lista.",

@@ -23,7 +23,7 @@ import { agentEnvironment, argumentsOf, environment } from '../../store/local_mo
 import type { Runner } from '../../store/local_models/pc.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { type Answered, type Asked, askServer } from './ask.ts';
-import { outOfMemory, type Said, speedOf, stateOf } from './log.ts';
+import { noRoomToLoad, outOfMemory, type Said, speedOf, stateOf } from './log.ts';
 import { emptySoon, holds, noteSaved, savedAt, savedFor, tidySaved } from './saved.ts';
 
 /** The characters of the engine's log that a failed start shows. */
@@ -304,7 +304,7 @@ export const localServer = (s: Services, parts: ServerParts) => {
     tell(failed);
     // As if each agent had died with it: its helpers stop, its summary ends and its waiting messages go on.
     for (const { id, sid, busy: works } of agents()) {
-      if (works) s.sessions.died(id, sid, 'error.localModel.stopped');
+      if (works) s.sessions.died(id, sid, noRoomToLoad(tail) ? 'error.localModel.memory' : 'error.localModel.stopped');
       else s.sessions.retire(id, false);
     }
   };

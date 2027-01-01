@@ -10,6 +10,7 @@ import { MIN_CONTEXT } from '../../store/local_models/gguf.ts';
 import type { Runner } from '../../store/local_models/pc.ts';
 import { argumentsOf, stepOf } from '../../store/local_models.ts';
 import { type LocalList, valid } from './list.ts';
+import { noRoomToLoad } from './log.ts';
 import { type LocalServer, sameRun, type Served, type ServerParts } from './server.ts';
 
 /** The longest one answer may take: past it the model is of no use here. */
@@ -116,6 +117,9 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
     return false;
   };
 
+  /** Whether the last one ended because other programs hold the memory. */
+  const crowded = (): boolean => noRoomToLoad(server.status()?.detail ?? '');
+
   /** The model as it runs best here, and whether it uses tools. */
   const best = async (trial: Trial, base: LocalModel, runner: Runner): Promise<{ model: LocalModel; measured: LocalMeasured }> => {
     let model = base;
@@ -125,6 +129,8 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
         first = await measure(trial, model, runner);
       } catch (e) {
         if (!(e instanceof Halt) || e.why !== 'unloaded') throw e;
+        // Other programs have the memory now: no setting of the model is to blame, so none changes.
+        if (crowded()) throw e;
         // It is the conversation, not the model, that a smaller context makes room for.
         if (Math.floor(model.context / 2) >= MIN_CONTEXT) model = { ...model, context: Math.floor(model.context / 2) };
         // Some files say they can guess ahead and come without the part that does it.
@@ -152,6 +158,7 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
     if (e.why === 'stopped') return new Fail('error.localModel.testStopped');
     // Its last words stay for the page: `stop` would take them.
     if (server.current()) server.stop();
+    if (e.why === 'unloaded' && crowded()) return new Fail('error.localModel.memory');
     return new Fail(e.why === 'unloaded' ? 'error.localModel.testLoad' : 'error.localModel.testAnswer');
   };
 

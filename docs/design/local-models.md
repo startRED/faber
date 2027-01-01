@@ -31,7 +31,7 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   (`loadAhead`). Another model takes its place, never under a
   reply still being written. Basalt measures the free memory only while it loads: when other programs take it later, it refuses every
   request. Faber then has it let go of the model, and the next request of the same reply loads one that fits, slower when less of it is in
-  memory (`resize`, `src/engine/local/server.ts`); when even that finds no room, the reply says so (`reason.fail.memory`). If it dies, the replies that waited fail at once and the page shows its last words.
+  memory (`resize`, `src/engine/local/server.ts`); when even that finds no room, the reply says so (`reason.fail.memory`), as when none is free at its start (`error.localModel.memory`). If it dies, the replies that waited fail at once and the page shows its last words.
 - **When the choice is gone.** A conversation whose model was removed keeps it, and sending says so. It never becomes Auto,
   which would hand the message to a subscription.
 
@@ -127,7 +127,7 @@ reads about 2,000 tokens of made-up code and writes 200. A shorter round goes fi
 memory. Then it asks the model to read a file with a tool and answer from it; the file does not exist, Faber plays its part. For a
 mixture of experts it loads it once more with the experts in normal memory and a cache of the ones in use on the card
 (`--cpu-moe --moe-cache-fit`), and keeps that only when one step of an agent (2,000 tokens read, 500 written) takes at least 10%
-less. A model that does not load is tried with half the context, down to 16K, and then without guessing ahead: some files say they can
+less. When other programs hold the memory nothing changes. Any other model that does not load is tried with half the context, down to 16K, and then without guessing ahead: some files say they can
 and come without the part that does it. Nothing else of the person's settings changes, and a
 test that ends without a result changes nothing. While it runs, messages to a local model say so instead of taking its place; it
 does not start under a reply, and "Stop the test" ends it at once.
@@ -152,7 +152,7 @@ verdict away, because it was measured with others.
   (`speed_of`, `src/engine/local.ts`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
 - **The use** is the model's alone, never the whole PC's: its share of the processor and of the graphics card, and its part of the
   memory of each (`src/engine/local/usage.ts`). The card's numbers are Windows' own counters for one program
-  (`card_use`, `winproc/src/gpu.rs`), the ones its Task Manager shows, so any maker's card has them; other systems show the
+  (`card_use`, `winproc/src/gpu.rs`), so any maker's card has them; other systems show the
   processor and the memory. Memory is all the engine holds there, shared
   pages too (`heldBytes`): the part of the model the card reads from memory, and the model's file, which Windows can take back.
   Windows may trim that count while the card's part stays, so the larger of the two is shown (`CardUse.shared`).
@@ -186,10 +186,9 @@ Nothing is asked of any site before the person presses a button, no account is u
 
 ## Costs
 
-Nothing until a local model is used: no process and no timer. When the app starts it reads one small file, the names in the model
+Nothing until one is used. When the app starts it reads one small file, the names in the model
 folders and the first bytes of files it has not seen. A download is one task and about 1 MB while it runs. In use, the server is
-the model itself, outside Faber's 625 MB (R630): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
-back when it ends. Faber adds one task that reads its log.
+the model itself, outside Faber's 625 MB (R630): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card.
 
 ## Limits
 

@@ -4914,6 +4914,7 @@ export const en = {
   "error.localModel.busy": "The local model is answering in another conversation. Wait for it to finish or stop it there.",
   "error.localModel.start": "The local model did not start. Try again, or choose another engine in Settings, Local models.",
   "error.localModel.stopped": "The local model stopped by itself. Settings, Local models shows what it said; a smaller context size often solves it.",
+  "error.localModel.memory": "The local model did not fit in this PC's free memory: other programs are using it. Close the heaviest one, often a game, then send your message again.",
   "error.localModel.file": "That file cannot be used. Choose a .gguf or .basalt model on this PC and, when it comes in parts, the first one.",
   "error.localModel.full": "The list is full. Remove a model you no longer use.",
   "error.localModel.already": "That model is already on the list.",

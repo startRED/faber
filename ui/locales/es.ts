@@ -5034,6 +5034,7 @@ export const es: Messages = {
   "error.localModel.busy": "El modelo local está respondiendo en otra conversación. Espera a que termine o deténlo allí.",
   "error.localModel.start": "El modelo local no arrancó. Inténtalo de nuevo o elige otro motor en Ajustes, Modelos locales.",
   "error.localModel.stopped": "El modelo local se detuvo solo. Ajustes, Modelos locales muestra lo que dijo; un contexto más pequeño suele resolverlo.",
+  "error.localModel.memory": "El modelo local no cabe en la memoria libre de este PC: la están usando otros programas. Cierra el más pesado, a menudo un juego, y vuelve a enviar el mensaje.",
   "error.localModel.file": "Ese archivo no sirve. Elige un modelo .gguf o .basalt de este PC y, si viene en partes, la primera.",
   "error.localModel.full": "La lista está llena. Quita un modelo que ya no uses.",
   "error.localModel.already": "Ese modelo ya está en la lista.",

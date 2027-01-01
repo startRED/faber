@@ -41,6 +41,9 @@ function basaltOf(line: string): Said | undefined {
 /** Whether Basalt refused a request because other programs took this PC's memory since the model was loaded. */
 export const outOfMemory = (line: string): boolean => /^\[server\] error: engine reported RAM (critical|low) /.test(line);
 
+/** Whether the last words of Basalt say that it found no memory to load the model in: other programs have it, whatever the settings are. */
+export const noRoomToLoad = (tail: string): boolean => tail.includes('RAM ran out loading');
+
 /** What a line says it is doing now; undefined for the lines that say nothing about it. */
 export function stateOf(line: string): Said | undefined {
   if (line.startsWith('[server] ')) return basaltOf(line);

@@ -20,6 +20,8 @@ interface Script {
   silent?: boolean;
   /** Its file comes without the part that guesses ahead. */
   noHeads?: boolean;
+  /** Other programs hold the memory. */
+  crowded?: boolean;
 }
 const EXPERTS = gguf({ 'big.expert_count': 64 });
 const scripted = async (script: Script): Promise<LocalDesk & { play: Script }> => {
@@ -27,7 +29,8 @@ const scripted = async (script: Script): Promise<LocalDesk & { play: Script }> =
   let args: readonly string[] = [];
   const starts = (start: Start): void => {
     args = start.args;
-    const fits = Number(args[args.indexOf('--ctx-size') + 1]) <= (play.most ?? Infinity);
+    if (play.crowded) start.log('[server] error: big did not load: RAM ran out loading (914 MiB free)');
+    const fits = !play.crowded && Number(args[args.indexOf('--ctx-size') + 1]) <= (play.most ?? Infinity);
     if (fits && !(play.noHeads && args.includes('draft-mtp'))) start.log('main: model loaded');
     // It says why and ends.
     else start.dies();
@@ -91,6 +94,14 @@ test('a model that does not fit gets a smaller context, and one that cannot use 
   desk.play.silent = true;
   assert.equal(await failing(desk.call('test_local_model', { id: model.id })), 'error.localModel.testAnswer');
   assert.ok(desk.starts.every((s) => s.ended), 'a server only the test used goes with it');
+  await desk.over();
+});
+
+test('a test while other programs hold the memory says so and leaves the settings alone', async () => {
+  const desk = await scripted({ crowded: true });
+  const model = desk.model('first', { context: 65_536 }, EXPERTS);
+  assert.equal(await failing(desk.call('test_local_model', { id: model.id })), 'error.localModel.memory');
+  assert.deepEqual([desk.starts.length, desk.saved().models[0]!.context], [1, 65_536]);
   await desk.over();
 });
 
