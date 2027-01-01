@@ -479,11 +479,11 @@ function attachNotes(list) {
 }
 
 /** The screenshots of the newest green CI run of the branch, downloaded once per run. */
-/** The main screens of the built version, photographed now (scripts/shots.mjs), hidden and sandboxed. */
+/** The main screens of the built version, photographed now (scripts/screens/shots.mjs), hidden and sandboxed. */
 function screens() {
   const folder = join(HUB, 'shots');
   try {
-    run(process.execPath, [join(SRC, 'scripts', 'shots.mjs'), 'dev', '--every-screen'], { cwd: SRC });
+    run(process.execPath, [join(SRC, 'scripts', 'screens', 'shots.mjs'), 'dev', '--every-screen'], { cwd: SRC });
     const made = join(SRC, '.faber', 'verify', 'critique', 'dev');
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });

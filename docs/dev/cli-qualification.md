@@ -4,7 +4,7 @@ Phase 4's `.github/workflows/cli-qualification.yml` checks the newest official s
 manual dispatch. Windows x64, Linux x64 and macOS arm64 use fresh runners. Official native platform packages are
 installed outside the checkout with lifecycle scripts disabled; no downloaded tool is bundled with Faber.
 
-`scripts/cli-qualification.mjs` starts the native executable directly with no shell, in a disposable folder and an
+`scripts/checks/cli-qualification.mjs` starts the native executable directly with no shell, in a disposable folder and an
 allowlisted environment whose account/configuration folders are empty. Commands have a 30-second timeout and a
 1 MiB output limit. It checks exact version identity and Faber's required launch options. Codex additionally generates
 its version-specific JSON schema locally; required request methods must be actual schema branches, not prose.

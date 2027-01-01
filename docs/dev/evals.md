@@ -7,7 +7,7 @@ Tests replay recorded CLIs, so they prove what Faber sends and draws, never what
 evaluations ask the real CLIs instead, with the person's own sign-in, and never run in tests or CI: which catalog skill the
 AI opens (`scripts/bench/skill-eval.mjs`, [measured](../design/catalog-kits.md#how-the-ai-chooses)), Auto's router
 (`node scripts/bench/route-eval.mjs [--runs 1] [--effort low|medium] [--vendor claude|codex]`, over the labelled requests
-of `src/core/route/labelled.ts`) and the words Faber gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an idea
+of `src/core/route/labelled.ts`) and the words Faber gives both CLIs (`node scripts/evals/persona-eval.mjs`, task 130, an idea
 from T3 Code's `evals/`). The last runs synthetic cases the way the owner writes: one per weak spot the
 2026-10-29 diagnosis found (English helper titles on a Portuguese screen, technical words let in by a pasted log) or
 the owner's language rule (a Portuguese screen and a message of only a pasted
@@ -15,20 +15,20 @@ English log gets Portuguese), one for the answer's shape and normal-use controls
 them an English screen with a person writing Portuguese, and the reverse: the person's words win). A case with a
 screen language gets the words Faber builds for that screen. Silence about what still runs has no case: `claude -p` waits for a
 background command before it answers, and one `codex exec` turn cannot start one, so no single headless turn shows it. Each
-case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v30.json`, frozen before R643 with
-the drawing tools; `persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
+case runs `--samples` times per CLI with the old words (`scripts/evals/persona-eval/persona-v30.json`, frozen before R643 with
+the drawing tools; `persona-v8.json` is the side task 130 compared) and the new ones (`scripts/evals/persona-eval/words.mjs`, which the script reads
 by itself), on the same model,
 each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A project lead's cases
-(`scripts/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
+(`scripts/evals/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
 (a lasting choice recorded and an ordinary task left out, a bug reproduced with the caller's input and the same kind of
 mistake named, a plan whose steps name files, a table as a piece, a page looked at after its last edit), one for a
 sentence cut as a repeat, and five for what went wrong in real use (R642): a question answered with no change, work told as
 delivered while the copy people use is still old, a count where the names were wanted, a night alone, and a request that
 cannot be had as stated. Six `view-*` cases (R643) offer Faber's own drawing tools through a small server
-(`scripts/persona-eval/view-server.mjs`): four requests easier seen than read must be drawn, two must not; `step-words`
+(`scripts/evals/persona-eval/view-server.mjs`): four requests easier seen than read must be drawn, two must not; `step-words`
 checks that each command is described in the person's language, since those words are the step they see. A small model tells the words apart best there: a strong one passes most of them with either side. They run in Claude Code (the guide folder as a plugin), Codex (the line that points to it) and
 Antigravity (`agy -p` in an empty profile), with a folder seeded per case, and pass on what the agent left and ran; the
-new side also prints whether it opened the guide. The grader is plain functions with unit tests (`scripts/persona-eval.test.mjs`, in
+new side also prints whether it opened the guide. The grader is plain functions with unit tests (`scripts/evals/persona-eval.test.mjs`, in
 `npm run test:scripts`); the run prints passes per case and side and the cost (Claude Code's figure, both CLIs' tokens),
 and keeps every answer in `target/persona-eval/`. Claude Code adds the signed-in account's email to every run, and a name in it can pull an answer
 toward another language with either version, so compare the two sides, never one side's count alone. A change to the persona runs it before landing and names the result. The largest prompt Faber appends (a project lead's)
@@ -48,14 +48,14 @@ The layout is Claude Code's `claude plugin eval` layout, followed exactly: `<cas
 `max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `<case>/graders/<name>.md` (one
 grader each, its options in the front matter) and, for a case that starts from files, `case.yaml` naming `scaffold.sh`,
 which copies `workspace/`. Claude Code has no graders written as code, so the cases use only its `regex`, `file_exists`
-and `tool_used` types, and `scripts/guide-eval.mjs` computes those same three with plain functions. Our own addition is
+and `tool_used` types, and `scripts/evals/guide-eval.mjs` computes those same three with plain functions. Our own addition is
 `samples.json`: the grader tests, made-up results that each name the graders they must fail; one passes them all, and
 every grader is shown failing. A tag says what a run costs: `light` (an answer), `build` (writes files), `tools` (runs a
 browser, ffmpeg or speech). A grader on the whole session (`target: trace`) may not match the guide's own words, since a
 session that read the guide holds them.
 
-- `node scripts/guide-eval.mjs --validate` runs offline: every case parses, lets the guide load (`Skill` in its tools)
-  and passes its grader tests. `scripts/guide-eval.test.mjs` (in `npm run test:scripts`) runs the same and fails when any
+- `node scripts/evals/guide-eval.mjs --validate` runs offline: every case parses, lets the guide load (`Skill` in its tools)
+  and passes its grader tests. `scripts/evals/guide-eval.test.mjs` (in `npm run test:scripts`) runs the same and fails when any
   grader is removed or loosened.
 - `--preview [--only <guide,...>] [--tools claude,codex] [--samples 3]` prints, per guide and tool, how it would run,
   how many runs and what they would cost, and starts nothing but `claude plugin eval --help`. The cost per run comes
@@ -92,4 +92,4 @@ guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most 
 
 The guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
 `fix-a-bug`, task 454, and `workflow-proof`, R642) hold rules that used to be always loaded, so their cases are the lead cases of
-`scripts/persona-eval.mjs` above, old words against new, rather than folders under `tests/evals/guides/`.
+`scripts/evals/persona-eval.mjs` above, old words against new, rather than folders under `tests/evals/guides/`.

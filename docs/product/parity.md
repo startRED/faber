@@ -124,5 +124,5 @@ Each with its reason; a row moves back up only with the owner's word.
   (`tests/coherence/weekly.md`) does it.
 - **Every app update.** A new inventory of the Claude and ChatGPT desktop apps in the corpus adds its new features
   here the same way.
-- **The direction check** (`scripts/direction.mjs`, R243) reads this page with the other product pages, so a gap with
+- **The direction check** (`scripts/landing/direction.mjs`, R243) reads this page with the other product pages, so a gap with
   no task becomes a proposed task.

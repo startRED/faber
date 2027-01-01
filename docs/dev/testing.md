@@ -17,8 +17,8 @@ by path (data beside the code, fixtures) picks every Node test, since no import 
 
 It answers in about a minute, whatever changed: the screen checks run beside the Node tests, which run as many at once as
 the free memory holds, and it ends naming the five slowest. Unlike `test:node` and CI,
-it skips the flush to disk (`scripts/test-no-fsync.mjs`), except in the tests about what survives a cut
-(`scripts/durability.mjs`). So do the Node tests of a landing in CI; the nightly run flushes in all of them.
+it skips the flush to disk (`scripts/checks/test-no-fsync.mjs`), except in the tests about what survives a cut
+(`scripts/checks/durability.mjs`). So do the Node tests of a landing in CI; the nightly run flushes in all of them.
 
 - Node and script tests: the ones that hold the names and quoted words of the changed lines run first, then the nearest to the
   change in imports, the slowest of those first, for about 40 s.

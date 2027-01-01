@@ -18,8 +18,8 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { joinScripts } from './join-scripts.mjs';
-import { needsOf, walk } from './package-files.mjs';
+import { joinScripts } from './release/join-scripts.mjs';
+import { needsOf, walk } from './release/package-files.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const LIST = 'resources/installed-files.txt';

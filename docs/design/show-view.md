@@ -19,7 +19,7 @@ under a reply for the plan, the team or the before and after pictures.
   after, parts that connect, looks to choose from, a screen restyled; never a quick answer or a small fix. The tool's own
   description carries the five theme colors a plain bar chart needs, so that one needs no guide first. Both name the
   moments because "when seeing beats reading" with "if unsure, write" gave one view in 191 real replies (R643); the cases
-  `view-*` of `scripts/persona-eval.mjs` measure it. A restyled page is photographed before the first edit
+  `view-*` of `scripts/evals/persona-eval.mjs` measure it. A restyled page is photographed before the first edit
   (`frontend-craft`, `frontend-proof`), into `.faber/verify/look`, which a view may show.
 - A model on this PC has no `show_view`: its words point it to a small table or a ```mermaid block, which draw themselves.
 

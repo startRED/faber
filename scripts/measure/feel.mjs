@@ -453,7 +453,7 @@ function table(all) {
 }
 
 async function prepare() {
-  const { standIn } = await import(pathToFileURL(path.join(quick ? path.resolve(options.try) : ROOT, 'scripts/package-run.mjs')).href);
+  const { standIn } = await import(pathToFileURL(path.join(quick ? path.resolve(options.try) : ROOT, 'scripts/release/package-run.mjs')).href);
   if (quick) for (const folder of [data, `${data}-chat-work`]) rmSync(folder, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   standIn(npm, fake);

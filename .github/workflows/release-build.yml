@@ -91,7 +91,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # The very file people will get, offered to an untouched public 2.0.0 that updates itself (scripts/prove-release.mjs).
+  # The very file people will get, offered to an untouched public 2.0.0 that updates itself (scripts/release/prove-release.mjs).
   # Everything else an install can meet is proven by installer-proof.yml.
   prove:
     needs: sign
@@ -111,7 +111,7 @@ jobs:
       - name: The public 2.0.0
         shell: bash
         run: curl -fsSL -o "$RUNNER_TEMP/two.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
-      - run: node scripts/prove-release.mjs signed "$VERSION" "$RUNNER_TEMP/two.exe" $TRIAL
+      - run: node scripts/release/prove-release.mjs signed "$VERSION" "$RUNNER_TEMP/two.exe" $TRIAL
         shell: bash
         env:
           TRIAL: ${{ inputs.trial && '--trial' || '' }}

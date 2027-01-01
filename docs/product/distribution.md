@@ -49,7 +49,7 @@ belongs to them.
   `vX.Y.Z`, the release `/releases/latest` points at, which everyone else reads. A finished area still gets its
   minor bump by hand. The tag is the version; the
   release build writes it into `package.json`. The installer accepts semver pre-releases. Every release carries `SHA256SUMS.txt` and build provenance
-  (`gh attestation verify <file> --repo startRED/faber`). `scripts/channel.mjs` holds the rules and its tests run in CI.
+  (`gh attestation verify <file> --repo startRED/faber`). `scripts/release/channel.mjs` holds the rules and its tests run in CI.
 - No stable goes out by itself: the run proves the signed installer over the public 2.0.0, and it stays
   a draft, which nobody can install, until a person confirms it ([how](../dev/update-proof.md#confirming-a-release)). When its run ends
   with the release still a draft, for this or because a build failed, `release.yml` opens an issue labelled

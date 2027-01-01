@@ -20,7 +20,7 @@ import { availableParallelism, freemem } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DURABILITY } from './durability.mjs';
+import { DURABILITY } from './checks/durability.mjs';
 import { MOST } from './second-try.mjs';
 
 const NODE_TESTS = 'tests/node/**/*.test.ts';
@@ -364,7 +364,7 @@ export async function failedAgain(failed, run, say = console.log) {
 async function nodeTests(files, distance, budget, said) {
   const stored = cache('faber-test-times.json');
   const times = JSON.parse(readOrNull(stored) ?? '{}');
-  const noFsync = pathToFileURL(join(root, 'scripts', 'test-no-fsync.mjs')).href;
+  const noFsync = pathToFileURL(join(root, 'scripts', 'checks', 'test-no-fsync.mjs')).href;
   const must = new Set(files.filter((file) => DURABILITY.has(file) || file in READERS));
   const run = async (file, limit) => {
     // The scripts' tests are as `npm run test:scripts` runs them.
@@ -398,12 +398,10 @@ async function main(argv) {
   const { values } = parseArgs({ args: argv, options: { all: { type: 'boolean' }, list: { type: 'boolean' }, 'no-scripts': { type: 'boolean' }, 'no-budget': { type: 'boolean' }, base: { type: 'string', default: 'origin/dev' } } });
   const graph = graphOf();
   const every = [...graph.tests.keys()].filter((test) => test.startsWith('tests/')).sort();
-  // The script tests are the list `npm run test:scripts` names, so a file it leaves out is left out here too.
-  const listed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['test:scripts'].split(' ').filter((word) => word.endsWith('.test.mjs'));
   const changed = values.all ? [] : changedSince(values.base);
-  const chosen = values.all ? { node: every, scripts: listed, screen: true, distance: new Map() } : select(changed, graph.tests);
+  const chosen = values.all ? { node: every, scripts: [...graph.tests.keys()].filter((test) => test.startsWith('scripts/')).sort(), screen: true, distance: new Map() } : select(changed, graph.tests);
   // A caller that runs `npm run test:scripts` itself leaves them out here.
-  chosen.scripts = values['no-scripts'] ? [] : chosen.scripts.filter((test) => listed.includes(test));
+  chosen.scripts = values['no-scripts'] ? [] : chosen.scripts;
   const whole = values.all || values['no-budget'];
   // Null: no screen check. None named: the whole suite.
   let screen = chosen.screen ? { files: [], left: [] } : null;

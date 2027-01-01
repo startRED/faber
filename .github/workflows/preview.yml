@@ -7,7 +7,7 @@ name: preview
 # workflow's own token starts nothing (a revert of ci.yml): its installer is started once the checks ask for it.
 #
 # People who opted in to previews get it through the built-in updater. promote-stable.yml rebuilds one as the stable release,
-# when the owner says. scripts/channel.mjs has the version scheme: plain semver pre-releases, which sort below the release they
+# when the owner says. scripts/release/channel.mjs has the version scheme: plain semver pre-releases, which sort below the release they
 # precede and which the Windows installer accepts. Windows MSI (WiX) would not; it is not built.
 on:
   push:
@@ -47,14 +47,14 @@ jobs:
           # A landing of words or tests just after another one adds nothing to the preview already on its way: GitHub gives this
           # repository 20 machines at once.
           status=0
-          if [ -n "$BEFORE" ]; then node scripts/channel.mjs user-facing "$BEFORE" "$GITHUB_SHA" || status=$?; fi
+          if [ -n "$BEFORE" ]; then node scripts/release/channel.mjs user-facing "$BEFORE" "$GITHUB_SHA" || status=$?; fi
           if [ "$status" = 3 ]; then
             coming=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/preview.yml/runs?head_sha=$BEFORE&event=push&branch=dev&per_page=1" \
               --jq '.workflow_runs | any(.status != "completed" or .conclusion == "success")')
             if [ "$coming" = true ]; then echo "The preview of $BEFORE, if it needed one, has all of this."; exit 0; fi
           fi
           status=0
-          next=$(node scripts/channel.mjs due-preview "$GITHUB_SHA") || status=$?
+          next=$(node scripts/release/channel.mjs due-preview "$GITHUB_SHA") || status=$?
           if [ "$status" = 3 ]; then echo "Nothing that ships changed since the last preview."; exit 0; fi
           [ "$status" = 0 ]
           echo "version=${next#v}" >> "$GITHUB_OUTPUT"
@@ -127,7 +127,7 @@ jobs:
           git checkout --quiet --detach "$SHA"
           # Asked again: a newer preview, or this one, may be out by now.
           status=0
-          tag=$(node scripts/channel.mjs due-preview "$SHA") || status=$?
+          tag=$(node scripts/release/channel.mjs due-preview "$SHA") || status=$?
           if [ "$status" = 3 ]; then echo "What $SHA changed is out already."; exit 0; fi
           [ "$status" = 0 ]
           # A bug somebody found and saved is fixed before the next build (docs/dev/found-bugs.md). When this is the fix, main has
@@ -149,8 +149,8 @@ jobs:
           cp "$name.sig" "$RUNNER_TEMP/signatures/"
           jq -n --arg name "$name" --argjson size "$(stat -c %s "$name")" '[{name: $name, state: "uploaded", size: $size}]' > "$RUNNER_TEMP/assets.json"
           cd "$GITHUB_WORKSPACE"
-          node scripts/release-notes.mjs "$(node scripts/channel.mjs notes-base "$tag" "$SHA")" > "$RUNNER_TEMP/notes.md"
-          node scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$tag" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
+          node scripts/release/release-notes.mjs "$(node scripts/release/channel.mjs notes-base "$tag" "$SHA")" > "$RUNNER_TEMP/notes.md"
+          node scripts/release/latest-json.mjs "$GITHUB_REPOSITORY" "$tag" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
           git push origin "$SHA:refs/tags/$tag"
           # It uploads to a draft and makes that public last, so no Faber ever sees a release that lacks a file.
           gh release create "$tag" --verify-tag --prerelease --latest=false --title "Faber $tag" --notes-file "$RUNNER_TEMP/notes.md" \

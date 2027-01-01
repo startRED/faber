@@ -203,4 +203,4 @@ engines have not been run.
 clip deleted on every path), `src/engine/dictation/{wav,hints,models}.ts`, `src/host/dictation.ts`,
 `src/desktop/microphone.ts` (the rule), `tests/ui/voice.check.ts` (the pause detector, the words into the draft, the
 hint list, every state and every failure with a fake input and a fake recogniser, the box and its keys) and
-`scripts/dictation-worker-check.mjs` (the real worker on a real clip, by hand: it needs the installed kit).
+`scripts/evals/dictation-worker-check.mjs` (the real worker on a real clip, by hand: it needs the installed kit).

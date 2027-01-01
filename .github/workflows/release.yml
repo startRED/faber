@@ -3,7 +3,7 @@ name: release
 # Two channels (R156). A tag vX.Y.Z is a stable release and vX.Y.Z-preview.N a preview. preview.yml makes the previews;
 # one tagged by hand, to start a new line of numbers, comes through here. A preview is a GitHub pre-release, so
 # /releases/latest, which stable installs read, never points at one. Both channels ship the same installer; only the
-# manifest an install reads differs (see channel-manifest.yml, and scripts/channel.mjs for the version scheme).
+# manifest an install reads differs (see channel-manifest.yml, and scripts/release/channel.mjs for the version scheme).
 #
 # Faber 2.0 and this Faber read the same two manifests, trust the same key and look for the same file name, so one release
 # serves both. release-build.yml makes, signs and proves the installer; release-trial.yml runs that part without releasing.
@@ -41,7 +41,7 @@ jobs:
       id: ${{ steps.release.outputs.id }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      # The body is the English "what's new" entries newer than the previous release (scripts/release-notes.mjs), which is
+      # The body is the English "what's new" entries newer than the previous release (scripts/release/release-notes.mjs), which is
       # why the whole history is fetched: the previous tag holds the last entry it shipped.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,13 +54,13 @@ jobs:
         run: |
           set -euo pipefail
           # Refuses any tag that is not vX.Y.Z or vX.Y.Z-preview.N before it is used anywhere else.
-          kind=$(node scripts/channel.mjs kind "$GITHUB_REF_NAME")
+          kind=$(node scripts/release/channel.mjs kind "$GITHUB_REF_NAME")
           # A release that is out was proven with its exact files: running every job again must not touch it. Only "not found" goes on.
           found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>&1) && { echo "::error::This release is already public"; exit 1; }
           grep -q 'HTTP 404' <<< "$found"
           # A stable lists what is new since the previous stable; a preview, since the build before it.
-          previous=$(node scripts/channel.mjs notes-base "$GITHUB_REF_NAME")
-          node scripts/release-notes.mjs "$previous" > "$RUNNER_TEMP/notes.md"
+          previous=$(node scripts/release/channel.mjs notes-base "$GITHUB_REF_NAME")
+          node scripts/release/release-notes.mjs "$previous" > "$RUNNER_TEMP/notes.md"
           # Both channels start as drafts (the updater must never see a release without its latest.json); the publish job
           # below makes it public, as a pre-release for a preview so /releases/latest keeps pointing at the newest stable.
           # The id comes from the answer to the create itself: the release list may not show a new draft yet, and an empty id
@@ -128,7 +128,7 @@ jobs:
             jq 'add' > "$RUNNER_TEMP/assets.json"
           mkdir -p "$RUNNER_TEMP/signatures"
           gh release download "$GITHUB_REF_NAME" --pattern '*.sig' --dir "$RUNNER_TEMP/signatures" --clobber
-          node scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
+          node scripts/release/latest-json.mjs "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
           # Replacing it deletes it first, and installs may be reading it by now: only when a platform changed, and tried again.
           if gh release download "$GITHUB_REF_NAME" --pattern latest.json --dir "$RUNNER_TEMP/before" 2>/dev/null &&
             [ "$(jq -S .platforms "$RUNNER_TEMP/before/latest.json")" = "$(jq -S .platforms "$RUNNER_TEMP/latest.json")" ]; then exit 0; fi
@@ -188,7 +188,7 @@ jobs:
           set -euo pipefail
           # A tag answers here only once its release is public: a job after it can still fail.
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>/dev/null; then exit 0; fi
-          note=$(node scripts/channel.mjs stuck-note "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY" "$DIGEST")
+          note=$(node scripts/release/channel.mjs stuck-note "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY" "$DIGEST")
           title="Release $GITHUB_REF_NAME has not reached anyone"
           gh label create stuck-release --color B60205 --description 'A release run ended with its release still a draft' 2>/dev/null || true
           open=$(gh issue list --label stuck-release --state open --limit 1 --json number --jq '.[0].number // empty')

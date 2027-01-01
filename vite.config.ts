@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import solid from 'vite-plugin-solid';
-import { woff2OnlyPlugin } from './scripts/woff2-only.mjs';
+import { woff2OnlyPlugin } from './scripts/checks/woff2-only.mjs';
 
 // The screen lives in ui/; Tauri loads the built files from dist/, or this dev server during `npm run dev`.
 export default defineConfig({

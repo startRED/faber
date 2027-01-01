@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { localeNeeded, messageArgs, proof, proofEnvironment, proofsFor, prove, QUICK, SCRIPT_TESTS, stages, temporaryWorktree, withTrailer } from './ship.mjs';
 
 test('proofs follow the changed files', () => {
@@ -23,8 +24,11 @@ test('proofs follow the changed files', () => {
     assert.ok(proofsFor([file]).some((p) => p.join(' ') === 'npm run test:scripts'), file);
 });
 test('a landing leaves out no script test but those of the benchmark', () => {
-  const listed = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts['test:scripts'].split(' ').filter((word) => word.endsWith('.test.mjs'));
-  for (const file of listed) assert.ok(/^scripts\/(bench\/|compare\/)?[^/]+$/.test(file), file);
+  const cwd = fileURLToPath(new URL('..', import.meta.url));
+  const found = (patterns) => globSync(patterns, { cwd }).map((file) => file.replaceAll('\\', '/')).sort();
+  const landed = found(SCRIPT_TESTS.filter((word) => word.endsWith('.test.mjs')));
+  assert.ok(landed.length > 30);
+  assert.deepEqual(landed, found('scripts/**/*.test.mjs').filter((file) => !file.startsWith('scripts/bench/')));
 });
 test('independent proofs run side by side, the tests alone after them', async () => {
   const proofs = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'native/src/a.rs'], true);

@@ -34,7 +34,7 @@ A sentence that fits none of the three, and that the evaluation does not miss, i
 Checked on `origin/dev` at `3226530e2`.
 
 - The byte budget and its test: `engine/tests/claude_session.rs` (`LEAD_BUDGET` 11,800, `CHAT_BUDGET` 3,900).
-- The evaluation that compares old and new instructions on the real tools: `scripts/persona-eval.mjs`.
+- The evaluation that compares old and new instructions on the real tools: `scripts/evals/persona-eval.mjs`.
 - "Done" is already enforced by the engine, not by the text: `engine-projects/src/verify.rs`.
 - No hook of Faber's own was found in the engine sources.
 

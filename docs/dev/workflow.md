@@ -48,7 +48,7 @@ share: ui/locales/
 
 `area` is a row or heading of [product-map.md](../product-map.md), or `none` for work no person sees. `own` is the lane's
 alone; `share` is a file several lanes may append to, such as the locales or the decisions. A path claims itself and
-everything under it. `npm run proof` (`node scripts/lanes.mjs` alone) stops when a changed file is not claimed, when
+everything under it. `npm run proof` (`node scripts/landing/lanes.mjs` alone) stops when a changed file is not claimed, when
 an area is not in the map, or when a claim overlaps another worktree's (two `share` claims may). The main checkout (the
 lead session, CI) and detached worktrees (Faber's own missions, test workspaces) need no claim. A lane deletes its claim
 once its last commit is on `dev`; a claim nobody saved for a day is stale and ignored. Claims live on one PC:
@@ -73,7 +73,7 @@ get the same task, whatever PC they run on. The claim is a commit of its own who
 when; one older than a day is stale, and the next session takes it over (the same day as lane claims). The session
 works on a branch named after the task, and its pull request deletes the task's file, so the task is gone once it lands;
 the next `next` deletes the claims of tasks that left the list. A task whose `Depends:` line names a task still on
-the list waits: `next` skips it. `list` shows who holds what and what waits, `release <name>` gives a task back. CI never runs on `claim/` branches. `node scripts/pace.mjs` prints, for the last day and week, the pull requests landed with their size and time to land, the queue rounds green, red and cancelled with the three checks that failed most by chance (`flaky: <check> ×<n>`, a check that failed and later passed on the same pull request head), and the free tasks.
+the list waits: `next` skips it. `list` shows who holds what and what waits, `release <name>` gives a task back. CI never runs on `claim/` branches. `node scripts/landing/pace.mjs` prints, for the last day and week, the pull requests landed with their size and time to land, the queue rounds green, red and cancelled with the three checks that failed most by chance (`flaky: <check> ×<n>`, a check that failed and later passed on the same pull request head), and the free tasks.
 
 A task is one feature or fix with its tests. Its file names the area, the files, what done looks like and the tasks it
 depends on. A task that needs much more than 1,000 changed lines is split into tasks that land one after another.
@@ -84,18 +84,6 @@ again from the start (task 000 changes that for moves of words only).
 
 A session asks the owner only what is the owner's to decide (direction, taste, money), in one short card, and takes the
 next task while the question waits. It stops when `next` says no task is free.
-
-## Process freeze
-
-Until 2026-11-14 (R489) the process machinery changes only to fix a red base or a landing that is blocked:
-`scripts/land.mjs`, `scripts/tasks.mjs`, `scripts/pace.mjs` and `.github/`. The W9 audit
-(`reports/reforma/workflow-audit.md` outside the repository) found 38% of the commits since 10-24 spent on that machinery,
-task files and CI, and 124 task files written in one day while 122 waited. A change it does need names the red run or the
-blocked pull request in its body. On 2026-11-05 the owner let the lean plan
-(`docs/superpowers/plans/2026-11-05-lean-faber.md`) change it, since that plan removes machinery; the fast lane is its first step.
-On 2026-11-07 the owner explicitly authorized Git-efficiency improvements to Faber's own delivery and CI, as well as
-the portable project workflow Faber runs on other people's computers. This permits the shared-object delivery and
-independent shared-base proofs documented in [landing](landing.md#fast-lane); unrelated process changes remain frozen.
 
 ## Board
 
@@ -112,7 +100,7 @@ never conflicts with anything, and CI never runs on that branch. Sessions read `
 ## Direction check
 
 Rules become tests and the queue keeps sessions busy, but nothing else asks whether the work still heads where
-[docs/product/](../product/README.md) says (R243). `node scripts/direction.mjs` asks a fresh read-only Codex session
+[docs/product/](../product/README.md) says (R243). `node scripts/landing/direction.mjs` asks a fresh read-only Codex session
 (`gpt-6.1-sol`, `codex exec -s read-only`, nothing kept) to read the product pages, the product map with its "Known
 incoherences", the decisions and every queued task, and answer three questions: which goals have no feature yet, which
 features drift from their goal, and which queued tasks no longer serve one. Every finding names the page or decision it
@@ -130,12 +118,12 @@ free. A run reads about 300 KB of pages, so it costs one long Codex turn of quot
 
 A commit pushed onto a red `dev` waits behind the failure, and `main` cannot follow it (R127); on 2026-10-16 a
 macOS-only check kept it red for three hours while ten commits landed on top. So the red base shows before a push
-(R164). `scripts/base.mjs` asks GitHub through `gh` for the newest finished push or dispatched run of `ci.yml` on `dev`
+(R164). `scripts/landing/base.mjs` asks GitHub through `gh` for the newest finished push or dispatched run of `ci.yml` on `dev`
 (cancelled runs say nothing). A red run stops nobody once its `gate` passed (only a job after it failed, such as moving `main`) or
 once every red commit since the last pass was reverted: the tree is back to a checked one. A complete, successful queue check on the current base tip also clears an older red run;
 an incomplete check or a failed run on that tip does not. When red, it reads the runner's `FAIL` lines and compiler errors from its failed log,
 each with its job, or the failed jobs and steps when the log names none. It keeps the answer three minutes in the shared
-git folder (`.git/faber-base.json`). `npm run proof` outside CI (through `scripts/lanes.mjs`) prints those lines and
+git folder (`.git/faber-base.json`). `npm run proof` outside CI (through `scripts/landing/lanes.mjs`) prints those lines and
 writes the `pre-push` hook unless the person has a hook of their own. The hook refuses a push to
 `dev` while it is red, or one that carries a number placeholder; `FABER_PUSH_ON_RED=1 git push` pushes the fix,
 and a push to any other branch only prints the warning. Offline, signed out, or without Node or `gh`, it says nothing and
@@ -157,7 +145,7 @@ pushed after queueing and not queued again; one that landed or was closed is for
 prints it, `node scripts/tasks.mjs next` gives no task, `land.mjs` queues no other pull request, and the `pre-push`
 hook refuses a push of any branch but the owed pull requests' own (deleting a branch always goes through).
 `FABER_IGNORE_OWED=1` goes past it for work an owed pull request waits on. Like the red base, offline or without `gh`
-it refuses nothing (`scripts/owed.mjs`).
+it refuses nothing (`scripts/landing/owed.mjs`).
 
 ## Numbers
 
@@ -185,7 +173,7 @@ branch writes `R-next` for its decision (`R-next` for a second) in every place t
 title included. Quoted in backticks the placeholders are only words, as here. Two branches then conflict only where they
 change the same lines for real.
 
-`node scripts/land.mjs <pull request>` lands it: it squashes the pull request onto the newest `dev` with
+`node scripts/landing/land.mjs <pull request>` lands it: it squashes the pull request onto the newest `dev` with
 `git merge-tree` (the working tree is never touched) and names the commit after the title and number. In a throwaway
 worktree, `node scripts/numbers.mjs assign --amend` folds the fragment in after the last entry of each locale and the
 last row of the table, and every placeholder, the commit message's too, takes the next free number after that base. The
@@ -206,7 +194,7 @@ job moves `main` once that check is green. While `main` waits behind the base fo
 such a check, every landing starts one too instead of moving `main`, since a later batch's own check may not cover the
 whole tree. Pending checks of the base replace each
 other, so one run covers every landing made meanwhile. Two changes that are each green but break together show as a red
-base (`scripts/base.mjs` reads these runs too) and never reach `main`. Another exception: when the base moved by words only (no suite reads them, the rule CI skips every suite by;
+base (`scripts/landing/base.mjs` reads these runs too) and never reach `main`. Another exception: when the base moved by words only (no suite reads them, the rule CI skips every suite by;
 `docs/decisions.md` and `docs/next/` left out, since numbers are taken there), the green batch is put on the new base as it
 is and lands at once, provided every file that then differs from the tree CI checked is words too and the docs check
 passes. A task file landing meanwhile no longer sends every queued pull request back to the start.
@@ -225,7 +213,7 @@ A pull request never lands with `gh pr merge` (R173 is amended): GitHub would sq
 The shared docs merge themselves too (R184). Two lanes that each add a row, a line or a paragraph at the same place of
 `docs/product-map.md`, a `docs/design/` page or any other `.md` file conflict in plain git, though both additions belong. So
 `land.mjs` squashes with `merge.conflictStyle=diff3` and settles each conflict in which neither side changed a line the
-base had: the base's new lines first, then the pull request's (`insertions` in `scripts/land.mjs`). When one complete
+base had: the base's new lines first, then the pull request's (`insertions` in `scripts/landing/land.mjs`). When one complete
 added block is already contained in the other's whole lines, it is kept once with the surrounding additions intact.
 Anything else stops
 the landing with its files: a conflict in code, a file one side deleted, or a line both sides changed, which is a real
@@ -234,7 +222,7 @@ conflict that GitHub shows on a pull request in those files alone needs nothing:
 
 ## Real-use check
 
-`node scripts/real-use.mjs` (`--days`, `--data`) reads the conversations Faber saved on this PC, with no token, no CLI
+`node scripts/evals/real-use.mjs` (`--days`, `--data`) reads the conversations Faber saved on this PC, with no token, no CLI
 and nothing written: Auto starts nobody judged, each sentence Faber refused a call or stopped a helper with (ids masked),
 and failed steps by tool name. `--check` exits 1 when most project starts were unjudged or a refusal listed in `FIXED`
 comes back after its fix date. Run it after a week of use; a fixed bug adds its sentence to `FIXED`.

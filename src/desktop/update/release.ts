@@ -1,4 +1,4 @@
-// What `latest.json` says (scripts/latest-json.mjs writes it), and the download it points at.
+// What `latest.json` says (scripts/release/latest-json.mjs writes it), and the download it points at.
 import { createHash, randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { retryBusy } from '../../lib/files.ts';

@@ -49,8 +49,9 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 
 Stack (R629): TypeScript on Electron. `src/` is the engine and desktop app, run by Node 24 as it is ([map, rules and how
 to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` Node tests, screen checks and scenarios;
-`assets/` what app and screen both read. `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process
-calls), so nobody else compiles. Windows is the primary platform.
+`assets/` what app and screen both read; `scripts/` the development tools, one folder per subject
+([map](scripts/README.md)). `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process calls), so
+nobody else compiles. Windows is the primary platform.
 [Memory and processes](docs/product/architecture.md#architecture).
 
 ## Proof commands

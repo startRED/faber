@@ -10,7 +10,7 @@ build and the committed native binary (`native-build.mjs --check`), then the scr
 changed (those of the benchmark's own tasks only when it changed: 109 of their 126 s on 2026-12-27; CI runs them all) and the tests of what changed since the base. No Rust is compiled; a change to the addon's Rust adds
 `cargo fmt --check`. The first group runs side by side, so one try tells everything it found; the tests, some of which
 measure time, follow one group at a time. Files that `npm run proof` has just
-passed on, on the same base, are not proven a second time (`scripts/proved.mjs`): only what it does not run is left. When the base moved
+passed on, on the same base, are not proven a second time (`scripts/landing/proved.mjs`): only what it does not run is left. When the base moved
 meanwhile, it squashes, numbers and runs the first group again on the new tip (at most three tries), since a change in another file
 can still break this one. The tests are not run again: CI runs them all, and meanwhile the base would move once more. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
 landed commit and the pull request closed. `--dry-run` stops before the push.
@@ -27,7 +27,7 @@ Git metadata. This measures preparation only, not proofs, network pushes or perf
 
 The push starts `ci.yml` on `dev`, with a separate concurrency group for every run: no newer pending push
 replaces an untested commit. Pull requests and queue branches still cancel superseded runs. A failure that a [second try](testing.md#second-try) does not repeat is no failure. `main`, which updates installed copies,
-moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. A commit on top of a revert is judged by the green commit whose tree the revert brought back. Main still moves only after a green gate.
+moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/landing/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. A commit on top of a revert is judged by the green commit whose tree the revert brought back. Main still moves only after a green gate.
 
 The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. It reads files only (`scripts/shown-texts.mjs`) and takes seconds.
 
@@ -43,7 +43,7 @@ queue runs were red; a direct landing waits only for its quick proofs while `mai
 
 A landing is in the app of whoever receives previews a few minutes later, with no hand on it (R636). The same push starts `ci.yml`
 and `preview.yml`. If a `feat`, `fix` or `perf` changed what ships since the last public release (`SHIPS` in
-`scripts/channel.mjs`), the second builds, signs and proves the installer meanwhile. Each of the two starts `preview.yml` once more
+`scripts/release/channel.mjs`), the second builds, signs and proves the installer meanwhile. Each of the two starts `preview.yml` once more
 with that commit when it is done; the one that finds the gate green and the installer proven publishes it and moves the
 preview channel. A red commit is never published. The number is how many commits it has after the newest stable, so
 overlapping builds differ, and a commit older than the newest public preview is left out.
@@ -67,7 +67,7 @@ passed. GitHub no longer requires it on `dev` (R186): a required check made GitH
 push even with the gate green ("Required status check gate is expected", queue/pr-74 on 2026-10-17), and the queue
 already lets in only checked commits.
 
-Nobody waits on CI (R182). Right after opening a pull request, its lane runs `node scripts/land.mjs <number>`
+Nobody waits on CI (R182). Right after opening a pull request, its lane runs `node scripts/landing/land.mjs <number>`
 ([Numbers](workflow.md#numbers)) and goes on to its next task. `land.mjs` puts a pending `queue` status on the pull request's head.
 When the queued commit's gate or its landing fails, the `report` job turns that status red and comments on the pull
 request with the run, which wakes the session that watches it (the app's auto-fix). The fix is pushed to the pull

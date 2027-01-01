@@ -4,7 +4,7 @@
 //
 //   node scripts/numbers.mjs assign [--amend] [--base <sha>] folds docs/next/*.json in, numbers every placeholder after a fresh
 //                                               origin/dev, and commits; --amend puts it in the last commit and
-//                                               numbers its message too (scripts/land.mjs runs this)
+//                                               numbers its message too (scripts/landing/land.mjs runs this)
 //   node scripts/numbers.mjs check [--base]     fails on a decision number used twice or a fragment that cannot fold;
 //                                               with --base, on any placeholder or fragment left
 //
@@ -29,7 +29,7 @@ const NOTE = /(?<![`\w.-])notes\.next(?:-(\d+))?(?=\.)/g;
 /** What `git grep -E` looks for first; `placeholdersIn` then drops the quoted ones. */
 export const GREP = 'R-next|notes\\.next';
 /** Numbers' own files, which spell the placeholders to find them. */
-export const SKIP = ['scripts/numbers.mjs', 'scripts/numbers.test.mjs', 'scripts/land.mjs', 'scripts/land.test.mjs'];
+export const SKIP = ['scripts/numbers.mjs', 'scripts/numbers.test.mjs', 'scripts/landing/land.mjs', 'scripts/landing/land.test.mjs'];
 /** Where a branch's entry and decision rows wait for their numbers, one file per branch. */
 export const FRAGMENTS = 'docs/next';
 const LOCALES = 'ui/locales';
@@ -297,7 +297,7 @@ function check(base) {
     }
   }
   for (const p of problems) console.error(p);
-  if (problems.length && base) console.error('Numbers are given when a change lands: node scripts/land.mjs <pull request>');
+  if (problems.length && base) console.error('Numbers are given when a change lands: node scripts/landing/land.mjs <pull request>');
   return problems.length ? 1 : 0;
 }
 

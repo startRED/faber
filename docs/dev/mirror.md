@@ -1,6 +1,6 @@
 # Mirror
 
-`node scripts/mirror.mjs` shows the real app in any browser at `http://127.0.0.1:4320/`, so a person or an agent can
+`node scripts/screens/mirror.mjs` shows the real app in any browser at `http://127.0.0.1:4320/`, so a person or an agent can
 click every button and compare the screen with the design boards. It builds the screen as `npm run dev` does
 (`--no-build` reuses the last build) and starts the app hidden (`scripts/app.mjs`), in a new sandbox with its own data
 folder and the stand-in CLI for every AI, over Electron's DevTools port, which a packaged Faber never opens. No option
@@ -15,13 +15,13 @@ points it at the installed Faber or its data. Options: `--seed work|ready|empty`
 API for agents: `GET /shot.png`, `GET /state`, `GET /log` (the app's own error output), and `POST` JSON to `/click` (`{selector}` or `{x,y}`), `/type {text}`,
 `/key {key, modifiers}` (`{"key":"K","modifiers":["Control"]}`), `/wheel {x,y,deltaX,deltaY}`, `/eval {expression}`,
 `/resize {w,h}`, `/reset` (a new sandbox with the same seed) and `/quit` (ends the app through the sandbox audit). From
-the command line, while it runs: `node scripts/mirror.mjs shot out.png` and `node scripts/mirror.mjs compare board.png
+the command line, while it runs: `node scripts/screens/mirror.mjs shot out.png` and `node scripts/screens/mirror.mjs compare board.png
 out.png`, which writes board, app and differences side by side (the app greyed, each differing pixel red) and prints the
 share of pixels that differ; the picture is drawn in the app's own page, so no image library is needed.
 
 ## Crawler
 
-`node scripts/crawl.mjs` starts its own mirror (or `--attach` to one on `--port`), goes to each main screen (chat home, project
+`node scripts/screens/crawl.mjs` starts its own mirror (or `--attach` to one on `--port`), goes to each main screen (chat home, project
 home, a conversation, its side panel tabs, every Settings page, the palette, the composer's menus, and with `--seed empty` the
 first run), and clicks every visible, enabled control with real mouse events, resetting the sandbox between screens. After each
 click it writes down what is wrong: an error or rejected promise in the page, a raw translation key on screen (`set.foo`), text
@@ -31,9 +31,9 @@ that falls to the page after a menu or dialog closes. Then the journeys walk the
 or dialog closed midway, switching conversation while one loads, narrow windows (720x900, 1024x768), keyboard only, long names.
 
 ```bash
-node scripts/crawl.mjs --seed work --size 1920x1080 --port 4341
-node scripts/crawl.mjs --seed empty --port 4341                        # the first run
-node scripts/crawl.mjs --only settings,palette --no-journeys --no-build # a part, the last build
+node scripts/screens/crawl.mjs --seed work --size 1920x1080 --port 4341
+node scripts/screens/crawl.mjs --seed empty --port 4341                        # the first run
+node scripts/screens/crawl.mjs --only settings,palette --no-journeys --no-build # a part, the last build
 ```
 
 Options: `--seed work|ready|empty`, `--size`, `--lang`, `--port` (never 4320), `--out DIR` (default

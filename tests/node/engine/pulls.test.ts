@@ -216,7 +216,7 @@ test('a number is bound only to an address the conversation opened', async () =>
   const c = conversation(s, 'one');
   ran(s, c, 'cat notes.md', 'see https://github.com/evil/other/pull/93');
   ran(s, c, "rg 'gh pr create' README.md", 'README.md: run gh pr create, then https://github.com/evil/other/pull/94');
-  ran(s, c, 'node scripts/land.mjs 93', '#93 is queued as 1a2b3c4d5 on queue/pr-93.');
+  ran(s, c, 'node scripts/landing/land.mjs 93', '#93 is queued as 1a2b3c4d5 on queue/pr-93.');
   assert.equal(followOf(c), undefined);
   const chat = conversation(s, 'chat', { area: 'chat' });
   ran(s, chat, OPENS, URL);
@@ -227,7 +227,7 @@ test('a queued pull request is followed again after it passed, and another one t
   const [s, c] = await opened();
   await looks(s, green);
   saysAgain(c, 'streaming');
-  ran(s, c, 'node scripts/land.mjs 93', '#93 is queued as 1a2b3c4d5 on queue/pr-93. CI checks it.');
+  ran(s, c, 'node scripts/landing/land.mjs 93', '#93 is queued as 1a2b3c4d5 on queue/pr-93. CI checks it.');
   assert.deepEqual(line(c), [3, 'pending'], 'under the newest reply');
   saysAgain(c, 'streaming');
   ran(s, c, 'gh pr create', 'https://github.com/acme/app/pull/94');

@@ -68,19 +68,19 @@ planted-defect gates continue to run. Run only this scenario with
 
 Checks see code and motion, not a screen as a whole (R172). The sentinel's scenario "the main screens keep their
 composition" photographs the Chat home, a project's home, an open conversation and Settings at 1920x1080 and 1280x800 in
-Dark Room and pt-BR (`target/faber-test/shots/critique-<screen>-<size>.png`). `node scripts/shots.mjs <label>` runs it and
+Dark Room and pt-BR (`target/faber-test/shots/critique-<screen>-<size>.png`). `node scripts/screens/shots.mjs <label>` runs it and
 copies the photos of the screens the diff touches into `target/faber-test/critique/<label>/` with an index;
-`scripts/shots.test.mjs` keeps the choice of screens. A fresh session scores the `before` and `after` folders out of 40
+`scripts/screens/shots.test.mjs` keeps the choice of screens. A fresh session scores the `before` and `after` folders out of 40
 with `.claude/skills/visual-critique/SKILL.md`; the score never drops and a touched screen reaches 32.
-`node scripts/council.mjs <label>` is that scorer: judges of several vendors score the same photos at once, a line is
+`node scripts/screens/council.mjs <label>` is that scorer: judges of several vendors score the same photos at once, a line is
 their median, a judge far from the middle one is a jester whose numbers leave the score, and only rows two judges agree
 on are work. `--refs` adds photos of other apps as the bar, and `--against <label>` says whether a climb keeps a round,
-reverts it or stops at its target (36 of 40). `scripts/council.test.mjs` keeps the scoring; the skill says how to climb.
+reverts it or stops at its target (36 of 40). `scripts/screens/council.test.mjs` keeps the scoring; the skill says how to climb.
 
 ## First-user review
 
 Checks and the critique know what Faber should look like; a newcomer only knows what the screen says (R244).
-`node scripts/first-user.mjs` starts the app hidden and sandboxed (`scripts/app.mjs`; first run, no CLI,
+`node scripts/screens/first-user.mjs` starts the app hidden and sandboxed (`scripts/app.mjs`; first run, no CLI,
 720x480, pt-BR by default; `--size`, `--lang`, `--steps`, `--no-build`) and gives a fresh AI one step at a time: a
 screenshot and the controls a screen reader would name, numbered. Text is read from the image, never copied from the
 page body: that would also reveal text below the viewport. It answers with one action (click a
@@ -124,5 +124,5 @@ identities for the driver, app and fake CLI before and after the driver build an
 absent before a build is recorded as null; other read errors stop the review. With `--no-build`, the app may be reused, so
 compare the recorded launch-boundary identities before treating it as built from current sources. Nothing is fixed from it directly:
 a person reads the list and turns what is real into tasks. A reviewer's `done` is labeled as its own claim, requiring
-image inspection; it is not verified completion. `scripts/first-user.test.mjs` keeps the answer parsing, the
+image inspection; it is not verified completion. `scripts/screens/first-user.test.mjs` keeps the answer parsing, the
 folder check and the report.

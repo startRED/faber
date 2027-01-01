@@ -170,7 +170,7 @@ accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a b
 - Animated lists share one `resize` listener and do not measure their children after a transition that only paints
   (colour, opacity, shadow). The thread and its column share one `ResizeObserver`. `tests/ui/lighter.check.ts` fails
   when one of these comes back.
-- Fonts ship as woff2 only: a PostCSS plugin (`scripts/woff2-only.mjs`) drops the woff fallback that Fontsource lists,
+- Fonts ship as woff2 only: a PostCSS plugin (`scripts/checks/woff2-only.mjs`) drops the woff fallback that Fontsource lists,
   which the webview never reads.
 
 ### Quiet during games

@@ -1,9 +1,9 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { cleared, verdict, failures, message as baseMessage } from './base.mjs';
-import { proved } from './proved.mjs';
-import { sweepWorktrees } from './worktree-sweep.mjs';
+import { cleared, verdict, failures, message as baseMessage } from './landing/base.mjs';
+import { proved } from './landing/proved.mjs';
+import { sweepWorktrees } from './landing/worktree-sweep.mjs';
 import { PARTIAL } from './test-changed.mjs';
 
 const words = (file) => file.startsWith('docs/') || file.endsWith('.md');
@@ -22,7 +22,7 @@ export function localeNeeded(files, diff, english) {
 export const QUICK = [['npm', 'run', 'lint'], ['npm', 'run', 'typecheck'], ['npm', 'run', 'docs'],
   ['npm', 'run', 'build'], ['node', 'scripts/native-build.mjs', '--check']];
 /** `npm run test:scripts` without the tests of the benchmark's own tasks, which take seven times the rest and read nothing else. */
-export const SCRIPT_TESTS = ['node', '--test', '--test-concurrency=2', 'scripts/*.test.mjs', 'scripts/compare/*.test.mjs'];
+export const SCRIPT_TESTS = ['node', '--test', '--test-concurrency=2', 'scripts/*.test.mjs', 'scripts/!(bench)/*.test.mjs'];
 export function proofsFor(files, locale = false, base = 'origin/dev') {
   if (files.every(words)) return [['npm', 'run', 'docs']];
   const proofs = [...QUICK];

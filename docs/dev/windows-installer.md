@@ -114,16 +114,16 @@ that is not: the data is safe, but the click may bring nothing forward. macOS an
 
 ## Proof
 
-`dist.mjs` joins the app's scripts into a few files (`scripts/join-scripts.mjs`): read one by one, the engine's 700 modules were
+`dist.mjs` joins the app's scripts into a few files (`scripts/release/join-scripts.mjs`): read one by one, the engine's 700 modules were
 most of the wait for the message box. An entry keeps its path, a script that is started by path too, and the command line's
 files stay as they are.
 
 `dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
-(`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
+(`scripts/release/package-files.mjs`). `node scripts/release/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
 own and holds a conversation in it.
 
 For a local Windows check after the screen build and installer dependencies above, run
-`node scripts/probe-install.mjs`. Use `--electron <folder>` to supply another Electron distribution containing
+`node scripts/release/probe-install.mjs`. Use `--electron <folder>` to supply another Electron distribution containing
 `electron.exe`. The probe builds with FAST, skips shortcuts and never opens the app. It refuses an existing
 `dist-probe` folder or FaberProbe registration. It checks repair, collisions, personal files, concurrent operations,
 held files during update and uninstall, and process termination during replacement followed by a blocked and then
@@ -132,7 +132,7 @@ a physical power loss or Windows running RunOnce at sign-in.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/installer-<n>` is pushed
-(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
+(`.github/workflows/installer-proof.yml`, `scripts/release/prove-install.mjs`), with the real app and stand-ins for two AI CLIs. It
 signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
 packages, so it does not prove the owner's signature on a real release. The report and the machine's health are uploaded every
 four minutes (`installer-proof-<nn>`), because a machine that is lost keeps nothing.

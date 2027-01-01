@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
-            scripts/ci-scope.mjs
+            scripts/landing/ci-scope.mjs
           sparse-checkout-cone-mode: false
       - id: decide
         env:
@@ -93,7 +93,7 @@ jobs:
             fi
             # The API lists at most 300 files; more runs everything.
             [ "$(jq '.files | length' <<<"$compare")" -lt 300 ] || { echo "Everything runs: 300 files or more changed"; return; }
-            found=$(jq -r '.files[].filename' <<<"$compare" | FABER_VERIFY="$verify" TREE="$tree" node scripts/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
+            found=$(jq -r '.files[].filename' <<<"$compare" | FABER_VERIFY="$verify" TREE="$tree" node scripts/landing/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
             if [ "$EVENT" != pull_request ] && grep -q '=false' <<<"$found" && ! green "$base"; then
               # Landings come faster than CI ends. main is the newest green commit, so what changed since it is all that is unproven.
               [ "$GITHUB_REF" = refs/heads/dev ] || { echo "Everything runs: $base, the commit this one builds on, is not green (yet)"; return; }
@@ -102,7 +102,7 @@ jobs:
               [ "$(jq '.files | length' <<<"$compare")" -lt 300 ] || { echo "Everything runs: 300 files or more changed since main"; return; }
               base=$(jq -r .merge_base_commit.sha <<<"$compare")
               green "$base" || { echo "Everything runs: $base, where main is, has no green run"; return; }
-              found=$(jq -r '.files[].filename' <<<"$compare" | node scripts/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
+              found=$(jq -r '.files[].filename' <<<"$compare" | node scripts/landing/ci-scope.mjs) || { echo "Everything runs: the scope could not be read"; return; }
             fi
             scope=$found
           }
@@ -182,7 +182,7 @@ jobs:
           cache: npm
       - run: npm ci
       # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
-      - run: node scripts/second-try.mjs --test --import=./scripts/test-no-fsync.mjs --test-timeout=180000 --test-concurrency=4 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
+      - run: node scripts/second-try.mjs --test --import=./scripts/checks/test-no-fsync.mjs --test-timeout=180000 --test-concurrency=4 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
@@ -451,14 +451,14 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          node scripts/revert-red.mjs
+          node scripts/landing/revert-red.mjs
 
   # The queue (R162): a commit pushed to queue/<name> lands on dev only after every check passed on top of the
   # newest dev, so a commit that is red on one system never reaches the shared branch and never stalls the
   # releases behind it. One landing at a time. When dev moved while the checks ran, the commit is rebased onto it
   # and checked again; a conflict stops here and the queue branch waits for its author.
   # Green is the gate's green. It runs after the gate, because dev takes only a commit whose gate passed.
-  # queue/pr-<n> is a pull request that scripts/land.mjs squashed and numbered (docs/dev/workflow.md#numbers): when it
+  # queue/pr-<n> is a pull request that scripts/landing/land.mjs squashed and numbered (docs/dev/workflow.md#numbers): when it
   # lands, its branch moves to the landed commit so GitHub shows it merged, from the head that was squashed only (the commit's
   # Pull-request-head line), so a later push stops the landing instead of being lost. When dev moved, it is
   # squashed and numbered again on the new base rather than rebased, since its numbers would collide.
@@ -504,18 +504,18 @@ jobs:
           # Three dots: only what this commit changes; a base that changed a workflow since is not this commit's change.
           if git diff --name-only --no-renames origin/dev..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
             if [ -n "$pr" ] && git merge-base --is-ancestor origin/dev "$GITHUB_SHA"; then
-              echo "::error::#$pr changes a workflow, which this token may not push. Its gate is green: land it with node scripts/land.mjs $pr --finish"
+              echo "::error::#$pr changes a workflow, which this token may not push. Its gate is green: land it with node scripts/landing/land.mjs $pr --finish"
             else
-              echo "::error::$branch changes a workflow, which this token may not push, and dev moved: queue it again from a PC (node scripts/land.mjs <number>), then --finish once green."
+              echo "::error::$branch changes a workflow, which this token may not push, and dev moved: queue it again from a PC (node scripts/landing/land.mjs <number>), then --finish once green."
             fi
             exit 1
           fi
           if [ -n "$pr" ]; then
             # A pull request lands with every one batched under it, each branch moved to its own commit so GitHub shows it
             # merged; one under it that no longer stands, a close, a later push or a base that moved sends it back to be
-            # squashed and numbered again alone (scripts/land.mjs --land). The base's land.mjs, not the queued one: a pull
+            # squashed and numbered again alone (scripts/landing/land.mjs --land). The base's land.mjs, not the queued one: a pull
             # request cut before a fix to the landing still gets it.
-            git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+            git show origin/dev:scripts/landing/land.mjs > "$RUNNER_TEMP/land.mjs"
             # An older land.mjs would read --land as a plain queueing: it never lands then.
             grep -q "'--land'" "$RUNNER_TEMP/land.mjs" || { echo "::error::dev's land.mjs cannot land a queued commit (--land)."; exit 1; }
             node "$RUNNER_TEMP/land.mjs" "$pr" --land "$GITHUB_SHA" --self "$GITHUB_RUN_ID"
@@ -546,7 +546,7 @@ jobs:
 
   # A queued pull request (queue/pr-<n>) whose checks or landing failed says so on the pull request itself: a red `queue`
   # status on the head that was queued and a comment, which wake the session that opened it, so nobody watches the queue
-  # (R182). The fix is pushed to the pull request and queued again with scripts/land.mjs. A red batch blames nobody yet:
+  # (R182). The fix is pushed to the pull request and queued again with scripts/landing/land.mjs. A red batch blames nobody yet:
   # the top one is queued again alone (land.mjs --split), and each side answers for itself (R190 V3).
   # A cancelled run is no red: a newer queueing replaced it, and blaming it woke its lane to queue again, which cancelled
   # the run after it (R497).
@@ -603,7 +603,7 @@ jobs:
           if [ -z "$oid" ]; then echo "No Pull-request-head line: nothing to report."; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+          git show origin/dev:scripts/landing/land.mjs > "$RUNNER_TEMP/land.mjs"
           manual=unknown
           if [ "$GATE" = success ] && git fetch --quiet origin +refs/heads/dev:refs/remotes/origin/dev && git diff --name-only --no-renames origin/dev..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
             if queued=$(git ls-remote --heads origin "refs/heads/queue/pr-$pr" | cut -f1); then
@@ -617,8 +617,8 @@ jobs:
           fi
           if [ "$manual" = ready ]; then
             gh api "repos/$GITHUB_REPOSITORY/statuses/$oid" -f state=failure -f context=queue -f target_url="$RUN" \
-              -f description="Checks passed; finish: node scripts/land.mjs $pr --finish"
-            gh pr comment "$pr" --body "Checks passed: $RUN. Finish this workflow change from the PC with \`node scripts/land.mjs $pr --finish\`."
+              -f description="Checks passed; finish: node scripts/landing/land.mjs $pr --finish"
+            gh pr comment "$pr" --body "Checks passed: $RUN. Finish this workflow change from the PC with \`node scripts/landing/land.mjs $pr --finish\`."
           elif [ "$manual" = stale ]; then
             echo "Already landed or queued again: no old finish request."
           else
@@ -629,8 +629,8 @@ jobs:
               echo "Checked again alone, landed already, or its train's first half rides again: nobody is blamed yet."
             else
               gh api "repos/$GITHUB_REPOSITORY/statuses/$oid" -f state=failure -f context=queue -f target_url="$RUN" \
-                -f description="Queued as ${GITHUB_SHA:0:9}, but $FAILED. Fix, push, then: node scripts/land.mjs $pr"
-              gh pr comment "$pr" --body "Queued as \`$GITHUB_SHA\`, but $FAILED: $RUN. Push the fix, then queue it again with \`node scripts/land.mjs $pr\`."
+                -f description="Queued as ${GITHUB_SHA:0:9}, but $FAILED. Fix, push, then: node scripts/landing/land.mjs $pr"
+              gh pr comment "$pr" --body "Queued as \`$GITHUB_SHA\`, but $FAILED: $RUN. Push the fix, then queue it again with \`node scripts/landing/land.mjs $pr\`."
             fi
           fi
           # The train this run checked has ended: the next one leaves, without a rider just blamed (R497).
@@ -663,7 +663,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git fetch --quiet origin dev
-          git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+          git show origin/dev:scripts/landing/land.mjs > "$RUNNER_TEMP/land.mjs"
           # A base from before trains cannot send one: this commit is checked alone, as it was then.
           if ! grep -q "'--train'" "$RUNNER_TEMP/land.mjs"; then gh workflow run ci.yml --ref "${GITHUB_REF#refs/heads/}"; exit 0; fi
           node "$RUNNER_TEMP/land.mjs" --train --self "$GITHUB_RUN_ID"

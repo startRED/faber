@@ -29,7 +29,7 @@ a guide that no longer improves the result is removed, so sessions stay short an
 Checked on `origin/dev` at `3226530e2`.
 
 - An old-words against new-words evaluation of Faber's instructions on the real tools, with plain-function graders:
-  `scripts/persona-eval.mjs`, described in `docs/dev/evals.md`.
+  `scripts/evals/persona-eval.mjs`, described in `docs/dev/evals.md`.
 - A paired run of 20 tasks, Faber against the plain tool: `scripts/bench/done-gate.mjs`, `bench/done-gate/`.
 - Neither is run per guide, and no guide carries cases.
 

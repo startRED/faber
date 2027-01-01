@@ -14,7 +14,7 @@ The owner's own copy of Faber for trying what landed, next to the installed Fabe
   never registers to start with Windows and never holds the single-instance lock, so it runs next to the installed
   Faber. The AIs are the real CLIs with their own sign-in; nothing reads or copies it.
 - **A hub page.** Changes by day (the what's-new lines in Portuguese, then the `feat`, `fix` and `perf` commits, then the
-  rest folded), and the main screens of the built version, photographed by `scripts/shots.mjs`.
+  rest folded), and the main screens of the built version, photographed by `scripts/screens/shots.mjs`.
 
 ## Commands
 
@@ -98,5 +98,5 @@ no variable or switch takes away.
 
 Its program is still called `faber.exe`, so an installer that closes Faber by that name may close the edition too.
 
-The whole path is proven on a hosted Windows beside the public 2.0.0 (`scripts/prove-edition.mjs`,
+The whole path is proven on a hosted Windows beside the public 2.0.0 (`scripts/release/prove-edition.mjs`,
 `.github/workflows/edition-proof.yml`, on a `check/edition-*` branch).

@@ -12,7 +12,7 @@ them, preferably of the other vendor (R146). CI never calls an AI, so this is a 
 ## 1. Take the photos (the writer)
 
 ```bash
-node scripts/shots.mjs before
+node scripts/screens/shots.mjs before
 ```
 
 Run it before the first edit (or in a detached worktree of the base commit), then again with `after` when the change is
@@ -45,7 +45,7 @@ the line or card it breaks. A score with no rows is not a score.
 
 ### The council (the default scorer)
 
-One judge sees through one model's eyes, and some judges invent defects. `node scripts/council.mjs <label>` sends the
+One judge sees through one model's eyes, and some judges invent defects. `node scripts/screens/council.mjs <label>` sends the
 photos of a label to several judges of different vendors at once (`--judges codex,agy,claude`, the default; two at
 least), each in an empty temp folder with only the photos, no code and no tools:
 
@@ -67,9 +67,9 @@ named and left out. The council replaces the single fresh session for the score;
 Asking once for a perfect screen does not work; a score and a loop do. For a screen below its target, or when the owner
 asks for polish:
 
-1. `node scripts/shots.mjs r0` and `node scripts/council.mjs r0`: the starting point, and the first best round.
+1. `node scripts/screens/shots.mjs r0` and `node scripts/screens/council.mjs r0`: the starting point, and the first best round.
 2. Fix only the council's "Work" rows (and the references' "better" lines that fit the cards), as one commit.
-3. `node scripts/shots.mjs r1`, then `node scripts/council.mjs r1 --against <best> --target 36`. The climb line says:
+3. `node scripts/screens/shots.mjs r1`, then `node scripts/screens/council.mjs r1 --against <best> --target 36`. The climb line says:
    - **keep**: no screen dropped, one rose past the noise; this round is the new best.
    - **revert**: a screen dropped, or nothing rose; `git revert` the round's commit and try a different fix.
    - **stop**: every screen reached the target.

@@ -59,7 +59,7 @@ security changes.
 - Delete: trains, `--split`, `--finish`, `train-then`, `queue.yml`, the verify status, the board branch, number
   placeholders and renumbering, lane claims and their sweep and renewal, the watchers listed in section 1.
 - Expected: a change is on the base minutes after its proofs instead of a median 6.7 h; `ci.yml` falls from 867 lines
-  to roughly 300; `scripts/land.mjs`, `tasks.mjs`, `numbers.mjs` and their tests shrink to `ship.mjs`. Proof: median
+  to roughly 300; `scripts/landing/land.mjs`, `tasks.mjs`, `numbers.mjs` and their tests shrink to `ship.mjs`. Proof: median
   push-to-base time and red-base hours, measured over the first week, beside this table.
 - Needs the process freeze (R489, until 2026-11-14) lifted for this one change, since it deletes machinery.
 

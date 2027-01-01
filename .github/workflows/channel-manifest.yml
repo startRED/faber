@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           complete=()
           for tag in $(gh release list --limit 10 --exclude-drafts --json tagName --jq '.[].tagName'); do
-            node scripts/channel.mjs kind "$tag" > /dev/null 2>&1 || continue
+            node scripts/release/channel.mjs kind "$tag" > /dev/null 2>&1 || continue
             dir="$RUNNER_TEMP/probe/$tag"
             gh release download "$tag" --pattern latest.json --dir "$dir" 2>/dev/null || continue
             if jq -e --arg v "${tag#v}" '.version == $v and (.platforms | has("windows-x86_64"))' "$dir/latest.json" > /dev/null; then
@@ -42,7 +42,7 @@ jobs:
             fi
           done
           [ "${#complete[@]}" -gt 0 ]
-          best=$(node scripts/channel.mjs newest "${complete[@]}")
+          best=$(node scripts/release/channel.mjs newest "${complete[@]}")
           echo "The preview manifest describes $best."
           if ! gh release view preview-channel > /dev/null 2>&1; then
             gh release create preview-channel --target "$GITHUB_SHA" --prerelease --latest=false --title "Preview channel" \

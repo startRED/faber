@@ -32,7 +32,7 @@ export const MAX_FAILS = 5;
 
 /**
  * How a command line touches a pull request: `opens` (`gh pr create`, `ready` or `reopen`: its output is the address),
- * `queues` (Faber's own `node scripts/land.mjs <number>`) or `pushes` (`git push`: a followed one gets new checks).
+ * `queues` (Faber's own `node scripts/landing/land.mjs <number>`) or `pushes` (`git push`: a followed one gets new checks).
  */
 export type Kind = 'opens' | 'queues' | 'pushes';
 /** The strongest first: a line that pushes and then opens one opens it. */

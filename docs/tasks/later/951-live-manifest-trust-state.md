@@ -10,7 +10,7 @@ must trust only public keys shipped with it, verify the signature before parsing
 replace the last good copy; a stale fetch cannot overwrite a newer one; a cached copy is reverified on load; the accepted
 revision is persisted separately so an older signed document cannot roll it back; missing or damaged trust state after
 initialization blocks new managed installs and never resets the revision to zero. Nothing of this exists in the engine:
-the only code is the Node script `scripts/live-manifest.mjs`, and `engine-store/src/install.rs` knows no manifest.
+the only code is the Node script `scripts/checks/live-manifest.mjs`, and `engine-store/src/install.rs` knows no manifest.
 
 Build:
 

@@ -94,7 +94,7 @@ an alert. Existing text and attachments remain available; choosing a valid file 
 `tests/ui/composer.check.ts` covers byte
 limits, concurrent drops, read failures and retry.
 Sending also checks older restored drafts, keeps oversized files visible for explicit removal and preserves the text.
-The cap leaves headroom for the base64-encoded payload. `scripts/attachment-limits.test.mjs` checks the shared UI and engine budget.
+The cap leaves headroom for the base64-encoded payload. `scripts/checks/attachment-limits.test.mjs` checks the shared UI and engine budget.
 This is UI admission; the shared file writer is bounded, but the combined image/file guard at engine turn admission
 is a follow-up, so programmatic host/CLI requests do not yet have the combined UI guarantee.
 

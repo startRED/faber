@@ -143,8 +143,8 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | :--- | :--- |
 | [superpowers/plans/2026-11-05-lean-faber.md](superpowers/plans/2026-11-05-lean-faber.md) | In progress: the lean plan. D1 fast lane (R556), D2 paperwork (R557), D3 documentation diet and D4 fewer lanes landed; the rest is proposed |
 
-[history/](history/): history, never a source for how Faber works today. Dated specs, plans and research (under
-`history/superpowers/` and `history/research/`) and the decisions no longer in force ([history/decisions.md](history/decisions.md)).
+[history/](history/): history, never a source for how Faber works today. Dated specs, plans, research and helper reports (under
+`history/superpowers/`, `history/research/` and `history/reports/`) and the decisions no longer in force ([history/decisions.md](history/decisions.md)).
 A search skips it (`.ignore`); name the path to read it. A new spec or plan goes to `superpowers/specs` or
 `superpowers/plans` with the date in its name and a `Status:` line at the top; once it ships or is dropped it moves to
 `history/` with `git mv`, its behaviour already in product-map.md and the design/ or product/ page it belongs to.

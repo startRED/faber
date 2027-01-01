@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureDirectory, sourcePin, verifiedSource, writeGenerated } from '../../scripts/stageshow.mjs';
+import { ensureDirectory, sourcePin, verifiedSource, writeGenerated } from '../../scripts/screens/stageshow.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const pin = sourcePin(JSON.parse(await readFile(path.join(root, 'engine-projects/src/tools.json'), 'utf8')));
 const upstream = await verifiedSource(pin);

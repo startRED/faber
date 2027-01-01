@@ -47,7 +47,7 @@ jobs:
         with:
           node-version: 24
       - name: Check the contract checker
-        run: node --test scripts/cli-qualification.test.mjs
+        run: node --test scripts/checks/cli-qualification.test.mjs
       - name: Download exact official platform packages without lifecycle scripts
         run: |
           set -euo pipefail
@@ -64,13 +64,13 @@ jobs:
       - name: Check Claude candidate without sign-in
         if: ${{ !cancelled() && env.CLAUDE_VERSION != '' }}
         run: |
-          node scripts/cli-qualification.mjs claude \
+          node scripts/checks/cli-qualification.mjs claude \
             "$RUNNER_TEMP/candidates/node_modules/@anthropic-ai/claude-code-$PLATFORM/claude$EXE_SUFFIX" \
             "$CLAUDE_VERSION" "$GITHUB_WORKSPACE/reports/claude.json"
       - name: Check Codex candidate without sign-in
         if: ${{ !cancelled() && env.CODEX_VERSION != '' }}
         run: |
-          node scripts/cli-qualification.mjs codex \
+          node scripts/checks/cli-qualification.mjs codex \
             "$RUNNER_TEMP/candidates/node_modules/@openai/codex/vendor/$TRIPLE/bin/codex$EXE_SUFFIX" \
             "$CODEX_VERSION" "$GITHUB_WORKSPACE/reports/codex.json"
       - name: Keep metadata receipts only

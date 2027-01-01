@@ -58,7 +58,7 @@ function sources() {
   const files = FOLDERS.flatMap((folder) => readdirSync(join(root, folder), { recursive: true }).map((name) => join(root, folder, name)))
     .filter((file) => /\.(tsx?|c?js)$/.test(file) && !/[\\/]ui[\\/]locales[\\/]/.test(file));
   // The standalone demo stages its texts outside the app.
-  return [...files, join(root, 'scripts', 'stageshow.mjs')].map((file) => readFileSync(file, 'utf8'));
+  return [...files, join(root, 'scripts', 'screens', 'stageshow.mjs')].map((file) => readFileSync(file, 'utf8'));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 import { assignmentOptions, FRAGMENTS, fold, numbered, placeholdersIn, plan, problems, quoted, SKIP, topDecision, topNote, twiceUsed } from './numbers.mjs';
-import { body, entries } from './release-notes.mjs';
+import { body, entries } from './release/release-notes.mjs';
 
 const decisions = '| R | Date |\n| :--- | :--- |\n| R160 | 2026-10-16 | A. |\n| R161 | 2026-10-16 | B. |\n';
 const locale = "  'notes.14.new': 'A.',\n  \"notes.15.fixed\": \"B.\",\n";
@@ -164,5 +164,5 @@ test('dev carries no placeholder', { skip: !onBase && 'only on dev and main' }, 
     }
   };
   walk(root);
-  assert.deepEqual(found, [], 'numbers are given when a change lands: node scripts/land.mjs <pull request>');
+  assert.deepEqual(found, [], 'numbers are given when a change lands: node scripts/landing/land.mjs <pull request>');
 });

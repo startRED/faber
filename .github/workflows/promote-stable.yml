@@ -7,7 +7,7 @@ name: promote-stable
 # A finished area keeps its hand-made minor bump (a plain vX.Y.0 tag pushed by the owner).
 #
 # The stable tag has the preview's numbers without the pre-release part (v0.3.16-preview.3 becomes v0.3.16), which
-# semver puts above every preview of that number. See scripts/channel.mjs for the version scheme.
+# semver puts above every preview of that number. See scripts/release/channel.mjs for the version scheme.
 on:
   workflow_dispatch:
     inputs:
@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Read as data by scripts/channel.mjs, which refuses anything that is not vX.Y.Z-preview.N.
+          # Read as data by scripts/release/channel.mjs, which refuses anything that is not vX.Y.Z-preview.N.
           PREVIEW_TAG: ${{ inputs.preview_tag }}
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
             # The tags are read again on every try: a preview may have been tagged, or the stable pushed by a run before this one.
             git fetch --quiet --tags --force origin
             status=0
-            pick=$(node scripts/channel.mjs promotion ${PREVIEW_TAG:+"$PREVIEW_TAG"}) || status=$?
+            pick=$(node scripts/release/channel.mjs promotion ${PREVIEW_TAG:+"$PREVIEW_TAG"}) || status=$?
             if [ "$status" = 3 ]; then
               echo "Nothing to promote."; exit 0
             fi

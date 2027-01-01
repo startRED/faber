@@ -18,7 +18,7 @@
 import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { lines, openBugs } from './bugs.mjs';
-import { check, message } from './owed.mjs';
+import { check, message } from './landing/owed.mjs';
 
 const BASE = 'origin/dev';
 export const TASKS = 'docs/tasks';

@@ -15,7 +15,7 @@ test('saved changes are commits in program position, not quoted examples or foll
   }
   for (const line of [
     'echo "example && git commit -m demo"', "rg 'git commit' README.md", 'cmd /c echo "example & git commit -m demo"', 'git push', 'gh pr create',
-    'gh pr ready 2', 'gh pr reopen 2', 'gh pr merge 2', 'node scripts/land.mjs 2', 'git merge feature', 'git commit --dry-run', 'git commit --help',
+    'gh pr ready 2', 'gh pr reopen 2', 'gh pr merge 2', 'node scripts/landing/land.mjs 2', 'git merge feature', 'git commit --dry-run', 'git commit --help',
     'git commit --short', 'git commit -a --porcelain', 'git commit --long -m fix', 'git commit -z', 'git commit --null', 'git commit -az -m fix',
     "git commit -m 'unclosed", 'git diff --quiet || git commit -am fix', 'false && git commit -m fix || true', 'git commit -m fix; true',
     'git commit -m fix | cat', 'echo done # && git commit -m fix',
@@ -49,8 +49,8 @@ test('a command that opens or queues names its pull request', () => {
   assert.deepEqual(f.found('git push -u origin fix && gh  pr create --fill', made, () => null), ['opens', bound]);
   const known = (n: number) => (n === 93 ? bound : null);
   const queued = '#93 is queued as 1a2b3c4d5 on queue/pr-93. CI checks it, lands it and marks the pull request merged.';
-  assert.equal(f.found('node scripts/land.mjs 93', queued, known)?.[1]?.number, 93);
-  assert.equal(f.found('node scripts/land.mjs 94', '#94 is queued as 1a2b on queue/pr-94.', known)?.[1], null);
+  assert.equal(f.found('node scripts/landing/land.mjs 93', queued, known)?.[1]?.number, 93);
+  assert.equal(f.found('node scripts/landing/land.mjs 94', '#94 is queued as 1a2b on queue/pr-94.', known)?.[1], null);
   assert.deepEqual(f.found('git push', 'To github.com:acme/app.git', () => null), ['pushes', null]);
   assert.equal(f.found('gh pr view 93', URL_93, () => null), null);
   assert.equal(f.found('cargo test', URL_93, () => null), null);

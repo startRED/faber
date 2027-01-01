@@ -15,10 +15,10 @@ Executed on Windows with Node.js 24.16.0, using catalog commit
 `299140fafd08df55a9c234e610c3f64af3f45531` and folder SHA-256
 `3e3ed3b317a94cab6f7027c199f2a899a562d8abe89e66e5bbad13b007b97444`.
 
-- `node --test scripts/stageshow.test.mjs`: eight tests passed. They cover bounded arguments, catalog pin/digest,
+- `node --test scripts/screens/stageshow.test.mjs`: eight tests passed. They cover bounded arguments, catalog pin/digest,
   linked parents, generated-file hard links, unexpected executable configuration, linked build outputs, all five
   locale sets, and the actual finite story. A visible cursor must not enter again from outside the scene.
-- `node scripts/stageshow.mjs --build --lang pt-BR`: passed after verifying every tracked Git blob, the catalog
+- `node scripts/screens/stageshow.mjs --build --lang pt-BR`: passed after verifying every tracked Git blob, the catalog
   folder digest and the bounded source/output trees. The standalone output contains the original Archivo font and
   eight Faber/runtime/font notices, with no unrelated example assets.
 - Upstream React/TypeScript checking and Vite production compilation passed. Faber's own dependency graph is unchanged.

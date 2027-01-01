@@ -2,7 +2,7 @@
 // `description`, Codex's subagent path) or from the agent (`Helper`'s `title`), and 1,144 of 1,155 the owner saw were
 // English on a Portuguese screen. The screen never guesses a translation: a title that does not read in the person's
 // language gives way to "Helper 1", and the title stays in the helper's view. The persona evaluation
-// (`scripts/persona-eval.mjs`) grades the agent's titles with the same function. No imports, so Node runs it as it is.
+// (`scripts/evals/persona-eval.mjs`) grades the agent's titles with the same function. No imports, so Node runs it as it is.
 
 /** Words and letters only one of the languages uses (or that its short titles almost always carry). A word English shares
  * (`do`, `no`, `die`) is left out, so "Do security review" never reads as Portuguese; a title with no mark at all

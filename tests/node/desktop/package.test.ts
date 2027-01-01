@@ -1,11 +1,11 @@
-// The package holds every file the app opens (scripts/package-files.mjs): a missing one would only show on a person's PC.
+// The package holds every file the app opens (scripts/release/package-files.mjs): a missing one would only show on a person's PC.
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, CLI, fileList, joinApp, packedFor, previousFiles, stageApp } from '../../../scripts/dist.mjs';
-import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
+import { needsOf, readsOf } from '../../../scripts/release/package-files.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
 const staged = path.join(folder, 'app');
@@ -153,7 +153,7 @@ test('a staged write lock gets a bounded retry and the existing held-file messag
 });
 
 test('the proof waits for reader exits and runs only a newly pending recovery after rollback', () => {
-  const proof = readFileSync(path.resolve(import.meta.dirname, '../../../scripts/prove-install.mjs'), 'utf8');
+  const proof = readFileSync(path.resolve(import.meta.dirname, '../../../scripts/release/prove-install.mjs'), 'utf8');
   assert.match(proof, /await pause\(500\);\s+assert\.ok\(lives\(reader\)/);
   assert.match(proof, /reader\.send\('read'[\s\S]*?assert\.ok\(sizeRead > 0/);
   assert.match(proof, /asset\(BAD\)[\s\S]*?reg\(ONCE, '!Faber-install'\), undefined[\s\S]*?reg\(ONCE, '!Faber-install-2'\), undefined[\s\S]*?die-once[\s\S]*?const retry = reg\(ONCE, '!Faber-install'\)[\s\S]*?retry\.slice/);

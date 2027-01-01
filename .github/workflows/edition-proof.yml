@@ -1,6 +1,6 @@
 name: test edition proof
 
-# Installs the test edition beside the public Faber 2.0.0 on a Windows that is thrown away (scripts/prove-edition.mjs). It
+# Installs the test edition beside the public Faber 2.0.0 on a Windows that is thrown away (scripts/release/prove-edition.mjs). It
 # publishes nothing and reads no secret; what it built is kept for a day.
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/faber-proof"
           curl -fsSL -o "$RUNNER_TEMP/faber-proof/Faber_2.0.0_x64-setup.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
-      - run: node scripts/prove-edition.mjs
+      - run: node scripts/release/prove-edition.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:

@@ -143,7 +143,7 @@ check('details: only the interrupted reply stops its unresolved tools; older res
 
 check('details: saved changes use only engine commit receipts, never quoted examples or follow commands', () => {
   const commands = ['git commit -m fix', 'git -C "a folder" push', 'gh pr create', 'gh pr ready 2', 'gh pr reopen 2',
-    'node scripts/land.mjs 2', 'gh pr merge 2', 'git merge feature', 'echo "example && git commit -m demo"'];
+    'node scripts/landing/land.mjs 2', 'gh pr merge 2', 'git merge feature', 'echo "example && git commit -m demo"'];
   const reply = { ...messages[0]!, commits: ['0'], tools: commands.map((command, i) => ({ id: String(i), name: 'Bash', input: { command }, ok: true })) };
   deepEqual(detailsOf([reply]).saved.map((tool) => tool.id), ['a1:0']);
   deepEqual(detailsOf([{ ...reply, commits: [] }]).saved, [], 'the screen never parses command text into receipts');

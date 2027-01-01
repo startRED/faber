@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { PROFILES } from '../../src/core/route.ts';
-import { run } from '../persona-eval.mjs';
+import { run } from '../evals/persona-eval.mjs';
 import { cliOf, git, installed, openFaber, spentSince } from './faber.mjs';
 import { turn } from './faber-turn.mjs';
 import { addUsage, aSide, claudeResult, codexResult, JUDGE, judgePrompt, messagesOf, parseRequest, parseVerdict, tables } from './light-report.mjs';

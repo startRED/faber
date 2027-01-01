@@ -43,6 +43,21 @@ fix it and it will be reviewed. There is no promised reply time.
   not a whole folder. For a change a person sees, also read [product-rules.md](docs/product-rules.md) and search
   [product-map.md](docs/product-map.md) for the words of your change.
 
+## Where things are
+
+| Folder | What it holds |
+| :-- | :-- |
+| `src/` | The engine, the command line and the Electron app, in TypeScript: [map and how to add things](src/README.md) |
+| `ui/` | The screen, in SolidJS; every text in `ui/locales/` |
+| `tests/` | `node/` the engine's tests, `ui/` and `screen/` the screen's, `fixtures/` recordings of the real CLIs |
+| `scripts/` | The development tools, one folder per subject: [map](scripts/README.md) |
+| `docs/` | One page per subject: [index](docs/README.md). `docs/history/` is the past, never how Faber works today |
+| `native/`, `winproc/` | The one compiled piece, in Rust: the addon and the process calls it wraps. Committed already built |
+| `installer/` | The Windows installer and the app's icons |
+| `assets/` | What the app and the screen both read |
+| `bench/`, `demos/` | The benchmark's requests and answers; the illustrated product demo and a sample Roblox game |
+| `.github/`, `.claude/`, `.faber/` | The CI, the skills for agents working here, and the project's notes |
+
 ## Development setup
 
 You need Node 24 or newer; no Rust. Then:
@@ -70,7 +85,7 @@ The [README](README.md#for-developers-and-ai-agents) has, under Build from sourc
    It runs the tests your changes affect. The whole suites run in CI.
 4. Fill in the pull request template. Your fork's pull request runs the checks independently. A maintainer reviews it,
    and an approved one is squashed into a single commit on `dev`. You do not need `scripts/ship.mjs` or
-   `scripts/land.mjs`; those are for the maintainer's own workflow.
+   `scripts/landing/land.mjs`; those are for the maintainer's own workflow.
    First-time contributors only need the "What changed and why" and "Checks run" parts of the template; write `Maintainer`
    under the others.
 

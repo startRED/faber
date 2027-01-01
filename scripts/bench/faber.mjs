@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Engine } from '../compare/engine.mjs';
-import { program } from '../persona-eval.mjs';
+import { program } from '../evals/persona-eval.mjs';
 
 const VENDORS = ['claude', 'codex', 'gemini'];
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
