@@ -294,7 +294,11 @@ const patchId = (diff) => run('git', ['-C', SRC, 'patch-id', '--stable'], { inpu
 function landed(sha) {
   const from = git('merge-base', sha, `origin/${BRANCH}`);
   const [mine] = patchId(git('diff', from, sha) + '\n').split(' ');
-  return !!mine && patchId(git('log', '-p', '--no-merges', `${from}..origin/${BRANCH}`) + '\n').includes(mine);
+  if (!mine) return false;
+  // Only its own files: the whole history once held 667 MB of other apps, more than a call may bring back.
+  const files = git('-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', from, sha);
+  const since = run('git', ['-C', SRC, 'log', '-p', '--no-merges', '--stdin'], { input: `${from}..origin/${BRANCH}\n--\n${files}\n` }).stdout;
+  return patchId(since).includes(mine);
 }
 
 /** What landed with every piece on top, in a new folder. Answers it with the pieces that still wait and those that did not fit. */

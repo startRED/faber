@@ -1,4 +1,4 @@
-"""Writes run.jsonl: the fake Claude turn the mirror plays for board 4-12 (`node scripts/mirror.mjs --recording
+"""Writes run.jsonl: the fake Claude turn the mirror plays for board 4-12 (`node scripts/screens/mirror.mjs --recording
 mirror/run.jsonl`). It reads, edits, runs the existing tests, opens the login page and starts three subagents; one
 reports back and two keep working, and the turn never ends, so the conversation stays running. Run it again after editing."""
 import json
