@@ -5,10 +5,10 @@ Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sid
 
 ## Conversations
 - Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat), "Archive" or "Unarchive", "Delete".
-- Find an archived conversation with Ctrl+K or "Search".
+- An archived conversation leaves the sidebar; find it with Ctrl+K or "Search".
 - "New group" (the plus by the Chat list) holds instructions and files for its chats.
 - Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Your own message has "Go back before this message" (files, conversation or both). An answer whose check failed offers a stronger retry and the AI's own terminal.
-- "Side conversation" (top bar or /btw): a second chat here.
+- "Quick question" (or /btw) asks without interrupting.
 
 ## The message box
 "AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". The chip beside it is the access level (below). @ points at files and folders; / lists its commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The meter at the top opens "Room and tools in this conversation"; "Sum up now" makes room.
@@ -49,7 +49,7 @@ Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" 
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
 
 ## Keys
-Ctrl+N new chat; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; side chat; Ctrl+Shift+D changes; Ctrl+Shift+B browser; Ctrl+Shift+Space dictate (hold or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Ctrl+Shift+A access; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides side columns); Shift+F10 menu of the focus; Ctrl+C copy open picture; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
+Ctrl+N new chat; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B browser; Ctrl+Shift+Space dictate (hold or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Ctrl+Shift+A access; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides side columns); Shift+F10 menu of the focus; Ctrl+C copy open picture; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
 
 ## What Faber does not do
 No Faber account, cloud sync, admin feature, help page (ask here) or phone app. History stays on this PC; telemetry is off. Antigravity answers in Ask and Full access; Auto uses it with a confirmed subscription and quota left.
@@ -78,7 +78,7 @@ Search | Buscar | Buscar | Rechercher | Suchen
 New group | Novo grupo | Nuevo grupo | Nouveau groupe | Neue Gruppe
 New conversation from here | Nova conversa a partir daqui | Nueva conversación desde aquí | Nouvelle conversation à partir d’ici | Neue Unterhaltung ab hier
 Go back before this message | Voltar pra antes desta mensagem | Volver a antes de este mensaje | Revenir avant ce message | Vor diese Nachricht zurückgehen
-Side conversation | Conversa paralela | Conversación paralela | Conversation parallèle | Parallele Unterhaltung
+Quick question | Pergunta rápida | Pregunta rápida | Question rapide | Kurze Frage
 AI: choose for me | IA: escolher por mim | IA: elegir por mí | IA : choisir pour moi | KI: für mich wählen
 Effort | Esforço | Esfuerzo | Effort | Aufwand
 Stop | Parar | Detener | Arrêter | Stoppen

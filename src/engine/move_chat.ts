@@ -9,7 +9,6 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message } from '../shared/model.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { checked, folderJob, folderOf } from './library/folder.ts';
-import { besideOf } from './side.ts';
 
 const fault = (e: unknown): never => {
   throw writeFault(e);
@@ -58,18 +57,13 @@ export async function moveToProject(s: Services, id: string, projectId: string):
   const record = await s.conversations.open(id);
   if (record.temporary || record.area !== 'chat' || record.archivedAt !== undefined) throw new Fail('error.moveChat.unavailable');
   if (s.changes.blocked(id)) throw new Fail('error.rewind.busy');
-  // Those beside it work in its folder, so they go along.
-  const beside = besideOf(s, id).filter((side) => side.projectId !== projectId).map((side) => side.id);
-  const along = await Promise.all(beside.map((side) => s.conversations.open(side)));
-  if ([record, ...along].some((c) => busy(s, c))) throw new Fail('error.moveChat.busy');
+  if (busy(s, record)) throw new Fail('error.moveChat.busy');
   // No turn starts while its files are copied: what is said meanwhile waits, and goes out in the project.
-  const over = [id, ...beside].map((one) => s.turns.moving(one));
+  const over = s.turns.moving(id);
   try {
-    // First, while its folder is still the one their files are in. Cut halfway, moving it again, to any project, takes them all.
-    for (const side of beside) await move(s, side, projectId);
     return await move(s, id, projectId);
   } finally {
-    for (const end of over) end();
+    over();
   }
 }
 

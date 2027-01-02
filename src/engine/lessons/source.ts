@@ -32,7 +32,7 @@ const byPerson = (message: Readonly<Message>): boolean => message.role === 'user
 
 /** The finished answer a lesson may come from: the person's own project conversation, not a helper's, not a standing goal's fix. */
 function finished(c: Read | undefined): Readonly<Message> | undefined {
-  if (!c || c.area !== 'project' || c.temporary || c.startedBy !== undefined || c.sideOf !== undefined || c.goalFix !== undefined) return undefined;
+  if (!c || c.area !== 'project' || c.temporary || c.startedBy !== undefined || c.goalFix !== undefined) return undefined;
   const last = c.messages.at(-1);
   return last?.role === 'assistant' && last.status === 'done' ? last : undefined;
 }

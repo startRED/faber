@@ -546,8 +546,6 @@ export type EngineEvent =
 
 export interface SendRequest {
   conversationId?: string | null;
-  /** A new conversation beside this one (R654), which gives it its area, project and folder. Only the screen asks for one. */
-  sideOf?: string | null;
   area: Area;
   projectId?: string | null;
   text: string;

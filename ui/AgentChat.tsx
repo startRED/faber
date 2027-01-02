@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
 import { api, errorText, findingBlocks, type ChildWords, type ReviewFinding, type ReviewRound, type ToolUse, type TranscriptEntry } from './api.ts';
 import { Icon } from './Glyphs.tsx';
-import { boxAt } from './box.ts';
 import { ToEnd } from './Floating.tsx';
 import { fromEngine, t } from './i18n.ts';
 import { Markdown, openLinks } from './markdown.tsx';
@@ -154,13 +153,12 @@ export function talkAbout(conversationId: string, step: AgentStep) {
   startMessage('');
 }
 
-/** Starts the conversation's box with `text`, ahead of anything already written there; the box is the one of the conversation
- * the person is acting in (`from`), the main one when there is none. "Continue with a helper" (R161
+/** Starts the conversation's box with `text`, ahead of anything already written there. "Continue with a helper" (R161
  * step 5) starts it the same way, asking the main agent to hand the rest of a piece of work to a helper from the other AI. */
-export function startMessage(text: string, from: Element | null = document.activeElement) {
+export function startMessage(text: string) {
   // Words of another request ("Continue with a helper", a quick question's answer) are not about the helper named before.
   if (text) setTarget(undefined);
-  const box = boxAt(from);
+  const box = document.querySelector<HTMLTextAreaElement>('.composer textarea');
   if (!box) return;
   box.focus();
   if (box.value.startsWith(text)) return;

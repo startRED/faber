@@ -274,14 +274,10 @@ const LOCAL_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/
 export function SiteCard(props: { conversationId: string; tool: ToolUse; site: { url: string; title: string; turn?: SiteTurn }; steps?: Accessor<SiteStep[]> }) {
   const [picture] = createResource(() => props.tool.id, (call) => api.sitePicture(props.conversationId, call).catch(() => null));
   const [refused, setRefused] = createSignal<string>();
-  // The person may be on another conversation by the time the page is there: it takes the place of nothing then.
-  let away = false;
-  onCleanup(() => { away = true; });
   const open = async () => {
     setRefused(undefined);
     const { url, title } = props.site;
     const opened = await api.siteOpen(props.conversationId, url).catch((error) => { setRefused(fromEngine(errorText(error))); return false; });
-    if (away) return;
     // A page that could not load answers false without an error of its own: the button always says something.
     if (!opened) setRefused((why) => why ?? t('site.openFailed'));
     else showSite({ conversationId: props.conversationId, url, title, steps: props.steps });

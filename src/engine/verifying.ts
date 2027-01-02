@@ -13,7 +13,6 @@ import { nothing } from '../projects/verify/outcome.ts';
 import type { Area, Message, PlanPart, VerifyChecks } from '../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome, VerifyVerdict } from '../shared/projects.ts';
 import { Fail } from '../shared/failure.ts';
-import { homeOf } from './side.ts';
 
 export const STOPPED = 'reason.verify.stopped';
 export const NO_CHECKS = 'reason.verify.noChecks';
@@ -126,7 +125,7 @@ export const verifying = (s: Services, verifier: Verifier | null): Verifying => 
     });
     // The project's own checks: those declared in this folder, and those the person confirmed.
     const [{ commands, setup }, local] = await Promise.all([proving(project, folder), readLocal(project.path)]);
-    return { folder, level, base: homeOf(s, c).copy?.base, request: { folder, level, commands, setup, local, project: project.path } };
+    return { folder, level, base: c.copy?.base, request: { folder, level, commands, setup, local, project: project.path } };
   };
   const run: Verifying['run'] = async (conversation, { folder, level, request, base }, { stop }) => {
     if (!verifier || stop.aborted) return nothing(level, STOPPED);

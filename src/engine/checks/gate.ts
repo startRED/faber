@@ -19,7 +19,6 @@ import { notOfTheWork } from '../../projects/verify/outcome.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Conversation, FailedCheck, Message, QueuedTurn, ToolUse } from '../../shared/model.ts';
 import type { VerifyLevel, VerifyOutcome } from '../../shared/projects.ts';
-import { homeOf } from '../side.ts';
 import { type Job, needsYou, NO_CHECKS, orNull, type Prepared, Refusal, STOPPED, unverified, type Verifying, verdictsOf } from '../verifying.ts';
 
 const HALT = 'reason.keepGoing.checks';
@@ -71,8 +70,7 @@ export const doneGate = (s: Services, v: Verifying): Gate => {
     if (!v.offers(c.area, live?.permissions ?? s.approvals.mode(conversation))) return null;
     const last = c.messages.at(-1);
     if (last?.id !== reply || last.role !== 'assistant' || last.status !== 'done') return null;
-    const { copy } = homeOf(s, c);
-    return live?.folder ?? (copy ? copyFolder(copy) : (s.projects.get(c.projectId ?? '')?.path ?? ''));
+    return live?.folder ?? (c.copy ? copyFolder(c.copy) : (s.projects.get(c.projectId ?? '')?.path ?? ''));
   };
   /** Whether the reply the checks were for is still the end of the conversation, with nothing started since. */
   const closesStill = ({ conversation, reply }: TurnRef): boolean => {

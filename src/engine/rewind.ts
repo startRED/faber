@@ -294,8 +294,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   const capture = async (turn: TurnRef): Promise<void> => {
     const { conversation: id, reply } = turn;
     const c = s.conversations.get(id);
-    // Going back beside another conversation would take that one's work along: there is no point to go back to.
-    if (!c || c.temporary || c.sideOf !== undefined || c.messages.some((m) => m.rewind?.turnId === reply)) return;
+    if (!c || c.temporary || c.messages.some((m) => m.rewind?.turnId === reply)) return;
     if (asked.get(id) === reply) return capturing.get(id);
     asked.set(id, reply);
     // After a Stop the next turn may be waiting already: the conversation is free only once the last one has its files.

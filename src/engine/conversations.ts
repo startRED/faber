@@ -36,7 +36,6 @@ import { typedTitle } from './conversations/title.ts';
 import { PAGE, shownConversation, shownMessage } from './conversations/view.ts';
 import { unlessMissing } from './not_ported.ts';
 import { waitsForCommand } from './plans/members.ts';
-import { besideOf } from './side.ts';
 
 const SAVE_AFTER = 100;
 /** What was read or written this recently is likely to be asked for again. */
@@ -352,15 +351,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     await mayRemove();
     // What still writes in its folder ends before that folder is judged.
     s.helpers.leave(id);
-    // Those beside it work in the same folder, and go with it.
-    const beside = besideOf(s, id).map((c) => c.id);
-    // One at work there is work of its copy: the person's word comes before it is stopped.
-    const besideWorks = (): boolean => !discard && head?.copy !== undefined && besideOf(s, id).some((side) => s.turns.busy(side.id));
-    if (besideWorks()) throw new Fail('error.copy.unsaved');
-    for (const side of beside) {
-      if (s.turns.busy(side)) s.turns.interrupt(side, true);
-      s.sessions.retire(side, true);
-    }
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
@@ -372,8 +362,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       // A restore may have begun while git looked and the app ended: that one is waited for, and no other begins.
       leaving.add(id);
       await mayRemove();
-      // One may have begun there while git looked.
-      if (besideWorks() || (copy && !copy.stands())) throw new Fail('error.copy.unsaved');
+      if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       dropping.add(id);
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
@@ -412,7 +401,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // Temporary chats own only listed files. An unreadable record may have chosen this folder.
     if (head && !head.temporary) await leftovers.remove(id, head.workingFolder);
     listed(id);
-    for (const side of new Set([...beside, ...besideOf(s, id).map((c) => c.id)])) await remove(side).catch(() => s.log('a conversation beside a deleted one was not deleted'));
   };
   const closeTemporary = async (id: string): Promise<void> => {
     const saved = validId(id) ? await s.store.conversations.head(id, true).catch(() => {
@@ -442,7 +430,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
   /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
   const letGo = async (): Promise<void> => {
-    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => [record.startedBy ?? [], record.sideOf ?? []].flat())]);
+    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => record.startedBy ?? [])]);
     for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
@@ -596,9 +584,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     archive: (id, on) => setArchived(s, id, on),
     async folder(id) {
       const c = await port.open(id);
-      const { area, copy, projectId, sideOf } = c;
-      // Beside another one, it works where that one does.
-      if (sideOf !== undefined) return port.folder(sideOf);
+      const { area, copy, projectId } = c;
       if (area === 'chat') return workingChatFolder(c);
       if (projectId === undefined) throw new Fail('error.projectGone');
       if (!copy) return s.projects.folder(projectId);
@@ -633,12 +619,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     void readOnce(id, { count: PAGE, hear: (c) => resolve(atRest(c) ? c : undefined) }).then(() => resolve(undefined), () => resolve(undefined));
     const newest = await promise;
     if (!newest) return undefined;
-    // One beside another leaves that one on the screen.
-    const beside = newest.sideOf !== undefined;
-    if (!beside) await closeOtherTemporary(id);
+    await closeOtherTemporary(id);
     // Read whole meanwhile, it may have changed since; and nobody changes it before that.
     if (memory.has(id) || !reading.has(id)) return undefined;
-    if (!beside) onScreen = id;
+    onScreen = id;
     void readOnce(id).then(
       () => {
         s.news.say('work', { conversation: id });
@@ -665,10 +649,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       throw e;
     });
     if (!record) return null;
-    if (record.sideOf === undefined) {
-      await closeOtherTemporary(id);
-      onScreen = id;
-    }
+    await closeOtherTemporary(id);
+    onScreen = id;
     // One that was closed may wait for the person since before: the running list takes it now.
     s.news.say('work', { conversation: id });
     void letGo();

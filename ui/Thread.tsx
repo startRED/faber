@@ -22,7 +22,6 @@ import { SentList } from './Sent.tsx';
 import { keep, kept, recoverQueuedDraft, release, useDraft } from './unsent.ts';
 import { Kept } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
-import { boxAt } from './box.ts';
 import { readCommand, type CommandKind } from './commands.ts';
 import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind, type ToolKind } from './icons/kinds.tsx';
 import { ResultParts } from './Parts.tsx';
@@ -201,7 +200,7 @@ function hideStop(text: string, streaming: boolean): string {
 /** Starts the box with a request Faber wrote, a blank line apart from a draft already there, and only once. The person
  * reads it and sends it. */
 function startWith(ask: string) {
-  const draft = boxAt(document.activeElement)?.value ?? '';
+  const draft = document.querySelector<HTMLTextAreaElement>('.composer textarea')?.value ?? '';
   startMessage(draft.startsWith(ask) || !draft.trim() ? ask : `${ask}\n\n`);
 }
 
@@ -541,8 +540,6 @@ interface Shared {
   onPlanComparison?: (comparison: PlanComparison, opener: HTMLButtonElement) => void;
   /** A button of a closing box: its words go as the person's message. */
   onReply?: (text: string) => void;
-  /** In a side conversation: an answer's words go to the box of the conversation it sits beside. */
-  onTell?: (text: string) => void;
   /** A send of this conversation is in flight: the reply buttons wait. */
   sending?: boolean;
   onWriteWaitMessage?: () => void;
@@ -932,7 +929,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
       ...(m().sent?.length ? [{ id: 'sent', label: t('sent.title'), run: () => setShowSent((open) => !open) }] : []),
       // The thread's "details" line gives way to the closing card (board 4-11); the technical details stay one click away here.
-      ...(props.last && props.area === 'project' && !props.onTell ? [{ id: 'details', label: t('details.title'), run: () => showDetails(props.conversationId) }] : []),
+      ...(props.last && props.area === 'project' ? [{ id: 'details', label: t('details.title'), run: () => showDetails(props.conversationId) }] : []),
     ], focus ?? link ?? undefined);
   };
   return (
@@ -1249,13 +1246,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
               </button>
             )}
           </Show>
-          <Show when={props.onTell && !working() && copied(m())}>
-            <button type="button" class="nudge beside-tell" title={t('beside.tell.hint')} onClick={() => props.onTell!(copied(m()))}>
-              <Icon name="up" small />{t('aside.send')}
-            </button>
-          </Show>
           {/* The row holds one text button at most: beside a step up, a check or a look around, this one is in the menu only. */}
-          <Show when={canLearn() && !props.onTell && !m().selfCheck && !m().nudge && !m().look}>
+          <Show when={canLearn() && !m().selfCheck && !m().nudge && !m().look}>
             <button type="button" class="nudge" title={t('answer.learn.hint')} disabled={learn.busy()} onClick={() => void learn.learn()}>
               {t(learn.busy() ? 'answer.learning' : 'answer.learn')}
             </button>
@@ -1457,7 +1449,7 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
   };
   const restoreFocus = () => queueMicrotask(() => {
     const target = editButton?.isConnected && !editButton.disabled ? editButton
-      : boxAt(editButton) ?? document.querySelector<HTMLElement>('.run-btn');
+      : document.querySelector<HTMLElement>('.composer textarea:not(:disabled)') ?? document.querySelector<HTMLElement>('.run-btn');
     target?.focus();
   });
   const cancel = () => {

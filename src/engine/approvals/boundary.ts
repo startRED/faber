@@ -7,7 +7,6 @@ import { linkTarget } from '../../store/permissions/disk.ts';
 import { storeRoots } from '../../store/permissions/ports.ts';
 import { type Demand, leavesFolder, planBoundary, planProbe, relocatedCredentials, type Var } from '../../store/permissions.ts';
 import { isCommand, reach } from '../parked/reading.ts';
-import { homeOf } from '../side.ts';
 
 export const environment: Var = (name) => process.env[name] ?? null;
 /** The folder the conversation works in, checked now; null when it is gone or leads elsewhere. */
@@ -34,7 +33,7 @@ const boundary = (s: Services, id: string, tool: string, input: unknown, folder:
     data: storeRoots().dataRoots(),
     credentials: relocatedCredentials(environment).map(([path]) => path),
     // A chat's own folder may lie in Faber's data, as a copy does.
-    inCopy: homeOf(s, c).copy !== undefined || c.area === 'chat',
+    inCopy: c.copy !== undefined || c.area === 'chat',
     tool,
     input,
     throughLink: false,

@@ -66,7 +66,7 @@ describe('the list', () => {
       }),
     }), '');
     assert.equal([ROW_VERSION, ...fields].join(' '),
-      '3 file len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy sideOf waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count follows_pr');
+      '2 file len modified temporary index row followUps id reason title area projectId branch updatedAt keepGoing archived pinnedAt startedBy waitingOn childState childChoice childLine ended state replyState plan results stuck agent state copy_path pages latest_reply position count id child_on_start message_count follows_pr');
   });
 
   test('unchanged row rules survive a new package', async () => {

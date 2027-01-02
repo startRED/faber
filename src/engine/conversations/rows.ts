@@ -44,8 +44,6 @@ export const rowsOf = (list: readonly Summary[], running: ReadonlyMap<string, Ru
   const wanted = new Set<string>(filter.state ?? []);
   const query = filter.query?.toLowerCase();
   const rows = list
-    // One beside another (R654) is the person's own talk: no list of an agent or the command line names it.
-    .filter((s) => s.sideOf === undefined)
     .filter((s) => filter.archived === false || (s.archived ?? false) === (filter.archived ?? false))
     .filter((s) => filter.projectId == null || s.projectId === filter.projectId)
     .filter((s) => query === undefined || s.title.toLowerCase().includes(query))

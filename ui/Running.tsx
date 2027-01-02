@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type Accessor, type ComponentProps, type JSX } from 'solid-js';
+import { createMemo, createSignal, For, Show, type Accessor, type ComponentProps } from 'solid-js';
 import { api, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Follow, type Message, type Project, type RunningItem, type Summary, type Vendor } from './api.ts';
 import { AgentChat } from './AgentChat.tsx';
 import { DetailsPane } from './Details.tsx';
@@ -72,11 +72,8 @@ export function Running(props: {
   site?: OpenSite;
   runApp?: boolean;
   visual?: { answer: VisualAnswer; open: OpenVisual };
-  /** The quick question of a temporary chat (R250), shown the same way. */
+  /** The quick question on the side (R250), opened from the topbar, Ctrl+; or `/btw`, shown the same way. */
   aside?: { conversation?: Conversation; vendors: Vendor[]; options: Option[] };
-  /** The side conversation (R654), while it has the column, and its tab. */
-  side?: () => JSX.Element;
-  onSideTab?: () => void;
   /** A file a reply named (parity P2), shown the same way. */
   file?: { conversationId: string; at: string };
   /** The conversation's changes, opened from the topbar. */
@@ -181,20 +178,19 @@ export function Running(props: {
   const transient = () =>
     props.map ? t('map.title') : props.details ? t('details.title') : props.agent ? props.agent.step.title || t('agent.untitled') :
       props.visual ? t('pane.visual') : props.aside ? t('aside.title') : props.file ? t('pane.file') : props.commands ? t('commands.title') : undefined;
-  const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.side ? 'side' : props.changes ? 'changes' : props.pr ? 'pr' : props.terminal ? 'terminal' : 'running';
-  const tabs = ['browser', 'changes', 'terminal', 'pr', 'side', 'running', 'current'] as const;
+  const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.changes ? 'changes' : props.pr ? 'pr' : props.terminal ? 'terminal' : 'running';
+  const tabs = ['browser', 'changes', 'terminal', 'pr', 'running', 'current'] as const;
   const label = (tab: typeof tabs[number]) =>
-    tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'pr' ? t('pr.tab') : tab === 'terminal' ? t('terminal.title') : tab === 'side' ? t('beside.tab') : tab === 'running' ? t('pane.running') : transient();
+    tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'pr' ? t('pr.tab') : tab === 'terminal' ? t('terminal.title') : tab === 'running' ? t('pane.running') : transient();
   const available = (tab: typeof tabs[number]) =>
     tab === 'browser' ? props.onBrowserTab || props.site : tab === 'changes' ? props.onChangesTab || props.changes : tab === 'pr' ? props.onPrTab || props.pr :
-      tab === 'terminal' ? props.onTerminalTab || props.terminal : tab === 'side' ? props.onSideTab || props.side : tab === 'running' || transient();
+      tab === 'terminal' ? props.onTerminalTab || props.terminal : tab === 'running' || transient();
   const selectTab = (tab: typeof tabs[number]) => {
     if (tab === activeTab()) return;
     if (tab === 'browser') props.onBrowserTab?.();
     else if (tab === 'changes') props.onChangesTab?.();
     else if (tab === 'pr') props.onPrTab?.();
     else if (tab === 'terminal') props.onTerminalTab?.();
-    else if (tab === 'side') props.onSideTab?.();
     else if (tab === 'running') props.onRunningTab?.();
   };
   const moveTab = (e: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
@@ -216,7 +212,7 @@ export function Running(props: {
               aria-selected={activeTab() === tab} aria-controls="dock-panel" tabindex={activeTab() === tab ? 0 : -1}
               classList={{ need: tab === 'running' && !!props.needsCount }}
               title={label(tab)} onClick={(e) => { e.currentTarget.focus(); selectTab(tab); }}>
-              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'pr' ? 'pr' : tab === 'terminal' ? 'terminal' : tab === 'side' ? 'chats' : tab === 'running' ? 'list' : 'panel'} small />
+              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'pr' ? 'pr' : tab === 'terminal' ? 'terminal' : tab === 'running' ? 'list' : 'panel'} small />
               <span class="dock-tab-label">{label(tab)}</span>
               <Show when={tab === 'running' && props.needsCount}><span class="sr-only">{t('run.needs', { n: props.needsCount! })}</span></Show>
               <Show when={tab === 'terminal' && props.terminalOpen}><i class="term-dot" aria-hidden="true" /><span class="sr-only">{t('terminal.tabOpen')}</span></Show>
@@ -224,8 +220,8 @@ export function Running(props: {
             </button>
           </Show>}</For>
         </div>
-        <Show when={props.onWide && (props.agent || props.site || (props.side && !transient()))}>
-          <button class="iconbtn" classList={{ 'site-wide': !!props.site, 'agent-wide': !!props.agent, 'side-wide': !!props.side && !props.agent && !props.site }}
+        <Show when={props.onWide && (props.agent || props.site)}>
+          <button class="iconbtn" classList={{ 'site-wide': !!props.site, 'agent-wide': !!props.agent }}
             aria-label={t(props.wide ? 'agent.narrow' : props.site ? 'site.widen' : 'agent.widen')}
             title={t(props.wide ? 'agent.narrow' : props.site ? 'site.widen' : 'agent.widen')} onClick={props.onWide}>
             <Icon name={props.wide ? 'shrink' : 'expand'} small />
@@ -238,7 +234,7 @@ export function Running(props: {
       <Show
         when={props.agent}
         fallback={
-          <Show when={props.visual} fallback={<Show when={props.site} fallback={<Show when={props.side} fallback={<Show when={props.aside} fallback={<Show when={props.file} fallback={<Show when={props.changes} fallback={<Show when={props.pr} fallback={<Show when={props.terminal} fallback={<Show when={props.commands} fallback={<>
+          <Show when={props.visual} fallback={<Show when={props.site} fallback={<Show when={props.aside} fallback={<Show when={props.file} fallback={<Show when={props.changes} fallback={<Show when={props.pr} fallback={<Show when={props.terminal} fallback={<Show when={props.commands} fallback={<>
             <div class="rc-head">
               <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
                 <Icon name="close" />
@@ -428,8 +424,6 @@ export function Running(props: {
             {(file) => <FilePane conversationId={file().conversationId} at={file().at} onBack={() => props.onBack?.()} onClose={props.onClose} />}
           </Show>}>
             {(aside) => <QuickQuestion conversation={aside().conversation} vendors={aside().vendors} options={aside().options} onClose={props.onClose} onTell={(text) => props.onTell?.(text)} />}
-          </Show>}>
-            {props.side!()}
           </Show>}>
             {(site) => <Show when={!site().restoring} fallback={
               <div class="rc-body" aria-busy="true"><h2 id="running-title" class="sr-only">{t('site.browser')}</h2><StateGlyph state="working" /></div>

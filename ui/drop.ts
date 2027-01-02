@@ -1,5 +1,4 @@
 import { type Accessor, createSignal, onCleanup, onMount } from 'solid-js';
-import { composerAt } from './box.ts';
 
 // A file dragged over the window, anywhere (docs/design/layout.md). While one is over a window that has a composer, `over()` is
 // true and the screen draws "Drop to attach"; letting go attaches the files through the composer's own drop, the one that
@@ -9,9 +8,9 @@ import { composerAt } from './box.ts';
 // until it ends: a drop, the pointer leaving the window, or a quiet of a second (a drag cancelled with Esc says nothing).
 
 const files = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-/** The composer a drop at `at` would reach: on screen and not behind a modal layer. */
-const composer = (at?: EventTarget | null) => {
-  const box = composerAt(at instanceof Element ? at : null);
+/** The composer a drop would reach: on screen and not behind a modal layer. */
+const composer = () => {
+  const box = document.querySelector<HTMLElement>('.composer');
   return box && !box.closest('[inert]') ? box : undefined;
 };
 
@@ -55,7 +54,7 @@ export function createFileDrop(): Accessor<boolean> {
     function onDrop(e: DragEvent) {
       if (forwarding || !files(e)) return;
       e.preventDefault();
-      const box = composer(e.target);
+      const box = composer();
       const dropped = e.dataTransfer?.files;
       // On the composer itself, its own handler has already taken the files (this listener runs after it).
       const taken = e.target instanceof Element && !!e.target.closest('.composer');

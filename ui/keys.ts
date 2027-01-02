@@ -37,7 +37,7 @@ export const SHORTCUTS = {
   settings: { group: 'anywhere', label: 'settings.open', caps: ['ctrl', ','], ctrl: ',', loose: true },
   running: { group: 'anywhere', label: 'run.toggle', caps: ['ctrl', '.'], ctrl: '.', loose: true },
   // Loose: a semicolon takes Shift on German and Spanish keyboards.
-  aside: { group: 'anywhere', label: 'beside.title', caps: ['ctrl', ';'], ctrl: ';', loose: true },
+  aside: { group: 'anywhere', label: 'aside.title', caps: ['ctrl', ';'], ctrl: ';', loose: true },
   // The topbar's other two pane buttons, with Shift: Ctrl+D and Ctrl+B alone are taken or too easy to hit.
   changes: { group: 'anywhere', label: 'changes.title', caps: ['ctrl', 'shift', 'D'], ctrl: 'd', shift: true },
   browser: { group: 'anywhere', label: 'site.browser', caps: ['ctrl', 'shift', 'B'], ctrl: 'b', shift: true },

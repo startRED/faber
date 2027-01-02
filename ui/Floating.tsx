@@ -1,7 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { Icon } from './Glyphs.tsx';
-import { boxAt } from './box.ts';
 import { t } from './i18n.ts';
 import { keepForExit, level } from './motion.ts';
 
@@ -12,16 +11,14 @@ interface Spot {
   y: number;
   below: boolean;
   text: string;
-  /** The answer the words are of: its own conversation's box takes them. */
-  from: Element;
 }
 
 /** The selected words as a quote for the message box: "> " before every line, and a blank line after, ready to be written under. */
 export const quoted = (text: string) => `${text.trim().split(/\r?\n/).map((line) => `> ${line}`.trimEnd()).join('\n')}\n\n`;
 
 /** Puts a quote at the end of the message box and focuses it. insertText keeps the field's undo history; the fallback writes the text itself and tells the page. */
-export function quoteInBox(text: string, from?: Element | null): void {
-  const box = boxAt(from);
+export function quoteInBox(text: string): void {
+  const box = document.querySelector<HTMLTextAreaElement>('.composer textarea');
   if (!box) return;
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
@@ -52,7 +49,7 @@ export function Quote() {
     const box = selection.getRangeAt(0).getBoundingClientRect();
     // Above the words, or under them when they are at the top edge of the window.
     const below = box.top < 56;
-    setSpot({ x: Math.min(innerWidth - 80, Math.max(80, box.left + box.width / 2)), y: below ? box.bottom + 8 : box.top - 8, below, text, from: inside });
+    setSpot({ x: Math.min(innerWidth - 80, Math.max(80, box.left + box.width / 2)), y: below ? box.bottom + 8 : box.top - 8, below, text });
   };
   onMount(() => {
     const hide = () => {
@@ -80,7 +77,7 @@ export function Quote() {
               // Pressing must not clear the selection it is about to quote.
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => {
-                quoteInBox(s.text, s.from);
+                quoteInBox(s.text);
                 getSelection()?.removeAllRanges();
                 setSpot(undefined);
               }}

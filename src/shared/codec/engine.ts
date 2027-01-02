@@ -382,7 +382,6 @@ export const engineEvent: Codec<EngineEvent> = tagged<EngineEvent, 'type'>('type
 
 export const sendRequest: Codec<SendRequest> = struct<SendRequest>({
   conversationId: opt(str),
-  sideOf: opt(str),
   area: req(area),
   projectId: opt(str),
   text: req(str),
