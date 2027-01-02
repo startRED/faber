@@ -56,9 +56,8 @@ test('the screen asks for the screen checks, pages for nothing', () => {
 });
 
 test('files at once follow the free memory, within the processors', () => {
-  assert.equal(atOnce(100 * 2 ** 30, 16), 8);
-  assert.equal(atOnce(100 * 2 ** 30, 4), 3);
-  assert.equal(atOnce(1.5 * 2 ** 30, 16), 5);
+  assert.equal(atOnce(100 * 2 ** 30, 16), 15);
+  assert.equal(atOnce(3 * 2 ** 30, 16), 10);
   assert.equal(atOnce(0, 16), 2);
 });
 
@@ -94,23 +93,6 @@ test('past the budget nothing starts, and a run that left files out never reads 
   const many = leftOut(Array.from({ length: 300 }, (_, n) => `t${n}`), 400);
   assert.ok(many.includes('300 of 400') && many.includes('  t4\n  and 295 more') && !many.includes('  t5\n'), many);
   assert.deepEqual((await pool(['a', 'b'], { width: 2, run: async () => true, clock: () => 0 })).left, []);
-});
-
-test('almost out of memory, two files go on at once; with memory back they all do', async () => {
-  let [now, most] = [0, 0];
-  const run = async () => {
-    most = Math.max(most, ++now);
-    await new Promise(setImmediate);
-    now--;
-    return true;
-  };
-  const files = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const nap = () => new Promise(setImmediate);
-  assert.deepEqual((await pool(files, { width: 5, run, nap, tight: () => true, clock: () => 0 })).ran.sort(), files);
-  assert.equal(most, 2);
-  let looks = 0;
-  await pool([...files, 'g', 'h'], { width: 4, run, nap, tight: () => ++looks < 4, clock: () => 0 });
-  assert.equal(most, 4);
 });
 
 test('a file that is never left out runs past the budget, and one that runs too long is cut and counts as left out', async () => {

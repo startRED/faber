@@ -69,13 +69,13 @@ export type WindowCommands = Map<string, (args: Record<string, unknown>) => unkn
 export function commands(window: () => BrowserWindow | null): WindowCommands {
   const own: WindowCommands = new Map();
   if (app.isPackaged) return own;
-  // Written whole before the app ends: the runner polls the file. It ends at once: an orderly close of the engine took 5 s of each run.
+  // Written whole before the app ends: the runner polls the file.
   own.set('report_checks', ({ json }) => {
     if (!checksOut) throw new Error('FABER_CHECKS_OUT is not set');
     const part = checksOut.replace(/(\.[^./\\]*)?$/, '.part');
     writeFileSync(part, String(json));
     renameSync(part, checksOut);
-    setImmediate(() => app.exit());
+    setImmediate(() => app.quit());
   });
   if (!testing) return own;
   // Resizes the real hidden window, rather than emulating the page's viewport.

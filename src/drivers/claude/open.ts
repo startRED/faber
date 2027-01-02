@@ -25,7 +25,6 @@ export interface ClaudeParts {
   readonly words: ClaudeWords;
   readonly server: ServerParts;
   readonly shorten: ClaudeOptions['shorten'];
-  readonly room?: ClaudeOptions['room'];
   /** Every folder that holds Faber's data now. */
   readonly dataRoots: () => readonly string[];
   readonly dataDir: string;
@@ -109,7 +108,6 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       checks,
       server: parts.server,
       shorten: parts.shorten,
-      ...(parts.room && { room: parts.room }),
       ...(sandbox && { sandbox }),
       ...(identity && { identity }),
       ...(parts.timers && { timers: parts.timers }),

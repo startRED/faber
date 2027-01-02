@@ -29,11 +29,6 @@ is written through a link. No log written whole, no short form. Not covered: a `
 between Faber's check of it and its write, which would take a command racing Faber's own (in a guarded mode, one the
 person approved); closing it needs file calls relative to a held folder handle.
 
-A test run or a build Claude Code starts in its own shell also asks for room first (`src/projects/verify/room.ts`, a
-`PreToolUse` callback beside the other). With 4 GB free nothing waits: six agents running tests at once ended in 18 s
-together and in 21 s two by two (2027-01-02). Under 4 GB starts are 3 s apart; under 2 GB one waits for memory and
-after 45 s runs anyway, those that waited together 3 s apart while the hook's minute allows it. The answer is always empty: it neither allows nor changes a command.
-
 Which AI gets it for the commands it runs itself, read on 2026-12-03 on the makers' pages (Claude Code 2.1.335, Codex
 0.173.0):
 

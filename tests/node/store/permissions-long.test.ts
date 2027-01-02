@@ -1,6 +1,5 @@
 // Requests an AI made long: they are judged by the same rules, and nothing else in Faber waits for them.
 import assert from 'node:assert/strict';
-import { closeSync, openSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
@@ -8,7 +7,7 @@ import { allows, commandArgv, deniesDataWrite, namesProtected, touchesCredential
 import { localLinks, target } from '../../../src/store/permissions/links.ts';
 import { leadsInto } from '../../../src/store/permissions/lookup.ts';
 import { connectStoreRoots } from '../../../src/store/permissions/ports.ts';
-import { folder, held, make, stores, windows } from './permissions_support.ts';
+import { folder, held, make, put, stores, windows } from './permissions_support.ts';
 
 const none = (): null => null;
 const many = (make: (n: number) => string, size: number): string => {
@@ -16,17 +15,13 @@ const many = (make: (n: number) => string, size: number): string => {
   for (let [n, length] = [0, 0]; length < size; n++) length += (list[n] = make(n)).length + 1;
   return list.join(' ');
 };
-/** So many empty files in a folder. */
-const fill = (dir: string, count: number): void => {
-  for (let n = 0; n < count; n++) closeSync(openSync(`${dir}\\f${n}`, 'w'));
-};
 /** Fifty is the aim; a busy PC and the collector get as much again. */
 const BRIEF = 100;
 
 test('a long command of an isolated session is judged in small steps, each different place once', windows, async (t) => {
   stores(t);
   const root = folder(t);
-  fill(make(root, 'many'), 2_000);
+  for (let n = 0; n < 2_000; n++) put(path.join(root, 'many', `f${n}`));
   const bash = (command: string): Promise<boolean> => allows(root, 'Bash', { command });
   for (const [name, work, expected] of [
     ['one place many times', () => bash(`rm ${many(() => 'q', 16_000)}`), true],
@@ -50,8 +45,8 @@ test('one command looks through ten thousand places at most, however it names th
   stores(t);
   const root = folder(t);
   // Each has fewer; the last one named is looked through first.
-  fill(make(root, 'a'), 9_990);
-  fill(make(root, 'b'), 20);
+  for (let n = 0; n < 9_990; n++) put(path.join(root, 'a', `f${n}`));
+  for (let n = 0; n < 20; n++) put(path.join(root, 'b', `f${n}`));
   assert.ok(await allows(root, 'Bash', { command: 'rm -r b' }));
   assert.ok(!(await allows(root, 'Bash', { command: 'rm -r a b' })));
 });

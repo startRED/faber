@@ -51,7 +51,6 @@ import { publicNet } from './net.ts';
 import { LATE, within } from './pane/wait.ts';
 import { hostStore } from './store.ts';
 import { shortRun } from './tools.ts';
-import { room } from '../projects/verify/room.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
 /** What this run is asked to be. */
@@ -211,7 +210,6 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       words,
       server: { definitions: parts.claude.definitions, version, freshId: newId },
       shorten: parts.claude.shorten ?? shortRun(pool),
-      room: room(systemClock),
       // Every open data folder and what was moved to another drive, not only this one.
       dataRoots: () => storeRoots().dataRoots(),
       dataDir,

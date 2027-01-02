@@ -2,11 +2,11 @@
 // comparator's fake CLIs behind it. Each world is a folder of its own.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after } from 'node:test';
-import { calls, Engine, environment, type Said, talks as talking } from '../../../../scripts/compare/engine.mjs';
+import { calls, Engine, type Said, talks as talking } from '../../../../scripts/compare/engine.mjs';
 import { temporaryFolder } from '../../temp.ts';
 
 const ROOT = temporaryFolder('live');
@@ -39,17 +39,14 @@ export const use = (world: string, claude: unknown): void => writeFileSync(join(
 /** The conversations' own processes. */
 export const talks = (world: string) => calls(world).filter(talking);
 export const ASKED = 'In one sentence: why is the sky blue?';
-export const NO_GIT_ON_PATH = { PATH: join(process.env['SystemRoot'] ?? '/nowhere', 'System32') };
 export const worldOf = (name: string): string => {
   const world = join(ROOT, name);
   for (const folder of ['home', 'tmp', 'data', 'fake']) mkdirSync(join(world, folder), { recursive: true });
   return world;
 };
 /** An engine that ends with its test, also one that failed. */
-export const started = async (
-  world: string, stop: (end: () => Promise<unknown>) => void, clis: readonly string[] = ['claude'], more?: Readonly<Record<string, string>>,
-): Promise<Engine> => {
-  const engine = new Engine('ts', world, clis, undefined, more);
+export const started = async (world: string, stop: (end: () => Promise<unknown>) => void, clis = ['claude']): Promise<Engine> => {
+  const engine = new Engine('ts', world, clis);
   stop(async () => engine.ended ?? engine.stop());
   await engine.started();
   return engine;
@@ -75,20 +72,15 @@ export const lastOf = async (engine: Engine, id: string) => (await engine.call('
 export const streaming = (engine: Engine, id: string): Promise<unknown> => engine.when(() => messagesOf(engine.said, id, 'assistant').find((m) => m.status === 'streaming' && m.text !== ''), 'the first words');
 /** What the disk has of a conversation's last message: a streaming reply is saved again a moment after each change. */
 export const savedText = (world: string, id: string): string => JSON.parse(textOf(join(world, 'data/conversations', `${id}.json`)) ?? '{"messages":[{"text":""}]}').messages.at(-1).text;
-let seed: string | undefined;
+export const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
 /** A repository with one saved file, known to Faber under its name. */
 export const repository = (world: string, name: string, separateCopies: boolean) => {
-  if (seed === undefined) {
-    const cwd = mkdtempSync(join(ROOT, 'repository-'));
-    writeFileSync(join(cwd, 'a.txt'), 'before');
-    const env = environment(world, []);
-    for (const args of [['init', '-q'], ['add', '.'], ['commit', '-qm', 'first']]) {
-      execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, env, windowsHide: true, stdio: 'pipe' });
-    }
-    seed = cwd;
-  }
   const path = join(world, name);
-  cpSync(seed, path, { recursive: true, errorOnExist: true, force: false });
+  mkdirSync(path);
+  writeFileSync(join(path, 'a.txt'), 'before');
+  git(path, 'init', '-q');
+  git(path, 'add', '.');
+  git(path, 'commit', '-qm', 'first');
   return { id: name, name, path, separateCopies };
 };
 export const read = (folder: string, name = 'a.txt'): string | null => textOf(join(folder, name));

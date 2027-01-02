@@ -20,14 +20,11 @@ export function environment(world, clis, site, more = {}) {
   const home = path.join(world, 'home');
   const windows = process.env.SystemRoot ?? 'C:\\Windows';
   const git = (process.env.PATH ?? '').split(path.delimiter).find((dir) => /git/i.test(dir) && /cmd$|bin$/i.test(dir)) ?? 'C:\\Program Files\\Git\\cmd';
-  // Git for Windows' launcher starts a second process for every command.
-  const gitBin = path.resolve(git, '../mingw64/bin');
-  const directGit = process.platform === 'win32' && gitBin !== git && existsSync(path.join(gitBin, 'git.exe')) ? [gitBin] : [];
   const programs = path.join(world, 'fake', 'bin');
   const own = existsSync(programs) ? [programs] : [];
   const env = {
     SystemRoot: windows, SystemDrive: process.env.SystemDrive, windir: windows, ComSpec: path.join(windows, 'System32/cmd.exe'), PATHEXT: '.COM;.EXE;.BAT;.CMD',
-    PATH: process.platform === 'win32' ? [...own, ...directGit, git, path.dirname(process.execPath), path.join(windows, 'System32')].join(';') : process.env.PATH,
+    PATH: process.platform === 'win32' ? [...own, git, path.dirname(process.execPath), path.join(windows, 'System32')].join(';') : process.env.PATH,
     HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     TEMP: path.join(world, 'tmp'), TMP: path.join(world, 'tmp'), TMPDIR: path.join(world, 'tmp'),

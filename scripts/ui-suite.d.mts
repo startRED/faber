@@ -1,8 +1,5 @@
 type Result = { name: string; ok: boolean; message: string; ms: number };
-export function windows(checks: number, free: number, processors: number): number;
-export function sourcesOf(outside: string[], at?: string): string | null;
-export function outsideOf(modules: string[], at?: string): string[];
-export function options(argv: string[], parts?: { sources?: () => Map<string, string>; room?: [number, number] }): { filter: string | undefined; shards: number; parts: number[]; jobs: number; app: string; build: boolean; out: string };
+export function options(argv: string[]): { filter: string | undefined; shards: number; parts: number[]; jobs: number; app: string; build: boolean; out: string };
 export function pageFilter(filter: string | undefined, part: number, shards: number, files?: string): string | undefined;
 export function parseReport(text: string): Result[];
 export function quarantine(text: string): Set<string>;

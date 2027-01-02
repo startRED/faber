@@ -1,6 +1,6 @@
 // The package holds every file the app opens (scripts/release/package-files.mjs): a missing one would only show on a person's PC.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -21,9 +21,6 @@ before(() => {
   stageApp(staged, '3.0.0', screen);
 });
 after(() => rmSync(folder, { recursive: true, force: true }));
-let cliFiles: string[] | undefined;
-/** What the command line needs of the app as it was staged. */
-const ofCli = (): string[] => (cliFiles ??= packedFor([CLI], staged));
 
 test('the package holds everything the app and the command line open', () => {
   const app = packedFor(APP, staged);
@@ -32,7 +29,7 @@ test('the package holds everything the app and the command line open', () => {
     'src/engine/dictation/worker.py', 'assets/themes.json', 'assets/tray-32.png', 'node_modules/marked/lib/marked.esm.js']) {
     assert.ok(app.includes(file), file);
   }
-  const cli = ofCli();
+  const cli = packedFor([CLI], staged);
   assert.ok(cli.length < app.length / 2, `the command line carries ${cli.length} files`);
 });
 
@@ -237,46 +234,36 @@ for (const [file, target] of [
 }
 
 test('a start reads a few scripts, not one for each module of the engine', async () => {
-  const before = packedFor(['src/host/main.js'], staged).filter((file) => file.endsWith('.js')).length;
-  const cli = ofCli();
-  const act = readFileSync(path.join(staged, 'src/host/pane/act.js'), 'utf8');
-  const packed = new Set(['.', ...(readdirSync(staged, { recursive: true }) as string[]).map((name) => name.replaceAll('\\', '/'))]);
-  // The last test here, so the app itself is joined and not a copy of it. Named from the working folder, as
-  // `dist.mjs --out <folder>` names it.
+  const joined = path.join(folder, 'joined');
+  cpSync(staged, joined, { recursive: true });
+  // Named from the working folder, as `dist.mjs --out <folder>` names it.
   const here = process.cwd();
   process.chdir(folder);
-  const { files } = await joinApp(path.basename(staged)).finally(() => process.chdir(here));
-  const text = (file: string) => readFileSync(path.join(staged, file), 'utf8');
-  const imported = new Map<string, string[]>();
-  const importsOf = (file: string): string[] => {
-    if (!imported.has(file)) imported.set(file, readsOf(file, text(file)).imports.filter((name) => name.startsWith('.')));
-    return imported.get(file)!;
-  };
+  const { files } = await joinApp('joined').finally(() => process.chdir(here));
+  const text = (file: string) => readFileSync(path.join(joined, file), 'utf8');
   /** What is loaded before the first line of `file` runs, and what it goes on to load at once. */
   const loadedBy = (file: string, seen = new Set<string>()): Set<string> => {
     if (seen.has(file)) return seen;
     seen.add(file);
-    for (const name of importsOf(file)) {
+    for (const name of readsOf(file, text(file)).imports.filter((name) => name.startsWith('.'))) {
       const to = path.posix.join(path.posix.dirname(file), name);
       if (!to.includes('/locales/')) loadedBy(to, seen);
     }
     return seen;
   };
+  const before = packedFor(['src/host/main.js'], staged).filter((file) => file.endsWith('.js')).length;
   assert.ok(before > 500, `the engine alone is ${before} scripts`);
-  for (const entry of APP) {
-    const { size } = loadedBy(entry);
-    assert.ok(size <= 40, `${entry} loads ${size} scripts`);
-  }
+  for (const entry of APP) assert.ok(loadedBy(entry).size <= 40, `${entry} loads ${loadedBy(entry).size} scripts`);
 
   // Every place a thread or another process starts from is still there, beside what it opens.
-  for (const file of ['src/worker/entry.js', 'src/engine/rewind/thread.js', CLI, 'src/desktop/preload.cjs']) assert.ok(existsSync(path.join(staged, file)), file);
-  assert.deepEqual(packedFor([CLI], staged), cli, 'the command line is as it was');
-  assert.equal(text('src/host/pane/act.js'), act, 'what a page is given is no module');
+  for (const file of ['src/worker/entry.js', 'src/engine/rewind/thread.js', CLI, 'src/desktop/preload.cjs']) assert.ok(existsSync(path.join(joined, file)), file);
+  assert.deepEqual(packedFor([CLI], joined), packedFor([CLI], staged), 'the command line is as it was');
+  assert.equal(text('src/host/pane/act.js'), readFileSync(path.join(staged, 'src/host/pane/act.js'), 'utf8'), 'what a page is given is no module');
   const main = text('src/host/main.js');
   assert.ok(!/^import .*joined/m.test(main), 'the rules of the memory come before the rest of the engine');
   // A joined file says the places of the modules inside it from where it is itself.
   const places = files.flatMap((file) => [...text(file).matchAll(/import\.meta\.dirname, "([^"]+)"|new URL\("([^"]+)", import\.meta\.url\)\.href/g)]
     .map(([, dir, address]) => path.posix.join(path.posix.dirname(file), dir ?? path.posix.dirname(address!))));
   assert.ok(places.length > 10);
-  for (const place of places) assert.ok(packed.has(place.replace(/\/$/, '')), place);
+  for (const place of places) assert.ok(existsSync(path.join(staged, place)), place);
 });

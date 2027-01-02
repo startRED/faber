@@ -1350,7 +1350,7 @@ test('a write that never ends is given up after thirty seconds and ends the proc
 
 // ----------------------------------------------------------------------------------------------------------- Faber's own hook
 
-const HOOK = { subtype: 'initialize', hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-room'] }], PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-test-runs'] }] } };
+const HOOK = { subtype: 'initialize', hooks: { PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-test-runs'] }] } };
 test("only a project's own sessions register Faber's hook, before the turn and once", async () => {
   for (const permissions of ['ask', 'acceptEdits', 'plan', 'auto', 'isolated', 'dontAsk'] as const) {
     const starts = [
@@ -1395,29 +1395,6 @@ test('a long passing test run reaches the agent short; one that cannot be answer
   stuck.session.send({ text: 'Run the tests.' });
   assert.ok((await stuck.heard.until('error')).fatal);
   assert.deepEqual(stuck.heard.of('done'), []);
-});
-
-test('a command that waits for room holds neither a stop nor the end of the session', async () => {
-  const asked: string[] = [];
-  let go = (): void => {};
-  const room = (command: string): Promise<void> => new Promise((done) => (asked.push(command), (go = done)));
-  const played = play(launch('project', { permissions: 'dontAsk' }), undefined, { room });
-  const { process, session, heard } = played;
-  session.send({ text: 'Run the tests.' });
-  await registered(played);
-  await process.read();
-  const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'cargo test' } };
-  process.say({ type: 'control_request', request_id: 'room-1', request: { subtype: 'hook_callback', callback_id: 'faber-room', input } });
-  await settle();
-  assert.deepEqual([asked, process.unread], [['cargo test'], 0], 'asked, and not answered yet');
-  session.interrupt();
-  assert.equal((await process.read()).request.subtype, 'interrupt', 'the stop goes out while the command waits');
-  process.say(result({ subtype: 'interrupted', is_error: true }));
-  await heard.until('done');
-  process.exit();
-  go();
-  await settle();
-  assert.equal(process.unread, 0, 'nothing is written to a session that ended');
 });
 
 // ------------------------------------------------------------------------------------------------------------------- the start

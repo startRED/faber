@@ -16,7 +16,7 @@ by path (data beside the code, fixtures) picks every Node test, since no import 
 `tests/ui/` adds the screen checks near it. It does not run the screen scenarios or the comparison below.
 
 It answers in about a minute, whatever changed: the screen checks run beside the Node tests, which run as many at once as
-the free memory holds, up to half the processors, and it ends naming the five slowest. Unlike `test:node` and CI,
+the free memory holds, and it ends naming the five slowest. Unlike `test:node` and CI,
 it skips the flush to disk (`scripts/checks/test-no-fsync.mjs`), except in the tests about what survives a cut
 (`scripts/checks/durability.mjs`). So do the Node tests of a landing in CI; the nightly run flushes in all of them.
 
@@ -31,11 +31,6 @@ What did not fit is named, and the run says it is partial (`NOT ALL TESTS RAN`),
 runs everything on every landed commit, so those tests run later, not never. `npm run test:all` runs everything here, and
 `npm test -- --no-budget` everything this change asks for.
 
-Where the time agents wait on their own commands goes, by kind, read from the conversations a Faber saved (counts and
-times, no words): `node scripts/measure/waits.mjs --since 2026-12-27`. Run it before and after a change meant to make work
-faster. Keep the checkout on a disk the antivirus does not hold: the first open of each new file took 4 ms on one disk
-and 0.08 ms on another of the same PC, and the same test file 23 to 41 s against 9 to 11 s (2027-01-02).
-
 ## The four kinds
 
 - **Node tests** (`tests/node/**/*.test.ts`, `node:test`; `npm run test:node`). One file alone is `node --test <file>`.
@@ -43,10 +38,8 @@ and 0.08 ms on another of the same PC, and the same test file 23 to 41 s against
   real window or git are the `*.proof.mjs` files beside them; CI's `proofs` job runs them with the screen scenarios.
 - **Script tests** (`scripts/**/*.test.mjs`; `npm run test:scripts`): the release, landing and documentation scripts.
 - **Screen checks** (`tests/ui/*.check.ts`; `npm run test:ui`): the screen's own logic, in hidden Electron windows over a
-  test build (`dist-test/`). `scripts/ui-suite.mjs` describes its options. It builds again only when a file the test screen came
-  from changed, and takes one window for a few checks and up to four for all of them, as the free memory allows: some 8 checks
-  take 3.5 s instead of 11.5 (2027-01-02). Every build keeps what the Solid compiler made of each file in
-  `node_modules/.cache/solid` (`scripts/checks/kept-transform.mjs`): 1.5 s instead of 6.3 when little changed.
+  test build (`dist-test/`). `scripts/ui-suite.mjs` describes its options; `--app src/desktop/main.ts` runs them on the
+  real shell in place of the stand-in.
 - **Screen scenarios** (`tests/screen/`; `npm run test:screen`): the whole app driven like a person over the DevTools
   port, one at a time, each in a sandbox with its own home, data folder and fake CLIs that replay the recordings in
   `tests/fixtures/`. `tests/screen/scenarios/memory.ts` holds the memory limit (R125).

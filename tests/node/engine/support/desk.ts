@@ -26,7 +26,6 @@ import { connectStoreRoots } from '../../../../src/store/permissions.ts';
 import { childOnStartOf, summary } from '../../../../src/store/row.ts';
 import { standIns } from './modules.ts';
 import { quietCopies, quietDrive, quietGoals, quietHelpers, quietSessions, quietSiblings } from './quiet.ts';
-import { type Workers, workers } from '../../../../src/lib/workers.ts';
 import { stopBeforeRemoval } from '../../temp.ts';
 
 /** Lets everything that is due at once happen. What waits for the real disk may come later: that is for `until`. */
@@ -54,11 +53,6 @@ export interface Heard {
   readonly reply?: unknown;
   readonly ack: Ack;
 }
-/** One thread looks at the folders of every desk of a file, as one does in Faber. Each desk starting its own, kept half a minute
- * after its last look, held 63 of them at once and 2 GB. */
-const folders = workers();
-const folderWorker: Workers = { run: folders.run, close: async () => {} };
-
 export interface DeskOptions {
   readonly folder: string;
   readonly settings?: Settings;
@@ -203,7 +197,6 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)),
     log: (line: string) => void logged.push(line),
     switches: { automatic: (name: string) => around.automatic.has(name), off: () => false },
-    folderWorker,
     ...more,
   };
   const engine = buildModules(world as unknown as Partial<Services>, {

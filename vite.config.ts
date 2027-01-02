@@ -2,25 +2,18 @@ import { defineConfig } from 'vite';
 import { lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import solid from 'vite-plugin-solid';
-import { keptTransform } from './scripts/checks/kept-transform.mjs';
 import { woff2OnlyPlugin } from './scripts/checks/woff2-only.mjs';
 
 // The screen lives in ui/; Tauri loads the built files from dist/, or this dev server during `npm run dev`.
 export default defineConfig({
   root: 'ui',
   base: './',
-  plugins: [keptTransform(solid(), {
-    folder: resolve(import.meta.dirname, 'node_modules/.cache/solid'),
-    tools: process.version + readFileSync(resolve(import.meta.dirname, 'package-lock.json'), 'utf8'),
-  }), {
+  plugins: [solid(), {
     name: 'test-build-output',
     apply: 'build',
     // The standard mark of a folder that can be made again: Faber then does not keep a finished copy for it.
     generateBundle() {
-      if (this.environment.config.mode !== 'test') return;
-      this.emitFile({ type: 'asset', fileName: 'CACHEDIR.TAG', source: 'Signature: 8a477f597d28d172789f06886806bc55\n' });
-      // What `scripts/ui-suite.mjs` reads again to tell whether this build still stands.
-      this.emitFile({ type: 'asset', fileName: 'modules.json', source: JSON.stringify([...this.getModuleIds()]) });
+      if (this.environment.config.mode === 'test') this.emitFile({ type: 'asset', fileName: 'CACHEDIR.TAG', source: 'Signature: 8a477f597d28d172789f06886806bc55\n' });
     },
     configResolved(config) {
       if (config.mode !== 'test') return;

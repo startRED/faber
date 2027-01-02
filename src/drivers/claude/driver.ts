@@ -30,7 +30,7 @@ import { type ClaudeLaunch, lasting } from './launch.ts';
 import { QuietSearch } from './quiet_search.ts';
 import { messageStarts, parseClaudeMessage, seenClaude } from './reader.ts';
 import { ServerUse } from './server_use.ts';
-import { answer as answerHook, initialize, REGISTER, type Room, type Shorten } from './test_runs.ts';
+import { answer as answerHook, initialize, REGISTER, type Shorten } from './test_runs.ts';
 import { contextParts } from './usage.ts';
 import { Writers } from './writers.ts';
 
@@ -48,8 +48,6 @@ export interface DriverParts {
   readonly server: ServerParts;
   /** Set for a session that registers Faber's hook on shell commands. */
   readonly shorten?: Shorten;
-  /** Holds a test run or a build while the PC is almost out of memory. */
-  readonly room?: Room;
   /** What this start passed of the parts the update sentinels read. */
   readonly asked: { readonly guide: boolean; readonly tools: boolean };
   /** The CLI runs with no prompts, so a denial in a result means nobody could answer, and is kept for the person. */
@@ -471,11 +469,11 @@ export class ClaudeDriver implements Machine<Later> {
     }
     return ours && anyTool(tools) ? mcpWith(message, tools, launch.tuning, server) : noSuchServer(message);
   }
-  /** The shell's command, or its result, waits for this answer. The log is written aside, while the session keeps taking a stop. */
+  /** The shell's result waits for this answer. The log is written aside, while the session keeps taking a stop. */
   *#hook(id: unknown, request: unknown): Steps {
-    const { shorten, room } = this.#parts;
+    const { shorten } = this.#parts;
     if (!shorten) return yield* this.#answerHook(id, {});
-    yield { do: 'later', work: async (): Promise<HookAnswered> => ({ kind: 'hook', id, answer: await answerHook(request, shorten, room) }) };
+    yield { do: 'later', work: async (): Promise<HookAnswered> => ({ kind: 'hook', id, answer: await answerHook(request, shorten) }) };
   }
   /** An answer that could not be written leaves the CLI waiting for nothing, so it stops. */
   *#answerHook(id: unknown, answer: Record<string, unknown>): Steps {
