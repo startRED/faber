@@ -1,6 +1,7 @@
 // What a closing box names as left outside the request is not work left.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assess } from '../../../src/core/proof.ts';
 import { leftUndone } from '../../../src/engine/carry_on.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 
@@ -11,4 +12,21 @@ const project = (last: Message): Conversation => ({ id: 'c', title: 'Film', area
 test('what was left out of the request never sends a finished turn on, and work left of it still does', () => {
   assert.equal(leftUndone(project(reply(''))), null);
   assert.equal(leftUndone(project(reply('the phone layout'))), 'the phone layout');
+});
+
+test('a test file deleted on purpose is explained where neither the refusal nor the carry-on sends the agent back (#777)', () => {
+  const tools = [
+    { id: 'd', name: 'Bash', input: { command: 'git rm tests/old.test.ts' }, ok: true },
+    { id: 't', name: 'Bash', input: { command: 'npm test' }, ok: true },
+  ];
+  const summary = { did: 'd', result: 'r', verified: 'npm test', requirements: [{ asked: 'remove the old export', proof: 'npm test' }] };
+  const closed = (leftOut?: string): Conversation => {
+    const last = reply('');
+    return project({ ...last, tools, wrapUp: { ...last.wrapUp!, summary: { ...summary, leftOut } } });
+  };
+  const problems = (c: Conversation) => assess(c, c.messages[1]!.wrapUp!.summary!, '/w')?.problems;
+  assert.deepEqual(problems(closed()), ['the test file tests/old.test.ts was deleted; restore it, or say why in left_out']);
+  const told = closed('old.test.ts went with the export the person asked to remove');
+  assert.deepEqual(problems(told), []);
+  assert.equal(leftUndone(told), null);
 });

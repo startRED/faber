@@ -1334,7 +1334,7 @@ function assessWith(c: Conversation, summary: ConclusionSummary, root: string, n
   const confirmed = requirements.map((r) => matches(r.proof ?? '', receipts));
   const missing = requirements.filter((_, i) => !confirmed[i]).map((r) => take(r.asked, ASK_CHARS));
   const facts = guard.facts(tools, asked(c), plan, root, scratch);
-  const said = normal([summary.did, summary.result, summary.notDone, summary.assumed, summary.verified].map((s) => s ?? '').join(' '));
+  const said = normal([summary.did, summary.result, summary.notDone, summary.leftOut, summary.assumed, summary.verified].map((s) => s ?? '').join(' '));
   const explained = (f: guard.Fact): boolean => guard.files(f).every((file) => said.includes(normal(file.split('/').at(-1) ?? file)));
   const problems: string[] = [];
   if (failed) problems.push(`a check after your last edit failed and has not passed since: ${failingDesc.join(', ')}`);
@@ -1400,7 +1400,7 @@ function assessWith(c: Conversation, summary: ConclusionSummary, root: string, n
     missing.push(take(summary.couldNotReach, ASK_CHARS));
     problems.push(`you could not reach ${summary.couldNotReach}, so the request is not done`);
   }
-  problems.push(...facts.filter((f) => !explained(f)).map((f) => `${guard.told(f)}; restore it, or say why in not_done`));
+  problems.push(...facts.filter((f) => !explained(f)).map((f) => `${guard.told(f)}; restore it, or say why in left_out`));
   const proof: Proof = {
     confirmed: confirmed.filter(Boolean).length,
     total: requirements.length,
