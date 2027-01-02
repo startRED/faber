@@ -36,6 +36,20 @@ test('what a link to a CLI folder points at is never listed, picked as a project
   }
 });
 
+test('a folder with too many files never hides the notes, and the nearest instructions come before the far ones', async () => {
+  const root = project({ 'CLAUDE.md': 'Root.\n', '.claude/CLAUDE.md': 'Hidden.\n', '.faber/rules.md': '- One.\n', '.faber/notes/index.md': '# Map\n', 'zz/deep/CLAUDE.md': 'Far.\n', 'a/CLAUDE.md': 'Near.\n' });
+  mkdirSync(join(root, 'zz/many'));
+  for (let n = 0; n < 60; n++) writeFileSync(join(root, 'zz/many', `${n}.txt`), '');
+  const found = await scan(root, [], false, 40);
+  assert.deepEqual([paths(found), found.incomplete], [['.claude/CLAUDE.md', '.faber/notes/index.md', '.faber/rules.md', 'CLAUDE.md', 'a/CLAUDE.md', 'zz/deep/CLAUDE.md'], true]);
+  assert.deepEqual([paths(await all(root)).length, (await all(root)).incomplete], [6, false], 'each note is listed once');
+});
+
+test('the packages of a Python kept inside the project are not searched for notes', async () => {
+  const root = project({ 'env/pyvenv.cfg': '', 'env/CLAUDE.md': 'Mine.\n', 'env/Lib/site-packages/x/CLAUDE.md': 'Theirs.\n', 'py/python.exe': '', 'py/Lib/AGENTS.md': 'Theirs.\n' });
+  assert.deepEqual(paths(await all(root)), ['env/CLAUDE.md']);
+});
+
 test('a private override of Codex is not even read to choose the active file', async () => {
   const root = project({ 'AGENTS.md': 'Project instructions.\n' });
   const file = (await all(root)).files[0]!;

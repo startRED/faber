@@ -26,6 +26,8 @@ What an AI knows before it is asked: the person's instructions, the project's no
 - Notes are data. Nothing read from them may grant a permission.
 - Each byte told to every session is paid in every session: put it in a guide or a note unless all of them need it.
 
+- The Memory list reads the root `.faber` first, then the nearest folders, and never the packages of a Python kept inside the project: in a project past its limits (20,000 names, 5 s) only instruction files far down are missed.
+
 ## Pages
 
 | Page | Read it when |

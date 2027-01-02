@@ -4,6 +4,7 @@
 import type { Dirent } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
+import { isPythonHome } from '../lib/files.ts';
 import { asciiLower, byCodePoint, trim } from '../lib/text.ts';
 import type { AtlasArea, AtlasFile } from '../shared/engine.ts';
 
@@ -77,7 +78,7 @@ async function walk(root: string): Promise<Walked> {
     for (const dir of level) {
       const entries = (await readdir(join(root, dir), { withFileTypes: true }).catch((): Dirent[] => [])).sort((a, b) => byCodePoint(a.name, b.name));
       // A linked copy of a repository has a file where the repository has a folder; a browser keeps its profile beside `Local State`.
-      if (dir !== '' && entries.some((one) => (one.name === '.git' && one.isFile()) || one.name === 'Local State')) {
+      if (dir !== '' && (entries.some((one) => (one.name === '.git' && one.isFile()) || one.name === 'Local State') || isPythonHome(entries.map((one) => one.name)))) {
         left.push(dir);
         continue;
       }

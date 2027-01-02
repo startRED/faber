@@ -14,6 +14,8 @@ export const codeOf = (error: unknown): string | undefined => {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   return typeof code === 'string' ? code : undefined;
 };
+/** Whether the names of a folder are those of a Python or of an environment of it: what is below them are packages, not the project's work. */
+export const isPythonHome = (names: readonly string[]): boolean => names.includes('pyvenv.cfg') || (names.includes('python.exe') && names.includes('Lib'));
 export const missing = (error: unknown): boolean => codeOf(error) === 'ENOENT' || codeOf(error) === 'NotFound';
 /** The fault of a failed write or folder creation. */
 export const writeFault = (error: unknown): Fail => new Fail(['ENOSPC', 'EDQUOT', 'StorageFull'].includes(codeOf(error) ?? '') ? 'error.store.full' : 'error.store.write');

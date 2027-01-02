@@ -34,7 +34,7 @@ choice, the zoom, the map. Each part is a button for the keyboard; files are rea
 
 `project_atlas` runs one scan in the worker per opening, and again when a conversation of the project ends an answer. It follows
 no link, runs no command and keeps nothing. Left out: dependencies, builds, hidden files, what `.gitignore` names plainly, linked
-copies of a repository, browser profiles, and folders of backups, logs and caches, which the panel names. Links come
+copies of a repository, browser profiles, a Python or an environment of it kept inside the project, and folders of backups, logs and caches, which the panel names. Links come
 from paths in quotes, and from the modules or class names of Python, Rust, Lua, C#, Java, Kotlin and GDScript: a good picture of
 what touches what, not a compiler's answer.
 

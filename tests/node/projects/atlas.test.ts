@@ -53,6 +53,16 @@ test('copies, builds, logs and hidden folders stay out, and what was left is tol
   assert.deepEqual(files.map(({ path, uses: to }) => [path, to.map((n) => files[n]!.path)]).sort(), [['src/a.ts', ['src/b.ts']], ['src/b.ts', []]]);
 });
 
+test('a Python kept inside the project is told and left out, and a project that is one itself is still drawn', async () => {
+  const at = project({
+    'main.py': '', 'tools/py/python.exe': '', 'tools/py/Lib/os.py': '', 'tools/packed/pyvenv.cfg': '', 'tools/packed/Lib/site-packages/x/a.py': '', 'tools/python.exe': '', 'tools/run.py': '',
+  });
+  const { files, left } = await atlasOf(at, []);
+  assert.deepEqual([files.map(({ path }) => path).sort(), left.sort()], [['main.py', 'tools/python.exe', 'tools/run.py'], ['tools/packed', 'tools/py']]);
+  const own = await atlasOf(project({ 'pyvenv.cfg': '', 'app.py': '' }), []);
+  assert.ok(own.files.some(({ path }) => path === 'app.py'));
+});
+
 test('a big project draws a part of its files, counts them all and always draws what the notes name', async () => {
   const files: Record<string, string> = {};
   for (let n = 0; n < 700; n += 1) files[`src/p${n % 7}/f${n}.ts`] = n === 3 ? 'x' : `export const f = ${n}; // ${'x'.repeat(90)}`;

@@ -3,7 +3,7 @@ import type { MemoryEntry, MemoryFile, MemoryList } from '../../shared/store.ts'
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { revision } from '../../lib/ids.ts';
 import { asciiLower, byteLength, isBlank, trimEnd } from '../../lib/text.ts';
-import { retryHeld } from '../../lib/files.ts';
+import { isPythonHome, retryHeld } from '../../lib/files.ts';
 import type { MemoryDirectory } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { paced } from '../pace.ts';
@@ -63,14 +63,15 @@ const descend = (path: string): boolean => {
 
 /**
  * Walks the project for its notes, within limits of names, files, text and time; past one, the list says it is incomplete.
+ * Faber's own notes come first and then the nearest folders, so a limit only ever costs the instructions of far ones.
  * With `faberOnly` just the notes of the root `.faber`: no other folder is opened, no `CLAUDE.md` or `AGENTS.md` is read,
  * and a note that cannot be read is left out instead of failing the list.
  */
-export const scan = async (path: string, places: readonly string[], faberOnly: boolean): Promise<MemoryList> => {
+export const scan = async (path: string, places: readonly string[], faberOnly: boolean, maxNames = MAX_NAMES): Promise<MemoryList> => {
   using project = await Project.open(path, places);
   const identity = await project.identity();
   const files: MemoryFile[] = [];
-  const pending = [faberOnly ? '.faber' : ''];
+  const pending = faberOnly ? ['.faber'] : ['.faber', ''];
   const until = performance.now() + LONGEST_MS;
   const rest = paced();
   let [visited, texts, count, skipped, cut] = [0, 0, 0, false, false];
@@ -95,18 +96,20 @@ export const scan = async (path: string, places: readonly string[], faberOnly: b
     if (project.private(folder)) return true;
     using dir = await orNone(project.dir.under(folder));
     // No `.faber`, or a link in its place, is no notes.
-    if (!dir && faberOnly) return true;
+    if (!dir && folder === '.faber') return true;
     if (!dir) throw refused();
     const below = (name: string): string => (folder ? `${folder}/${name}` : name);
     const codex = !faberOnly && source(below('AGENTS.md')) === 'codex' ? await codexFile(project, dir, folder) : undefined;
-    for (const name of (await orFail(READ, dir.names(MAX_NAMES + 1))).sort(byteOrder)) {
-      if (++visited > MAX_NAMES || full()) return false;
+    const names = (await orFail(READ, dir.names(maxNames + 1))).sort(byteOrder);
+    const packages = folder !== '' && isPythonHome(names);
+    for (const name of names) {
+      if (++visited > maxNames || full()) return false;
       await rest();
       const path = below(name);
       if (project.private(path)) continue;
       const from = source(path);
       if (from === undefined) {
-        if (!descend(path)) continue;
+        if (packages || path === '.faber' || !descend(path)) continue;
         using child = await orNone(project.dir.under(path));
         if (child) pending.push(path);
       } else if (from !== 'codex' || name === codex) {
@@ -121,7 +124,8 @@ export const scan = async (path: string, places: readonly string[], faberOnly: b
   };
 
   let whole = true;
-  for (let folder = pending.pop(); whole && folder !== undefined; folder = pending.pop()) whole = performance.now() < until && (await visit(folder));
+  // The list grows while it is walked: wide before deep.
+  for (const folder of pending) if (whole) whole = performance.now() < until && (await visit(folder));
   return { files: files.sort((a, b) => byteOrder(a.path, b.path)), incomplete: !whole || skipped };
 };
 
