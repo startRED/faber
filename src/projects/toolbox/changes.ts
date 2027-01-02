@@ -1,11 +1,12 @@
 // What an agent may ask to change of Faber itself: the card the person reads, which Faber builds from its own catalog, the
 // sentences the agent hears, and the line that stays in the record. The model writes no word of a card.
+import { takeChars } from '../../lib/text.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
 
 /** The cards' names in the reply. They are Faber's own, never a CLI's request. */
 export type ChangeKind = 'install' | 'switch' | 'remove' | 'update' | 'repair';
-export const changeTool = (kind: ChangeKind): string => `faber.tools.${kind}`;
-const SELF_CHANGES: ReadonlySet<string> = new Set([...(['install', 'switch', 'remove', 'update', 'repair'] as const).map(changeTool), 'faber.settings.web_search']);
+export const changeTool = (kind: ChangeKind | 'bring'): string => `faber.tools.${kind}`;
+const SELF_CHANGES: ReadonlySet<string> = new Set([...(['install', 'switch', 'remove', 'update', 'repair', 'bring'] as const).map(changeTool), 'faber.settings.web_search']);
 export const isSelfChange = (tool: string): boolean => SELF_CHANGES.has(tool);
 
 export const PERSONS_SKILL = 'This skill is the person\'s own version: only they switch or remove it, in Catalog. You may leave a changed version there with skill_draft. Do not retry.';
@@ -22,6 +23,16 @@ export const NO_NODE = 'Needs Node.js to run, which is not installed on this com
 export const FAILED = 'Download failed; nothing changed.';
 export const UNKNOWN = 'No tool with that id is in the catalog. Search it first and use a Faber Kit id from the results; unchecked public discoveries cannot be installed yet, by Faber or by you.';
 export const WAITING = "Another install is already waiting for the person's answer. Wait for it, then ask again.";
+/** About something the person has in a CLI and not in Faber. */
+export const NOWHERE = 'Faber does not have it, and nothing of that name is set up for an AI on this computer. Look for a tool for the job with query, or tell the person they can add their own in Catalog. Do not look for it in the folders of the AI programs.';
+export const STAYS_OUT = 'The person has it in an AI program, outside Faber, and it cannot be brought in: it is a plugin or a hook without a skill of its own. Say so and go on without it.';
+export const NOT_BROUGHT = 'It could not be brought in; nothing changed. The person can try it in Catalog, under "Outside Faber".';
+export const isHere = (id: string): string => `Faber already has it: ${id}. Use it, or install it with this tool when it is not installed yet.`;
+export const needsValues = ({ name, needs }: { readonly name: string; readonly needs: readonly string[] }): string =>
+  `The person has ${JSON.stringify(name)} outside Faber, and it needs values only they can write (${needs.map((one) => JSON.stringify(one)).join(', ')}). Tell them to open Catalog, "Outside Faber", and click to bring it. Never ask for a key here or look for one yourself. Go on with what does not depend on it.`;
+export const broughtServer = (name: string): string => `The person allowed it. Faber now has the tool server own-${name}.`;
+export const broughtSkill = (id: string, folder: string | undefined, text: string | undefined): string =>
+  `The person allowed it. Faber now has the skill ${id}. Follow it for this request${folder === undefined ? '' : `; its other files are in ${folder}`}.${text === undefined ? '' : `\n\n${takeChars(text, 40_000)}`}`;
 export const PLAN = 'Faber is in Plan or Isolated mode, which changes nothing here. The person can install it from Catalog.';
 export const NOT_HERE = "Faber installs tools only for a project's own agent.";
 

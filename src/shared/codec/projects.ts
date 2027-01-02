@@ -1,7 +1,7 @@
 // How the shapes of ../projects.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f64, i64, list, loose, map, nullable, oneOf, opt, req, set, some, str, struct, tagged, tuple, u32, u64, u8, word } from './codec.ts';
-import type { AnswerChangePatch, AnswerChanges, ChangeList, ChangePatch, CommitSaved, CrashWatch, FileChange, FileView, Goal, GoalFailure, GoalRow, GoalState, Goals, GoalsAwayNote, GoalsDay, GoalsView, Handled, KitSelection, KitSnapshotState, McpServerList, McpServerRow, Mention, NpmPackage, PluginDefinition, PluginDeliveryConfig, PluginPart, PluginPartKind, PrBlocked, PrCheck, PrComment, PrView, ProjectSettingsState, ProjectSkill, ProjectSkillList, ProjectSkillState, ProofView, RecoveryFileState, RecoverySnapshot, Recurrence, ReplacementJournal, ReplacementPlan, RewindFile, RewindFileOperation, RewindImage, RewindJournal, RewindMode, RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindRunning, RewindSavedConversation, RewindSavedPoint, RewindSnapshot, RewindTemporaryFile, RuntimeInterpreterPins, Schedule, ScheduleBook, ScheduleEntry, ScheduleRun, ScheduleState, StorageLeftover, StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMoving, ToolInventoryIssue, ToolInventoryList, ToolInventoryRow, ToolItem, ToolRemoved, ToolRuntime, ToolRuntimeKind, ToolServer, ToolTier, UncleanExit, VerifyCheck, VerifyJournalEntry, VerifyLevel, VerifyOutcome, VerifyVerdict, VisualAnswer, VisualVersion, WorkHome, Workflow, WorkflowAttempt, WorkflowBook, WorkflowReceipt, WorkflowRun, WorkflowStatus, WorkflowStep } from '../projects.ts';
-import { choice, contextFill, message, nativeRewind, plan, queuedTurn, rewindCoverage, rewindPoint, savedValue, vendor, visualKind } from './model.ts';
+import type { AnswerChangePatch, AnswerChanges, ChangeList, ChangePatch, CommitSaved, CrashWatch, FileChange, FileView, Goal, GoalFailure, GoalRow, GoalState, Goals, GoalsAwayNote, GoalsDay, GoalsView, Handled, KitSelection, KitSnapshotState, McpServerList, McpServerRow, Mention, NpmPackage, PluginDefinition, PluginDeliveryConfig, PluginPart, PluginPartKind, PrBlocked, PrCheck, PrComment, PrView, ProjectSettingsState, ProjectSkill, ProjectSkillList, ProjectSkillState, OutsideBrought, OutsideTool, ProofView, RecoveryFileState, RecoverySnapshot, Recurrence, ReplacementJournal, ReplacementPlan, RewindFile, RewindFileOperation, RewindImage, RewindJournal, RewindMode, RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindRunning, RewindSavedConversation, RewindSavedPoint, RewindSnapshot, RewindTemporaryFile, RuntimeInterpreterPins, Schedule, ScheduleBook, ScheduleEntry, ScheduleRun, ScheduleState, StorageLeftover, StorageMoveJournal, StorageMoveLeft, StorageMoveOutcome, StorageMoving, ToolInventoryIssue, ToolInventoryList, ToolInventoryRow, ToolItem, ToolRemoved, ToolRuntime, ToolRuntimeKind, ToolServer, ToolTier, UncleanExit, VerifyCheck, VerifyJournalEntry, VerifyLevel, VerifyOutcome, VerifyVerdict, VisualAnswer, VisualVersion, WorkHome, Workflow, WorkflowAttempt, WorkflowBook, WorkflowReceipt, WorkflowRun, WorkflowStatus, WorkflowStep } from '../projects.ts';
+import { choice, contextFill, message, nativeRewind, ownServer, plan, queuedTurn, rewindCoverage, rewindPoint, savedValue, vendor, visualKind } from './model.ts';
 
 export const commitSaved: Codec<CommitSaved> = struct<CommitSaved>({
   commit: req(str),
@@ -675,8 +675,25 @@ export const toolInventoryRow: Codec<ToolInventoryRow> = struct<ToolInventoryRow
   location: req(str),
   enabled: opt(bool),
   catalogId: opt(str),
-  linked: opt(bool),
   status: opt(str),
+});
+
+export const outsideTool: Codec<OutsideTool> = struct<OutsideTool>({
+  id: req(str),
+  name: req(str),
+  kind: req(word<OutsideTool['kind']>()),
+  vendors: req(list(vendor)),
+  from: opt(str),
+  note: opt(str),
+  programs: req(bool),
+  needs: req(list(str)),
+  here: opt(str),
+});
+export const outsideBrought: Codec<OutsideBrought> = struct<OutsideBrought>({
+  skill: opt(str),
+  server: opt(str),
+  here: opt(str),
+  form: opt(ownServer),
 });
 
 export const toolInventoryIssue: Codec<ToolInventoryIssue> = struct<ToolInventoryIssue>({

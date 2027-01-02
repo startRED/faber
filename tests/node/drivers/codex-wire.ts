@@ -59,6 +59,8 @@ export class FakeServer implements ServerProcess {
   /** What ending it answers: whether everything it started is confirmed gone. Nothing vouches for a server without a tree. */
   killConfirms: boolean;
   error = '';
+  /** What it says it has of its own when a thread opens, by itself; `ask` leaves the question to the test. */
+  has: Record<'config' | 'skills' | 'hooks', unknown> = { config: { config: {} }, skills: { data: [] }, hooks: { data: [] } };
   /** Told of every complete line, for a replay. */
   onWrite: (message: Message) => void = () => {};
   private refused = 0;
@@ -94,6 +96,8 @@ export class FakeServer implements ServerProcess {
       }
       this.bytes += line;
       const message = JSON.parse(line) as Message;
+      const asked = /^faber-outside-(config|skills|hooks)-/.exec(String(message['id']))?.[1] as keyof FakeServer['has'] | undefined;
+      if (asked !== undefined && this.has[asked] !== 'ask') return this.reply(message, this.has[asked]);
       this.sent.push(message);
       this.onWrite(message);
     },
@@ -346,7 +350,6 @@ const replayInto = (wire: FakeServer, recorded: readonly Entry[], mismatches: st
     const method = sent['method'] as string | undefined;
     if (entry?.msg['method'] !== method) {
       if (method === 'skills/list' || method === 'thread/name/set') return;
-      if (method === 'config/read') return wire.reply(sent, { config: {} });
     }
     const expected = entry?.input ? keyOf(entry.msg) : ['(no input expected)'];
     if (!isDeepStrictEqual(keyOf(sent), expected)) {

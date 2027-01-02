@@ -6,9 +6,11 @@ import type { ConversationIdentity } from '../contract.ts';
 import { refusedWith } from './args.ts';
 import { at, has, isObject, list, str, text } from '../json.ts';
 import { take } from '../text.ts';
-import { int, keys } from './fields.ts';
+import { int } from './fields.ts';
+import { holdHooks, hooksIn, serversIn, skillsIn } from './outside.ts';
+import type { Outside, Question } from './outside.ts';
 import type { Json } from '../json.ts';
-import { addServers, addWords, configOf, holdProjectConfig, skipProjectSkills, threadParams } from './params.ts';
+import { addServers, addWords, configOf, holdProjectConfig, skipSkills, threadParams } from './params.ts';
 import type { Asked } from './params.ts';
 import type { CodexDelivery, ReadRules } from './rules.ts';
 import {
@@ -107,13 +109,11 @@ const readFolder = async (svc: Service, t: Thread): Promise<{ readonly asked: As
   }
 };
 
-/** The person's own servers this project switched off. */
-const switchedOff = (svc: Service, t: Thread): string[] => theirNames((t.delivery ?? svc.greeting.tools).disabledServers, 'codex');
 /** Isolated, or a question of Faber's own: no tool server of the account may start. */
 const bare = ({ params }: Thread): boolean => params.permissions === 'isolated' || params.instructions !== undefined;
 
-/** `off`: the servers of the account to leave out. Codex refuses the thread over a name its config does not have. */
-const openPlainly = async (svc: Service, t: Thread, off: readonly string[] = []): Promise<void> => {
+/** Only names the config has are turned off: Codex refuses the thread over another. */
+const openPlainly = async (svc: Service, t: Thread, outside: Outside): Promise<void> => {
   const read = await readFolder(svc, t);
   if (!read) return;
   const { asked, folders } = read;
@@ -126,27 +126,25 @@ const openPlainly = async (svc: Service, t: Thread, off: readonly string[] = [])
   const guide = method === 'thread/start' ? delivery.guideNote : undefined;
   const words = [delivery.projectSkillDescriptions, delivery.skillInstructions, guide].filter((part) => part !== undefined).join('\n\n');
   if (words !== '') addWords(params, words);
-  addServers(params, delivery.launches);
+  // The project's own stay, but for the ones the person switched off in it.
+  const kept = outside.project.filter((name) => !theirNames(delivery.disabledServers, 'codex').includes(name));
+  addServers(params, delivery.launches, outside.servers.filter((name) => !kept.includes(name)), delivery.disabledServers);
   for (const [key, value] of delivery.agentOverrides) configOf(params)[key] = value;
-  for (const name of delivery.disabledServers) {
-    const server = configOf(params)[`mcp_servers.${name}`];
-    if (isObject(server)) server['enabled'] = false;
-  }
-  for (const name of off) configOf(params)[`mcp_servers.${name}.enabled`] = false;
-  skipProjectSkills(params, delivery);
+  skipSkills(params, delivery, outside.skills);
+  holdHooks(configOf(params), outside.hooks);
   holdProjectConfig(params, folders, delivery, false);
   return sendOpen(svc, t, asked);
 };
 
-/** The account's tool servers are named, so each one is turned off for this thread. Their settings are never kept. */
-const openWithoutServers = async (svc: Service, t: Thread, servers: readonly string[]): Promise<void> => {
+/** No tool server at all, the project's included. */
+const openWithoutServers = async (svc: Service, t: Thread, { servers, skills }: Outside): Promise<void> => {
   const read = await readFolder(svc, t);
   if (!read) return;
   const { asked, folders } = read;
   const { params } = asked;
   withStartCard(svc, t, params, t.delivery);
-  configOf(params)['mcp_servers'] = Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
-  if (t.delivery) skipProjectSkills(params, t.delivery);
+  addServers(params, [], servers, []);
+  skipSkills(params, t.delivery, skills);
   holdProjectConfig(params, folders, t.delivery, t.params.instructions !== undefined);
   return sendOpen(svc, t, asked);
 };
@@ -172,13 +170,26 @@ const unsubscribe = async (svc: Service, t: Thread, saved: string): Promise<void
   const sent = await write(svc, { id, method: 'thread/unsubscribe', params: { threadId: saved } });
   if (sent !== 'ok') await stopServer(svc);
 };
-const readConfig = async (svc: Service, t: Thread): Promise<void> => {
+/** Asks Codex for what it has of its own, all at once; `outsideAnswer` opens the thread with the last reply. */
+const readOutside = async (svc: Service, t: Thread): Promise<void> => {
   svc.openings.exposure.set(t.key, now(svc) + CONFIG_GRACE);
-  // A folder whose own config stays out of the thread has no server to name.
-  const params = { includeLayers: false, ...((bare(t) || (t.delivery ?? svc.greeting.tools).ownConfig) && { cwd: t.params.cwd }) };
-  const sent = await write(svc, { id: `faber-config-${t.key}`, method: 'config/read', params });
-  if (sent !== 'ok') await stopServer(svc);
+  t.opening.outside = {};
+  const { cwd } = t.params;
+  const ownConfig = (t.delivery ?? svc.greeting.tools).ownConfig;
+  const asked: [Question, string, Json][] = [
+    // A folder whose own config stays out of the thread has no server to name.
+    ['config', 'config/read', { includeLayers: false, ...((bare(t) || ownConfig) && { cwd }) }],
+    // Read again each time: one installed since this server started counts.
+    ['skills', 'skills/list', { cwds: [cwd], forceReload: true }],
+    ...(hooksMatter(svc, t) ? [['hooks', 'hooks/list', { cwds: [cwd] }] as [Question, string, Json]] : []),
+  ];
+  for (const [what, method, params] of asked) {
+    if ((await write(svc, { id: `faber-outside-${what}-${t.key}`, method, params })) !== 'ok') return stopServer(svc);
+  }
 };
+/** Only a trusted project's hooks may run, and only where this process runs any. */
+const hooksMatter = (svc: Service, t: Thread): boolean =>
+  !bare(t) && (t.delivery ?? svc.greeting.tools).ownConfig && (!guarded(t.params.permissions) || svc.options.userHooks);
 
 /** Takes the opening one step further: let go of the saved thread, ask for its goal, read the config, then open it. */
 export const openThread = async (svc: Service, t: Thread): Promise<void> => {
@@ -197,8 +208,7 @@ export const openThread = async (svc: Service, t: Thread): Promise<void> => {
   if (opening.goal === 'check' && saved !== undefined) {
     return request(svc, 'thread/goal/get', { threadId: saved }, { for: 'goal', key: t.key, by: now(svc) + HEALTH_GRACE });
   }
-  if (bare(t) || switchedOff(svc, t).length > 0) return readConfig(svc, t);
-  return openPlainly(svc, t);
+  return readOutside(svc, t);
 };
 export const openIfLive = async (svc: Service, key: number): Promise<void> => {
   const t = svc.threads.get(key);
@@ -251,23 +261,31 @@ export const discardFork = (svc: Service, key: number, copy: string): Promise<vo
 
 // ------------------------------------------------------------------------------------------------------------- the answers
 
-/** The reply to `config/read`. True when the line was one: only server names are read, never their settings. */
-export const configAnswer = async (svc: Service, message: unknown): Promise<boolean> => {
-  const key = /^faber-config-(\d+)$/.exec(text(at(message, 'id')))?.[1];
-  const error = at(message, 'error');
+/** A reply to `readOutside`. True when the line was one. Never opened with what cannot be told: the message waits, and says so. */
+export const outsideAnswer = async (svc: Service, message: unknown): Promise<boolean> => {
+  const [, what, number] = /^faber-outside-(config|skills|hooks)-(\d+)$/.exec(text(at(message, 'id'))) ?? [];
+  if (number === undefined) return false;
+  const key = Number(number);
+  const t = svc.threads.get(key);
+  if (!svc.openings.exposure.has(key)) return true;
+  const found = t?.opening.outside;
+  if (!t || !found) {
+    svc.openings.exposure.delete(key);
+    return true;
+  }
   const result = at(message, 'result');
-  const config = at(result, 'config');
-  const servers = at(config, 'mcp_servers');
-  const readable = result === null || (isObject(config) && (isObject(servers) || !has(config, 'mcp_servers')));
-  const t = key === undefined ? undefined : svc.threads.get(Number(key));
-  if (key === undefined || (!readable && (!t || bare(t)))) return false;
-  if (!svc.openings.exposure.delete(Number(key))) return true;
-  if (t && !bare(t)) {
-    // Never opened with a server the person switched off: what cannot be told says so, and the message waits.
-    if (!isObject(config) || !(isObject(servers) || servers === null)) failBeforeOpen(svc, t.key, 'reason.codexServersUnread');
-    else await openPlainly(svc, t, switchedOff(svc, t).filter((name) => keys(servers).includes(name)));
-  } else if (error !== null || result === null) failBeforeOpen(svc, Number(key), 'error.projectSandbox');
-  else if (t) await openWithoutServers(svc, t, keys(servers));
+  // Without the list of hooks none runs, which is safe; the other two have no such answer.
+  const read = what === 'config' ? serversIn(result) : what === 'skills' ? skillsIn(result, svc.greeting.tools.skills) : (hooksIn(result) ?? 'unread');
+  if (read === undefined) {
+    svc.openings.exposure.delete(key);
+    failBeforeOpen(svc, key, bare(t) ? 'error.projectSandbox' : 'reason.codexServersUnread');
+    return true;
+  }
+  const { config, skills, hooks } = Object.assign(found, { [what as Question]: read });
+  if (!config || !skills || (hooksMatter(svc, t) && !hooks)) return true;
+  svc.openings.exposure.delete(key);
+  const outside: Outside = { ...config, skills, ...(Array.isArray(hooks) && { hooks }) };
+  await (bare(t) ? openWithoutServers(svc, t, outside) : openPlainly(svc, t, outside));
   return true;
 };
 

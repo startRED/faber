@@ -3,13 +3,14 @@ import { answered } from './answers.ts';
 import { at, has, isObject, parse, str, text } from '../json.ts';
 import { take, trim } from '../text.ts';
 import { idText } from './fields.ts';
-import { configAnswer } from './opening.ts';
+import { outsideAnswer } from './opening.ts';
 import { settleRelease } from './release.ts';
 import { patchNews, serverRequest } from './requests.ts';
 import { HEALTH_GRACE, now } from './service.ts';
 import type { Service } from './service.ts';
 import { shut } from './thread.ts';
 import { classifyTurn, requestResolved, turnNews } from './turns.ts';
+import { skillsIn } from './outside.ts';
 import { skillCommands } from './words.ts';
 
 /** Any protocol message is a sign of life. Text that is no message is not. */
@@ -65,7 +66,7 @@ const readMessage = async (svc: Service, message: unknown): Promise<void> => {
 const readAnswer = async (svc: Service, message: unknown): Promise<void> => {
   if (!has(message, 'id')) return;
   const id = idText(at(message, 'id'));
-  if (await configAnswer(svc, message)) return;
+  if (await outsideAnswer(svc, message)) return;
   const commands = /^faber-commands-(\d+)$/.exec(id)?.[1];
   if (commands !== undefined) return skillsListed(svc, Number(commands), message);
   if (id === 'faber-skills') return skillsTaken(svc, message);
@@ -77,7 +78,8 @@ const readAnswer = async (svc: Service, message: unknown): Promise<void> => {
 
 const skillsListed = (svc: Service, key: number, message: unknown): void => {
   const t = svc.threads.get(key);
-  const commands = t && skillCommands(at(message, 'result'), t.params.cwd);
+  const result = at(message, 'result');
+  const commands = t && skillCommands(result, t.params.cwd, [...(skillsIn(result, svc.greeting.tools.skills) ?? []), ...(t.delivery?.skillsOff ?? [])]);
   if (commands) t.sink({ type: 'commands', commands });
 };
 const skillsTaken = (svc: Service, message: unknown): void => {

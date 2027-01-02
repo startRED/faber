@@ -6,20 +6,19 @@ import { keys } from './fields.ts';
 
 /**
  * Every guarded mode (Ask, Accept edits, Plan, Auto) keeps the Ask setup. Isolated servers turn integrations off and require
- * MXC on Windows. Full access (R121) starts the CLI as the person would: their MCP servers, plugins and hooks stay on, and
- * no sandbox is configured.
+ * MXC on Windows. Full access (R121) configures no sandbox. What the person installed in the CLI itself stays out everywhere
+ * (R652): plugins and the program told of every turn here; servers, skills and hooks by name as each thread opens (`outside.ts`).
  */
 export const codexArgs = (area: Area, windows: boolean, userHooks: boolean, permissions: Permissions): string[] => {
   const isolated = permissions === 'isolated';
   const watched = guarded(permissions);
-  const args = ['app-server'];
+  const args = ['app-server', '--disable', 'plugins', '-c', 'notify=[]'];
   if (isolated || (watched && !userHooks)) args.push('--disable', 'hooks');
   if (windows && permissions !== 'dontAsk') {
     args.push('-c', isolated ? 'windows.sandbox="mxc"' : 'windows.sandbox="unelevated"', '-c', 'allow_login_shell=false');
   }
   if (isolated || (area === 'chat' && watched)) {
-    for (const feature of ['apps', 'plugins', 'computer_use', 'browser_use']) args.push('--disable', feature);
-    args.push('-c', 'mcp_servers={}');
+    for (const feature of ['apps', 'computer_use', 'browser_use']) args.push('--disable', feature);
   }
   if (area === 'chat' && permissions !== 'dontAsk') args.push('-c', 'project_doc_max_bytes=0');
   if (isolated) args.push('--disable', 'skill_mcp_dependency_install');

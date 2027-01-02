@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { claudeArgs } from '../../../src/drivers/claude/args.ts';
 import { claudeDriver } from '../../../src/drivers/claude/open.ts';
-import { WORDS } from '../../../src/drivers/persona.ts';
+import { OUTSIDE, WORDS } from '../../../src/drivers/persona.ts';
 import { decode } from '../../../src/shared/codec/json.ts';
 import { permissionMode as savedPermission } from '../../../src/shared/codec/model.ts';
 import { connectStoreRoots } from '../../../src/store/permissions.ts';
@@ -74,7 +74,9 @@ test('the largest prompt Faber appends, a lead\'s and a chat\'s, stays within it
   const tuning = { replyStyle: 'own', replyStyleText: 'x'.repeat(400), assumptions: true } as const;
   const appended = (changes: Parameters<typeof launch>[1], area: 'chat' | 'project') => {
     const args = claudeArgs(launch(area, { userName: 'Erick', tuning, ...changes }), { ...world, words: WORDS });
-    return args[args.indexOf('--append-system-prompt') + 1]!;
+    const words = args[args.indexOf('--append-system-prompt') + 1]!;
+    assert.ok(words.includes(OUTSIDE) && Buffer.byteLength(OUTSIDE) <= 420, 'what is outside Faber has a budget of its own');
+    return words.replace(OUTSIDE, '');
   };
   const [lead, chat] = [appended({ helper: 'offers', progress: true, leads: true }, 'project'), appended({}, 'chat')];
   assert.ok(Buffer.byteLength(lead) <= 11500 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Permissions } from '../../../src/contract/driver.ts';
 import type { TurnRef } from '../../../src/contract/state.ts';
 import { buildTools } from '../../../src/engine/tools.ts';
 import * as box from '../../../src/projects/toolbox.ts';
+import type { Outside } from '../../../src/projects/outside_tools.ts';
 import { ownSkills } from '../../../src/projects/tools/own.ts';
 import { InstallRefused, launchName } from '../../../src/projects/tools/kits.ts';
 import type { Conversation, Settings } from '../../../src/shared/model.ts';
@@ -26,7 +27,7 @@ const stock = () =>
   ]);
 
 /** A project's agent at work in this mode, with the catalog in its toolbox. */
-const agent = async (permissions: Permissions = 'ask', { settings, area = 'project', more = {} }: { settings?: Settings; area?: 'project' | 'chat'; more?: Partial<Conversation> } = {}) => {
+const agent = async (permissions: Permissions = 'ask', { settings, area = 'project', more = {}, outside }: { settings?: Settings; area?: 'project' | 'chat'; more?: Partial<Conversation>; outside?: () => Promise<Outside[]> } = {}) => {
   const store = await stock();
   const bench = fakeInstaller(store);
   const own = ownSkills(store.store, store.clock);
@@ -35,7 +36,7 @@ const agent = async (permissions: Permissions = 'ask', { settings, area = 'proje
   const desk = await openDesk({
     folder: temporaryFolder('toolbox'),
     settings: { webSearch: 'off', ...settings },
-    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, own, installer: bench.installer, node: () => NODE, vram: async () => null }), computer }) },
+    replaced: { tools: (s) => buildTools(s, { shop: () => ({ kits: store.kits, own, installer: bench.installer, node: () => NODE, vram: async () => null }), computer, ...(outside ? { outside } : {}) }) },
   });
   desk.mode.now = permissions;
   const { id, turn } = await desk.working(area, more);
@@ -355,4 +356,45 @@ test('a CLI cannot draw a card under the name of Faber’s own', async () => {
   const a = await agent();
   await a.asks(a.id, 'fake', 'faber.tools.install', { id: 'careful' });
   assert.deepEqual([a.waiting(a.id), a.answers()], [[], ['fake:no']]);
+});
+
+test('what the person has outside Faber comes in by their click alone, whatever trust an agent has', async () => {
+  const folder = join(temporaryFolder('outside'), 'writer');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'SKILL.md'), '---\nname: writer\ndescription: letters\n---\nWrite short.');
+  const one = (kind: Outside['tool']['kind'], name: string, more: Partial<Outside> = {}, needs: string[] = []): Outside => ({ tool: { id: `${kind}::${name}`, kind, name, vendors: ['claude'], programs: false, needs }, ...more });
+  const outside = async (): Promise<Outside[]> => [
+    one('skill', 'writer', { path: folder }),
+    one('skill', 'careful', { path: folder }),
+    one('server', 'My Maps', { server: { name: 'my-maps', revision: '', command: 'node', args: ['maps.js'], env: {} } }),
+    one('server', 'keyed', { server: { name: 'keyed', revision: '', command: 'node', args: [], env: { KEY: '' } } }, ['KEY']),
+    one('plugin', 'helper'),
+  ];
+  const a = await agent('dontAsk', { settings: { faberTrust: true } as Settings, outside });
+  assert.deepEqual(await a.ask({ bring: 'nothing-like-it' }), [false, box.NOWHERE]);
+  assert.deepEqual(await a.ask({ bring: 'helper' }), [false, box.STAYS_OUT]);
+  assert.deepEqual(await a.ask({ bring: 'careful' }), [true, box.isHere('careful')]);
+  assert.deepEqual(await a.ask({ bring: 'keyed' }), [false, box.needsValues({ name: 'keyed', needs: ['KEY'] })]);
+  assert.equal((await a.ask({ bring: '' }))[0], false);
+  const no = await a.carded({ bring: 'writer' });
+  assert.deepEqual(a.card(a.id, no)!.input, { kind: 'skill', name: 'writer', programs: false });
+  await a.click(no, false);
+  assert.equal((await a.heard(no))[0], false);
+  assert.equal((await a.own.records()).size, 0);
+  const old = await a.carded({ bring: 'writer' });
+  writeFileSync(join(folder, 'run.sh'), 'something the card never said');
+  await a.click(old, true);
+  assert.deepEqual(await a.heard(old), [false, box.NOT_BROUGHT], 'a yes is for what the card was shown for');
+  const yes = await a.carded({ bring: 'writer' });
+  await a.click(yes, true);
+  const [ok, text] = await a.heard(yes);
+  assert.ok(ok && text.includes('\n\n') && text.includes('Write short.'), text);
+  assert.equal((await a.own.records()).size, 1);
+  const again = await a.carded({ bring: 'my maps' });
+  assert.deepEqual(a.s.store.ownServers.now(), []);
+  await a.click(again, true, true);
+  assert.ok((await a.heard(again))[0]);
+  assert.deepEqual(a.s.store.ownServers.now().map(({ name, command, args }) => [name, command, args]), [['my-maps', 'node', ['maps.js']]]);
+  const plan = await agent('plan', { outside });
+  assert.deepEqual(await plan.ask({ bring: 'writer' }), [false, box.PLAN]);
 });

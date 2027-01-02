@@ -5,18 +5,19 @@ import type { CallAnswerer, Services } from '../contract/ports.ts';
 import type { TurnRef } from '../contract/state.ts';
 import { faberTrust } from '../core/model.ts';
 import { isRecord } from '../lib/json.ts';
-import { home } from '../projects/project_settings.ts';
+import { alike } from '../projects/outside_tools.ts';
 import { nativeInventory, type patientReader } from '../projects/tool_inventory.ts';
 import * as box from '../projects/toolbox.ts';
 import { type Installer, InstallRefused, isComputer, type Kits, type Refused, serves } from '../projects/tools/kits.ts';
 import type { FindNode } from '../projects/tools/node.ts';
-import type { OwnSkills } from '../projects/tools/own.ts';
+import { type OwnSkills, textOf } from '../projects/tools/own.ts';
 import type { OpenHit } from '../shared/host.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ToolItem } from '../shared/projects.ts';
 import { stale } from './approvals/cards.ts';
 import type { decisionLog } from './approvals/decision_log.ts';
 import { type ComputerUse, serverLost } from './kits.ts';
+import type { OutsideDesk } from './tools/outside.ts';
 import type { Peek } from './tools/skills.ts';
 import { replacement } from './toolbox_replace.ts';
 
@@ -47,9 +48,13 @@ export interface ToolboxParts extends Shop {
   readonly reader: ReturnType<typeof patientReader>;
   /** The servers a CLI listed in this folder that Faber did not give it. */
   readonly outside: (project: string, vendor: Vendor, folder: string) => readonly string[];
+  /** What is installed in the CLIs and not in Faber. */
+  readonly away?: OutsideDesk;
 }
 /** What an install, a switch, a removal and a replacement share. */
 export interface Desk extends Pick<Shop, 'kits' | 'installer'> {
+  /** Why this turn may change nothing now, when it may not. */
+  closed(turn: TurnRef): string | undefined;
   /** The item this turn may change now, or the sentence that says why not. The area and the mode are read from the process in
    * use: Codex keeps the tool list of a thread, so being offered the tool proves nothing. */
   target(turn: TurnRef, id: unknown): ToolItem | string;
@@ -67,8 +72,8 @@ export interface Desk extends Pick<Shop, 'kits' | 'installer'> {
 }
 
 const ENDED = 'The turn has ended.';
-const ONE_ACTION = 'Use exactly one catalog action: query, install, set_enabled, remove, update or repair.';
-const ACTIONS = ['install', 'set_enabled', 'remove', 'repair', 'update'];
+const ONE_ACTION = 'Use exactly one catalog action: query, install, bring, set_enabled, remove, update or repair.';
+const ACTIONS = ['install', 'bring', 'set_enabled', 'remove', 'repair', 'update'];
 /** Plan changes nothing by its nature, and a request of Faber itself has no say over Faber. */
 export const mayChange = (mode: string): boolean => mode !== 'plan' && mode !== 'isolated';
 type Kind = 'install' | 'switch' | 'remove';
@@ -114,7 +119,7 @@ export function limitsAndOffers(s: Services): Toolbox['tools'] {
 }
 
 export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
-  const { kits, own, installer, computer, log, reader, search, outside } = parts;
+  const { kits, own, installer, computer, log, reader, search, outside, away } = parts;
   const { store } = kits;
   let running = 0;
   let restarting = false;
@@ -125,7 +130,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     installer,
     pluginOf: (item) => store.plugins.find((plugin) => plugin.id === item.id),
     held: () => restarting,
-    target({ conversation, reply, sid }, id) {
+    closed({ conversation, reply, sid }) {
       const c = s.conversations.get(conversation);
       const live = s.sessions.live(conversation);
       if (c?.area !== 'project') return box.NOT_HERE;
@@ -135,8 +140,9 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       const message = c.messages.find((m) => m.id === reply && m.status === 'streaming');
       if (!message || !s.turns.stands({ conversation, reply, sid })) return ENDED;
       if (message.permissions?.some((card) => box.isSelfChange(card.tool))) return box.WAITING;
-      return (own?.base ?? store).items.find((item) => item.id === id) ?? box.UNKNOWN;
+      return undefined;
     },
+    target: (turn, id) => desk.closed(turn) ?? (own?.base ?? store).items.find((item) => item.id === id) ?? box.UNKNOWN,
     standing: (conversation, tool) => (faberTrust(s.store.settings.now()) ? 'trust' : s.approvals.granted(conversation, tool) ? 'always' : undefined),
     ask(turn, { call, tool, item, input }, answer, decided) {
       const put = s.approvals.own(turn, {
@@ -272,7 +278,7 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
     const online = project !== undefined && live?.sid === sid && live.permissions !== 'isolated' && (s.store.settings.now().webSearch ?? 'live') === 'live';
     const rows = async (): Promise<(readonly [string, string])[]> => {
       if (project === undefined || !live) return [];
-      const lists = await reader(true, async () => [await nativeInventory(live.vendor, home(), live.folder)]);
+      const lists = await reader(true, async () => [await nativeInventory(live.vendor, undefined, live.folder)]);
       const own = lists.find((list) => list.vendor === live.vendor)?.rows ?? [];
       return [...outside(project, live.vendor, live.folder).map((name) => [name, 'server'] as const), ...own.map((row) => [row.name, row.kind] as const)];
     };
@@ -283,6 +289,51 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       return { item, plugin: desk.pluginOf(item) !== undefined, installed: here, on: here && !disabled.includes(item.id) };
     });
     return box.catalog(query, { entries, kits: installer.goals, native, open, words: (key) => words.get(key) });
+  };
+
+  // ---- What the person has outside Faber ----
+
+  /** Always by a click: no trust or earlier answer brings one in. The agent names it and hears nothing else of what is there. */
+  const bring = async (turn: TurnRef, call: string, name: unknown, answer: Answer): Promise<void> => {
+    if (typeof name !== 'string' || alike(name) === '') return answer(false, 'bring takes the name of one skill or tool server.');
+    const before = desk.closed(turn);
+    if (before !== undefined || !away) return answer(false, before ?? box.FAILED);
+    const found = (await away.rows()).filter(({ tool }) => alike(tool.name) === alike(name));
+    const one = found.find(({ here }) => here !== undefined) ?? found.find((row) => row.path !== undefined || row.server !== undefined) ?? found[0];
+    if (!one) return answer(false, box.NOWHERE);
+    const { tool, here } = one;
+    if (here !== undefined) return answer(true, box.isHere(here));
+    if (one.path === undefined && one.server === undefined) return answer(false, box.STAYS_OUT);
+    if (tool.needs.length > 0) return answer(false, box.needsValues(tool));
+    const seal = await away.seal(one);
+    const still = desk.closed(turn);
+    if (still !== undefined) return answer(false, still);
+    const put = s.approvals.own(turn, {
+      requestId: call,
+      tool: box.changeTool('bring'),
+      input: { kind: tool.kind, name: tool.name, programs: tool.programs },
+      answered({ allow }) {
+        const now = desk.closed(turn);
+        if (now !== undefined) {
+          answer(false, now);
+          throw stale();
+        }
+        if (!allow) return answer(false, 'The person said no. Do not retry; they can bring it from Catalog.');
+        void desk.working(async () => {
+          const now = (await away.rows()).find((row) => row.tool.id === tool.id);
+          if (!now || (await away.seal(now)) !== seal) throw new Error('it changed since the card');
+          return away.handlers.outside_bring({ id: tool.id }, { outside: false, checkRevoked: () => {} });
+        }).then(async ({ skill, server }) => {
+          if (skill === undefined) return answer(true, box.broughtServer(server ?? tool.name));
+          const folder = await own?.folder(skill);
+          answer(true, box.broughtSkill(skill, folder, folder === undefined ? undefined : await textOf(folder, 'SKILL.md')));
+        }).catch(() => {
+          s.log('something from outside could not be brought in');
+          answer(false, box.NOT_BROUGHT);
+        });
+      },
+    });
+    if (!put) answer(false, ENDED);
   };
 
   const replace = replacement(s, desk);
@@ -298,6 +349,8 @@ export function toolbox(s: Services, parts: ToolboxParts): Toolbox {
       case 'set_enabled':
         if (!isRecord(asked) || Object.keys(asked).length !== 2 || typeof asked['id'] !== 'string' || typeof asked['enabled'] !== 'boolean') return reply(false, 'set_enabled requires only a catalog id and a boolean enabled state.');
         return change(turn, call, 'switch', asked['id'], asked['enabled'], reply);
+      case 'bring':
+        return bring(turn, call, asked, reply).catch(() => reply(false, box.NOT_BROUGHT));
       case 'install':
       case 'remove':
         return change(turn, call, action, asked, undefined, reply);

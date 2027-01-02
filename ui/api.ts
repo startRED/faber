@@ -14,7 +14,7 @@ import type {
 import type {
   AnswerChangePatch, AnswerChanges, ChangePatch, FileView, GoalsView, McpServerList, Mention, PrView,
   ProjectSettingsState, ProjectSkillList, ProofView, RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest,
-  RewindResult, ToolInventoryList,
+  OutsideBrought, OutsideTool, RewindResult, ToolInventoryList,
 } from '../src/shared/projects.ts';
 import type {
   AnswerPage, Aside, HookPreview, InstructionFile, LessonChange, LessonList, LessonOutcome, LocalModelsView, LocalUse, McpAppView, Room,
@@ -51,7 +51,7 @@ export type {
 export type {
   AnswerChangePatch, AnswerChanges, ChangePatch, FileChange, FileView, GoalRow, GoalsView, McpServerList, McpServerRow,
   Mention, PrView, ProjectSettingsState, ProjectSkill, ProjectSkillList, ProofView, RewindPreview, RewindRedoInfo,
-  RewindRedoRequest, RewindRequest, RewindResult, StorageMoveOutcome, ToolInventoryList,
+  RewindRedoRequest, RewindRequest, RewindResult, StorageMoveOutcome, OutsideBrought, OutsideTool, ToolInventoryList,
 } from '../src/shared/projects.ts';
 export type {
   AccountStatus, AnswerPage, Aside, HookPreview, LessonChange, LessonList, LessonOutcome, InstructionFile, LocalChoice, LocalDownload,
@@ -412,6 +412,10 @@ export const api = {
   setMcpServer: (projectId: string, name: string, enabled: boolean) => invoke<void>('set_mcp_server', { projectId, name, enabled }),
   ownMcpServers: (projectId?: string) => invoke<OwnServer[]>('own_mcp_servers', { projectId }),
   saveOwnMcpServer: (server: OwnServerDraft, edit: boolean) => invoke<void>('save_own_mcp_server', { server, edit }),
+  /** What is installed in the AI programs themselves and not in Faber. */
+  outsideTools: () => invoke<OutsideTool[]>('outside_tools'),
+  /** Brings a copy of one; a server that needs a value only the person has comes back as a form. */
+  outsideBring: (id: string) => invoke<OutsideBrought>('outside_bring', { id }),
   localModels: () => invoke<LocalModelsView>('local_models'),
   /** Adds a model file; without a path the person picks one, and picking none answers null. */
   addLocalModel: (path?: string) => invoke<{ model: LocalModel; imported: boolean } | null>('add_local_model', { path }),

@@ -20,6 +20,8 @@ import { quietSessions } from './quiet.ts';
 export interface ToolsBench {
   readonly data: string;
   readonly project: string;
+  /** The person's own folder of Claude Code: never the one of whoever runs the tests. */
+  readonly setup: string;
   readonly store: HostStore;
   readonly engine: Engine;
   readonly tools: Tools;
@@ -38,6 +40,8 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
   const base = realpathSync(temporaryFolder('tools'));
   const [data, project] = [join(base, 'data'), join(base, 'project')];
   mkdirSync(data);
+  const setup = join(base, 'claude-setup');
+  process.env['CLAUDE_CONFIG_DIR'] = setup;
   mkdirSync(join(project, '.git'), { recursive: true });
   const pool = workers();
   const store = await hostStore(data, pool);
@@ -103,7 +107,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     ...replaced,
   });
   return {
-    data, project, store, engine, told, records, live, working, shown,
+    data, project, setup, store, engine, told, records, live, working, shown,
     tools: engine.services.tools,
     start: (over) => engine.services.tools.delivery({ conversation: 'c', vendor: 'claude', permissions: 'dontAsk', folder: project, request: 'hello', helper: 'offers', ...over }),
   };

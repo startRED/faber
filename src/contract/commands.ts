@@ -13,7 +13,7 @@ import {
   modelInstruction,
 } from '../shared/codec/store.ts';
 import {
-  answerChangePatch, answerChanges, changeList, changePatch, commitSaved, fileView, goalsView, mcpServerList, mention, prView,
+  answerChangePatch, answerChanges, changeList, changePatch, commitSaved, fileView, goalsView, mcpServerList, mention, outsideBrought, outsideTool, prView,
   projectSettingsState, projectSkillList, proofView, replacementPlan, rewindPreview, rewindRedoInfo, rewindRedoRequest,
   rewindRequest, rewindResult, toolInventoryList, visualAnswer, workHome,
 } from '../shared/codec/projects.ts';
@@ -1421,6 +1421,18 @@ export const COMMANDS = {
     module: 'tools', kind: 'read', reach: 'free',
     args: { projectId: optional(text) },
     result: list(toolInventoryList),
+  },
+  outside_tools: {
+    module: 'tools', kind: 'read', reach: 'person',
+    about: 'What is installed in the AI programs themselves and not in Faber, which no conversation here gets. No value of a key is ever read out.',
+    args: {},
+    result: list(outsideTool),
+  },
+  outside_bring: {
+    module: 'tools', kind: 'write', reach: 'person',
+    about: 'Brings a copy of one of them into Faber. A server that needs a key comes back as a form with the blanks to fill, saved with save_own_mcp_server.',
+    args: { id: text },
+    result: outsideBrought,
   },
   mcp_app: {
     module: 'tools', kind: 'read', reach: 'screen',

@@ -143,14 +143,13 @@ project preference. A server must be installed and globally on for its project s
 shows that switch off and disabled while preserving both its saved project preference and last reported session state;
 turning it on or undoing removal shows that same preference again.
 
-"Tools you connected", in Your extras, is in [own-servers.md](own-servers.md).
+"Tools you connected", in Your extras, is in [own-servers.md](own-servers.md), and "Outside Faber" in [outside-tools.md](outside-tools.md).
 
 ## Installed sources and limits
 
-"What each AI already has", at the end of Your extras, lists the catalog's items plus each CLI's known personal/project skill folders and plugin installation records,
-with source and location. Personal/project installs are read-only. Faber never starts a CLI, opens skill bodies, follows
-plugin install paths or reads broad home configuration. A linked personal skill appears by the link's own name and path,
-marked Linked, not inspected, without resolving or opening its target. Project links and linked roots remain refused.
+"What each AI already has", at the end of Your extras, lists the catalog's items plus the project's known skill folders and plugin installation records,
+with source and location. Project installs are read-only. Faber never starts a CLI, opens skill bodies or follows
+plugin install paths for it. Project links and linked roots are refused.
 Display paths omit Windows verbatim prefixes; plugin rows say Plugin record instead of exposing a manifest filename.
 Unknown external enablement is left unknown. A source
 that could not be read is named, with Try again; everything else the list cannot show is one line at its end. In particular, Codex plugin state cannot be inferred from

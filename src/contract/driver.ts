@@ -106,7 +106,12 @@ export interface ToolDelivery {
     /** A folder that cannot be covered: a CLI that reads it by itself is not started there. */
     readonly uncovered: boolean;
   };
+  /** One file for Claude Code: the person's written instructions, and the project's while its own sources stay out. */
   readonly projectInstructions?: string;
+  /** What of the person's Claude Code settings is no tool of theirs (`projects/person_setup.ts`). */
+  readonly person?: PersonSetup;
+  /** The files with the servers of the trusted project: Claude Code is given them and looks for none by itself. */
+  readonly projectServers?: readonly string[];
   readonly codexInstructions?: string;
   readonly agentOverrides: readonly (readonly [string, unknown])[];
   /** The folder's own CLI settings may load: there are none, or the person trusted them. */
@@ -121,6 +126,14 @@ export interface ToolDelivery {
   report?(reply: string): Promise<void>;
   /** Keeps the prepared files while the session lives. */
   release(): void;
+}
+
+/** The person's own settings for a CLI whose setup stays out (R652). */
+export interface PersonSetup {
+  /** For its settings, under Faber's own. */
+  readonly settings: Readonly<Record<string, unknown>>;
+  /** For its process, so no value is on a command line. */
+  readonly env: Readonly<Record<string, string>>;
 }
 
 /** The person's instructions for a model: the text, and for a CLI that reads a file, that file and the one with the project's too. */

@@ -19,7 +19,7 @@ import type { CommandArgs } from '../../../../src/contract/commands.ts';
 import { eventBus } from '../../../../src/lib/bus.ts';
 import { testClock } from '../../../../src/lib/clock.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
-import type { Area, Conversation, Message, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
+import type { Area, Conversation, Message, OwnServer, Permission, Project, Settings, Vendor, WaitPr } from '../../../../src/shared/model.ts';
 import type { ModelInstruction } from '../../../../src/shared/store.ts';
 import type { AppEvent } from '../../../../src/shared/screen.ts';
 import { connectStoreRoots } from '../../../../src/store/permissions.ts';
@@ -97,6 +97,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     settings: kept<Settings>(settings, () => failing.settings),
     projects: kept<readonly Project[]>(projects),
     groups: kept([]),
+    ownServers: kept<readonly OwnServer[]>([]),
     localModels: kept({ models: [] }),
     modelInstructions: kept<readonly ModelInstruction[]>([]),
     archive: {

@@ -115,9 +115,7 @@ async function skills(list: List, root: string, relative: string, source: Source
         if (!own) unread();
         if (!own || !plainName(name) || name.startsWith('.')) continue;
         if (await linked(path, own).catch(() => true)) {
-          // A person's link is named and never followed; one inside a project is not even that.
-          if (source === 'user') list.rows.push({ name, kind: 'skill', source, location: path, linked: true });
-          else unread();
+          unread();
           continue;
         }
         if (!own.isDirectory()) continue;
@@ -150,7 +148,8 @@ async function sameProject(root: string, installed: string): Promise<boolean> {
   };
   return [root, await realpath(root).catch(() => root)].some((one) => spelling(one) === spelling(installed));
 }
-async function plugins(list: List, home: string, project: string | undefined): Promise<void> {
+/** The ones the person added to this project alone: the rest of what they have in the CLI never loads here (R652). */
+async function plugins(list: List, home: string, project: string): Promise<void> {
   let manifest;
   try {
     const path = await scoped(home, '.claude/plugins/installed_plugins.json');
@@ -168,36 +167,25 @@ async function plugins(list: List, home: string, project: string | undefined): P
     seen += Math.max(1, installs.length);
     if (!plainName(name)) continue;
     for (const { scope, projectPath } of installs) {
-      const here = (scope === 'project' || scope === 'local') && project !== undefined && projectPath != null && (await sameProject(project, projectPath));
-      if (scope === 'user' || here) list.rows.push({ name, kind: 'plugin', source: here ? 'project' : 'user', location: 'pluginRecord' });
+      if ((scope === 'project' || scope === 'local') && projectPath != null && (await sameProject(project, projectPath))) list.rows.push({ name, kind: 'plugin', source: 'project', location: 'pluginRecord' });
     }
   }
 }
 
-/** What the person or a project installed for one CLI, outside Faber. It says what the files show, not what a CLI loaded: what
- * is on, inherited folders and what a start adds stay unknown, and are said to be. */
+/** What a project brings for one CLI. It says what the files show, not what a CLI loaded: what is on, inherited folders and what
+ * a start adds stay unknown, and are said to be. What the person set up in the CLI itself is `outside_tools.ts`. */
 export async function nativeInventory(vendor: Vendor, home: string | undefined, project: string | undefined): Promise<ToolInventoryList> {
   const out: List = { vendor, rows: [], issues: [] };
+  if (project === undefined) return out;
   const byClaude = vendor === 'claude' || vendor === 'local';
   // The model on this PC runs in Claude Code.
   const reading: List = { ...out, vendor: byClaude ? 'claude' : vendor };
-  const roots = byClaude ? ['.claude/skills'] : vendor === 'codex' ? ['.agents/skills', '.codex/skills'] : [];
-  if (home === undefined) {
-    issue(out, 'user', 'skill', 'unavailable');
-    issue(out, 'user', 'plugin', 'unavailable');
-  } else {
-    for (const root of roots) await skills(reading, home, root, 'user');
-    if (byClaude) await plugins(reading, home, project);
-  }
-  if (project !== undefined) {
-    const real = (path: string): Promise<string | undefined> => realpath(path).catch(() => undefined);
-    if ((home === undefined ? undefined : await real(home)) === (await real(project)) || (await forbiddenFolder(project))) issue(out, 'project', 'skill', 'unreadable');
-    else for (const root of roots.filter((one) => one !== '.codex/skills')) await skills(reading, project, root, 'project');
-  }
-  issue(out, 'user', 'skill', 'unsupported');
-  if (project !== undefined) issue(out, 'project', 'skill', 'unsupported');
-  issue(out, 'user', 'plugin', 'unsupported');
-  if (vendor === 'codex' && project !== undefined) issue(out, 'project', 'plugin', 'unsupported');
+  if (byClaude && home !== undefined) await plugins(reading, home, project);
+  const real = (path: string): Promise<string | undefined> => realpath(path).catch(() => undefined);
+  if ((home === undefined ? undefined : await real(home)) === (await real(project)) || (await forbiddenFolder(project))) issue(out, 'project', 'skill', 'unreadable');
+  else if (vendor !== 'gemini') await skills(reading, project, byClaude ? '.claude/skills' : '.agents/skills', 'project');
+  issue(out, 'project', 'skill', 'unsupported');
+  if (vendor === 'codex') issue(out, 'project', 'plugin', 'unsupported');
   return out;
 }
 
@@ -213,7 +201,7 @@ export async function inventory(catalog: readonly ToolInventoryRow[], home: stri
 
 const unavailable = (project: boolean): ToolInventoryList[] => RUNNABLE.map((vendor) => {
   const out: List = { vendor, rows: [], issues: [] };
-  for (const source of project ? (['user', 'project'] as const) : (['user'] as const)) for (const kind of ['skill', 'plugin'] as const) issue(out, source, kind, 'unavailable');
+  for (const kind of ['skill', 'plugin'] as const) issue(out, project ? 'project' : 'user', kind, 'unavailable');
   return out;
 });
 /** One reading at a time and two seconds of patience: a slow disk neither holds the window nor collects one stuck reading for

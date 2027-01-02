@@ -20,6 +20,8 @@ export const theirs = (vendor: Vendor, name: string): string => `${vendor}/${nam
 export const isTheirs = (name: string): boolean => /^(claude|codex)\/[A-Za-z0-9_-]{1,128}$/.test(name);
 export const theirNames = (disabled: Iterable<string>, vendor: Vendor): string[] =>
   [...disabled].filter((name) => isTheirs(name) && name.startsWith(theirs(vendor, ''))).map((name) => name.slice(theirs(vendor, '').length));
+/** Stands where the person writes a value that was left out: nothing is saved while it is there. */
+export const FILL = '<...>';
 export const MAX_SERVERS = 20;
 const MAX_NAME = 32;
 /** All saved servers together: Claude Code takes them on its command line, which Windows keeps under 32 KiB. */
@@ -62,6 +64,7 @@ export type SaveError =
   | 'error.ownServer.variable'
   | 'error.ownServer.header'
   | 'error.ownServer.again'
+  | 'error.ownServer.fill'
   | 'error.ownServer.tooMuch';
 
 export type Saved = { ok: true; servers: OwnServer[] } | { ok: false; error: SaveError };
@@ -84,6 +87,7 @@ export function save(saved: readonly OwnServer[], draft: OwnServer, edit: boolea
   const command = trim(draft.command ?? '');
   const url = trim(draft.url ?? '');
   const args = draft.args ?? [];
+  if ([url, ...args].some((one) => one.includes(FILL))) return refuse('error.ownServer.fill');
   if (url === '') {
     if (command === '' || /\p{Cc}/u.test(command) || args.some((a) => a.includes('\0'))) return refuse('error.ownServer.command');
   } else if (!allowedAddress(url)) {

@@ -68,7 +68,7 @@ async function hashOf(path: string): Promise<string | null | undefined> {
   }
 }
 
-const ancestors = (folder: string): string[] => {
+export const ancestors = (folder: string): string[] => {
   const out = [folder];
   for (let dir = dirname(folder); dir !== out.at(-1); dir = dirname(dir)) out.push(dir);
   return out;

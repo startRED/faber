@@ -24,8 +24,8 @@ export const checkedRelease = (version: Version | undefined): boolean =>
 
 const NOTE_CHARS = 120;
 const firstSentence = (words: string): string => /^[^.!?]*[.!?]?/.exec(words)?.[0] ?? words;
-/** The skills of the thread's folder as slash commands. Undefined when the answer has none for it. */
-export const skillCommands = (result: unknown, cwd: string): AdvertisedCommand[] | undefined => {
+/** The skills of the thread's folder as slash commands, but for the `hidden` ones, which the thread has off. Undefined when the answer has none for it. */
+export const skillCommands = (result: unknown, cwd: string, hidden: readonly string[] = []): AdvertisedCommand[] | undefined => {
   const entry = list(at(result, 'data')).find((one) => {
     const folder = str(at(one, 'cwd'));
     return folder !== undefined && samePath(folder, cwd);
@@ -34,7 +34,7 @@ export const skillCommands = (result: unknown, cwd: string): AdvertisedCommand[]
   if (!Array.isArray(skills)) return undefined;
   return skills.flatMap((skill): AdvertisedCommand[] => {
     const name = str(at(skill, 'name')) ?? '';
-    if (at(skill, 'enabled') !== true || name === '') return [];
+    if (at(skill, 'enabled') !== true || name === '' || hidden.includes(text(at(skill, 'path')))) return [];
     const description = str(at(skill, 'description'));
     const words = said(at(skill, 'shortDescription')) ?? (description === undefined ? '' : firstSentence(description));
     const note = take(trim(words), NOTE_CHARS);

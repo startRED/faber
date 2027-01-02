@@ -21,7 +21,6 @@ import { Fail } from '../shared/failure.ts';
 import type { AppState } from '../shared/host.ts';
 import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.ts';
 import type { UncleanExit } from '../shared/projects.ts';
-import { configDir } from '../store/claude_sessions.ts';
 import { choiceOf as localChoiceOf } from '../store/local_models.ts';
 import { sayOffset } from './clock_offset.ts';
 import { picked } from './picked.ts';
@@ -207,10 +206,8 @@ export const app: LeafFactory<'app'> = (s) => {
       }),
       settings: () => shown(s, s.store.settings.now()),
       async hook_list() {
-        const files: string[] = [];
-        const dir = configDir((name) => process.env[name]);
-        if (dir !== undefined) files.push(join(dir, 'settings.json'));
-        for (const project of s.store.projects.now()) files.push(join(project.path, '.claude', 'settings.json'));
+        // Only the projects': the person's own hooks stay out of Faber.
+        const files = s.store.projects.now().map((project) => join(project.path, '.claude', 'settings.json'));
         try {
           return await listHooks(files);
         } catch {

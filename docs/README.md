@@ -14,7 +14,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | :--- | :--- |
 | [../AGENTS.md](../AGENTS.md) | Always: rules for every agent, the order of work, proof commands, commits |
 | [product-rules.md](product-rules.md) | Before a change a person sees: where a new thing goes, the taste cards it must not break |
-| [product-map.md](product-map.md) | Before a change a person sees, sets or calls: words, screens, settings, stored state, shell commands, features and their checks, known incoherences. Read whole on purpose: it is how a second way to do the same thing is found |
+| [product-map.md](product-map.md) | Before a visible change: words, screens, settings, stored state, shell commands, features and their checks, known incoherences. Read whole on purpose, to find a second way to do a thing |
 | [decisions.md](decisions.md) | To check a change against the decisions in force (R-numbers; the rest are in [history/decisions.md](history/decisions.md)). Search it for the words of your change |
 | [product/README.md](product/README.md) | Before changing scope: what Faber is, principles, goals, phases and non-goals |
 | [product/models.md](product/models.md) | Auto, model choice, or how the CLIs are driven |
@@ -83,6 +83,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/catalog.md](design/catalog.md) | Catalog browsing, installation, on/off, Undo and per-source inventory |
 | [design/catalog-kits.md](design/catalog-kits.md) | Catalog kits, what left the catalog, and how the AI chooses among installed skills |
 | [design/catalog-updates.md](design/catalog-updates.md) | Catalog updates: moved pins, Check for updates, Update all, the repair card and installs that go on in the background |
+| [design/outside-tools.md](design/outside-tools.md) | What stays out, and bringing it |
 | [design/catalog-search.md](design/catalog-search.md) | Catalog's search in its two places, public sites and who installed each item |
 | [design/own-skills.md](design/own-skills.md) | The person's own skills: writing, versions, how the AI uses each skill, and what an AI may propose |
 | [design/audio-runtimes.md](design/audio-runtimes.md) | Pinned audio downloads, offline Python environments, GPU matching, licences and runtime recovery |

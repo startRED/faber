@@ -1,6 +1,6 @@
 // The project's list of MCP servers. The CLIs' reports supply names and status; the project's files supply names only.
 import { lstat, realpath } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { Reported } from '../contract/driver.ts';
 import { inputHash } from '../core/model.ts';
 import { isTheirs, PREFIX, theirNames, theirs } from '../core/own_servers.ts';
@@ -12,7 +12,7 @@ import type { McpServerRow } from '../shared/projects.ts';
 import { forbiddenFolder, relocatedCredentials } from '../store/permissions.ts';
 import { isTable, parseToml } from '../store/project_rules/toml.ts';
 import { pathWithin, sameFolder } from './project/git.ts';
-import { home } from './project_settings.ts';
+import { ancestors, home } from './project_settings.ts';
 import { linked, startOf } from './tool_inventory.ts';
 
 const FILES: Readonly<Record<Vendor, string>> = { claude: '.mcp.json', local: '.mcp.json', codex: '.codex/config.toml', gemini: '.agents/mcp_config.json' };
@@ -84,6 +84,15 @@ export async function projectNames(jobs: Jobs, folder: string, vendor: Vendor, p
   } catch {
     return new Set();
   }
+}
+/** Every file Claude Code would find servers in for a folder: in it and in each one above, the nearest last, which wins. Only for
+ * files the person trusted as they are, so none of them is a link. One it cannot read would keep it from starting. */
+export async function serverFiles(folder: string): Promise<string[]> {
+  const files = await Promise.all(ancestors(resolve(folder)).map(async (dir) => {
+    const path = join(dir, FILES.claude);
+    return textOf(path).then((text) => (serverNames(text ?? '', 'claude').length > 0 ? [path] : []), () => []);
+  }));
+  return files.flat().sort((a, b) => a.length - b.length);
 }
 /** `serverSetup` of the project's own file, which is read as the list of servers reads it: within bounds and through no link. */
 export async function projectSetup(jobs: Jobs, folder: string, server: string, person: string | undefined = home()): Promise<string | undefined> {

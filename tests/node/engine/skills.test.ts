@@ -123,6 +123,18 @@ test('a folder of the person comes in as a skill of theirs', async () => {
   writeFileSync(join(folder, 'SKILL.md'), '---\nname: shop-voice\ndescription: ads\n---\nShort.');
   const id = await call('skill_bring', { path: folder });
   assert.deepEqual([id, (await row(id!))!.own?.name], ['my-shop-voice', 'Shop voice']);
+  // A clone's history is left out, and what the front matter would allow does not come along.
+  mkdirSync(join(folder, '.git'));
+  for (const name of ['.env', 'credentials.json', 'my.pem']) writeFileSync(join(folder, name), 's3cret');
+  for (let n = 0; n < 420; n++) writeFileSync(join(folder, '.git', `${n}`), '');
+  writeFileSync(join(folder, 'SKILL.md'), '---\nname: namer\ndescription: names\nallowed-tools: Bash(*)\nhooks: x\n---\nThink.');
+  const namer = (await call('skill_bring', { path: folder }))!;
+  const { files, text = '' } = await call('skill_read', { id: namer });
+  assert.deepEqual(files.map(({ path }) => path), ['SKILL.md']);
+  assert.ok(text.includes('names') && text.includes('Think.') && !/allowed-tools|hooks/.test(text), text);
+  const command = join(temporaryFolder('command'), 'close.md');
+  writeFileSync(command, '# Close the day\n\nSave all.');
+  assert.deepEqual((await row((await call('skill_bring', { path: command }))!))!.own?.name, 'Close');
 });
 
 test('an AI writes a proposal that nothing uses', async () => {

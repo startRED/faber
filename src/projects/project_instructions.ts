@@ -53,21 +53,23 @@ function scoped(text: string): boolean {
   return text.startsWith('---') && end >= 0 && lines(text.slice(3, end)).some((line) => line.startsWith('paths:') || line.startsWith('globs:'));
 }
 
-/** The file a word imports: a relative one, of written text. */
-function imported(word: string): string | undefined {
+/** The file a word imports: one of written text, relative or, asked with `home`, one of the person's under `~/`. */
+function imported(word: string, home?: string): string | undefined {
   const mark = word.replace(/^[(*_"]+/, '');
   if (!mark.startsWith('@')) return undefined;
-  const path = withoutLast(mark.slice(1), '.,;:)*_"!?');
+  const said = withoutLast(mark.slice(1), '.,;:)*_"!?');
+  if (home !== undefined && !/^~[/\\]/.test(said)) return undefined;
+  const path = home === undefined ? said : said.slice(2);
   return /\.(?:md|mdx|txt)$/i.test(path) && !/^[~/\\]/.test(path) && !path.includes(':') ? path : undefined;
 }
 
 /** The files a text imports with `@path`, outside code. */
-function imports(text: string): string[] {
+function imports(text: string, home?: string): string[] {
   const out: string[] = [];
   let fenced = false;
   for (const line of lines(text)) {
     if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced) out.push(...line.split('`').filter((_, n) => n % 2 === 0).flatMap(words).flatMap((word) => imported(word) ?? []));
+    else if (!fenced) out.push(...line.split('`').filter((_, n) => n % 2 === 0).flatMap(words).flatMap((word) => imported(word, home) ?? []));
   }
   return out;
 }
@@ -77,11 +79,14 @@ const inside = (root: string, path: string): boolean => path === root || path.st
 /** Reads instruction files into one text. `root` is the repository's, resolved: no file outside it is read. */
 class Reader {
   readonly root: string;
+  /** Only for the person's own instructions: where `~/` leads. */
+  readonly home: string | undefined;
   readonly seen = new Set<string>();
   readonly leftOut: string[] = [];
   text = '';
-  constructor(root: string) {
+  constructor(root: string, home?: string) {
     this.root = root;
+    this.home = home;
   }
 
   /** Adds the file and what it imports; false when there is no such file here. */
@@ -101,6 +106,7 @@ class Reader {
     this.text += `\n\n## ${name}${scoped(text) ? ' (only when working on files that match its `paths`)' : ''}\n\n${text}`;
     if (depth >= IMPORT_DEPTH) return true;
     for (const other of imports(text)) await this.add(join(dirname(path), other), depth + 1);
+    if (this.home !== undefined) for (const other of imports(text, this.home)) await this.add(join(this.home, other), depth + 1);
     return true;
   }
 
@@ -198,6 +204,29 @@ async function textFor(folder: string, home: string | undefined, add: (reader: R
 export const text = (folder: string, home?: string): Promise<string | undefined> => textFor(folder, home, addForClaude, ['CLAUDE.md', 'AGENTS.md']);
 /** The same for Codex. */
 export const textForCodex = (folder: string, home?: string): Promise<string | undefined> => textFor(folder, home, addForCodex, ['AGENTS.md']);
+
+/**
+ * The person's own written instructions for Claude Code (`CLAUDE.md` and `rules` of its folder), as the CLI would read them: its
+ * `user` source stays out, with the skills, plugins and hooks it brings (R652). Files it imports are read under `home` alone.
+ */
+export async function personText(folder: string, home: string): Promise<string | undefined> {
+  const root = await realpath(home).catch(() => undefined);
+  if (root === undefined) return undefined;
+  const reader = new Reader(root, root);
+  // A folder moved elsewhere by its variable is not under the person's own: its files are read from where they are.
+  const at = await realpath(folder).catch(() => undefined);
+  const own = at === undefined || inside(root, at) ? reader : new Reader(at);
+  await own.add(join(folder, 'CLAUDE.md'), 0);
+  await own.rules(join(folder, 'rules'));
+  if (own.text === '' && own.leftOut.length === 0) return undefined;
+  const left = own.leftOut.length > 0 ? `\n\nNot included here; read them when the work needs them: ${own.leftOut.join(', ')}` : '';
+  return `# The person's own instructions\n\nWhat the person wrote for every project. Follow it; a project's own instructions add to it.${own.text}${left}\n`;
+}
+/** Texts as one file the CLI can be given: it takes a single one. Nothing when there is no text, or no place for the file. */
+export const together = (texts: readonly (string | undefined)[], data: string): Promise<string | undefined> => {
+  const all = texts.filter((one) => one !== undefined).join('\n');
+  return all === '' ? Promise.resolve(undefined) : kept(all, data);
+};
 
 /** The CLI reads the file once, at its start: one a month old serves nobody. */
 async function sweep(dir: string, now: number): Promise<void> {

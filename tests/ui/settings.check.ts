@@ -35,8 +35,8 @@ check('R107: Settings names Chat and Projects and discloses the shared default',
 });
 
 check('settings: plain words explain automatic actions, saved search results and incomplete limits in every language', () => {
-  equal(en['set.hooksBody'], 'Projects run my automatic actions');
-  equal(ptBR['set.hooksBody'], 'Os projetos rodam minhas ações automáticas');
+  equal(en['set.hooksBody'], 'Projects run their automatic actions');
+  equal(ptBR['set.hooksBody'], 'Os projetos rodam as ações automáticas deles');
   equal(en['set.webSearch.cached'], 'Stored copy');
   equal(ptBR['set.webSearch.cached'], 'Cópia salva');
   equal(en['set.faberTrustHint'], 'The AI manages tools and web search without asking.');
@@ -67,7 +67,7 @@ check('the Full access text is a short list: every warning is its own short sent
     en: [
       [/run commands and change files without asking/, /internet/],
       [/any folder you choose/, /except system and sign-in folders/],
-      [/connected tools and hooks stay on/],
+      [/tools you have in Faber stay on/],
       [/page or file the AI reads could steer it/, /network without asking/],
       [/Codex and Claude Code can read and change your key folders/, /\.ssh/, /\.claude, \.codex/],
       [/Only the files that hold the AI tools. sign-in stay closed to Claude Code.s file tools/],
@@ -79,7 +79,7 @@ check('the Full access text is a short list: every warning is its own short sent
     'pt-BR': [
       [/executam comandos e alteram arquivos sem perguntar/, /internet/],
       [/qualquer pasta que você escolher/, /exceto pastas do sistema e de login/],
-      [/ferramentas conectadas e hooks continuam ativos/],
+      [/ferramentas que você tem no Faber continuam ativas/],
       [/página ou arquivo que a IA lê pode induzi-la/, /rede sem perguntar/],
       [/O Codex e o Claude Code podem ler e alterar suas pastas de chaves/, /\.ssh/, /\.claude, \.codex/],
       [/Só os arquivos de login das ferramentas de IA ficam fechados para as ferramentas de arquivo do Claude Code/],

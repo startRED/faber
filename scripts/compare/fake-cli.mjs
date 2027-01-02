@@ -75,6 +75,8 @@ export class Replay {
       return [{ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { capabilities: ['mcp_call_check_permissions_v1'] } } }];
     }
     if (msg.method !== recorded?.method) {
+      // What the CLI has installed of its own, asked as a thread opens: nothing.
+      if (/^faber-outside-(skills|hooks)-/.test(msg.id)) return [{ id: msg.id, result: { data: [] } }];
       if (['skills/list', 'thread/name/set'].includes(msg.method)) return [];
       if (msg.method === 'config/read') return [{ id: msg.id, result: { config: {} } }];
       // Asked of the newer releases only, before a thread at rest is let go.

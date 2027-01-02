@@ -308,8 +308,7 @@ test("the catalog's skill root is set once before the first thread opens, and ta
   assert.deepEqual(methods.filter((method) => method !== 'skills/list'), ['initialize', 'initialized', 'skills/extraRoots/set', 'thread/start']);
   const config = messages().find(({ method }) => method === 'thread/start')?.['params'].config;
   const { name: _, ...launch } = measure;
-  assert.deepEqual(config['mcp_servers.measure'], { ...launch, env_vars: [], enabled: true });
-  assert.equal('mcp_servers' in config, false, "the person's own servers are left as they are");
+  assert.deepEqual(config.mcp_servers, { measure: { ...launch, env_vars: [], enabled: true } });
   for (const tools of [store({ skills: root }), store(), store()]) server.tools(tools);
   await flush();
   const sets = messages().filter(({ method }) => method === 'skills/extraRoots/set');
@@ -328,11 +327,10 @@ test('tool servers are listed only on request, page by page, and each launch kee
   assert.deepEqual([onHeard.of('started').length, offHeard.of('started').length], [1, 1]);
   const messages = (): readonly Message[] => wires[0]?.messages ?? [];
   const asked = (method: string): Message[] => messages().filter((message) => message['method'] === method);
-  assert.deepEqual([asked('mcpServerStatus/list'), asked('config/read')], [[], []], 'a closed catalog asks nothing');
+  assert.deepEqual(asked('mcpServerStatus/list'), [], 'a closed catalog asks nothing');
   const configs = asked('thread/start').map(({ params }) => params.config);
-  assert.deepEqual(configs.map((config) => config['mcp_servers.measure'].enabled), [true, false]);
-  assert.equal(configs[1]?.['mcp_servers.measure'].command, 'C:/node/node.exe');
-  assert.ok(configs.every((config) => !('mcp_servers' in config)), 'own servers stay configured');
+  assert.deepEqual(configs.map((config) => config.mcp_servers.measure.enabled), [true, false]);
+  assert.equal(configs[1]?.['mcp_servers'].measure.command, 'C:/node/node.exe');
 
   assert.deepEqual(await on.mcpStatus().value, [
     { name: 'measure', status: 'failed' },

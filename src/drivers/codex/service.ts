@@ -74,7 +74,7 @@ export interface Openings {
   readonly resuming: Map<number, number>;
   /** Waiting to ask again for a thread that was still held. */
   readonly reopening: Map<number, number>;
-  /** Waiting for the account's tool server names, to turn them off. */
+  /** Waiting for what Codex has of its own, to turn it off. */
   readonly exposure: Map<number, number>;
 }
 export interface Greeting {

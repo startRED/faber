@@ -7,7 +7,7 @@ export { listCodexModels, listCodexThreads, readCodexAccountModels, readCodexLim
 export type { ControlOptions } from './codex/control.ts';
 export { parseCodexNotification } from './codex/notifications.ts';
 export { IDLE_RESUME_UNCONFIRMED } from './codex/opening.ts';
-export { addServers, codexThread, skipProjectSkills, steerParams, threadParams } from './codex/params.ts';
+export { addServers, codexThread, skipSkills, steerParams, threadParams } from './codex/params.ts';
 export type { ServerProcess, Written } from './codex/process.ts';
 export { questionAnswers, questionCard } from './codex/questions.ts';
 export { redactSink } from './codex/redact.ts';

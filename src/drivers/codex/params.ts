@@ -222,23 +222,27 @@ export const startParams = (
 
 // ------------------------------------------------------------------------------------------- what Faber's tool store adds
 
-/** The catalog's servers beside the person's own, each under its own key so no other server is replaced. */
-export const addServers = (params: Json, servers: readonly ServerLaunch[]): void => {
-  for (const server of servers) {
-    configOf(params)[`mcp_servers.${server.name}`] = server.remote
-      ? { url: server.remote.url, http_headers: server.remote.headers, enabled: true }
+/** Faber's servers, and off every one the CLI has of its own. All in one table: with a dotted key beside it Codex drops one. */
+export const addServers = (params: Json, servers: readonly ServerLaunch[], off: readonly string[], disabled: readonly string[]): void => {
+  const table: Json = Object.fromEntries(off.map((name) => [name, { enabled: false }]));
+  for (const { name, remote, command, args, env } of servers) {
+    const enabled = !disabled.includes(name);
+    table[name] = remote
+      ? { url: remote.url, http_headers: remote.headers, enabled }
       : // Codex starts MCP with its safe baseline; inherit no additional shell variables from user config.
-        { command: server.command, args: server.args, env: server.env, env_vars: [], enabled: true };
+        { command, args, env, env_vars: [], enabled };
   }
+  if (Object.keys(table).length > 0) configOf(params)['mcp_servers'] = table;
 };
 
 /**
  * The project's own skills that are not in use (R606) are switched off for this thread alone: one `skills.config` entry per
- * `SKILL.md`. The person's `config.toml` is never written. A CLI that refuses the entry fails the thread, so nothing starts;
- * one that ignored it would load the skill (docs/design/project-skills.md).
+ * `SKILL.md`. So are the ones installed in the CLI alone (`outside`). The person's `config.toml` is never written. A CLI that
+ * refuses the entry fails the thread, so nothing starts; one that ignored it would load the skill (docs/design/project-skills.md).
  */
-export const skipProjectSkills = (params: Json, delivery: Pick<CodexDelivery, 'skillsOff'>): void => {
-  if (delivery.skillsOff.length > 0) configOf(params)['skills.config'] = delivery.skillsOff.map((path) => ({ path, enabled: false }));
+export const skipSkills = (params: Json, delivery: Pick<CodexDelivery, 'skillsOff'> | undefined, outside: readonly string[]): void => {
+  const off = [...new Set([...(delivery?.skillsOff ?? []), ...outside])];
+  if (off.length > 0) configOf(params)['skills.config'] = off.map((path) => ({ path, enabled: false }));
 };
 
 /** More words after the ones already there. */

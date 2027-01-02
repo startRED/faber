@@ -8,9 +8,10 @@ import type { Services, Tools } from '../contract/ports.ts';
 import { VENDOR_ORDER } from '../core/model.ts';
 import { FOLDER, fullName, isTheirs } from '../core/own_servers.ts';
 import { type Guide, note, plugin, resolveLanguage, systemLanguages } from '../projects/guide.ts';
-import { projectNames, rows } from '../projects/mcp_servers.ts';
+import { projectNames, rows, serverFiles } from '../projects/mcp_servers.ts';
 import { identity as ownIdentity, joined, session as ownSession } from '../projects/own_launch.ts';
-import { file as instructionsFile, textForCodex } from '../projects/project_instructions.ts';
+import { claudeFolder, personSetup } from '../projects/person_setup.ts';
+import { file as instructionsFile, personText, text as projectText, textForCodex, together } from '../projects/project_instructions.ts';
 import { foundBy, home, loads } from '../projects/project_settings.ts';
 import { session as skillSession, skipAll, standing as skillStanding } from '../projects/project_skills.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
@@ -167,11 +168,28 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     if (!byClaude(vendor) && projectSkills.uncovered) throw new Fail('error.skills.uncovered');
     return { projectSkills };
   };
+  /** Claude Code with the person's own setup left out (R652): what they wrote and set there comes from Faber, where it reached
+   * before; the project's instructions too, unless the CLI reads the folder itself. */
+  const claudePart = async ({ permissions, folder }: Start, area: Area, project: string | undefined): Promise<Pick<ToolDelivery, 'projectInstructions' | 'person' | 'projectServers'>> => {
+    const theirs = home();
+    const setup = claudeFolder(theirs);
+    const open = area === 'project' && permissions !== 'isolated';
+    const native = open && (await settings.loads(project, folder, 'claude'));
+    const mine = setup !== undefined && theirs !== undefined && (open || permissions === 'dontAsk') ? await personText(setup, theirs) : undefined;
+    const projectInstructions = await together([mine, area === 'project' && !native ? await projectText(folder, theirs) : undefined], s.dataDir);
+    return {
+      person: await personSetup(setup),
+      ...(native ? { projectServers: await serverFiles(folder) } : {}),
+      ...(projectInstructions === undefined ? {} : { projectInstructions }),
+    };
+  };
   /** The project's written instructions, for the tool that did not get the folder's own settings; and for one that takes no list
    * of sources, whether it may load what the folder brings. */
-  const sourcesPart = async ({ vendor, permissions, folder }: Start, project: string | undefined): Promise<Pick<ToolDelivery, 'projectInstructions' | 'codexInstructions' | 'ownConfig'>> => {
+  const sourcesPart = async (start: Start, project: string | undefined): Promise<Pick<ToolDelivery, 'projectInstructions' | 'codexInstructions' | 'ownConfig' | 'person' | 'projectServers'>> => {
+    const { vendor, permissions, folder } = start;
     const person = home();
-    if (byClaude(vendor)) {
+    if (vendor === 'claude') return { ownConfig: false, ...(await claudePart(start, 'project', project)) };
+    if (vendor === 'local') {
       const projectInstructions = await instructionsFile(folder, person, s.dataDir);
       return { ownConfig: false, ...(projectInstructions === undefined ? {} : { projectInstructions }) };
     }
@@ -236,9 +254,10 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     // What was checked is held for the session from here on.
     const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: card.manifestStacks, conversation, asText: !takesPlugins(s, vendor), ...(helps ? helperPart(record.delegatedSkills, start) : {}) });
     // After the catalog's copy, which may take long to make: the project's skills are given as they are then.
-    let context: Pick<ToolDelivery, 'projectSkills' | 'projectInstructions' | 'codexInstructions' | 'ownConfig'> = NOTHING;
+    let context: Pick<ToolDelivery, 'projectSkills' | 'projectInstructions' | 'codexInstructions' | 'ownConfig' | 'person' | 'projectServers'> = NOTHING;
     try {
       if (project) context = { ...(await skillsPart(start, projectId)), ...(await sourcesPart(start, projectId)) };
+      else if (vendor === 'claude') context = { ...NOTHING, ...(await claudePart(start, area, projectId)) };
     } catch (e) {
       given.release();
       throw e;

@@ -12,6 +12,8 @@ export type Files = readonly (readonly [string, Uint8Array])[];
 export interface Limits {
   readonly files: number;
   readonly bytes: number;
+  /** What is left out by its name, at any depth. */
+  readonly skip?: (name: string) => boolean;
 }
 /** A skill is a guide with a few references, never a download. */
 export const SKILL_LIMITS: Limits = { files: 64, bytes: 1024 * 1024 };
@@ -37,7 +39,7 @@ async function entriesWithin(root: string, limits: Limits): Promise<Entry[]> {
   const most = limits.files * 2;
   let seen = 0;
   for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
-    const names = await namesIn(join(root, folder), most + 1);
+    const names = (await namesIn(join(root, folder), most + 1)).filter((name) => !limits.skip?.(name));
     seen += names.length;
     if (seen > most) throw new Error('too many entries');
     const found = await Promise.all(names.map(async (name): Promise<Entry> => {

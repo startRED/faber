@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import { appAnswer, appRequest, codexArgs, initializeParams } from '../../../src/drivers/codex/args.ts';
 import type { Area, Permissions } from '../../../src/drivers/contract.ts';
 import { at } from '../../../src/drivers/json.ts';
-import { addServers, codexThread, holdProjectConfig, skipProjectSkills, startParams, steerParams, threadParams } from '../../../src/drivers/codex/params.ts';
+import { addServers, codexThread, holdProjectConfig, skipSkills, startParams, steerParams, threadParams } from '../../../src/drivers/codex/params.ts';
 import { NO_DELIVERY } from '../../../src/drivers/codex/rules.ts';
 import type { CodexThread } from '../../../src/drivers/codex/rules.ts';
+import { skillsIn } from '../../../src/drivers/codex/outside.ts';
 import { checkedRelease, cliVersion, skillCommands } from '../../../src/drivers/codex/words.ts';
 import { rules, threadOf } from './codex-rules.ts';
 
@@ -18,13 +19,13 @@ const names = (p: unknown): unknown[] => ((at(p, 'dynamicTools') ?? []) as unkno
 const filesystem = (p: unknown): unknown => at(p, 'config', 'permissions.faber', 'filesystem');
 const words = (area: Area, t: CodexThread): string => String(params(area, t)['developerInstructions'] ?? '');
 
-test('chat is lean, and guarded projects keep the user setup without hooks', () => {
+test('chat is lean, and guarded projects run no hooks', () => {
   const chat = codexArgs('chat', false, false, 'ask');
-  assert.ok(pair(chat, '--disable', 'plugins') && pair(chat, '-c', 'mcp_servers={}') && pair(chat, '-c', 'project_doc_max_bytes=0'));
+  assert.ok(pair(chat, '--disable', 'plugins') && pair(chat, '--disable', 'apps') && pair(chat, '-c', 'project_doc_max_bytes=0'));
   assert.ok(pair(chat, '--disable', 'hooks') && !chat.join(' ').includes('windows.sandbox'));
   const project = codexArgs('project', true, false, 'ask').join(' ');
   assert.ok(project.includes('windows.sandbox="unelevated"') && project.includes('--disable hooks'));
-  assert.ok(!project.includes('plugins') && !project.includes('mcp_servers'));
+  assert.ok(!project.includes('apps'), 'the maker\'s own tools stay');
   assert.ok(!codexArgs('project', false, true, 'ask').join(' ').includes('hooks'));
   for (const area of AREAS) {
     const thread = codexThread(area, undefined, 'ask', rules.access);
@@ -33,14 +34,14 @@ test('chat is lean, and guarded projects keep the user setup without hooks', () 
   }
 });
 
-test('full access starts Codex as the person would, and isolated keeps every restriction', () => {
+test('full access leaves out only what is installed in Codex itself, and isolated keeps every restriction', () => {
   for (const area of AREAS) {
-    for (const hooks of [false, true]) assert.deepEqual(codexArgs(area, true, hooks, 'dontAsk'), ['app-server']);
+    for (const hooks of [false, true]) assert.deepEqual(codexArgs(area, true, hooks, 'dontAsk'), ['app-server', '--disable', 'plugins', '-c', 'notify=[]']);
     const isolated = codexArgs(area, true, true, 'isolated');
     for (const feature of ['apps', 'plugins', 'computer_use', 'browser_use', 'hooks', 'skill_mcp_dependency_install']) {
       assert.ok(pair(isolated, '--disable', feature), `${area} ${feature}`);
     }
-    assert.ok(isolated.includes('mcp_servers={}') && isolated.includes('windows.sandbox="mxc"'));
+    assert.ok(isolated.includes('windows.sandbox="mxc"'));
   }
 });
 
@@ -209,13 +210,14 @@ test("the store's servers, skipped skills and held project config go into this t
   addServers(p, [
     { name: 'docs', command: 'node', args: ['a'], env: { K: 'v' } },
     { name: 'web', command: '', args: [], env: {}, remote: { url: 'https://example.test', headers: { H: 'x' } } },
-  ]);
-  skipProjectSkills(p, { skillsOff: ['a/SKILL.md'] });
+  ], ['theirs.one'], ['web']);
+  skipSkills(p, { skillsOff: ['a/SKILL.md'] }, ['b/SKILL.md', 'a/SKILL.md']);
   holdProjectConfig(p, ['project'], { ...NO_DELIVERY, codexInstructions: 'AGENTS' }, false);
   const config = p['config'];
-  assert.deepEqual(at(config, 'mcp_servers.docs'), { command: 'node', args: ['a'], env: { K: 'v' }, env_vars: [], enabled: true });
-  assert.deepEqual(at(config, 'mcp_servers.web'), { url: 'https://example.test', http_headers: { H: 'x' }, enabled: true });
-  assert.deepEqual(at(config, 'skills.config'), [{ path: 'a/SKILL.md', enabled: false }]);
+  assert.deepEqual(at(config, 'mcp_servers', 'docs'), { command: 'node', args: ['a'], env: { K: 'v' }, env_vars: [], enabled: true });
+  assert.deepEqual(at(config, 'mcp_servers', 'web'), { url: 'https://example.test', http_headers: { H: 'x' }, enabled: false });
+  assert.deepEqual(at(config, 'mcp_servers', 'theirs.one'), { enabled: false });
+  assert.deepEqual(at(config, 'skills.config'), [{ path: 'a/SKILL.md', enabled: false }, { path: 'b/SKILL.md', enabled: false }]);
   assert.deepEqual(at(config, 'projects'), { project: { trust_level: 'untrusted' } });
   assert.ok(String(p['developerInstructions']).endsWith('\n\nAGENTS'));
   const trusted = params('project', threadOf('ask'));
@@ -255,10 +257,16 @@ test('skills of the thread folder become commands with bounded notes', () => {
     { name: 'long', enabled: true, shortDescription: 'é'.repeat(140) },
     { name: 'tidy', enabled: true, description: 'Tidy the folder. Then more.' },
     { name: 'off', enabled: false },
+    { name: 'theirs', enabled: true, path: 'C:\\me\\theirs\\SKILL.md' },
   ];
-  const commands = skillCommands({ data: [{ cwd: 'project', skills }] }, 'project');
+  const commands = skillCommands({ data: [{ cwd: 'project', skills }] }, 'project', ['C:\\me\\theirs\\SKILL.md']);
   assert.equal([...(commands?.[0]?.note ?? '')].length, 120);
   assert.deepEqual(commands?.slice(1), [{ name: 'tidy', skill: true, note: 'Tidy the folder.' }]);
   assert.equal(skillCommands({ data: [{ cwd: 'other', skills: [] }] }, 'project'), undefined);
   assert.equal(skillCommands({ data: null }, 'project'), undefined);
+});
+
+test("the person's own skills are told off, never Faber's folder of them, which Codex lists the same way", () => {
+  const skills = ['C:\\data\\faber\\skills\\careful\\SKILL.md', 'C:\\data\\faber\\skills-mine\\x\\SKILL.md', 'C:\\me\\.agents\\skills\\y\\SKILL.md'].map((path) => ({ scope: 'user', path }));
+  assert.deepEqual(skillsIn({ data: [{ skills }] }, 'C:/data/faber/skills'), skills.slice(1).map(({ path }) => path));
 });

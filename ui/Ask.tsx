@@ -21,6 +21,10 @@ function selfInstall(tool: string, input: unknown): { title: string; what: strin
     const choice = (value: unknown) => value === 'off' || value === 'cached' || value === 'live' ? t(`set.webSearch.${value}`) : '';
     return { title: t('ask.self.webSearch'), what: t('set.webSearch.line'), effect: t('ask.self.webSearchEffect'), line: t('ask.self.webSearchLine', { from: choice(i.from), to: choice(i.to) }), code: '' };
   }
+  if (tool === `${SELF}.tools.bring`) {
+    const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+    return { title: t('ask.self.bring', { name: typeof i.name === 'string' ? i.name : '' }), what: '', effect: t('ask.self.bringEffect'), line: t(i.kind === 'server' ? 'catalog.kind.server' : 'catalog.kind.skill'), code: i.programs === true ? t('ask.self.code') : '' };
+  }
   const switching = tool === `${SELF}.tools.switch`;
   const removing = tool === `${SELF}.tools.remove`;
   const updating = tool === `${SELF}.tools.update`;
@@ -551,7 +555,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
           <button class="btn primary" disabled={sending()} onClick={() => void answer(true)}>
             {own() ? t('ask.self.once') : t('ask.allow')}
           </button>
-          <Show when={!proposal() && !publishing() && !everyTime()}>
+          <Show when={!proposal() && !publishing() && !everyTime() && props.permission.tool !== `${SELF}.tools.bring`}>
           <button class="btn" disabled={sending()} onClick={() => void answer(true, true)}>
             {own() ? t(props.permission.tool === `${SELF}.settings.web_search` ? 'ask.self.alwaysWebSearch' : props.permission.tool === `${SELF}.tools.update` ? 'ask.self.alwaysUpdate' : props.permission.tool === `${SELF}.tools.repair` ? 'ask.self.alwaysRepair' : props.permission.tool === `${SELF}.tools.remove` ? 'ask.self.alwaysRemove' : props.permission.tool === `${SELF}.tools.switch` ? 'ask.self.alwaysSwitch' : 'ask.self.always') : t('ask.always')}
           </button>

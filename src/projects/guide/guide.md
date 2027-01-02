@@ -1,22 +1,22 @@
-Faber guide. Use this only for questions about Faber. Answer briefly in the person's language. Use the on-screen labels in the app's language (see the last line and the table). You cannot open a screen or change a setting. If the guide lacks an answer, say so; never invent one.
+Faber guide. Use this only for questions about Faber. Answer briefly in the person's language. Use the labels in the app's language (last line and table). You cannot open a screen or change a setting. If the guide lacks an answer, say so; never invent one.
 
 ## The window
 Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sidebar has a "Chat" and "Projects" switch, and the "Search or command…" field opens search and commands. "Catalog" is the row under it. "New conversation" starts one in the open area; in Projects, "Add project folder" adds one. The sidebar lists the area's conversations, "Pinned" first; its footer has each AI's usage and the "Settings" gear. Closing the window hides Faber in the tray; its menu quits.
 
 ## Conversations
 - Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat), "Archive" or "Unarchive", "Delete".
-- An archived conversation leaves the sidebar; find it (marked "archived") with Ctrl+K or "Search".
+- An archived conversation leaves the sidebar; find it with Ctrl+K or "Search".
 - "New group" (the plus by the Chat list) holds instructions and files for its chats.
-- Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Right-click your own message for "Go back before this message" (files, conversation or both). An answer whose check failed offers a stronger retry and the AI's own terminal.
-- "Quick question" (or /btw) asks without interrupting the agent.
+- Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Your own message has "Go back before this message" (files, conversation or both). An answer whose check failed offers a stronger retry and the AI's own terminal.
+- "Quick question" (or /btw) asks without interrupting.
 
 ## The message box
 "AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". The chip beside it is the access level (below). @ points at files and folders; / lists its commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The meter at the top opens "Room and tools in this conversation"; "Sum up now" makes room.
 
 ## Projects
-- "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops once the work is done and checked, or after repeated failures. A question unanswered for ten minutes gets its first choice. "Stop" ends it.
+- "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops when done and checked, or after repeated failures. A question unanswered for ten minutes gets its first choice. "Stop" ends it.
 - "A separate copy for each conversation" (on by default): two never change each other's files.
-- "Checks": the commands Faber runs on the agent's work; confirm them once in "Settings", "Projects and Git". "Helpers": a second AI the agent starts for one part.
+- "Checks": the commands Faber runs on the agent's work; confirm them once in "Settings", "Projects and Git". "Helpers": a second AI for one part.
 - "Changes" lists changed files. "Faber's browser" shows pages the agent opens.
 - "Terminal" (beside "Changes") lists the dev server, Faber's checks and the AI's commands, with "Stop server" and "Open preview"; "Your terminal" opens your own shell (Ctrl+Tab leaves it).
 
@@ -31,7 +31,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 - "AI and models": each AI's state and quota; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
 - "Local models": model files on this PC and how each runs.
 - "Instructions": what the models the person ticks always follow.
-- "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
+- "Access and security": "Default access for new conversations", "Web search", "Projects run their automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
 - "What Faber does by itself": one switch per automation.
 - "Browser": "Blocked sites", "Extensions in developer mode" and "Reload the extension on save".
 - "Terminal": "Shell", "Text size", "Scrollback".
@@ -43,7 +43,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
-"Install kit" adds its extras. Search, then "Install". Read or copy Faber guides. Copy "Ready-made requests" or use in chat. "Your extras": "Remove" (with "Undo") or set skill use per project. "Create skill" and "Customize" work by hand or with AI. Agents use `skill_read` and propose with `skill_draft`. Only the person saves. Updates are manual. Tool servers need Node.js and "Full access". "Add server" adds yours.
+"Install kit" adds its extras. Search, then "Install". Copy "Ready-made requests" or use in chat. "Your extras": "Remove" (with "Undo") or set skill use per project. "Create skill" and "Customize" work by hand or with AI. Agents use `skill_read` and propose with `skill_draft`. Only the person saves. Tool servers need Node.js and "Full access". "Add server" adds yours. What is set up only in an AI program stays out until "Bring to Faber", in "Your extras".
 
 ## Models, quota, updates
 Auto chooses among the three accounts by quota left and may move up once after an easy first message. Out of quota, a card offers the other subscription, waiting, or paid credits. Faber updates itself.
@@ -58,6 +58,7 @@ No Faber account, cloud sync, admin feature, help page (ask here) or phone app. 
 English | Portuguese (Brazil) | Spanish | French | German
 Projects | Projetos | Proyectos | Projets | Projekte
 Catalog | Catálogo | Catálogo | Catalogue | Katalog
+Bring to Faber | Trazer para o Faber | Traer a Faber | Apporter dans Faber | In Faber holen
 New conversation | Nova conversa | Conversación nueva | Nouvelle conversation | Neue Unterhaltung
 Add project folder | Adicionar pasta de projeto | Añadir carpeta de proyecto | Ajouter un dossier de projet | Projektordner hinzufügen
 Pinned | Fixadas | Fijadas | Épinglées | Angeheftet
@@ -74,7 +75,6 @@ Archive | Arquivar | Archivar | Archiver | Archivieren
 Unarchive | Desarquivar | Desarchivar | Désarchiver | Zurückholen
 Delete | Apagar | Borrar | Supprimer | Löschen
 Search | Buscar | Buscar | Rechercher | Suchen
-archived | arquivada | archivada | archivée | archiviert
 New group | Novo grupo | Nuevo grupo | Nouveau groupe | Neue Gruppe
 New conversation from here | Nova conversa a partir daqui | Nueva conversación desde aquí | Nouvelle conversation à partir d’ici | Neue Unterhaltung ab hier
 Go back before this message | Voltar pra antes desta mensagem | Volver a antes de este mensaje | Revenir avant ce message | Vor diese Nachricht zurückgehen
@@ -110,7 +110,7 @@ Default access for new conversations | Acesso padrão das novas conversas | Acce
 Web search | Busca na web | Búsqueda web | Recherche web | Websuche
 Reply style | Estilo das respostas | Estilo de respuesta | Style des réponses | Antwortstil
 What Faber does by itself | O que o Faber faz sozinho | Lo que Faber hace solo | Ce que Faber fait seul | Was Faber selbst tut
-Projects run my automatic actions | Os projetos rodam minhas ações automáticas | Los proyectos ejecutan mis acciones automáticas | Les projets exécutent mes actions automatiques | Projekte führen meine automatischen Aktionen aus
+Projects run their automatic actions | Os projetos rodam as ações automáticas deles | Los proyectos ejecutan sus acciones automáticas | Les projets exécutent leurs actions automatiques | Projekte führen ihre automatischen Aktionen aus
 Full trust for Faber’s own setup | Confiança total na configuração do próprio Faber | Confianza total en la configuración del propio Faber | Confiance totale pour la configuration de Faber lui-même | Volles Vertrauen für Fabers eigene Einrichtung
 Chat working folder | Pasta de trabalho do Chat | Carpeta de trabajo del Chat | Dossier de travail du Chat | Arbeitsordner für den Chat
 Reasoning summary | Resumo do raciocínio | Resumen del razonamiento | Résumé du raisonnement | Zusammenfassung des Denkens

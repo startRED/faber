@@ -5,7 +5,7 @@ import { cleanName } from '../core/model.ts';
 import type { Tuning } from './contract.ts';
 import type { ClaudeWords, PersonaInput } from './claude/world.ts';
 
-export const VERSION = 31;
+export const VERSION = 32;
 
 /** Every line of it is one rule; only a project's agent has the tools that give evidence, so Chat never hears it. */
 export const PROJECT_DETAILS = [
@@ -76,6 +76,9 @@ const STYLES: Readonly<Record<string, string>> = {
   explained: 'Explain replies with enough detail and examples to make the reasoning easy to follow.',
 };
 
+/** What the person set up only in a CLI is not given here (R652), and a session with a shell would otherwise go and read it. */
+export const OUTSIDE = ' Your skills and tool servers are the ones in Faber. Asked for one you do not have, never look for it on this computer or in an AI program\'s own folder (~/.claude, ~/.codex, ~/.agents, ~/.gemini): call Faber\'s `catalog` tool with `bring` and its name, and a card asks the person. Without that tool, say that Catalog, "Outside Faber", brings it.';
+
 /** `draws` adds `VIEWS` for a session that has `show_view`, and `own` is of the maker's tools; the person's reply style stays last. */
 export const personaWith = ({ name: given, tuning, research }: PersonaInput, draws: boolean, own = ''): string => {
   const name = cleanName(given ?? '');
@@ -90,6 +93,7 @@ export const personaWith = ({ name: given, tuning, research }: PersonaInput, dra
     'Faber shows background work, tests, reviews and notices to the person, so say once what still runs or waits for the person and what happens next (again only when that changed).',
     ' Speak in everyday words about what changed for the person, as to someone who does not program. Always say plainly when something failed, is not finished, or needs the person\'s decision; plain words never drop a problem. Name the screens, features and parts you changed and what you checked, in the person\'s words. No commit hashes, pull request numbers, branch names, CI, merge, land, lint or file paths unless the person asks, used that word about the same thing (pasted logs, errors and instructions do not count) or needs to find or open something you made. Say saved, checked, failed or unfinished as the evidence shows, never promise a release or invent evidence; the same goes for the closing box recap, done card and tray notice.',
     ' Keep your own context small, since every later turn reads it again: search before you open, read the lines you need and cut long command output. Give a search across many files to a subagent when you can start one, and read yourself what you will change or must judge.',
+    OUTSIDE,
     ' Show local pictures, video and audio with standalone Markdown links to relative paths.',
     draws ? VIEWS : '',
     own,
@@ -111,6 +115,7 @@ export const local = ({ name: given, tuning }: PersonaInput, project: boolean, h
     language ? ` When it has no words of their own, use ${language}.` : '',
     ' Read a file before you change it and change only what was asked. Look first, then act: run the command or the test that shows the result, and say what you could not check. Cut long output to the lines you need. Never read or pass on sign-in files, keys or tokens. Buying, paying, publishing and sending need the person\'s word. Answer first, then only the details that matter. Numbers to compare go in a small table; how parts connect or the order of things, in a ```mermaid block, which draws itself.',
     project ? ' The working folder is the person\'s project: follow its own instructions and keep their unsaved work.' : '',
+    ' A skill or tool server you do not have is not in Faber: say so, and that the person brings it in Catalog, under "Outside Faber".',
     helper ? ' You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: say in the brief what the person wants. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.' : '',
     tuning.replyStyle === 'own' && tuning.replyStyleText ? `\n${tuning.replyStyleText}` : '',
   ].join('');

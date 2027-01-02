@@ -37,7 +37,7 @@ export function CatalogInventory(props: { revision: number; projectId?: string; 
       <h3>{vendorName(list.vendor)}</h3>
       <ul class="catalog-source-list"><For each={list.rows.slice(page() * 48, (page() + 1) * 48)}>{(row) => <li data-inventory-source={row.source}>
         <div><Show when={row.catalogId} fallback={<span>{row.name}</span>}>{(id) => <button class="link" onClick={() => props.onOpen(id())}>{catalogName(id())}</button>}</Show><span class="hint">{t(`catalog.kind.${row.kind}`)} · {t(`set.mcp.source.${row.source}`)}</span></div>
-        <span class="catalog-location">{row.location === 'pluginRecord' ? t('catalog.pluginRecord') : row.location}</span><Show when={row.linked}><span class="hint" data-inventory-linked>{t('catalog.linked')}</span></Show><Show when={row.status || (row.catalogId && props.status?.(row.catalogId))} fallback={<Show when={row.enabled !== undefined}><span class="hint">{t(row.enabled ? 'catalog.on' : 'catalog.off')}</span></Show>}>{(status) => <span class="hint">{fromEngine(status())}</span>}</Show>
+        <span class="catalog-location">{row.location === 'pluginRecord' ? t('catalog.pluginRecord') : row.location}</span><Show when={row.status || (row.catalogId && props.status?.(row.catalogId))} fallback={<Show when={row.enabled !== undefined}><span class="hint">{t(row.enabled ? 'catalog.on' : 'catalog.off')}</span></Show>}>{(status) => <span class="hint">{fromEngine(status())}</span>}</Show>
       </li>}</For></ul>
       <For each={list.issues.filter(broken)}>{(issue) => <p class="hint" data-inventory-issue>{t(`set.mcp.source.${issue.source}`)} · {t(`catalog.kind.${issue.kind}`)}: {t(`catalog.issue.${issue.reason as 'unavailable' | 'unreadable'}`)}</p>}</For>
     </section>}</For>

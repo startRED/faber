@@ -453,7 +453,6 @@ const heldRunner = () => {
 };
 const isolated = async (b: Bench, id: string): Promise<Conversation> => {
   const one = b.open(threadOf('isolated'));
-  b.wire.reply(await b.wire.expect('config/read'), { config: {} });
   b.wire.reply(await b.wire.expect('thread/start'), { thread: { id, model: 'test' } });
   await flush();
   return one;

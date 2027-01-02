@@ -1,14 +1,16 @@
 // The command line of one long-lived Claude Code process that takes many turns over stdin.
 // Every guarded mode names its permission mode, so neither the person's CLI settings nor an earlier session can pick a looser
-// one. Full access bypasses approvals, keeps the person's integrations and only denies the sign-in files. Isolated disables
+// one. Full access bypasses approvals and only denies the sign-in files. Isolated disables
 // startup integrations and routes tools to Faber's working-folder policy, and a question of Faber's own has no tools at all.
+// The person's own setup of the CLI never loads (R652): `user` is no source of any session, and no server it finds by itself
+// starts but the trusted project's. What of it is no tool comes in `tools.person`, and their written instructions as a file.
 import { join } from 'node:path';
 import { PLAN_DRAFTS } from '../../core/nudge.ts';
 import { theirNames } from '../../core/own_servers.ts';
 import { EFFORT } from '../../core/router.ts';
 import { cutUnits } from '../../lib/text.ts';
-import { guarded, type NativePoint, type Permissions } from '../contract.ts';
-import { isObject, type Json } from '../json.ts';
+import { guarded, type NativePoint, type Permissions, type PersonSetup } from '../contract.ts';
+import { isObject, type Json, list } from '../json.ts';
 import { ARTIFACT, PUBLISH_ENV, publishes, publishSettings } from './artifact.ts';
 import { fullAccessDeny, ownDeny, toolDeny, UNKEPT_TOOLS, webDeny } from './deny.ts';
 import { anyTool, CLAUDE_MCP_CONFIG, type Helper } from './faber_server.ts';
@@ -29,8 +31,8 @@ import {
 } from './launch.ts';
 import { type ClaudeWorld, nativePath, rulePath } from './world.ts';
 
-// Chat stays lean: a fixed list of built-in tools. Full access leaves the person's own integrations on, with `ToolSearch` so
-// Claude Code loads their tools when needed: without it every definition went into the first request.
+// Chat stays lean: a fixed list of built-in tools. Full access has servers there, with `ToolSearch` so Claude Code loads their
+// tools when needed: without it every definition went into the first request.
 const CHAT_TOOLS = 'Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskUserQuestion';
 /**
  * All a model on this PC is given: each definition is read at a home PC's speed before the first word. No web search: the
@@ -59,11 +61,11 @@ interface Settings {
 /**
  * Which settings files a session of the person's loads. A project's own bring its commands, skills and agents, and with them
  * whatever its settings run: a headless run skips Claude Code's trust prompt, so the engine asks for that trust itself, and
- * until then only the person's own load. A model on this PC loads none: they were chosen for another AI.
+ * until then none load. A model on this PC loads none: they were chosen for another AI.
  */
 const settingSources = ({ area, tuning }: ClaudeLaunch): string => {
   if (tuning.local) return '';
-  return area === 'project' && tuning.projectSettings ? 'user,project,local' : 'user';
+  return area === 'project' && tuning.projectSettings ? 'project,local' : '';
 };
 /** Whether Faber's own guide loads as a plugin, where Projects load the catalog's. */
 const loadsPlugins = ({ tuning, area, permissions, flags }: ClaudeLaunch): boolean =>
@@ -102,7 +104,7 @@ const toolArgs = (launch: ClaudeLaunch, windows: boolean): string[] => {
 /** Ask keeps Chat restricted with no MCP servers, and Isolated also drops every startup customization. */
 const chatArgs = ({ area, permissions }: ClaudeLaunch): string[] => {
   if (area !== 'chat' || permissions === 'dontAsk') return [];
-  return ['--strict-mcp-config', permissions === 'isolated' ? '--safe-mode' : '--restricted'];
+  return [permissions === 'isolated' ? '--safe-mode' : '--restricted'];
 };
 
 /** Only Faber's original guide and original skills are readable without a card. */
@@ -128,11 +130,11 @@ const allowedArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
 };
 
 type Mode = readonly [args: string[], settings: Settings];
-const isolatedSettings = ({ area, tuning }: ClaudeLaunch, world: ClaudeWorld): Mode => [
+const isolatedSettings = ({ area }: ClaudeLaunch, world: ClaudeWorld): Mode => [
   [
     ...(area === 'project' ? ['--safe-mode', '--strict-mcp-config'] : []),
     // Restricted mode refuses bypassPermissions, so Chat keeps its lean tools with the same host policy as Projects.
-    ...['--setting-sources', tuning.local ? '' : 'user', '--permission-mode', 'bypassPermissions'],
+    ...['--setting-sources', '', '--permission-mode', 'bypassPermissions'],
   ],
   {
     permissions: {
@@ -145,7 +147,7 @@ const isolatedSettings = ({ area, tuning }: ClaudeLaunch, world: ClaudeWorld): M
     disableAllHooks: true,
   },
 ];
-/** No sandbox, no ask rules, network on, every folder; the person's own settings, hooks and servers stay on. */
+/** No sandbox, no ask rules, network on, every folder. */
 const fullSettings = (launch: ClaudeLaunch, world: ClaudeWorld, own: readonly string[], servers: boolean): Mode => [
   ['--permission-mode', 'bypassPermissions', '--setting-sources', settingSources(launch)],
   {
@@ -215,10 +217,8 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   // The default model of every subagent the session starts without naming one. Not forced: a model named on the call wins.
   const team = subagentsOf(launch);
   if (team) env.CLAUDE_CODE_SUBAGENT_MODEL = team.build.model;
-  const strict = tuning.local && !args.includes('--strict-mcp-config') && launch.area !== 'chat';
-  const chatFull = tuning.local && launch.area === 'chat' && permissions === 'dontAsk';
-  // Only what Faber hands over: the definitions of the person's other integrations would fill a small context.
-  if (strict || chatFull) args.push('--strict-mcp-config');
+  // Only what Faber hands over, a trusted project's servers among it: nothing of the person's, nor of their account.
+  if (!args.includes('--strict-mcp-config')) args.push('--strict-mcp-config');
   // Before a page is read the CLI asks its maker about the name of the site, whoever answers the conversation and whatever the
   // environment says (code.claude.com/docs/en/data-usage, 2026-12-23). This setting takes that question away and only that: what
   // goes with it is the maker's list of dangerous sites. A model on this PC tells nobody what it reads.
@@ -226,8 +226,25 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   // What the project switched off of the servers the CLI finds by itself: it never starts them.
   const off = theirNames(launch.tools.disabledServers, 'claude').map((serverName) => ({ serverName }));
   const denied = off.length > 0 && { deniedMcpServers: off };
-  return [...args, '--settings', JSON.stringify({ ...settings, ...quiet, ...denied, ...(Object.keys(env).length > 0 && { env }) })];
+  const all = tuning.local ? settings : over(launch.tools.person ?? { settings: {}, env: {} }, settings);
+  return [...args, '--settings', JSON.stringify({ ...all, ...quiet, ...denied, ...(Object.keys(env).length > 0 && { env }) })];
 };
+
+/** The person's own settings with Faber's over them; the lists of rules count together, as they did when the CLI read both. */
+const over = ({ settings }: PersonSetup, ours: Settings): Json => {
+  const [theirs, rules] = [isObject(settings['permissions']) ? settings['permissions'] : {}, ours.permissions ?? { deny: [] }];
+  const both = (kind: 'ask' | 'deny'): string[] => [...list(theirs[kind]).filter((one) => typeof one === 'string'), ...(rules[kind] ?? [])];
+  const ask = both('ask');
+  return { ...settings, ...ours, permissions: { ...(ours.permissions?.blockReadsOutsideWorkingDirectories ? {} : theirs), ...rules, deny: both('deny'), ...(ask.length > 0 && { ask }) } };
+};
+
+/** A trusted project's own servers. They go before Faber's: of two servers of one name the last counts. */
+const projectServerArgs = (launch: ClaudeLaunch): string[] =>
+  settingSources(launch).includes('project') && launch.permissions === 'dontAsk' ? (launch.tools.projectServers ?? []).flatMap((path) => ['--mcp-config', path]) : [];
+
+/** What the person set for the process in the CLI's own settings: it wins over Faber's, as it does when the CLI reads them. */
+export const personEnv = ({ tuning, instructions, helper, tools }: ClaudeLaunch): Record<string, string> =>
+  tuning.local || instructions !== undefined || helper === 'aside' ? {} : (tools.person?.env ?? {});
 
 /** What Faber says to a project's own agent, a helper or a reviewer, after the persona. */
 const projectWords = (launch: ClaudeLaunch, { words }: ClaudeWorld): string => {
@@ -263,18 +280,22 @@ const wordArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
   if (groupInstructions !== undefined && !tuning.benchPersonaOff) {
     words += `\n\nThe person's instructions for this chat group:\n${groupInstructions}`;
   }
-  // The project's written instructions, while its own sources stay out: with them the CLI reads the files itself.
-  const own = area === 'project' && permissions !== 'isolated' && !settingSources(launch).includes('project');
-  const project = own ? tools.projectInstructions : undefined;
+  const project = permissions === 'isolated' ? undefined : tools.projectInstructions;
   const mine = launch.modelInstructions;
   // It takes one such file; a command line on Windows would not hold a long text.
   const file = project !== undefined && mine ? mine.withProject : (mine?.file ?? project);
   // The two flags together need 2.1.283; `--autocompact` came later, so a CLI that lists it takes both.
-  if (file !== undefined && flags.autocompact) args.push('--append-system-prompt-file', file);
+  if (file !== undefined && flags.autocompact) {
+    args.push('--append-system-prompt-file', file);
+    // A resumed session keeps the words it recorded until it compacts: one begun before the person's came this way, or before
+    // they changed them, would go on without.
+    if (flags.promptSnapshot && !tuning.local) args.push('--system-prompt-snapshot', 'off');
+  }
   else {
     if (mine) words += `\n\n${cutUnits(mine.text, WORDS_LIMIT)}`;
     if (mine?.file !== undefined && mine.text.length > WORDS_LIMIT) words += `\n\nThese instructions go on in ${mine.file}: read that file before you work.`;
-    if (project !== undefined) words += "\n\nBefore working, read the project's own instructions: CLAUDE.md, or AGENTS.md without one.";
+    if (project !== undefined) words += area === 'project' ? "\n\nBefore working, read the project's own instructions: CLAUDE.md, or AGENTS.md without one." : '';
+    if (project !== undefined && tools.person) words += `\n\nBefore working, read the person's instructions in ${project}.`;
   }
   // On this PC Faber's words stand alone, without the CLI's own ahead of them.
   if (words !== '') args.push(tuning.local ? '--system-prompt' : '--append-system-prompt', words);
@@ -327,6 +348,7 @@ const sessionArgs = (launch: ClaudeLaunch, world: ClaudeWorld): string[] => {
     ...allowedArgs(launch, world),
     ...settingsArgs(launch, world, servers.length > 0),
     ...wordArgs(launch, world),
+    ...projectServerArgs(launch),
     ...serverArgs(launch, servers),
     ...pluginArgs(launch),
     ...(team ? ['--agents', JSON.stringify(readingAgent(team))] : []),

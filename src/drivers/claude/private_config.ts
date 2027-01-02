@@ -13,7 +13,7 @@ export interface PrivateConfig {
 
 export const privateConfig = async (args: readonly string[], own: ToolDelivery['own']): Promise<PrivateConfig> => {
   const asIs = { args, remove: async () => {} };
-  const at = args.indexOf('--mcp-config') + 1;
+  const at = args.lastIndexOf('--mcp-config') + 1;
   const config = at > 0 ? args[at] : undefined;
   if (config === undefined) return asIs;
   const servers = serversIn(config);

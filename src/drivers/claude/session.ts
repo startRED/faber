@@ -7,7 +7,7 @@ import { lateSession } from '../late_session.ts';
 import { type DriverProcess, notStarted } from '../process.ts';
 import { run, systemTimers, type Timers } from '../runner.ts';
 import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
-import { claudeArgs, claudeForkArgs, leanEnv, type PointCheck, startAsked } from './args.ts';
+import { claudeArgs, claudeForkArgs, leanEnv, personEnv, type PointCheck, startAsked } from './args.ts';
 import { ClaudeDriver, type DriverParts } from './driver.ts';
 import type { ServerParts } from './faber_server.ts';
 import { type ClaudeLaunch, drawsApps, hooked, mcpTools } from './launch.ts';
@@ -120,7 +120,7 @@ const start = (opts: ClaudeOptions, onEvent: EventSink, fork?: Fork, given?: Gua
     }
     let process: DriverProcess;
     try {
-      process = await opts.spawn(opts.bin, config.args, opts.cwd, leanEnv(launch, (name) => world.env(name) !== undefined));
+      process = await opts.spawn(opts.bin, config.args, opts.cwd, { ...leanEnv(launch, (name) => world.env(name) !== undefined), ...personEnv(launch) });
     } catch (error) {
       await config.remove();
       late.giveUp();

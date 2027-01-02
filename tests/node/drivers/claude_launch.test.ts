@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after as afterAll, test } from 'node:test';
 import type { GuardedCopy } from '../../../src/drivers/claude/approvals.ts';
-import { ASIDE_FORKED, ASIDE_TOOLS, claudeForkArgs, leanEnv, startAsked } from '../../../src/drivers/claude/args.ts';
+import { ASIDE_FORKED, ASIDE_TOOLS, claudeForkArgs, leanEnv, personEnv, startAsked } from '../../../src/drivers/claude/args.ts';
 import { PUBLISH_ENV, publishesAlone, publishSettings } from '../../../src/drivers/claude/artifact.ts';
 import { fullAccessDeny, toolDeny } from '../../../src/drivers/claude/deny.ts';
 import { CLAUDE_MCP_CONFIG, type Helper } from '../../../src/drivers/claude/faber_server.ts';
@@ -71,7 +71,7 @@ test('each mode names the native one in both areas, and Auto falls back to the n
   for (const other of ['ask', 'acceptEdits', 'plan', 'dontAsk'] as const) assert.equal(modeForClaude(other, {}), other);
 });
 
-test('Chat is lean and guarded projects keep only the person settings, without hooks', () => {
+test('Chat is lean and guarded projects load no settings file, without hooks', () => {
   const chat = argsOf(launch('chat', { resume: 'abc', model: 'haiku', flags: NEWER }));
   assert.ok(chat.includes('--restricted') && chat.includes('--strict-mcp-config'));
   assert.equal(after(chat, '--tools'), 'Read,Write,Edit,Glob,Grep,PowerShell,WebSearch,WebFetch,AskUserQuestion,Artifact');
@@ -79,7 +79,7 @@ test('Chat is lean and guarded projects keep only the person settings, without h
   for (const userHooks of [false, true]) {
     const project = argsOf(launch('project', { userHooks }));
     assert.ok(!project.includes('--autocompact') && !project.includes('--restricted') && project.includes('--strict-mcp-config'));
-    assert.equal(after(project, '--setting-sources'), 'user');
+    assert.equal(after(project, '--setting-sources'), '');
     assert.equal(settingsOf(project).disableAllHooks, true);
   }
   const plan = argsOf(launch('chat', { permissions: 'plan', flags: NEWER }));
@@ -98,17 +98,17 @@ test("a project's own settings load only in the project sessions cleared to", ()
   const sources = (args: readonly string[]): string | undefined => after(args, '--setting-sources');
   for (const permissions of [...GUARDED, 'dontAsk'] as const) {
     const args = argsOf(launch('project', { permissions, tuning }));
-    assert.equal(sources(args), 'user,project,local');
+    assert.equal(sources(args), 'project,local');
     if (permissions !== 'dontAsk') assert.ok(settingsOf(args).disableAllHooks && args.includes('--strict-mcp-config'));
     assert.ok(!('CLAUDE_CODE_DISABLE_CRON' in (settingsOf(args).env ?? {})), 'the scheduler comes back with the trust');
-    assert.equal(sources(argsOf(launch('chat', { permissions, tuning }))), 'user');
+    assert.equal(sources(argsOf(launch('chat', { permissions, tuning }))), '');
     assert.equal(sources(argsOf(launch('project', { permissions, tuning, instructions: 'Route.' }))), '');
     assert.equal(sources(argsOf(launch('project', { permissions, tuning, helper: 'aside' }))), '');
   }
-  assert.equal(sources(argsOf(launch('project', { permissions: 'isolated', tuning }))), 'user');
+  assert.equal(sources(argsOf(launch('project', { permissions: 'isolated', tuning }))), '');
 });
 
-test('Full access bypasses approvals, keeps the integrations and denies only the sign-in files', () => {
+test('Full access bypasses approvals, has only the integrations of Faber and denies only the sign-in files', () => {
   for (const area of AREAS) {
     const args = argsOf(launch(area, { permissions: 'dontAsk' }));
     const deny = denyRules(args);
@@ -118,8 +118,9 @@ test('Full access bypasses approvals, keeps the integrations and denies only the
     assert.deepEqual(settings.env, { CLAUDE_CODE_DISABLE_CRON: '1', ...publishSettings(() => undefined) });
     assert.deepEqual(Object.keys(settings).sort(), ['env', 'permissions'], 'no sandbox, and nothing that turns the own hooks off');
     assert.deepEqual(Object.keys(settings.permissions), ['deny']);
-    for (const flag of ['--safe-mode', '--strict-mcp-config', '--restricted', '--bare', '--allowedTools']) assert.ok(!args.includes(flag), flag);
-    assert.equal(after(args, '--setting-sources'), 'user', "a folder's own settings file never loads");
+    assert.equal(count(args, '--strict-mcp-config'), 1);
+    for (const flag of ['--safe-mode', '--restricted', '--bare', '--allowedTools']) assert.ok(!args.includes(flag), flag);
+    assert.equal(after(args, '--setting-sources'), '', "neither the person's nor a folder's own settings file loads");
     assert.deepEqual(args, argsOf(launch(area, { permissions: 'dontAsk', flags: NEWER })), 'the newer flags change nothing');
   }
   const chat = argsOf(launch('chat', { permissions: 'dontAsk' }));
@@ -336,8 +337,38 @@ test('each model compacts at its own window, once, where the CLI has the flag', 
   assert.ok(!argsOf(launch('project', { model: 'mythos', flags: NEWER })).includes('--autocompact'));
 });
 
+test("nothing of the person's own setup loads but their settings that are no tool, and a trusted project adds its servers alone", () => {
+  const person = { settings: { language: 'pt', permissions: { allow: ['Bash(git *)'], deny: ['Read(secret)'] } }, env: { HTTP_PROXY: 'http://proxy' } };
+  const server = { name: 'docs', command: 'node', args: [], env: {} };
+  const tools = { ...NO_TOOLS, person, servers: [server], projectServers: ['C:/work/.mcp.json', 'C:/work/app/.mcp.json'], projectInstructions: 'C:/data/person.md' };
+  const flags = { ...NEWER, promptSnapshot: true };
+  for (const area of AREAS) {
+    const full = launch(area, { permissions: 'dontAsk', tools, flags });
+    const args = argsOf(full);
+    const settings = settingsOf(args);
+    assert.equal(count(args, '--strict-mcp-config'), 1);
+    assert.deepEqual([settings.language, settings.permissions.allow, settings.allowedMcpServers], ['pt', ['Bash(git *)'], undefined]);
+    assert.ok(settings.permissions.deny.includes('Read(secret)') && settings.permissions.deny.length > 1, 'both lists count');
+    assert.deepEqual([after(args, '--append-system-prompt-file'), after(args, '--system-prompt-snapshot')], ['C:/data/person.md', 'off']);
+    assert.equal(personEnv(full)['HTTP_PROXY'], 'http://proxy', 'their settings win over the system, as in the CLI');
+    assert.ok(!args.join(' ').includes('http://proxy'), 'on the process, never on its command line');
+    for (const aside of [{ helper: 'aside' }, { instructions: 'Route.' }, { tuning: { local: { server: 1, port: 1, context: 1, name: 'own' } } }] as const) assert.equal(personEnv({ ...full, ...aside })['HTTP_PROXY'], undefined);
+  }
+  const trusted = argsOf(launch('project', { permissions: 'dontAsk', tools, flags, tuning: { projectSettings: true } }));
+  const configs = (args: readonly string[]): string[] => args.flatMap((arg, i) => (arg === '--mcp-config' ? [args[i + 1]!] : []));
+  assert.equal(count(trusted, '--strict-mcp-config'), 1, 'the servers the person has for this folder alone stay out too');
+  assert.deepEqual(configs(trusted).slice(0, 2), ['C:/work/.mcp.json', 'C:/work/app/.mcp.json']);
+  assert.ok(configs(trusted).length === 3 && configs(trusted)[2]!.includes('"docs"'), 'Faber\'s come last, which wins');
+  assert.deepEqual(settingsOf(argsOf(launch('project', { permissions: 'isolated', tools, flags }))).permissions.allow, undefined, 'what they allow does not open Isolated');
+  for (const area of AREAS) for (const permissions of ['ask', 'plan', 'acceptEdits', 'isolated'] as const) {
+    const args = argsOf(launch(area, { permissions, tools, flags }));
+    assert.ok(count(args, '--strict-mcp-config') === 1 && !args.includes('C:/work/.mcp.json'), `${area} ${permissions}`);
+  }
+  assert.equal(after(argsOf(launch('project', { permissions: 'isolated', tools, flags })), '--append-system-prompt-file'), undefined);
+});
+
 test('the flags are read from the option lines of the help, never from a sentence', () => {
-  const none = { autocompact: false, permissionPrompts: false, autoMode: false, pluginDir: false, agents: false };
+  const none = { autocompact: false, permissionPrompts: false, autoMode: false, pluginDir: false, agents: false, promptSnapshot: false };
   const help = '  --autocompact <auto|tokens>           Auto-compact window size\n  --permission-prompt-tool <tool>  MCP tool\n';
   assert.deepEqual(flagsFromHelp(help), { ...none, autocompact: true });
   assert.deepEqual(flagsFromHelp(`${help}  --permission-prompts <target>         Who answers\n`), { ...none, autocompact: true, permissionPrompts: true });
@@ -396,11 +427,11 @@ test('each role hears its own words after the persona', () => {
   assert.equal(after(argsOf(launch('project', { tools, flags: NEWER })), '--append-system-prompt-file'), 'C:/data/rules.md');
   assert.match(words(argsOf(launch('project', { tools }))), /\n\nCARD[^]*read the project's own instructions/);
   const trusted = argsOf(launch('project', { tools, flags: NEWER, tuning: { projectSettings: true } }));
-  assert.ok(!trusted.includes('--append-system-prompt-file'), 'the CLI reads them itself');
+  assert.equal(after(trusted, '--append-system-prompt-file'), 'C:/data/rules.md', "the person's come this way there too");
   // The person's instructions for the model go in the one file the CLI takes, with the project's where Faber gives those.
   const modelInstructions = { text: 'MINE', file: 'C:/data/mine.md', withProject: 'C:/data/both.md' };
   const file = (more: Loose, area: 'chat' | 'project' = 'project'): string | undefined => after(argsOf(launch(area, { tools, flags: NEWER, modelInstructions, ...more })), '--append-system-prompt-file');
-  assert.deepEqual([file({}), file({ tuning: { projectSettings: true } }), file({ tools: NO_TOOLS }, 'chat')], ['C:/data/both.md', 'C:/data/mine.md', 'C:/data/mine.md']);
+  assert.deepEqual([file({}), file({ tuning: { projectSettings: true } }), file({ tools: NO_TOOLS }, 'chat')], ['C:/data/both.md', 'C:/data/both.md', 'C:/data/mine.md']);
   assert.ok(words(argsOf(launch('chat', { modelInstructions }))).endsWith('\n\nMINE'), 'an older CLI hears them in words');
 });
 

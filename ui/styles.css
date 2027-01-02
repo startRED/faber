@@ -2778,6 +2778,9 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .own-server-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .catalog-source-list li { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .catalog-source-list li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+[data-outside-tools] .catalog-source-list li { flex-direction: row; align-items: center; gap: 16px; }
+[data-outside-tools] .catalog-source-list li > div { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; justify-items: start; text-align: start; }
+[data-outside-tools] .catalog-source-list li > :not(div) { flex: none; width: auto; }
 .catalog-location { color: var(--ink-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* How the AI uses a skill: three choices, each with what it means. */

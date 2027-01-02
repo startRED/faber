@@ -16,11 +16,13 @@ import { decisionLog } from './approvals/decision_log.ts';
 import { faberCall } from './faber_tool.ts';
 import { limitsAndOffers, type Shop, toolbox } from './toolbox.ts';
 import { catalogCommands, toolLists } from './tools/commands.ts';
+import { outsideDesk } from './tools/outside.ts';
 import { ownSetup } from './tools/own_setup.ts';
 import { setup, type SetupParts } from './tools/setup.ts';
 import { toolsUsedIn } from './tools/used.ts';
 import { type OwnShop, ownRuntime, ownShop } from './tools/shop.ts';
 import { openSearch } from '../projects/open_search.ts';
+import type { Outside } from '../projects/outside_tools.ts';
 import { resources } from '../projects/tools/catalog.ts';
 import { COMPUTER } from '../projects/tools/kits.ts';
 import { english } from '../projects/toolbox.ts';
@@ -37,6 +39,8 @@ export interface ToolsParts {
   readonly commands?: Commands;
   /** The guide that installs the CLIs and opens their sign-in. */
   readonly setup?: SetupParts;
+  /** For a test: what is installed in the CLIs, in place of this computer's. */
+  readonly outside?: () => Promise<Outside[]>;
   /** For a test of what a start gets: a catalog with no store behind it. */
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
@@ -46,7 +50,7 @@ export interface ToolsParts {
 /** The one that turns can tell of, and not only what a test hands to a start. */
 const isWhole = (computer: ComputerUse | undefined): computer is Computer => computer !== undefined && 'turn' in computer;
 
-export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
+export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons, outside: installed }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
@@ -68,7 +72,10 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
   // `settings_change.ts` writes in the same file under a lock of its own.
   const log = decisionLog(s.dataDir);
-  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside });
+  const own = ownServers(s);
+  const shelf = shop ? catalogCommands(s, shop, log, computer) : undefined;
+  const away = outsideDesk(s, shop, { ...own, ...shelf }, installed);
+  const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside, away });
 
   /** The person's settings and, in a project, whether this folder's own settings for that CLI load and what is held there. */
   const tuning = async (conversation: string, vendor: Vendor, folder: string, deadline?: number): Promise<Tuning> => {
@@ -101,7 +108,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
   return {
     port,
-    handlers: { tools_used: toolsUsedIn(s), ...toolLists(s, shop, reader, search), ...(shop ? catalogCommands(s, shop, log, computer) : {}), ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...ownServers(s), ...(catalog.toolsInUse ? {
+    handlers: { tools_used: toolsUsedIn(s), ...toolLists(s, shop, reader, search), ...shelf, ...(guide ? setup(s, guide) : {}), ...settings.handlers, ...skills.handlers, ...servers.handlers, ...drawn.handlers, ...own, ...away.handlers, ...(catalog.toolsInUse ? {
       catalog_activity: ({ id }) => catalog.toolsInUse!(id),
       tools_in_use: async ({ id }) => (await catalog.toolsInUse!(id)).map(([key, job]) => [key, job] as [string, string]),
     } : {}) },

@@ -23,7 +23,7 @@ What a Projects session received before this rule, from the makers' own pages (r
 
 | Tool | `.agents/skills/` of the project | `.claude/skills/` of the project |
 |---|---|---|
-| Claude Code | Nothing: it never reads that folder. | Nothing under the person's own settings only (`--setting-sources user`). |
+| Claude Code | Nothing: it never reads that folder. | Nothing while the project's own settings do not load. |
 | Codex | Everything, with no question asked: it scans the working folder and each parent up to the repository root. | Nothing. |
 | Antigravity | Everything, with no question asked, in the working folder and its parents. A read-only helper works in an empty folder and gets nothing. | Nothing. |
 
@@ -135,7 +135,7 @@ the folder.
   Both take their turn with the lessons' writer, so a write on its way approves nothing behind them and the two never
   delete one folder at once. Under a `learned-` name a Turn on records its hash alone, dropping the earlier ones. Every other skill in use is one
   the person turned on. A record is not dropped when its project is removed.
-- A person's own skills (`~/.agents/skills`, `~/.claude/skills`) are theirs and unchanged.
+- A person's own skills (`~/.agents/skills`, `~/.claude/skills`) are theirs, unchanged and [outside Faber](outside-tools.md) until brought.
 
 Code: `src/projects/project_skills.ts` (reading, hashing, copies, the count), `src/store/store.ts` (the
 record), `src/engine/project_skills.ts` (list, on and off, remove), `src/engine/mcp_servers.ts` (a

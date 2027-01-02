@@ -144,7 +144,7 @@ test('a launch opens its thread with its own tools, its token and no config of t
   const { params }: Message = await openAs(at(wires, 0), 'thread');
   for (const words of ['START CARD', 'SKILL LIST', 'SKILL WORDS', 'GUIDE NOTE', 'AGENTS TEXT', '# Helpers']) assert.ok(params.developerInstructions.includes(words), words);
   const { config } = params;
-  assert.deepEqual([config['mcp_servers.faber-docs'].enabled, config['mcp_servers.own-notes'].enabled], [false, true]);
+  assert.deepEqual([config.mcp_servers['faber-docs'].enabled, config.mcp_servers['own-notes'].enabled], [false, true]);
   assert.deepEqual(config['skills.config'], [{ path: 'skip/SKILL.md', enabled: false }]);
   assert.deepEqual(config['projects'], { [process.cwd()]: { trust_level: 'untrusted' } });
   assert.equal(config['shell_environment_policy.set'].FABER_AGENT_TOKEN, TOKEN);
@@ -176,8 +176,8 @@ test('an isolated thread is held by the real rules, and one whose rules fail ope
   open(driver, isolated);
   await flush();
   const wire = at(wires, 0);
+  wire.has.config = { config: { mcp_servers: { theirs: { command: 'x' } } } };
   await greet(wire);
-  wire.reply(await wire.expect('config/read'), { config: { mcp_servers: { theirs: { command: 'x' } } } });
   const { params } = await wire.expect('thread/start');
   assert.equal(params.config[`permissions.${params.config.default_permissions}`].network.enabled, false);
   assert.deepEqual([params.config['features.shell_tool'], params.config['mcp_servers']], [false, { theirs: { enabled: false } }]);
@@ -192,25 +192,37 @@ test('an isolated thread is held by the real rules, and one whose rules fail ope
   assert.ok(!at(broken.wires, 0).bytes.includes('thread/start'));
 });
 
-test("the person's own servers a project switched off are left out, by the names the config really has", async () => {
-  const opened = async (more: { ownConfig?: boolean }, reply: (wire: FakeServer, read: Message) => void): Promise<[unknown, Message]> => {
+test("nothing installed in Codex itself reaches a thread, and a trusted project's own stays but for what it switched off", async () => {
+  const origins = Object.fromEntries(['user.maps', 'user.search', 'project.docs', 'project.off'].map((one) => {
+    const [type, name] = one.split('.');
+    return [`mcp_servers.${name}.command`, { name: { type } }];
+  }));
+  const has = {
+    config: { config: { mcp_servers: { maps: { command: 'x' }, search: { command: 'y' }, docs: {}, off: {} } }, origins },
+    skills: { data: [{ skills: [{ scope: 'user', path: 'a/SKILL.md' }, { scope: 'repo', path: 'b/SKILL.md' }] }] },
+    hooks: { data: [{ hooks: [{ source: 'user', key: 'mine' }, { source: 'project', key: 'its' }] }] },
+  };
+  const opened = async (ownConfig: boolean, hooks: unknown = has.hooks): Promise<[Message, Record<string, any>]> => {
     const { driver, wires } = bench();
-    open(driver, { tools: { ...told, disabledServers: ['claude/search', 'codex/gone', 'codex/maps', 'faber-docs'], ...more } });
+    open(driver, { permissions: 'dontAsk', tools: { ...told, disabledServers: ['claude/search', 'codex/gone', 'codex/off', 'faber-docs'], ownConfig } });
     await flush();
     const wire = at(wires, 0);
+    wire.has = { ...has, config: 'ask', hooks };
     await greet(wire);
     const read = await wire.expect('config/read');
-    reply(wire, read);
-    const { params } = await wire.expect('thread/start');
-    return [read['params'].cwd, params.config];
+    wire.reply(read, has.config);
+    return [read, (await wire.expect('thread/start'))['params'].config];
   };
-  const config = { mcp_servers: { maps: { command: 'x' }, search: { command: 'y' } } };
-  const [cwd, off] = await opened({}, (wire, read) => wire.reply(read, { config }));
-  assert.deepEqual(Object.entries(off).filter(([key]) => key.endsWith('.enabled')), [['mcp_servers.maps.enabled', false]], 'a name it does not have would refuse the thread');
-  assert.equal(off['mcp_servers.faber-docs'].enabled, false);
-  assert.equal(cwd, undefined, 'a project whose config stays out has no server to name');
-  assert.equal((await opened({ ownConfig: true }, (wire, read) => wire.reply(read, { config })))[0], process.cwd());
-  assert.equal((await opened({}, (wire, read) => wire.reply(read, { config: { mcp_servers: null } })))[1]['mcp_servers.maps.enabled'], undefined, 'without servers there is none to leave out');
+  const offIn = (config: Record<string, any>): string[] => Object.entries(config['mcp_servers']).filter(([, server]) => (server as Message)['enabled'] === false).map(([name]) => name).sort();
+  const [read, config] = await opened(true);
+  assert.equal(read['params'].cwd, process.cwd());
+  assert.deepEqual(offIn(config), ['faber-docs', 'maps', 'off', 'search'], 'never a name it does not have, which would refuse the thread');
+  assert.deepEqual(config['skills.config'].map(({ path }: Message) => path), ['skip/SKILL.md', 'a/SKILL.md']);
+  assert.deepEqual([config['hooks'], config['features.hooks']], [{ state: { mine: { enabled: false } } }, undefined]);
+  assert.equal((await opened(true, {}))[1]['features.hooks'], false, 'hooks that cannot be told apart do not run');
+  const [plain, held] = await opened(false);
+  assert.equal(plain['params'].cwd, undefined, 'a project whose config stays out has no server to name');
+  assert.equal(held['features.hooks'], false);
 });
 
 test('a goal the saved thread may hold is checked as it resumes, and forgotten for a new thread', async () => {

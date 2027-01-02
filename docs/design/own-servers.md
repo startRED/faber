@@ -4,7 +4,7 @@ Your extras, in the Catalog, ends with "Tools you connected": "Add server" opens
 program (arguments one per line, `NAME=value` variables) or a web address (`Name: value` headers). A row says "Yours", has a
 switch for the project picked above, "Edit" and "Remove" (which asks once, in place).
 
-- Only the person adds, edits or removes one (`Write Person`); no agent command does, and none reads the list.
+- Only the person adds, edits or removes one (`Write Person`), by hand or from [outside Faber](outside-tools.md); no agent command does, and none reads the list.
 - The values of variables and headers never come back from the engine: an edit shows their names, and an empty value keeps
   the saved one. The form says they are kept as plain text in Faber's data.
 - They are kept in `faber-trust/own-mcp/servers.json`, in a folder of their own so no read of the settings carries them.

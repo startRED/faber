@@ -97,7 +97,6 @@ test('a resume leaves the saved turns out only where Codex can', async () => {
     await greet(b.wire, version);
     const { session, heard } = b.open(threadOf(permissions, { resume: 'saved' }));
     session.send({ text: 'Continue here' });
-    if (permissions === 'isolated') b.wire.reply(await b.wire.expect('config/read'), { config: {} });
     const { params } = await openAs(b.wire, 'saved', 'thread/resume');
     assert.deepEqual([params.threadId, params.excludeTurns], ['saved', lean ? true : undefined], `${version} ${permissions}`);
     const turn = await b.wire.expect('turn/start');
@@ -137,12 +136,14 @@ test("an isolated thread turns the person's own tool servers off by name, and co
   for (const area of ['chat', 'project'] as const) {
     for (const resume of [undefined, 'thread']) {
       const b = bench({ permissions: 'isolated', area, windows: true });
+      b.wire.has = { config: 'ask', skills: { data: [{ skills: [{ scope: 'user', path: 'p/SKILL.md' }, { scope: 'repo', path: 'r/SKILL.md' }, { scope: 'system', path: 's/SKILL.md' }] }] }, hooks: 'ask' };
       const { heard } = b.open(threadOf('isolated', resume ? { resume } : {}));
       await greet(b.wire);
       const read = await b.wire.expect('config/read');
       b.wire.reply(read, { config: { mcp_servers: { 'github.push': { env: { TOKEN: 'synthetic-do-not-copy' } } } } });
       const { params } = await openAs(b.wire, 'thread', resume ? 'thread/resume' : 'thread/start');
       assert.deepEqual(params.config.mcp_servers['github.push'], { enabled: false });
+      assert.deepEqual(params.config['skills.config'], [{ path: 'p/SKILL.md', enabled: false }]);
       assert.ok(!b.wire.bytes.includes('synthetic-do-not-copy'));
       assert.equal(heard.of('started').length, 1);
     }
@@ -153,8 +154,8 @@ test('without the isolation read only the conversation that asked is let go', as
   const b = bench({ permissions: 'isolated', area: 'project' });
   await greet(b.wire);
   const peer = b.open(threadOf('isolated'));
-  b.wire.reply(await b.wire.expect('config/read'), { config: {} });
   await openAs(b.wire, 'peer');
+  b.wire.has.config = 'ask';
   await work(b.wire, peer, 'peer');
   for (const [action, reason] of [
     ['timeout', 'reason.codexConfigTimeout'],
@@ -181,7 +182,7 @@ test('without the isolation read only the conversation that asked is let go', as
   await work(b.wire, peer, 'peer', 'next');
 });
 
-test('a conversation never opens with a server the person switched off because the names could not be read', async () => {
+test('a conversation never opens with what Codex has of its own because the names could not be read', async () => {
   const answers: readonly [string, (wire: FakeServer, read: Message) => void][] = [
     ['reason.codexConfigTimeout', () => {}],
     ['reason.codexServersUnread', (wire, read) => wire.refuse(read, 'no such method')],
@@ -190,9 +191,10 @@ test('a conversation never opens with a server the person switched off because t
   ];
   for (const [reason, answer] of answers) {
     const b = bench({ permissions: 'ask', area: 'project' });
+    b.wire.has.config = 'ask';
     await greet(b.wire);
     const heard = new Heard();
-    b.server.openWithTools(threadOf('ask'), heard.sink, { ...NO_DELIVERY, disabledServers: ['codex/maps'] });
+    b.server.openWithTools(threadOf('ask'), heard.sink, NO_DELIVERY);
     const read = await b.wire.expect('config/read');
     answer(b.wire, read);
     await b.clock.advance(31_000);
@@ -217,7 +219,6 @@ test('a conversation title names its thread once, and a Codex that cannot do it 
       const more = { ...(resume ? { resume } : {}), ...(given ? { title: given } : {}), ...(instructions ? { instructions } : {}) };
       const { session, heard } = b.open(threadOf('ask', more));
       await greet(b.wire);
-      if (instructions) b.wire.reply(await b.wire.expect('config/read'), { config: {} });
       const open = await b.wire.expect(resume ? 'thread/resume' : 'thread/start');
       session.send({ text: 'first' });
       b.wire.reply(open, { thread: { id: 't', model: 'test' } });

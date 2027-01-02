@@ -56,3 +56,7 @@ test('a web server drops what only a program has, and the limits hold', () => {
   assert.equal(o.withinLimits([big('one'), big('two'), program('three')]).length, 1);
   assert.equal(o.withinLimits(Array.from({ length: 30 }, (_, i) => program(`s${i}`))).length, o.MAX_SERVERS);
 });
+
+test('a server brought with blanks is not saved until the person writes them', () => {
+  for (const draft of [{ ...program('docs'), args: ['--api-key', o.FILL] }, { ...program('docs'), args: [`--api-key=${o.FILL}`] }, web(`https://x.com/mcp?key=${o.FILL}`)]) assert.equal(error(draft), 'error.ownServer.fill');
+});

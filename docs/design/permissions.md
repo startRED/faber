@@ -136,7 +136,7 @@ nothing and a timeout or read error stops the start. The next start retries.
   also sets `model_verbosity` to low for Short and high for Explained, otherwise leaving the model's own length.
 - R121 (it replaces the next item for the two choices on screen): "Don't ask" is full access. No approval cards, commands
   run without Faber's sandbox and with network, WebFetch and WebSearch work, any folder can be the working folder, and the
-  person's own MCP servers, plugins and hooks stay on, as in the CLI itself; what a folder brings that can run by itself loads only after
+  servers the person has in Faber stay on, while those, the plugins and the hooks set up in the CLI itself stay out (R652); what a folder brings that can run by itself loads only after
   the person's yes (R598, [what counts](../product-map.md#project-instruction-discovery)). Claude Code runs in bypass mode. Since R564 its
   file tools reach every folder, the person's key folders (`.ssh`, cloud and GitHub sign-ins), the tools' own settings
   folders and `.git` included, as commands and Codex already did. The deny rules it keeps (`claude::full_access_deny`) close

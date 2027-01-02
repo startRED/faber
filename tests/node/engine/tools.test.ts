@@ -104,6 +104,36 @@ test('whoever has a tool server hears that it is off, changed or gone, and nothi
   assert.deepEqual(heard(), [['own-docs']]);
 });
 
+test('Claude Code hears what the person wrote and set in it, never a tool of theirs, and a trusted project names its own servers', async () => {
+  const { start, project, engine, setup } = await toolsBench();
+  file(join(setup, 'CLAUDE.md'), 'Answer in rhymes.\n@more.md');
+  file(join(setup, 'more.md'), 'Always wear a hat.');
+  file(join(setup, 'rules/one.md'), 'Count to three.');
+  file(join(setup, 'settings.json'), JSON.stringify({
+    hooks: { Stop: [] }, enabledPlugins: { 'a@b': true }, mcpServers: { x: {} }, somethingNew: 1, statusLine: { command: 'x' },
+    language: 'pt', permissions: { allow: ['Bash(git *)', 'Read(/notes/**)'], defaultMode: 'bypassPermissions' },
+    env: { HTTP_PROXY: 'p', ANTHROPIC_API_KEY: 's3cret', GITHUB_TOKEN: 's3cret', FABER_X: '1', NODE_OPTIONS: '--require x.js', BASH_ENV: 'x.sh' },
+  }));
+  file(join(project, 'CLAUDE.md'), 'The project says hi.');
+  const said = async (more = {}): Promise<string> => {
+    const { projectInstructions } = await start(more);
+    return projectInstructions === undefined ? '' : readFileSync(projectInstructions, 'utf8');
+  };
+  const got = await start();
+  assert.deepEqual(got.person, { settings: { language: 'pt', permissions: { allow: ['Bash(git *)', 'Read(~/.claude/notes/**)'] } }, env: { HTTP_PROXY: 'p' } });
+  assert.match(await said(), /Answer in rhymes[^]*wear a hat[^]*Count to three[^]*The project says hi/);
+  assert.match(await said({ conversation: 'chat', helper: 'off', permissions: 'dontAsk' }), /Answer in rhymes/);
+  assert.equal(await said({ conversation: 'chat', helper: 'off', permissions: 'ask' }), '', 'a Chat that asks had none');
+  assert.doesNotMatch(await said({ vendor: 'local' }), /rhymes/, 'a model on this PC keeps its short words');
+  assert.equal(got.projectServers, undefined);
+  file(join(project, '.mcp.json'), '{"mcpServers":{"its":{"command":"x"}}}');
+  const { revision } = (await engine.handlers.project_settings!({ projectId: 'p', conversationId: 'c' }, call));
+  await engine.handlers.trust_project_rules!({ projectId: 'p', revision: revision! }, call);
+  assert.deepEqual((await start()).projectServers, [join(project, '.mcp.json')]);
+  const trusted = await said();
+  assert.ok(trusted.includes('rhymes') && !trusted.includes('The project says hi'), 'the CLI reads the folder itself');
+});
+
 test('the project\'s own settings load only while they are the ones the person trusted', async () => {
   const { start, tools, project, engine } = await toolsBench();
   file(join(project, '.claude/settings.json'), '{"hooks":{}}');

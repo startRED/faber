@@ -2,7 +2,7 @@ import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../assets/themes.json';
 import catalog from '../../src/projects/tools/tools.json';
-import { api, type AppEvent, type AppState, type OpenHit, type ToolInventoryList, type ToolRow, type Vendor } from '../../ui/api.ts';
+import { api, type AppEvent, type AppState, type OpenHit, type OutsideTool, type ToolInventoryList, type ToolRow, type Vendor } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
 import { asks, CREATE, dropAsk, keepSkill, keptSkill, NEW, setAsks } from '../../ui/skill-draft.ts';
@@ -1224,18 +1224,17 @@ check('catalog: the sidebar opens a browse-only tab and Chat unmounts it without
   } finally { dispose(); host.remove(); Object.assign(api, before); view.close(); if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place); }
 });
 
-check('catalog: Installed search includes external skills, linked entries, plugin records and reported servers', async () => {
+check('catalog: Installed search includes external skills, plugin records and reported servers', async () => {
   const external: ToolInventoryList[] = [{ vendor: 'claude', issues: [], rows: [
-    { name: 'personal-skill', kind: 'skill', source: 'user', location: 'C:/person/skills/personal-skill', linked: true },
+    { name: 'project-skill', kind: 'skill', source: 'project', location: 'C:/work/.claude/skills/project-skill' },
     { name: 'project-plugin', kind: 'plugin', source: 'project', location: 'pluginRecord' },
   ] }];
   const view = await panel({ rows: [], inventory: external });
   api.mcpServers = async () => [{ vendor: 'claude', rows: [{ name: 'project-reader', source: 'project', status: 'connected' }] }];
   try {
     await outside(view.root);
-    search(view.root, 'PERSONAL-SKILL'); await tick();
+    search(view.root, 'PROJECT-SKILL'); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source]').length, 1);
-    ok(view.root.querySelector('[data-inventory-linked]')?.textContent?.includes(t('catalog.linked')));
     search(view.root, t('catalog.pluginRecord')); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source]').length, 1);
     ok(view.root.querySelector('[data-inventory-source]')?.textContent?.includes('project-plugin'));
@@ -1246,6 +1245,41 @@ check('catalog: Installed search includes external skills, linked entries, plugi
     search(view.root, 'no-external-match'); await tick();
     equal(view.root.querySelectorAll('[data-inventory-source], [data-mcp-row]').length, 0);
     ok(view.root.textContent?.includes(t('catalog.noMatchMine', { words: 'no-external-match' })));
+  } finally { view.close(); }
+});
+
+check('catalog: what is outside Faber is listed, comes in by one click, and asks for what only the person can write', async () => {
+  const view = await panel({ rows: [] });
+  const row = (name: string, more: Partial<OutsideTool> = {}): OutsideTool => ({ id: `skill::${name}`, kind: 'skill', name, vendors: ['claude'], programs: false, needs: [], ...more });
+  let list = [row('writer', { note: 'Use when writing', programs: true }), row('maps', { id: 'server::maps', kind: 'server', vendors: ['codex'], needs: ['MAPS_TOKEN'] }), row('search', { id: 'server::search', kind: 'server', here: 'own-search' }), row('Stop', { id: 'hooks::claude', kind: 'hooks', programs: true })];
+  const asked: string[] = [];
+  const saved: unknown[] = [];
+  api.outsideTools = async () => structuredClone(list);
+  api.ownMcpServers = async () => [];
+  api.saveOwnMcpServer = async (server, edit) => void saved.push([server, edit]);
+  api.outsideBring = async (id) => {
+    asked.push(id);
+    if (id === 'server::maps') return { form: { name: 'maps', revision: '', command: 'node', args: ['maps.js'], env: { MAPS_TOKEN: '' } } };
+    list = list.map((one) => (one.id === id ? { ...one, here: 'my-writer' } : one));
+    return { skill: 'my-writer' };
+  };
+  try {
+    await place(view.root, 'installed'); search(view.root, '');
+    view.root.querySelector<HTMLDetailsElement>('[data-catalog-away]')!.open = true; await tick(); await tick();
+    const at = (id: string) => view.root.querySelector<HTMLElement>(`[data-outside-tool="${id}"]`)!;
+    deepEqual(asked, [], 'looking brings nothing');
+    ok(at('skill::writer').textContent!.includes(t('catalog.outside.programs')));
+    ok(at('server::maps').textContent!.includes(t('catalog.outside.needs', { names: 'MAPS_TOKEN' })));
+    ok(at('server::search').textContent!.includes(t('catalog.outside.here')) && !at('server::search').querySelector('[data-outside-bring]'));
+    ok(at('hooks::claude').textContent!.includes(t('catalog.outside.stays')) && !at('hooks::claude').querySelector('button'));
+    await tap(at('skill::writer').querySelector<HTMLElement>('[data-outside-bring]')!); await tick(); await tick();
+    ok(at('skill::writer').textContent!.includes(t('catalog.outside.here')));
+    equal(view.root.querySelector('[data-outside-said]')?.textContent, t('catalog.outside.brought', { name: 'writer' }));
+    await tap(at('server::maps').querySelector<HTMLElement>('[data-outside-bring]')!); await tick(); await tick();
+    const form = view.root.querySelector<HTMLFormElement>('[data-catalog-servers] form')!;
+    ok(form, 'the form opens, filled but for the key');
+    deepEqual([...form.querySelectorAll<HTMLInputElement>('input:not([type=radio]):not([type=checkbox]), textarea')].map((one) => one.value), ['maps', 'node', 'maps.js', 'MAPS_TOKEN=']);
+    deepEqual([asked, saved], [['skill::writer', 'server::maps'], []]);
   } finally { view.close(); }
 });
 

@@ -1,13 +1,14 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { Dynamic } from 'solid-js/web';
-import { api, failureOf, type OpenHit, type Project, type RemovedSkill, type SkillDraft, type SkillMode, type ToolKit, type ToolRow, type Vendor } from './api.ts';
+import { api, failureOf, type OpenHit, type OwnServerDraft, type Project, type RemovedSkill, type SkillDraft, type SkillMode, type ToolKit, type ToolRow, type Vendor } from './api.ts';
 import { Toggle } from './controls.tsx';
 import { Icon, type GlyphName } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { catalogName, failureText, fromEngine, lang, nameOwnSkills, t } from './i18n.ts';
 import { about, computer, ComputerCard, credit, glyph, glyphs, hasCopy, isSkill, job, lineOf, shortOf, megabytes, mine, MODES, modeOf, ModeSelect, needsChrome, needsNode, needsPerson, needsUv, NODE, outdated, plugin, PluginLimits, removedCopy, retired, RuntimeInfo, stuck, subjectName, SUBJECTS, unavailable, words, written } from './catalog-rows.tsx';
 import { CatalogInventory } from './CatalogInventory.tsx';
+import { OutsideTools } from './OutsideTools.tsx';
 import { CatalogGuides, matchingGuides } from './CatalogGuides.tsx';
 import { catalogPipeline, CatalogPipelineDetail, CatalogPipelineRows, matchingPipelines } from './CatalogPipelines.tsx';
 import { type Kit, type KitActions, kitAbout, KitDetail, kitName, KitRows, KitShelf, leaving } from './CatalogKits.tsx';
@@ -761,7 +762,9 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   </>;
   /** What the person has: how the AI uses each one, for every project or for one. */
   const shelfOf = (one: Filter) => rows.filter((row) => holds(row, one)).length;
-  const [outside, setOutside] = createSignal<'servers' | 'found'>();
+  const [outside, setOutside] = createSignal<'servers' | 'away' | 'found'>();
+  /** A server from outside Faber, in the form for what only the person can fill. */
+  const [draft, setDraft] = createSignal<OwnServerDraft>();
   // Someone who looks for a skill by name may have deleted it: a search finds it in any filter.
   const deletedName = (one: RemovedSkill) => one.name || t('skill.yoursOf', { name: catalogName(one.id) });
   const deletedHere = () => text() ? findWords(deleted(), query(), deletedName) : filter() === 'own' ? deleted() : [];
@@ -820,7 +823,9 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
         <button type="button" class="btn secondary" data-skill-bring-back={one.id} disabled={busy()} aria-label={`${t('skill.deleted.back')}: ${one.name || catalogName(one.id)}`} onClick={() => void bringBack(one)}>{t('skill.deleted.back')}</button></li>}</For></ul></details></Show>
     <Show when={filter() === 'all' && !loading()}>
       <details class="catalog-fold" data-catalog-servers open={outside() === 'servers'} onToggle={(e) => { if (e.currentTarget.open) setOutside('servers'); else if (outside() === 'servers') setOutside(undefined); }}><summary><Icon name="right" small /><span>{t('catalog.ownServers')}</span><span class="hint">{t('catalog.ownServersNote')}</span></summary>
-        <Show when={outside() === 'servers'}><OwnServers projects={props.projects ?? []} projectId={projectId() ?? props.projectId} query={query()} /></Show></details>
+        <Show when={outside() === 'servers'}><OwnServers projects={props.projects ?? []} projectId={projectId() ?? props.projectId} query={draft() ? '' : query()} draft={draft()} onDone={() => setDraft(undefined)} /></Show></details>
+      <details class="catalog-fold" data-catalog-away open={outside() === 'away'} onToggle={(e) => { if (e.currentTarget.open) setOutside('away'); else if (outside() === 'away') setOutside(undefined); }}><summary><Icon name="right" small /><span>{t('catalog.outside')}</span><span class="hint">{t('catalog.outsideNote')}</span></summary>
+        <Show when={outside() === 'away'}><OutsideTools revision={revision()} query={query()} onOpen={(id) => { if (rowOf(id)) open(id, search!); }} onServers={() => setOutside('servers')} onForm={(one) => { setDraft(one); setOutside('servers'); }} /></Show></details>
       <details class="catalog-fold" data-catalog-outside open={outside() === 'found'} onToggle={(e) => { if (e.currentTarget.open) setOutside('found'); else if (outside() === 'found') setOutside(undefined); }}><summary><Icon name="right" small /><span>{t('catalog.cliSees')}</span><span class="hint">{t('catalog.cliSeesNote')}</span></summary>
         <Show when={outside() === 'found'}><CatalogInventory query={query()} status={status} serverStatus={serverStatus} available={available} revision={revision()} projectId={projectId()} projects={props.projects} onOpen={(id) => { if (rowOf(id)) open(id, search!); }} /></Show></details>
     </Show>

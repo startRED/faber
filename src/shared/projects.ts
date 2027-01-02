@@ -1,6 +1,6 @@
 // The shapes of projects, checks, tools, copies and rewind. A value in memory is its JSON: an absent property is a field the file
 // leaves out, and reads as empty, false or none. How each is read and written is in codec/projects.ts.
-import type { Choice, ContextFill, Message, NativeRewind, Plan, QueuedTurn, RewindCoverage, RewindPoint, SavedValue, Vendor, VisualKind } from './model.ts';
+import type { Choice, ContextFill, Message, NativeRewind, OwnServer, Plan, QueuedTurn, RewindCoverage, RewindPoint, SavedValue, Vendor, VisualKind } from './model.ts';
 
 /** The branch open in the project's folder and how many commits of a conversation's copy it lacks. */
 export interface WorkHome {
@@ -837,8 +837,33 @@ export interface ToolInventoryRow {
   location: string;
   enabled?: boolean;
   catalogId?: string;
-  linked?: boolean;
   status?: string;
+}
+
+/** One thing installed in a CLI itself and not in Faber: no session gets it. */
+export interface OutsideTool {
+  id: string;
+  name: string;
+  kind: 'skill' | 'command' | 'server' | 'plugin' | 'hooks';
+  /** The CLIs that have it. */
+  vendors: Vendor[];
+  /** The plugin it is a part of. */
+  from?: string;
+  /** What it says of itself. */
+  note?: string;
+  /** It brings or starts a program. */
+  programs: boolean;
+  /** The names of what the person writes again, as a key: its value was never read out. */
+  needs: string[];
+  /** Faber has one of the same name: its id in the Catalog, or `own-` and the saved server's name. */
+  here?: string;
+}
+/** What became of bringing one: the new skill or server, what Faber already has, or the server with the blanks to fill. */
+export interface OutsideBrought {
+  skill?: string;
+  server?: string;
+  here?: string;
+  form?: OwnServer;
 }
 
 export interface ToolInventoryIssue {

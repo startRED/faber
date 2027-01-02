@@ -2,6 +2,7 @@
 import type { CompactOutcome, ConversationIdentity, EngineEvent, EventSink, NativePoint, UserTurn } from '../contract.ts';
 import type { CommandRunner, CommandTree } from './runner.ts';
 import type { CardReply } from './replies.ts';
+import type { Outside } from './outside.ts';
 import type { CodexDelivery, CodexThread } from './rules.ts';
 import { subagentWriters } from './subagents.ts';
 import type { Subagents } from './subagents.ts';
@@ -34,6 +35,8 @@ export interface Opening {
   nativeGoal: NativeGoalOpen;
   title?: string;
   leavePlan: boolean;
+  /** What Codex has of its own, as far as it answered. */
+  outside?: { config?: Pick<Outside, 'servers' | 'project'>; skills?: readonly string[]; hooks?: readonly string[] | 'unread' };
 }
 
 /**

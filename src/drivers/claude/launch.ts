@@ -11,10 +11,11 @@ export interface ClaudeFlags {
   readonly autoMode?: boolean;
   readonly pluginDir?: boolean;
   readonly agents?: boolean;
+  readonly promptSnapshot?: boolean;
 }
 export type { Guide, ServerLaunch, Subagents };
 /** The part of a delivery this driver reads. */
-export type ToolDelivery = Pick<WholeDelivery, 'startCard' | 'servers' | 'disabledServers' | 'own' | 'root' | 'plugin' | 'guide' | 'projectInstructions'> & {
+export type ToolDelivery = Pick<WholeDelivery, 'startCard' | 'servers' | 'disabledServers' | 'own' | 'root' | 'plugin' | 'guide' | 'projectInstructions' | 'person' | 'projectServers'> & {
   readonly projectSkills?: Pick<NonNullable<WholeDelivery['projectSkills']>, 'plugin' | 'inUse'>;
 };
 export const NO_TOOLS: ToolDelivery = { servers: [], disabledServers: [], own: { servers: [], folder: '' }, guide: { kind: 'off' } };
@@ -127,5 +128,6 @@ export const flagsFromHelp = (help: string): Required<ClaudeFlags> => {
     autoMode: modes.includes('"auto"'),
     pluginDir: has('--plugin-dir'),
     agents: has('--agents'),
+    promptSnapshot: has('--system-prompt-snapshot'),
   };
 };

@@ -98,7 +98,7 @@ function pairs(text: string, separator: string): Record<string, string> {
 }
 
 /** The person's own servers: add, edit, remove, and a switch for the chosen project. Values are typed here and never read back. */
-export function OwnServers(props: { projects: Project[]; projectId?: string; query?: string }) {
+export function OwnServers(props: { projects: Project[]; projectId?: string; query?: string; draft?: OwnServerDraft; onDone?: () => void }) {
   let gone = false;
   onCleanup(() => (gone = true));
   const [selected, setSelected] = createSignal('');
@@ -146,6 +146,16 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
     setRemoving(undefined);
     setEditing({ edit: !!row });
   };
+  // One brought from outside Faber, with the blanks the person fills.
+  createEffect(() => {
+    const { draft } = props;
+    if (!draft) return;
+    const lines = (values: Record<string, string>, separator: string) => Object.entries(values).map(([name, value]) => `${name}${separator}${value}`).join('\n');
+    setForm({ name: draft.name, command: draft.command, args: draft.args.join('\n'), url: draft.url, env: lines(draft.env, '='), headers: lines(draft.headers, ': ') });
+    setWeb(draft.url !== '');
+    setFormError(undefined);
+    setEditing({ edit: false });
+  });
   const act = async (work: () => Promise<void>, failed: (text: string) => void) => {
     if (busy()) return;
     setBusy(true);
@@ -165,7 +175,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
     const draft: OwnServerDraft = web()
       ? { name: form.name, command: '', args: [], env: {}, url: form.url, headers: pairs(form.headers, ':') }
       : { name: form.name, command: form.command, args: form.args.split('\n').filter((line) => line !== ''), env: pairs(form.env, '='), url: '', headers: {} };
-    void act(async () => { await api.saveOwnMcpServer(draft, editing()!.edit); if (!gone) setEditing(undefined); }, setFormError);
+    void act(async () => { await api.saveOwnMcpServer(draft, editing()!.edit); if (!gone) setEditing(undefined); props.onDone?.(); }, setFormError);
   };
   const remove = (name: string) => void act(async () => { await api.removeOwnMcpServer(name); if (!gone) { setRemoving(undefined); setEditing(undefined); } }, setError);
   const matching = () => rows.all.filter((row) => !props.query?.trim() || `${row.name} ${row.command} ${row.url}`.toLocaleLowerCase().includes(props.query.trim().toLocaleLowerCase()));
@@ -219,7 +229,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
           <Show when={formError()}><p class="hint note err" role="alert">{formError()}</p></Show>
           <div class="own-server-actions">
             <button type="submit" class="btn primary" disabled={busy()}>{t('set.mcp.own.save')}</button>
-            <button type="button" class="btn" onClick={() => setEditing(undefined)}>{t('set.mcp.own.cancel')}</button>
+            <button type="button" class="btn" onClick={() => { setEditing(undefined); props.onDone?.(); }}>{t('set.mcp.own.cancel')}</button>
           </div>
         </form>
       </Show>

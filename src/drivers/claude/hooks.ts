@@ -1,4 +1,4 @@
-// A safe preview of the hooks in the person's settings files. Only the first word of a command is kept: the rest may hold a
+// A safe preview of the hooks in the projects' settings files. Only the first word of a command is kept: the rest may hold a
 // secret, and none of it is needed to show that a hook is there.
 import { readFile } from 'node:fs/promises';
 import type { HookPreview } from '../../shared/engine.ts';
