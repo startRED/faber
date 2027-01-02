@@ -116,3 +116,26 @@ test('a conversation shows the rooms its answers changed; a chat has none', asyn
   assert.deepEqual(await b.ask('project_rooms', { id: b.s.conversations.create({ area: 'chat' }).id }), []);
   assert.deepEqual(await b.ask('project_rooms', { id: 'nobody' }), []);
 });
+
+test('the map of a whole project joins its files, its notes and what the last conversations changed', async () => {
+  const b = await projectsBench();
+  const folder = b.folder('game', {
+    'src/boss.js': "import { blade } from './items/blade.js';\n", 'src/items/blade.js': 'export const blade = 42;\n', 'docs/a.md': '# a\n',
+    '.faber/notes/index.md': '# Map\n\n- [[balance]]\n', '.faber/notes/balance.md': '- The blade does 42 (`src/items/blade.js`).\n',
+  });
+  const { id: projectId } = await b.projects.openFolder(folder);
+  const edit = (file: string, more: object = {}) => ({ id: file, name: 'Edit', input: { file_path: file }, ...more });
+  const messages = [
+    { id: 'q1', role: 'user', text: '', at: 1 },
+    { id: 'a1', role: 'assistant', text: '', at: 1, wrapUp: { recap: 'The blade is stronger.', done: true }, tools: [edit(join(folder, 'src', 'items', 'blade.js')), edit(join(folder, 'docs/a.md'), { declined: true }), edit('C:/elsewhere/x.js'), edit(join(folder, '.faber/notes/balance.md'))] },
+  ] as unknown as Message[];
+  const { id } = b.s.conversations.create({ area: 'project', projectId, title: 'Blade', messages });
+  b.s.conversations.create({ area: 'project', projectId, title: 'A helper', startedBy: id, messages } as unknown as Parameters<typeof b.s.conversations.create>[0]);
+  const atlas = await b.ask('project_atlas', { projectId });
+  const named = (path: string) => atlas.files.findIndex((file) => file.path === path);
+  assert.deepEqual(atlas.files[named('src/boss.js')]?.uses, [named('src/items/blade.js')]);
+  assert.deepEqual(atlas.notes.map(({ path, files }) => [path, files]), [['.faber/notes/balance.md', ['src/items/blade.js']], ['.faber/notes/index.md', []]]);
+  assert.match(atlas.notes[0]!.text, /does 42/);
+  assert.deepEqual(atlas.work.map(({ title, files, recap }) => [title, files, recap]), [['Blade', ['src/items/blade.js'], 'The blade is stronger.']]);
+  await assert.rejects(async () => b.ask('project_atlas', { projectId: 'nobody' }));
+});

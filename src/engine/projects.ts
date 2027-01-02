@@ -13,6 +13,7 @@ import { environment, forgetEnvironment } from '../store/recents.ts';
 import { type Choice, choiceOf } from '../host/storage_choice.ts';
 import { projectLimits } from './project_guard.ts';
 import { answerPictures, projectRooms } from './projects/answers.ts';
+import { projectAtlas } from './projects/atlas.ts';
 import { cards } from './projects/card.ts';
 import { folders } from './projects/folders.ts';
 import { changeRecents, remember, rules as recentRules } from './projects/recents.ts';
@@ -242,6 +243,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       },
       answer_pictures: ({ id }) => answerPictures(s, id),
       project_rooms: ({ id }) => projectRooms(s, id),
+      project_atlas: ({ projectId }) => projectAtlas(s, projectId),
       async project_starts({ projectId, starts }) {
         await port.edit(checkId(projectId), ({ starts: _before, ...project }) => (starts ? { ...project, starts } : project));
       },

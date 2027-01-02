@@ -17,7 +17,7 @@ import type {
   OutsideBrought, OutsideTool, RewindResult, ToolInventoryList,
 } from '../src/shared/projects.ts';
 import type {
-  AnswerPage, Aside, HookPreview, InstructionFile, LessonChange, LessonList, LessonOutcome, LocalModelsView, LocalUse, McpAppView, Room,
+  AnswerPage, Aside, HookPreview, InstructionFile, LessonChange, LessonList, LessonOutcome, LocalModelsView, LocalUse, McpAppView, ProjectAtlas, Room,
   RunAppOutput, RunAppView, SendRequest, TerminalOpened,
 } from '../src/shared/engine.ts';
 import type {
@@ -45,7 +45,7 @@ export type {
 } from '../src/shared/model.ts';
 export type {
   Attachment, ChatGroup, EnvironmentView, FolderView, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference,
-  GlobalPromotionCandidate, Lesson, LessonState, LocalMeasured, LocalModel, LocalOffer, LocalVersion, MemoryEntry,
+  GlobalPromotionCandidate, Lesson, LessonState, LocalMeasured, LocalModel, LocalOffer, LocalVersion, MappedNote, MemoryEntry,
   MemoryFile, MemoryList, MessageHit, MessageSearch, ModelInstruction, RecentsView, StorageUsage, TranscriptEntry,
 } from '../src/shared/store.ts';
 export type {
@@ -55,7 +55,7 @@ export type {
 } from '../src/shared/projects.ts';
 export type {
   AccountStatus, AnswerPage, Aside, HookPreview, LessonChange, LessonList, LessonOutcome, InstructionFile, LocalChoice, LocalDownload,
-  LocalModelsView, LocalStatus, LocalUse, McpAppView, ModelInfo, Room, RunAppOutput, RunAppView, SendRequest,
+  LocalModelsView, LocalStatus, LocalUse, McpAppView, ModelInfo, ProjectAtlas, Room, RunAppOutput, RunAppView, SendRequest,
   TerminalOpened,
 } from '../src/shared/engine.ts';
 export type {
@@ -346,6 +346,7 @@ export const api = {
    * `sitePicture` shows each picture by its name. */
   answerPictures: (id: string) => invoke<Record<string, AnswerPage[]>>('answer_pictures', { id }),
   /** A project conversation's rooms, read once per open of the map and once per answer end. */
+  projectAtlas: (projectId: string) => invoke<ProjectAtlas>('project_atlas', { projectId }),
   projectRooms: (id: string) => invoke<Room[]>('project_rooms', { id }),
   cookieProfiles: () => invoke<CookieProfile[]>('cookie_profiles'),
   cookieSites: (profile: string) => invoke<{ ticket: string; sites: CookieSite[] }>('cookie_sites', { profile }),

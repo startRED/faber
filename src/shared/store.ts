@@ -444,6 +444,19 @@ export interface MemoryList {
   incomplete: boolean;
 }
 
+/** One note of `.faber/notes`, with what its own words connect it to. */
+export interface MappedNote {
+  path: string;
+  /** The notes it links to, by path. */
+  links: string[];
+  /** Links that lead to no note, as written. */
+  missing: string[];
+  /** The files of the project it names. */
+  files: string[];
+  /** It names a file that is gone. */
+  stale: boolean;
+}
+
 export interface MemoryEntry {
   start: number;
   end: number;

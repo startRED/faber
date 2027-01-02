@@ -49,6 +49,8 @@ export function Welcome(props: {
   gitReason?: AppState['gitReason'];
   onProjects?: () => void;
   onShowProject?: () => void;
+  /** Opens the map of the whole project. */
+  onMap?: () => void;
   onOpen: (conversation: Summary) => void;
   /** Opens the conversation on what its task changed. */
   onReview?: (conversation: Summary) => void;
@@ -121,6 +123,15 @@ export function Welcome(props: {
             </button>
           </section>
         )}</Show>
+        <Show when={props.onMap && presentProject()}>
+          <section class="original-project">
+            <button type="button" class="original-folder atlas-door" onClick={() => props.onMap?.()}>
+              <Icon name="layers" small />
+              <span class="original-text"><span class="original-path">{t('atlas.open')}</span><span class="original-line">{t('atlas.openLine')}</span></span>
+              <Icon name="right" small />
+            </button>
+          </section>
+        </Show>
         <Show when={!props.project}>
           {/* The board's first home has no list until there is a project conversation to pick up (board 1-03). */}
           <Show when={rows().length}>

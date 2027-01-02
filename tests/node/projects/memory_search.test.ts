@@ -124,3 +124,15 @@ test('a note is found by its topic, and a stale one is said to be without the ma
   assert.ok(text.includes('.faber/notes/systems/combat-economy.md:4 · stale · author unknown · Handler in `src/gone.luau`') && !text.includes('(stale?)'), text);
   assert.equal(answer('stale', none, list, NOW), NOTHING, 'the mark itself is not searched');
 });
+
+test('a note found says what it is connected to, in both directions', () => {
+  const list = notes(
+    file('.faber/notes/index.md', 'faber', [entry(1, '[boss](boss.md)')]),
+    file('.faber/notes/boss.md', 'faber', [entry(3, '- Guardian drops the [[blade]], in `Content/Guardian.cs`')]),
+    file('.faber/notes/blade.md', 'faber', [entry(1, '- Damage 42')]),
+  );
+  const boss = answer('guardian drops', none, list, NOW);
+  assert.match(boss, /\n\.faber\/notes\/boss\.md points to \.faber\/notes\/blade\.md; about Content\/Guardian\.cs$/);
+  assert.match(answer('damage', none, list, NOW), /\n\.faber\/notes\/blade\.md pointed to by \.faber\/notes\/boss\.md$/);
+  assert.ok(answer('damage', none, notes(file('.faber/plans.md', 'faber', [entry(1, '- Damage 42')])), NOW).endsWith('Damage 42'));
+});

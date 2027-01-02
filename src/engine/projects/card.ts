@@ -14,6 +14,7 @@ import { join, samePath } from '../../store/permissions/path.ts';
 import type { protectedRules } from '../../store/project_memory/card.ts';
 import { type Facts, cardWithContext, facts, noFacts } from '../../store/project_rules.ts';
 import { overDecisions, reasonOf } from '../memory/trusted.ts';
+import { recentWork } from './recent.ts';
 import { RULE_WAIT } from '../sessions/taken_back.ts';
 
 /** Rules that could not be read are read once more after this long. */
@@ -173,18 +174,20 @@ export function cards(s: Services): Cards {
       const real = main && (await checked(s, project.path));
       // A separate copy may hold other files: it is read by itself.
       const known = main && real && samePath(real, folder) ? main : await facts(folder).catch(noFacts);
-      const [decisions, taste, map, preferences] = await Promise.all([
+      const [decisions, taste, map, preferences, notes, recent] = await Promise.all([
         s.store.decisions.read(project.id).then((kept) => s.workers.run('keptForCard', folder, kept)).catch(() => []),
         store.approvedLearning(project.id).then((kept) => s.workers.run('tasteForCard', folder, kept)).catch(() => []),
         renderCached(folder).catch(() => undefined),
         load(s.dataDir).then(forCard).catch(() => []),
+        s.workers.run('notesState', folder).catch(() => undefined),
+        recentWork(s, conversation, project.id).catch(() => []),
       ]);
       const c = s.conversations.get(conversation);
       const mode = s.approvals.mode(conversation);
       const heldCopy = c?.copy !== undefined && mode !== 'dontAsk';
       // Only there does every command come to Faber first; elsewhere the note would make small work count as risky.
       const planFirst = mode === 'ask' && c?.choice?.vendor === 'codex';
-      return { text: cardWithContext(known, decisions, taste, map, preferences, { heldCopy, planFirst }), stacks: known.stacks };
+      return { text: cardWithContext(known, decisions, taste, map, preferences, { heldCopy, planFirst, notes, recent }), stacks: known.stacks };
     },
     async neverTouch(project, folder, deadline = s.clock.steady() + RULE_WAIT) {
       return (await readRules(project, folder, deadline)).map(([name]) => join(folder, name));

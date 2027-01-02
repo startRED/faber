@@ -148,6 +148,8 @@ interface Props {
   onProjectTerminal?: (id: string) => void;
   /** The project map and Keep going of the conversation on screen (`place`), offered in its row's menu. */
   onMap?: () => void;
+  /** Opens the map of a whole project. */
+  onAtlas?: (projectId: string) => void;
   onKeepGoing?: () => void;
   keepGoingOn?: boolean;
   onOpen: (conversation: Summary) => void;
@@ -741,6 +743,7 @@ export function Sidebar(props: Props) {
                     ]
                   : [
                       { id: 'new', label: t('menu.newHere'), run: () => (toggle(p().id, true), props.onNewIn(p().id)) },
+                      ...(props.onAtlas ? [{ id: 'atlas', label: t('atlas.title'), run: () => props.onAtlas?.(p().id) }] : []),
                       { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p().id).catch((err) => props.onError?.(err)) },
                       // The terminal belongs to a conversation, so a project without one has none to open.
                       ...(props.onProjectTerminal && count() > 0 ? [{ id: 'terminal', label: t('menu.openTerminal'), run: () => props.onProjectTerminal?.(p().id) }] : []),

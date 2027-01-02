@@ -7,6 +7,7 @@ import { LOCAL_JOBS } from '../engine/local/look.ts';
 import { storageOf } from '../engine/copies/storage.ts';
 import type { WorkCopy } from '../shared/model.ts';
 import { roomsOf } from '../engine/rooms.ts';
+import { atlasOf } from '../projects/atlas.ts';
 import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
@@ -59,6 +60,8 @@ export const JOBS = {
   landings,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
+  /** A whole project for its map: every folder listed and every source file read for what it uses. */
+  atlas: atlasOf,
   /** A new copy's build folders, from the project's. In a thread of its own: src/engine/projects/seeds.ts. */
   seedCopy,
   /** A part of what a check printed, without its secrets. */

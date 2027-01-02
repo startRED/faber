@@ -1,7 +1,7 @@
 // The shapes of what the engine answers and says. A value in memory is its JSON: an absent property is a field the file
 // leaves out, and reads as empty, false or none. How each is read and written is in codec/engine.ts.
 import type { Area, BackgroundCommand, BackgroundList, Choice, ContextFill, ContextPart, Effort, FileReceipt, Image, Message, PermissionMode, Plan, Project, QueuedTurn, QuotaReading, RunningItem, RunningList, Settings, Summary, UsagePartRow, UsageRow, UsageTotals, Vendor, VendorUsage } from './model.ts';
-import type { Attachment, ChatGroup, Lesson, LessonState, LocalModel } from './store.ts';
+import type { Attachment, ChatGroup, Lesson, LessonState, LocalModel, MappedNote } from './store.ts';
 import type { UncleanExit } from './projects.ts';
 
 export type AccountStatus = 'signedIn' | 'signedOut' | 'unknown';
@@ -307,6 +307,50 @@ export interface Room {
   picture?: RoomPicture;
   /** The newest answer of the conversation changed it. */
   touched: boolean;
+}
+
+/** A file of the project's map. `area` and `uses` are places in the lists of `ProjectAtlas`. */
+export interface AtlasFile {
+  path: string;
+  bytes: number;
+  area: number;
+  uses: number[];
+}
+/** A part of the project: a folder, `''` for the files beside them, `*` for every folder that did not fit. */
+export interface AtlasArea {
+  at: string;
+  /** All its files, drawn or not. */
+  files: number;
+  /** The parts its files use, with how many times. */
+  uses?: { to: number; count: number }[];
+}
+/** What one of the last conversations did in the project. */
+export interface AtlasWork {
+  id: string;
+  title: string;
+  at: number;
+  files: string[];
+  /** Its own closing words. */
+  recap?: string;
+}
+export interface AtlasNote extends MappedNote {
+  /** The start of its words. */
+  text: string;
+}
+/** The whole project for one picture. */
+export interface ProjectAtlas {
+  areas: AtlasArea[];
+  files: AtlasFile[];
+  /** Every file counted, drawn or not. */
+  total: number;
+  /** The folder is bigger than what one read looks at. */
+  cut: boolean;
+  /** Folders left out of it: copies, backups and logs. */
+  left: string[];
+  notes: AtlasNote[];
+  work: AtlasWork[];
+  /** The page that opens the documentation the project keeps in its own way. */
+  own?: string;
 }
 
 export interface ChangedBy {

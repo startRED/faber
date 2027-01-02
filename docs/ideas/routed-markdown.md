@@ -62,7 +62,6 @@ Checked on `origin/dev` at `3226530e2` (2026-12-01).
 
 ## What is missing
 
-- **Rule 3, second half.** A note whose cited file changed (not disappeared) is not marked.
 - **Rule 4 and rule 7.** No checked-on stamp and no count of opens, in notes or in guides.
 - **Guides for the work vibe coders ask for.** There is none for sign-in, a database, putting an app online, payments
   or fixing a bug.

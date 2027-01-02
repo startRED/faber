@@ -15,6 +15,20 @@ Faber learns from use, in a way that stays visible and organized.
 - Decisions, taste, plans, recipes and indexed notes (`.faber/notes/`) live in plain files in `.faber/`, readable by
   other tools and AIs (including Obsidian). Conversation history stays private inside Faber.
 
+## The project's linked notes
+
+`.faber/notes/` holds what the code does not say: how the parts depend on each other, the rules and values behind them, what
+is planned. Faber keeps it going, so nobody has to remember a vault:
+
+- **At the start** a new conversation is told the names of the notes, what each points to, and what the last conversations
+  concluded. The names come from the repository, so only plain ones are shown; no sentence of a note goes on the card.
+- **While working** `memory_search` says what a found note is connected to, in both directions.
+- **At the end** Faber, and not the AI, compares the edited files with the notes that name them, and asks the conversation
+  that made the change to correct what it left behind. A project with no notes gets its first map after real work.
+- **On screen** the [project map](../design/project-map.md) ties each note to the parts and files it is about. Nobody keeps a second list.
+
+A project that has its own documentation or vault keeps it: Faber points to it and starts no second one.
+
 ## What a project learns by itself (R607)
 
 Faber keeps by itself what worked in a project and asks only when it must. The owner, 2026-12-03: what is a logical

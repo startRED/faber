@@ -19,7 +19,7 @@ import {
 } from '../shared/codec/projects.ts';
 import {
   answerPage, aside, branchRequest, delivery, downloadAction, hookPreview, lessonChange, lessonList, lessonOutcome,
-  instructionFile, localAdded, localModelsView, localTested, localUse, mcpAppCall, mcpAppView, room, runAppOutput, runAppView,
+  instructionFile, localAdded, localModelsView, localTested, localUse, mcpAppCall, mcpAppView, projectAtlas, room, runAppOutput, runAppView,
   sendRequest, sitePicture, terminalOpened, waitCheck, warmRequest,
 } from '../shared/codec/engine.ts';
 import {
@@ -1040,6 +1040,12 @@ export const COMMANDS = {
     about: "A project conversation's rooms (its screens and major parts) with their recent changes, newest picture and the room the newest answer changed: one scan of the folder, read once per open of the map and per answer end.",
     args: { id: text },
     result: list(room),
+  },
+  project_atlas: {
+    module: 'projects', kind: 'read', reach: 'screen',
+    about: 'A whole project for one picture: its parts and files, which use which, the notes an AI keeps about them and what the last conversations changed. One scan of the folder per opening of the map.',
+    args: { projectId: text },
+    result: projectAtlas,
   },
   open_terminal: {
     module: 'terminals', kind: 'write', reach: 'person',

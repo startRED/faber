@@ -65,7 +65,7 @@ img, svg, a { -webkit-user-drag: none; }
    its own pointer, except for one that says more (zoom, resize). They are the system's own, so they keep the size and the
    colours the person chose in Windows. */
 :is(button, summary, select, [type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file'], [role='button'], [role='option']),
-:where(label:has([type='checkbox'], [type='radio'], [type='color'], [type='file'], select), .st-opt:has(.sw2) label) { cursor: pointer; }
+:where(circle.atlas-dot, label:has([type='checkbox'], [type='radio'], [type='color'], [type='file'], select), .st-opt:has(.sw2) label) { cursor: pointer; }
 :is(:disabled, [aria-disabled='true']), :where(label:has(:disabled)) { cursor: not-allowed; }
 :is(button, summary, label, [role='button'], [role='option']) :is(pre, code, .md, .bad) { cursor: inherit; }
 /* Scrollbars: no arrows and no track; a thin rounded thumb shows while the pointer is over the list that scrolls and widens

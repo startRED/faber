@@ -82,7 +82,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [Team in the reply](design/team-screen.md) | Helper cards, live states, team wire and the ended fold |
 | [design/catalog.md](design/catalog.md) | Catalog browsing, installation, on/off, Undo and per-source inventory |
 | [design/catalog-kits.md](design/catalog-kits.md) | Catalog kits, what left the catalog, and how the AI chooses among installed skills |
-| [design/catalog-updates.md](design/catalog-updates.md) | Catalog updates: moved pins, Check for updates, Update all, the repair card and installs that go on in the background |
+| [design/catalog-updates.md](design/catalog-updates.md) | Catalog updates: moved pins, Check for updates, Update all, the repair card, installs in the background |
 | [design/outside-tools.md](design/outside-tools.md) | What stays out, and bringing it |
 | [design/catalog-search.md](design/catalog-search.md) | Catalog's search in its two places, public sites and who installed each item |
 | [design/own-skills.md](design/own-skills.md) | The person's own skills: writing, versions, how the AI uses each skill, and what an AI may propose |
@@ -96,16 +96,17 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |
 | [design/project-controls.md](design/project-controls.md) | Pausing and resuming a project, and its rules in Settings |
 | [design/project-skills.md](design/project-skills.md) | A project's own skills: what each AI's session gets, the trust record, the listing budget, what is not confirmed |
-| [design/tool-updates.md](design/tool-updates.md) | What a tool update broke: the line on its account card, the rows read from each tool's start report, when they run |
+| [design/tool-updates.md](design/tool-updates.md) | What a tool update broke: the line on its account card, the rows read from each tool's start report |
+| [design/project-map.md](design/project-map.md) | The map of a whole project |
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |
 | [design/meta-harness.md](design/meta-harness.md) | Declarative plan of action, risk-sized review, auto-discovered checks, project map and global preferences (R602–R605) |
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |
-| [design/show-view.md](design/show-view.md) | The views the AI draws in a reply: the `show_view` and `view_guide` tools, where they show, the isolated frame, the three-frame cap |
+| [design/show-view.md](design/show-view.md) | The views the AI draws in a reply: their tools, where they show, the isolated frame, the three-frame cap |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | How a change is proven: the test commands, what each kind of test covers and CI |
 | [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
-| [dev/windows-installer.md](dev/windows-installer.md) | Before changing how the Electron Faber is packed, installed, updated or removed on Windows, or how it takes over from 2.0 |
+| [dev/windows-installer.md](dev/windows-installer.md) | Before changing how Faber is packed, set up, updated or removed on Windows, or takes over from 2.0 |
 | [dev/place.md](dev/place.md) | Before changing where Faber keeps its data or program, the file that says it, or how it moves to another disk |
 | [dev/eyes-proof.md](dev/eyes-proof.md) | Running the hidden desktop window capture and UI Automation experiment |
 | [dev/autonomy.md](dev/autonomy.md) | Delivered wait repairs, real and controlled proofs, installed-app status and remaining recovery work |

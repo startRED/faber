@@ -740,3 +740,21 @@ test('the list hides private automation, and says when a folder went away while 
   for (let i = 0; i < 100 && b.projects.get('p')?.state !== 'present'; i += 1) await new Promise((again) => setTimeout(again, 10));
   assert.equal(b.projects.get('p')?.state, 'present');
 });
+
+test('a new conversation starts with what the earlier ones of its project concluded, and with no other', async () => {
+  const b = await projectsBench();
+  const { id } = await b.projects.openFolder(b.folder('site'));
+  const { id: other } = await b.projects.openFolder(b.folder('other'));
+  const ended = (projectId: string, title: string, recap: string, more: object = {}): string =>
+    b.s.conversations.create({ area: 'project', projectId, title, updatedAt: 5, messages: [
+      { id: `${title}-q`, role: 'user', text: 'do it', at: 4 },
+      { id: `${title}-a`, role: 'assistant', text: 'ok', at: 5, status: 'done', wrapUp: { recap, done: true, outcome: 'done' } },
+    ], ...more } as never).id;
+  const first = ended(id, 'Sword', 'The sword hits for 42.');
+  ended(other, 'Elsewhere', 'Nothing of this project.');
+  ended(id, 'Piece', 'A piece of a bigger work.', { startedBy: first });
+  const card = (await b.projects.startCard(inProject(b, id))).text ?? '';
+  assert.ok(card.includes(`"Sword": "The sword hits for 42." (${first})`), card);
+  assert.ok(!card.includes('Nothing of this project') && !card.includes('A piece of'));
+  assert.ok(!((await b.projects.startCard(first)).text ?? '').includes('Sword'), 'a conversation is not told of itself');
+});

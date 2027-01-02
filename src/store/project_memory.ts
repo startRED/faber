@@ -12,6 +12,7 @@ export { MAX_BYTES } from './project_memory/folder.ts';
 export { type FollowUp, followUpReady, readyFollowUps, removeFollowUp, taskFile, writeFollowUp } from './project_memory/follow_up.ts';
 export { type MovedKept, keptMatches, keptOf, markKept, moveKept, presentKept, upgradeKept } from './project_memory/kept.ts';
 export { list, listFaber } from './project_memory/scan.ts';
+export { INDEX as NOTES_INDEX, type NotesState, mapOf, notesAbout, notesState, topicOf } from './project_memory/notes_map.ts';
 export { type StaleWork, refreshStale, staleNotes } from './project_memory/stale.ts';
 export { writeFaberFile, writing } from './project_memory/write.ts';
 

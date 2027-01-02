@@ -151,7 +151,8 @@ test('notes over their size are asked to be folded again only once they grew, an
   const other = await d.working('project');
   await ends(d, other.id, { wrapUp: DONE, tools: [noted] });
   assert.equal(asks(d, other.id).length, 1, 'the notes grew');
-  await ends(d, other.id, { wrapUp: DONE, tools: [noted] }, false);
+  // Its fold is checked now: a look left on its way would count as the next conversation's.
+  await ends(d, other.id, { wrapUp: DONE, tools: [noted] });
   const third = await d.working('project');
   await ends(d, third.id, { wrapUp: DONE, tools: [noted] });
   assert.deepEqual(asks(d, third.id), [], 'this size was asked about');
@@ -192,4 +193,70 @@ test('the short correction is only for a message the person still sees', () => {
   assert.equal(correct(said([{ role: 'user' }, {}, { role: 'user', wake: { why: 'wake.peer' } }, { text: '' }])), null, 'the last answer said nothing');
   assert.equal(correct(said([{ role: 'user' }, refused, { role: 'user', wake: { why: 'wake.conclusion' } }, refused])), null);
   assert.equal(correct(said([{ role: 'user' }, { ...refused, text: 'before the step', tools: [{ ...wrote, at: 15 }] }])), null, 'nothing was said after its last step');
+});
+
+const edits = (...files: string[]): ToolUse[] => files.map((file_path, n) => ({ id: `e${n}`, name: 'Write', input: { file_path }, ok: true }) as ToolUse);
+
+test('a note about a file the work changed is looked at again, once, unless the work already wrote to it', async () => {
+  const d = await desk();
+  mkdirSync(join(d.project, '.faber/notes'), { recursive: true });
+  writeFileSync(join(d.project, '.faber/notes/boss.md'), '- Life is set in `src/boss.ts`.\n');
+  const quiet = await d.working('project');
+  await ends(d, quiet.id, { wrapUp: DONE, tools: edits('src/other.ts') });
+  assert.deepEqual(asks(d, quiet.id), [], 'another file says nothing about it');
+  const told = await d.working('project');
+  await ends(d, told.id, { wrapUp: DONE, tools: edits(join(d.project, 'src/boss.ts'), '.faber/notes/boss.md') });
+  assert.deepEqual(asks(d, told.id), []);
+  const { id } = await d.working('project');
+  await ends(d, id, { wrapUp: DONE, tools: edits(join(d.project, 'src/boss.ts')) });
+  assert.match(asks(d, id)[0] ?? '', /tidy the project notes[^]*\nThis work changed files these notes are about: \.faber\/notes\/boss\.md \(src\/boss\.ts\)\./);
+  const again = async (...files: string[]): Promise<void> => {
+    if (d.s.turns.current(id)) await ends(d, id, { wrapUp: DONE, tools: [] }, false);
+    d.s.conversations.append(id, [{ id: `more-${asks(d, id).length}-${files.length}`, role: 'user', text: 'More', at: 9 } as Message]);
+    await d.s.turns.sendByItself(id, 'Go', { why: 'wake.asked' });
+    await settled();
+    await ends(d, id, { wrapUp: DONE, tools: edits(...files) });
+  };
+  await again('src/boss.ts');
+  assert.equal(asks(d, id).length, 1, 'it was left as it is, so it still held');
+  d.s.conversations.message(id, d.lastOf(id).id, (m) => void (m.tools = edits('.faber/notes/boss.md')));
+  await again('src/boss.ts', 'src/other.ts');
+  assert.equal(asks(d, id).length, 2, 'written since, it can fall behind again');
+});
+
+test('what a command changed counts like an edit', async () => {
+  const d = await desk();
+  mkdirSync(join(d.project, '.faber/notes'), { recursive: true });
+  writeFileSync(join(d.project, '.faber/notes/boss.md'), '- Life is set in `src/boss.ts`.\n');
+  Object.assign(d.s.changes, { answerChanges: async () => ({ files: [{ path: 'src/boss.ts' }] }) });
+  const { id } = await d.working('project');
+  await ends(d, id, { wrapUp: DONE, tools: [{ id: 'b', name: 'Bash', input: { command: 'sed -i s/1/2/ src/boss.ts' }, ok: true } as ToolUse] });
+  await waitFor(() => asks(d, id).length === 1);
+});
+
+test('the first real work of a project leaves its first map; a small one, a piece of another, or one with its own docs does not', async () => {
+  const many = { wrapUp: DONE, tools: edits('a.ts', 'b.ts', 'c.ts') };
+  const d = await desk();
+  const small = await d.working('project');
+  await ends(d, small.id, { wrapUp: DONE, tools: edits('a.ts') });
+  const piece = await d.working('project');
+  d.s.conversations.edit(piece.id, 'turns', (c) => void Object.assign(c, { startedBy: small.id }));
+  await ends(d, piece.id, many);
+  assert.deepEqual([asks(d, small.id), asks(d, piece.id)], [[], []]);
+  const { id } = await d.working('project');
+  await ends(d, id, many);
+  assert.match(asks(d, id)[0] ?? '', /This project has no notes/);
+  const next = await d.working('project');
+  await ends(d, next.id, many);
+  assert.deepEqual(asks(d, next.id), [], 'a project is asked once');
+  const documented = await desk();
+  mkdirSync(join(documented.project, 'docs'));
+  writeFileSync(join(documented.project, 'docs/README.md'), '# Docs\n');
+  const own = await documented.working('project');
+  await ends(documented, own.id, many);
+  assert.deepEqual(asks(documented, own.id), []);
+  const off = await desk(['conclude']);
+  const switched = await off.working('project');
+  await ends(off, switched.id, many);
+  assert.deepEqual(asks(off, switched.id), []);
 });

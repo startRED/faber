@@ -40,7 +40,7 @@ mission board and the local build card left the bundle with their 30 s poll (R17
   project conversation in the folder itself, never a separate copy, whose next message resumes it with its own CLI, even
   with Auto in the picker; opening it again opens the same conversation, archived or not. Its earlier turns stay in the CLI: the conversation shows what is said from then on.
   Claude Code has no list to ask, so its sessions come from its history files of that folder only (parity F5).
-- "Project map" (the open project conversation's row menu, or the palette) opens in the right column
+- "Screens and parts" (the open project conversation's row menu, or the palette) opens in the right column
   (`ui/ProjectMap.tsx`, task 206): a list of rooms, never a graph. Up to eight screens (files in `pages`, `routes`, `screens` or `views`, or
   `page` files) then the heaviest parts, twelve at most, from the map's scan (`src/engine/rooms.ts`). The room the
   newest answer changed is lit, in colour and words; while an answer works, the rooms its edits touch. An open room shows
@@ -90,7 +90,7 @@ revision-guarded edit. A matching person-authored decision stays byte-for-byte u
 approval outside the project. Memory shows one quiet localized line, "File may no longer exist; left out of the start
 card.", instead of the raw suffix. The editor keeps the exact source text. A later close clears the status when all
 references exist again. Commands, URLs, setting names and prose are not evaluated. No timer, watcher or new control.
-Generated rules and follow-up task files are excluded; tasks may name files that future work will create. Modular living notes in `.faber/notes/` (6 KiB target for `.faber/notes/index.md`, 12 KiB for topic notes) are listed, edited, stale-checked (including `.luau` and `.lua` script references) and searchable through `memory_search` by topic filename and text, while skipping `.obsidian/` and `.trash/` folders so the directory also opens cleanly as an Obsidian Vault. When a regular non-empty `.faber/notes/index.md` exists, `.faber/rules.md` and the start card note its path as a fixed structural line without copying repository prose.
+Generated rules and follow-up task files are excluded; tasks may name files that future work will create. Notes in `.faber/notes/` (6 KiB target for the index, 12 KiB for topic notes) are listed, edited, stale-checked (`.luau` and `.lua` included) and searchable through `memory_search` by file name and text, while skipping `.obsidian/` and `.trash/` folders so the directory also opens cleanly as an Obsidian Vault. The [project map](project-map.md) shows what they connect.
 Memory refuses Antigravity's default private folder (`.gemini`) for reads and edits, alongside the other CLI private folders.
 For Codex, each folder shows only the first nonempty instruction file it reads: `AGENTS.override.md`, then `AGENTS.md`.
 

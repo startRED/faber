@@ -36,6 +36,11 @@ export function roomOf(rooms: Room[], file: string): Room | undefined {
 
 export const roomName = (room: Room) => room.name || t('map.home');
 
+/** The files the steps of an answer at work change, from the project's folder. */
+export const changingIn = (answer: Message, folders: (string | undefined)[]): string[] =>
+  (answer.tools ?? []).filter((tool) => CHANGING.has(tool.name) && !tool.declined).flatMap(filesOf)
+    .flatMap((file) => [...folders, undefined].map((folder) => relativeTo(folder, file)).find((path) => path !== undefined) ?? []);
+
 /** The column's view of the map, mounted only while open: one read when it opens and one each time an answer ends. */
 export function ProjectMapPane(props: {
   conversationId: string; messages: Message[];
@@ -43,6 +48,8 @@ export function ProjectMapPane(props: {
   folders?: (string | undefined)[];
   onGoBack: (index: number) => void; onAsk: (text: string) => void;
   onBack: () => void; onClose: () => void;
+  /** Opens the map of the whole project. */
+  onWhole?: () => void;
 }) {
   const latest = createMemo(() => props.messages.findLast((m) => m.role === 'assistant'));
   const working = createMemo(() => latest()?.status === 'streaming' ? latest() : undefined);
@@ -58,12 +65,7 @@ export function ProjectMapPane(props: {
     const all = list() ?? [];
     const now = working();
     if (!now) return new Set(all.filter((room) => room.touched).map((room) => room.at));
-    const files = (now.tools ?? []).filter((tool) => CHANGING.has(tool.name) && !tool.declined).flatMap(filesOf);
-    return new Set(files.flatMap((file) => {
-      const relative = [...(props.folders ?? []), undefined].map((folder) => relativeTo(folder, file)).find((path) => path !== undefined);
-      const room = relative === undefined ? undefined : roomOf(all, relative);
-      return room ? [room.at] : [];
-    }));
+    return new Set(changingIn(now, props.folders ?? []).flatMap((file) => roomOf(all, file)?.at ?? []));
   });
   const [open, setOpen] = createSignal<string>();
   return <>
@@ -74,6 +76,7 @@ export function ProjectMapPane(props: {
     </div>
     <div class="rc-body side-body project-map">
       <p class="side-meta">{t('map.intro')}</p>
+      <Show when={props.onWhole}><button type="button" class="btn" onClick={props.onWhole}><Icon name="layers" small />{t('atlas.wholeFromColumn')}</button></Show>
       <Show when={rooms.latest || !rooms.loading} fallback={<p class="side-meta" role="status">{t('map.loading')}</p>}>
         <Show when={list()} fallback={<p class="side-meta" role="status">{t('map.failed')}</p>}>
           {(all) => <Show when={all().length} fallback={<p class="side-meta" role="status">{t('map.empty')}</p>}>

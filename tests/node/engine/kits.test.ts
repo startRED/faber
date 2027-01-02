@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Call } from '../../../src/contract/handlers.ts';
+import { cardWithContext, noFacts } from '../../../src/store/project_rules.ts';
 import { catalogKit, type CatalogParts, EMPTY_RESOURCES, firstInput, guideCompacted, guideDigest, idsToSave, type LiveGuide, liveGuide, narrowDelegatedSkills, resourceDigest, resourcesChanged, resumeResources, type SavedKit, sessionCard, withResources } from '../../../src/engine/kits.ts';
 import type { ToolDelivery } from '../../../src/contract/driver.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
@@ -390,4 +391,13 @@ test('only executing the catalog audio command counts, including its own script 
     records.get('c')!.messages = [reply('run', { tools: [{ name: 'commandExecution', id: 'one', input: line, ok: true }] })];
     assert.deepEqual((await engine.handlers.catalog_activity!({ id: 'c' }, call)).map(([id]) => id), ids, line);
   }
+});
+
+test('a session goes on with the card it began with while the project grows, and starts again for a new word of the person', () => {
+  const began = cardWithContext(noFacts(), ['- Keep it dark'], [], '- Folders: src');
+  const grown = cardWithContext({ ...noFacts(), languages: ['Go'], manifests: ['go.mod'] }, ['- Keep it dark'], [], '- Folders: src, ui');
+  assert.deepEqual(sessionCard(grown, ['native', began], 'native', true, 'turn'), { card: began, reset: false });
+  const told = cardWithContext(noFacts(), ['- Keep it light'], [], '- Folders: src');
+  assert.deepEqual(sessionCard(told, ['native', began], 'native', true, 'turn'), { card: told, reset: true });
+  assert.deepEqual(sessionCard(grown, ['other', began], 'native', true, 'turn'), { card: grown, reset: true });
 });

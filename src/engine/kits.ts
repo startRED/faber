@@ -17,6 +17,7 @@ import { joined } from '../projects/own_launch.ts';
 import { commandOf } from '../projects/tools/runtime/words.ts';
 import { agentOverrides, COMPUTER, inProject, isClaude, isComputer, modeOf, OWN_SERVER, ownerOf, useOf, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
 import { serverCall } from '../shared/server_use.ts';
+import { lasting } from '../store/project_rules.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
@@ -100,6 +101,8 @@ export function sessionCard(current: string | undefined, saved: readonly [string
   const whole = saved && saved[0] === native && byteLength(saved[1]) <= CARD_LIMIT && saved[1].startsWith('```faber-start-card\n') && saved[1].endsWith('```');
   const previous = whole ? saved[1] : undefined;
   if (mode === 'compact') return { card: previous, reset: false };
+  // The project grew, and nothing the person said or allowed changed: the session goes on with the words it began with.
+  if (previous !== undefined && current !== undefined && lasting(previous) === lasting(current)) return { card: previous, reset: false };
   // A session picked up from a terminal (no earlier Faber turn, no record) keeps its own thread.
   return { card: current, reset: native !== undefined && current !== undefined && (saved !== undefined || earlier) && previous !== current };
 }

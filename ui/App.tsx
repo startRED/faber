@@ -62,7 +62,7 @@ import { createOpening, upsert, whole } from './opening.ts';
 import { attempt, onRefused } from './refused.ts';
 import { Running } from './Running.tsx';
 import { openedDetails, showDetails } from './Details.tsx';
-import { openedMap, showMap } from './ProjectMap.tsx';
+import { changingIn, openedMap, showMap } from './ProjectMap.tsx';
 import { agentWide, dropHelperTarget, helperTarget, openedAgent, showAgent, startMessage, toggleAgentWide } from './AgentChat.tsx';
 import { openedVisual, showVisual } from './VisualAnswer.tsx';
 import { foldViews } from './view-places.ts';
@@ -92,6 +92,7 @@ import { Welcome } from './Welcome.tsx';
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
 import { ProjectRulesCard } from './ProjectRulesCard.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
+import { ProjectAtlas } from './ProjectAtlas.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
 import { mac, WindowControls } from './WindowControls.tsx';
@@ -308,6 +309,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [firstReceipt, setFirstReceipt] = createSignal<Saved>();
   const [catalogOpen, setCatalogOpen] = createSignal(false);
+  // The map of a whole project, over the stage like Catalog: one of the two at a time.
+  const [atlas, setAtlas] = createSignal<string>();
+  const openAtlas = (id: string) => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(false); setAtlas(id); };
+  createEffect(on(catalogOpen, (open) => open && setAtlas(undefined), { defer: true }));
+  const layered = () => catalogOpen() || !!atlas();
   const openInCatalog = (id: string) => { showInCatalog(id); closeSide(false); setFocus(false); setCatalogOpen(true); };
   setCatalogOpener(openInCatalog);
   createEffect(on(catalogOpen, (open) => remember('faber.place', { ...place(), catalog: open || undefined }), { defer: true }));
@@ -627,7 +633,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // see (not hidden, no game in front). The engine keeps the mark, so a restart keeps both.
   const onScreen = () => {
     const id = place().id;
-    const covered = windowHidden() || catalogOpen() || settingsOpen() || setupOpen() || !!step() || loading();
+    const covered = windowHidden() || layered() || settingsOpen() || setupOpen() || !!step() || loading();
     return !id || covered || current()?.id !== id ? undefined : id;
   };
   // A helper's question has its own line on top of the list, so its conversation is not counted twice.
@@ -658,6 +664,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const [focus, setFocus] = createSignal(false);
   const catalogShown = keepForExit(catalogOpen);
+  /** What a layer showed last, kept while it leaves. */
+  const lastShown = (now: () => string | undefined) => {
+    const here = keepForExit(() => !!now());
+    const kept = createMemo<string | undefined>((before) => now() ?? before);
+    return () => (here() ? kept() : undefined);
+  };
   const dropping = createFileDrop();
   const dropShown = keepForExit(dropping);
 
@@ -719,7 +731,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [byUser, setByUser] = createSignal(false);
   const docked = () => dockable(win(), widths().side);
   // The column belongs to the work area, outside focus mode and Catalog.
-  const colShown = () => columnOpen() && !focus() && !catalogOpen();
+  const colShown = () => columnOpen() && !focus() && !layered();
   const sideLimits = createMemo(() => limitsOf('side', win(), widths().side, colShown() && docked()));
   // What the sidebar really measures: the width the person dragged it to, inside what the window leaves it.
   const sideWidth = () => fit(widths().side, sideLimits());
@@ -796,7 +808,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const openColumn = (user: boolean) => {
     const reopening = !!columnExit;
     cancelColumnExit();
-    if (user) setCatalogOpen(false);
+    if (user) { setCatalogOpen(false); setAtlas(undefined); }
     // Something that opens the column shows it: focus mode steps aside.
     const hidden = focus();
     setFocus(false);
@@ -1186,6 +1198,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     reading = undefined;
     restoringReading = false;
     setCatalogOpen(false);
+    setAtlas(undefined);
     clearSearch();
     setUntil(undefined);
     setFrom(Math.max(0, (current()?.messages.length ?? 0) - PAGE));
@@ -1489,13 +1502,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         return;
       }
       const inShell = !settingsOpen() && !setupOpen();
-      if (pressed(e, 'model') && inShell && !catalogOpen() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
+      if (pressed(e, 'model') && inShell && !layered() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
         if (openModelMenu()) {
           e.preventDefault();
           return;
         }
       }
-      if (pressed(e, 'access') && inShell && !catalogOpen() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
+      if (pressed(e, 'access') && inShell && !layered() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
         if (openAccessMenu()) {
           e.preventDefault();
           return;
@@ -1528,19 +1541,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       if (pressed(e, 'running')) {
         e.preventDefault();
         // Settings and the account cards replace the shell: the column is not on screen to toggle.
-        if (inShell && !catalogOpen()) toggleColumn();
+        if (inShell && !layered()) toggleColumn();
       }
       if (pressed(e, 'aside')) {
         e.preventDefault();
-        if (inShell && !catalogOpen() && canAside()) toggleAside();
+        if (inShell && !layered() && canAside()) toggleAside();
       }
       if (pressed(e, 'changes')) {
         e.preventDefault();
-        if (inShell && !catalogOpen() && current()?.id === place().id && hasChanges()) toggleChanges();
+        if (inShell && !layered() && current()?.id === place().id && hasChanges()) toggleChanges();
       }
       if (pressed(e, 'browser')) {
         e.preventDefault();
-        if (inShell && !catalogOpen() && canBrowse()) void toggleSite();
+        if (inShell && !layered() && canBrowse()) void toggleSite();
       }
       for (const [id, area] of [['chat', 'chat'], ['projects', 'project']] as const) {
         if (!pressed(e, id)) continue;
@@ -1562,7 +1575,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         if (mac && e.target instanceof Element && e.target.matches(TYPING)) continue;
         e.preventDefault();
         const apart = new Set((state().groups ?? []).flatMap((g) => g.conversationIds));
-        const to = inShell && !catalogOpen() ? neighbour(state().conversations, place(), dir, Date.now(), apart, new Set(openFolded())) : undefined;
+        const to = inShell && !layered() ? neighbour(state().conversations, place(), dir, Date.now(), apart, new Set(openFolded())) : undefined;
         if (to) openSummary(to);
       }
       if (e.key === 'Escape') {
@@ -2281,7 +2294,26 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!colShown()) openColumn(true);
   };
   // What the open conversation offers both to the command palette and to its row's menu in the sidebar (R627).
-  const talkOnScreen = () => !catalogOpen() && current()?.id === place().id;
+  const talkOnScreen = () => !layered() && current()?.id === place().id;
+  const atlasShown = lastShown(atlas);
+  const presentProject = () => (project() && !['missing', 'disconnected'].includes(project()!.state ?? '') ? project()!.id : undefined);
+  /** The newest word of a conversation of the mapped project that is not at work: a new one means files may have changed. */
+  const atlasStamp = () => {
+    const at = items().filter((i) => i.projectId === atlas()).map((i) => i.conversationId);
+    return Math.max(0, ...state().conversations.filter((c) => c.projectId === atlas() && !at.includes(c.id)).map((c) => c.updatedAt));
+  };
+  const atlasWorking = createMemo(() => {
+    const c = atlas() && current()?.projectId === atlas() ? current() : undefined;
+    const reply = c?.messages.at(-1);
+    if (!c || reply?.status !== 'streaming') return undefined;
+    return changingIn(reply, [c.copy?.path, c.workingFolder]);
+  });
+  const askAbout = async (id: string, text: string) => {
+    const here = place().projectId === id;
+    setAtlas(undefined);
+    if (!here) await fresh({ area: 'project', projectId: id });
+    requestAnimationFrame(() => fill?.(text, true));
+  };
   const mapOpener = () => (talkOnScreen() && current()?.area === 'project' ? toggleMap : undefined);
   const flipKeepGoing = () => {
     const on = !keepGoing();
@@ -2551,6 +2583,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         background: state().background?.items ?? [], changes: { id: sideDetails()!.id, files: changeList()?.files ?? [], loading: changes.loading,
           incomplete: changeList()?.incomplete, failed: changeList()?.failed, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges() } } : undefined}
       map={sideMap() ? {
+        onWhole: () => { const id = sideMap()?.projectId; if (id) openAtlas(id); },
         conversationId: sideMap()!.id, messages: sideMap()!.messages, folders: [sideMap()!.copy?.path, sideMap()!.workingFolder],
         // Back to the answer that last changed a room: the thread opens at it, the map stays beside it.
         onGoBack: (index) => void go(place(), index),
@@ -2882,6 +2915,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 onRemoveProject={(id) => removeProjectFromFaber(id)}
                 onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
                 onMap={fromSide(mapOpener())}
+                onAtlas={openAtlas}
                 onKeepGoing={fromSide(keepGoingSwitch())}
                 keepGoingOn={!!keepGoing()}
                 onOpen={openSummary}
@@ -2910,7 +2944,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             <Show when={sideOverlay()}>
               <button class="scrim" tabindex="-1" aria-label={t('side.hide')} onClick={() => closeSide()} />
             </Show>
-            <main class="main" classList={{ covered: catalogOpen() }} inert={sideOverlay()}>
+            <main class="main" classList={{ covered: layered() }} inert={sideOverlay()}>
               {/* A new conversation has no top bar, as the boards draw it: what it held (the running pills) is the tray at the foot of the sidebar. */}
               <Show when={!newChat()}>
               <div class="topbar" inert={trapped()}>
@@ -3127,6 +3161,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             projects={state().projects}
                             project={area() === 'project' ? project() : undefined}
                             onProjects={() => switchArea('project')}
+                            onMap={() => { const id = projectId(); if (id) openAtlas(id); }}
                             onShowProject={() => { const id = projectId(); if (id) void api.showProject(id).catch(fail); }}
                             onOpen={openSummary}
                             onReview={(c) => { panes[c.id] = 'changes'; openSummary(c); }}
@@ -3214,13 +3249,21 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 }>{(id) => <ChatGroup group={state().groups?.find((g) => g.id === id)!} inert={trapped() || (colShown() && wide())} onChanged={changeGroup} onNew={() => newGroupChat(id)} onReady={(wait) => { groupReady = wait ? { id, wait } : undefined; }} />}</Show>
                 <Show when={colShown() && (!docked() || wide())}>{runningColumn()}</Show>
               </div>
-              <Find enabled={!catalogOpen() && !newChat() && !needsProject() && !loading() && !!current()?.messages.length && !(colShown() && wide())} root={() => thread} />
+              <Find enabled={!layered() && !newChat() && !needsProject() && !loading() && !!current()?.messages.length && !(colShown() && wide())} root={() => thread} />
               {/* Catalog is a layer over the stage: the thread stays mounted beneath it, so its scroll and draft survive. */}
               <Show when={catalogShown()}>
                 <div class="layer" classList={{ leaving: !catalogOpen() }} inert={!catalogOpen()}>
                   <Catalog projects={state().projects} projectId={projectId()} vendors={state().vendors} conversations={state().conversations} onUse={(text) => void useFromCatalog(text)} />
                 </div>
               </Show>
+              <Show when={atlasShown()}>{(id) => (
+                <div class="layer" classList={{ leaving: !atlas() }} inert={!atlas()}>
+                  <ProjectAtlas projectId={id()} name={state().projects.find((p) => p.id === id())?.name ?? ''} stamp={atlasStamp()} working={atlasWorking()}
+                    onAsk={(text) => void askAbout(id(), text)}
+                    onOpen={(conversation) => { const c = state().conversations.find((one) => one.id === conversation); if (c) openSummary(c); }}
+                    onClose={() => { setAtlas(undefined); queueMicrotask(() => document.querySelector<HTMLElement>('.atlas-door')?.focus()); }} />
+                </div>
+              )}</Show>
             </main>
             <Show when={colShown() && docked() && !wide()}>{runningColumn()}</Show>
           </div>
@@ -3283,16 +3326,17 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         // The rows below exist only while the same key would act (see the key handler above).
         sidebarOpen={narrow() ? sideOverlay() : !focus() && !folded()}
         onSidebar={paletteShell() ? toggleSidebar : undefined}
-        onBrowser={paletteShell() && !catalogOpen() && canBrowse() ? () => void toggleSite() : undefined}
-        onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
-        onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
-        onAside={paletteShell() && !catalogOpen() && current()?.id === place().id && !newChat() ? toggleAside : undefined}
+        onBrowser={paletteShell() && !layered() && canBrowse() ? () => void toggleSite() : undefined}
+        onChanges={paletteShell() && !layered() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
+        onTerminal={paletteShell() && !layered() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
+        onAside={paletteShell() && !layered() && current()?.id === place().id && !newChat() ? toggleAside : undefined}
         onKeepGoing={paletteShell() ? keepGoingSwitch() : undefined}
         keepGoingOn={!!keepGoing()}
         onMap={paletteShell() ? mapOpener() : undefined}
+        onAtlas={paletteShell() && area() === 'project' && presentProject() ? () => openAtlas(presentProject()!) : undefined}
         onProjectChanges={(id) => openProjectTask(id, 'changes')}
         onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
-        onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}
+        onModel={paletteShell() && !layered() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}
       />
       <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen()} />
     </div>

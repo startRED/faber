@@ -33,7 +33,7 @@ const reaches = async (name: string, bodyHeading: string, limit: number): Promis
 };
 
 test('the project notes skill reaches native and index sessions without a catalog install', async () => {
-  const { skill, fallback } = await reaches('project-notes', '## Layout and size budgets', 10_000);
+  const { skill, fallback } = await reaches('project-notes', "# A project's linked notes", 10_000);
   for (const word of ['.faber/notes/index.md', '.faber/decisions.md', 'backticks']) has(skill, word), has(fallback, word);
 });
 
