@@ -10,6 +10,7 @@ import type { GuardedCopy, PermissionChecks, SandboxCli } from './approvals.ts';
 import { claudeArgs, claudeForkArgs, leanEnv, personEnv, type PointCheck, startAsked } from './args.ts';
 import { ClaudeDriver, type DriverParts } from './driver.ts';
 import type { ServerParts } from './faber_server.ts';
+import type { Room } from './test_runs.ts';
 import { type ClaudeLaunch, drawsApps, hooked, mcpTools } from './launch.ts';
 import { privateConfig } from './private_config.ts';
 import { type ClaudeWorld, nativePath } from './world.ts';
@@ -27,6 +28,7 @@ export interface ClaudeOptions {
   readonly server: ServerParts;
   /** The short form of a passing test run; saves the whole output under `folder`. */
   readonly shorten: (command: string, output: string, folder: string, millis: number) => Promise<string | undefined>;
+  readonly room?: Room;
   readonly sandbox?: SandboxCli;
   readonly identity?: ConversationIdentity;
   readonly timers?: Timers;
@@ -62,6 +64,7 @@ const partsOf = (opts: ClaudeOptions, args: readonly string[], process: DriverPr
     },
     // The log goes in the conversation's own folder, never in one the CLI names.
     ...(hooked(launch) && { shorten: (command: string, output: string) => opts.shorten(command, output, cwd, timers.unix()) }),
+    ...(opts.room && { room: opts.room }),
     ...(process.descendants && { descendants: process.descendants }),
     ...(process.working && { working: process.working }),
     ...(process.named && { named: process.named }),

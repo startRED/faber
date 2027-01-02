@@ -4,20 +4,24 @@
 //
 //   --filter <text>   only checks with this in their name (the same as the bare words)
 //   --files <a,b>     only the checks of these tests/ui/<name>.check.ts files
-//   --shards <n>      split the checks into n parts, each in its own window (default 2)
+//   --shards <n>      split the checks into n parts, each in its own window (default: 1 for a few checks, 2 to 4 for all of them,
+//                     as the free memory allows)
 //   --shard <i/n>     run only part i of n (a CI job of its own)
-//   --jobs <n>        windows open at once (default 2)
+//   --jobs <n>        windows open at once (default: every part)
 //   --app <file>      the Electron main file to start (default src/desktop/main.ts, the real shell and engine)
-//   --no-build        use the test screen already in dist-test/
+//   --no-build        use the test screen already in dist-test/, whatever it was built from. Without it the screen is built
+//                     again only when a file it came from changed
 //   --out <folder>    where report.json and each window's log go (default .faber/verify/ui-suite)
 //
 // It exits 0 only when every check that ran passed or is in tests/quarantine.txt under the rule `testkit` has: inside
 // GitHub Actions and not on the nightly run.
 
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { availableParallelism, freemem } from 'node:os';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Sandbox } from '../tests/screen/driver/sandbox.ts';
 
@@ -27,11 +31,30 @@ const QUIET = 90_000;
 const CEILING = 20 * 60_000;
 const BEAT = ' · page alive ';
 
-export function options(argv) {
+/** What one window holds, its engine and its helpers, and what stays free for everything else on the PC. */
+const WINDOW = 700 * 2 ** 20;
+const SPARE = 2 * 2 ** 30;
+/** A window takes some seconds to open, so a second one pays only past this many checks. */
+const FEW = 60;
+/** How many windows `checks` checks are split into: each needs memory and about three processors. */
+export const windows = (checks, free, processors) =>
+  (checks <= FEW ? 1 : Math.max(2, Math.min(4, Math.floor(processors / 3), Math.floor((free - SPARE) / WINDOW))));
+
+/** The text of every check file by its name. */
+const checkSources = () => new Map(globSync('tests/ui/*.check.ts', { cwd: root }).map((file) => [file.replaceAll('\\', '/').slice('tests/ui/'.length, -'.check.ts'.length), readFileSync(join(root, file), 'utf8')]));
+/** About how many checks a run asks for. Words that only a made-up name holds count as few. */
+function asked(filter, files, sources) {
+  if (filter === undefined && files === undefined) return Infinity;
+  const wanted = files?.split(',');
+  return [...sources()].filter(([name]) => !wanted || wanted.includes(name))
+    .reduce((sum, [, text]) => sum + [...text.matchAll(/\bcheck\(\s*(['"`])(.*)/g)].filter(([, , name]) => filter === undefined || name.includes(filter)).length, 0);
+}
+
+export function options(argv, { sources = checkSources, room = [freemem(), availableParallelism()] } = {}) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true,
     options: {
-      filter: { type: 'string' }, files: { type: 'string' }, shards: { type: 'string', default: '2' }, shard: { type: 'string' }, jobs: { type: 'string', default: '2' },
+      filter: { type: 'string' }, files: { type: 'string' }, shards: { type: 'string' }, shard: { type: 'string' }, jobs: { type: 'string' },
       app: { type: 'string', default: 'src/desktop/main.ts' }, 'no-build': { type: 'boolean', default: false }, out: { type: 'string', default: '.faber/verify/ui-suite' },
     },
   });
@@ -40,7 +63,8 @@ export function options(argv) {
     if (!Number.isInteger(n) || n < 1) throw new Error(`not a count: ${text}`);
     return n;
   };
-  let shards = count(values.shards);
+  const filter = values.filter ?? (positionals.join(' ') || undefined);
+  let shards = values.shards === undefined ? windows(asked(filter, values.files, sources), ...room) : count(values.shards);
   let parts = Array.from({ length: shards }, (_, i) => i + 1);
   if (values.shard !== undefined) {
     const [part, of] = values.shard.split('/').map(count);
@@ -48,8 +72,7 @@ export function options(argv) {
     shards = of;
     parts = [part];
   }
-  const filter = values.filter ?? (positionals.join(' ') || undefined);
-  return { filter, files: values.files, shards, parts, jobs: count(values.jobs), app: values.app, build: !values['no-build'], out: resolve(root, values.out) };
+  return { filter, files: values.files, shards, parts, jobs: values.jobs === undefined ? parts.length : count(values.jobs), app: values.app, build: !values['no-build'], out: resolve(root, values.out) };
 }
 
 /** What the page reads as its filter: the words, and the part of the checks this window runs. */
@@ -92,6 +115,42 @@ export function judge(results, { filter, listed }) {
     ...failed.map((r) => `FAIL  ui      ${r.name} (${Math.round(r.ms)} ms)\n          ${r.message.split('\n').join('\n          ')}`),
   ];
   return { code: failed.length ? 1 : 0, passed, failed, held, lines };
+}
+
+const BUILT = 'dist-test/built.json';
+/**
+ * Names what the test screen is built from: every file of the screen, its checks and the guides the Catalog lists by folder, what
+ * they import from elsewhere in the repository, and the tools by their versions. Null when one is gone.
+ */
+export function sourcesOf(outside, at = root) {
+  const files = [...globSync('{ui,tests/ui,tests/ux,src/projects/guide}/**/*', { cwd: at, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)),
+    ...['vite.config.ts', 'scripts/checks/woff2-only.mjs', 'scripts/checks/kept-transform.mjs', 'package.json', 'package-lock.json', 'tsconfig.json', ...outside].map((file) => join(at, file))];
+  const hash = createHash('sha256');
+  try {
+    for (const file of [...new Set(files)].sort()) hash.update(`${relative(at, file)}\0`).update(createHash('sha256').update(readFileSync(file)).digest());
+  } catch {
+    return null;
+  }
+  return hash.digest('hex');
+}
+/** The repository's own files among the modules of a build, but for those under the folders read whole. */
+export const outsideOf = (modules, at = root) => [...new Set(modules.map((id) => id.split('?')[0]).filter(isAbsolute).map((id) => relative(at, id).replaceAll('\\', '/')))]
+  .filter((file) => !isAbsolute(file) && !/^(\.\.\/|ui\/|tests\/u[ix]\/|src\/projects\/guide\/)|(^|\/)node_modules\//.test(file)).sort();
+
+/** Builds the test screen, unless the one there came from the same files. */
+async function buildScreen() {
+  const mark = join(root, BUILT);
+  try {
+    const { outside, sources } = JSON.parse(readFileSync(mark, 'utf8'));
+    if (sources !== null && sources === sourcesOf(outside)) return console.log('The test screen stands: nothing it was built from changed.');
+  } catch { /* Never built, or by an older script. */ }
+  rmSync(mark, { force: true });
+  const [before, began] = [sourcesOf([]), Date.now()];
+  await node('node_modules/vite/bin/vite.js', ['build', '--mode', 'test', '--outDir', '../dist-test', '--logLevel', 'warn']);
+  const outside = outsideOf(JSON.parse(readFileSync(join(root, 'dist-test/modules.json'), 'utf8')));
+  // A file saved while it was being built may be in it or not: the next run builds again.
+  if (before !== sourcesOf([]) || outside.some((file) => statSync(join(root, file)).mtimeMs >= began)) return;
+  writeFileSync(mark, JSON.stringify({ outside, sources: sourcesOf(outside) }));
 }
 
 function node(script, args, env = process.env) {
@@ -173,7 +232,7 @@ async function main(argv) {
   const run = options(argv);
   const started = Date.now();
   mkdirSync(run.out, { recursive: true });
-  if (run.build) await node('node_modules/vite/bin/vite.js', ['build', '--mode', 'test', '--outDir', '../dist-test', '--logLevel', 'warn']);
+  if (run.build) await buildScreen();
   if (!existsSync(join(root, 'dist-test/index.html'))) throw new Error('dist-test/ has no test screen; run without --no-build.');
   const program = await electron();
   const results = [];

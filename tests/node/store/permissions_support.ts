@@ -66,7 +66,9 @@ export async function held<T>(work: () => Promise<T>): Promise<{ answer: T; most
   let [most, going, since] = [0, true, used()];
   const turns = (async () => {
     while (going) {
-      await new Promise((done) => void setImmediate(done));
+      // A look a millisecond, not at every turn, which would keep a core busy while the worker judges. What ran between two looks
+      // counts as one piece, so no piece is ever measured shorter.
+      await new Promise((done) => void setTimeout(done, 1));
       const now = used();
       [most, since] = [Math.max(most, now - since), now];
     }

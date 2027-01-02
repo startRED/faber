@@ -77,7 +77,8 @@ test('a large folder nothing refuses goes whole, in parts that leave the disk to
   const spent = await took(removeFolder(tree, 60_000).catch(() => {}));
   assert.ok(spent < 4_000, `${spent} ms`);
   allowRemovals();
-  for (let j = 0; j < 3_000; j++) file(tree, 'more', `${j}`);
+  mkdirSync(join(tree, 'more'), { recursive: true });
+  for (let j = 0; j < 3_000; j++) writeFileSync(join(tree, 'more', `${j}`), 'words');
   // Far less than it takes: only what refuses to go is a reason to stop.
   await removeFolder(tree, 1);
   assert.ok(!existsSync(tree));
@@ -94,19 +95,20 @@ const large = async (tree: string, folders: number): Promise<void> => {
 };
 
 test('a quiet removal runs behind everything else, any other does not', { skip: !windows, timeout: 120_000 }, async (t) => {
-  // The lowest priority any thread of this process has, looked at from outside until it is the one of background mode.
-  const look = (seconds: number): string => `$target = [Diagnostics.Process]::GetProcessById(${process.pid})
+  // The lowest priority any thread of this process has, looked at from outside until it is the one of background mode or the
+  // folder is gone.
+  const look = (tree: string, seconds: number): string => `$target = [Diagnostics.Process]::GetProcessById(${process.pid})
     [Console]::Out.WriteLine('looks'); $low = 99; $watch = [Diagnostics.Stopwatch]::StartNew()
-    while ($low -gt 4 -and $watch.Elapsed.TotalSeconds -lt ${seconds}) {
+    do {
       $target.Refresh()
       foreach ($one in $target.Threads) { if ($one.BasePriority -lt $low) { $low = $one.BasePriority } }
       [void][Threading.Thread]::Yield()
-    }
+    } while ($low -gt 4 -and $watch.Elapsed.TotalSeconds -lt ${seconds} -and [IO.Directory]::Exists('${tree.replaceAll("'", "''")}'))
     [Console]::Out.WriteLine("lowest $low")`;
   const lowest = async (quiet: boolean): Promise<number> => {
     const tree = join(folder(t), 'tree');
     await large(tree, 30);
-    const eye = await spawn({ file: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command', look(quiet ? 20 : 3)] });
+    const eye = await spawn({ file: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), args: ['-NoProfile', '-NonInteractive', '-Command', look(tree, quiet ? 20 : 3)] });
     atEnd(t, () => { eye.close(); });
     let said = '';
     eye.stdout.on('data', (words: Buffer) => { said += words; });
@@ -373,7 +375,10 @@ test('long removals keep no other work with files waiting', { skip: !windows, ti
   for (const how of ['removeTree', 'attempt'] as const) {
     // More than the four threads all of Node's own work with files shares.
     const trees = Array.from({ length: 6 }, (_, i) => join(outer, `${how}${i}`));
-    for (const tree of trees) for (let i = 0; i < 400; i++) file(tree, `${i}`);
+    for (const tree of trees) {
+      mkdirSync(tree);
+      for (let i = 0; i < 400; i++) writeFileSync(join(tree, `${i}`), 'words');
+    }
     const removals = how === 'attempt' ? await Promise.all(trees.map((tree) => openRemoval(tree))) : [];
     let ended = 0;
     const all = Promise.all(trees.map((tree, i) => (removals[i]?.attempt(30_000) ?? removeTree(tree)).then(() => { ended++; })));

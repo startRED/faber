@@ -26,27 +26,3 @@ check('T1 mojibake: no text of any language is garbled', () => {
   }
   ok(found.length === 0, found.slice(0, 5).join('; '));
 });
-
-check('T1 mojibake: no source file holds garbled text', async () => {
-  // Raw sources of the screen, the engine and the shell; the Rust globs match nothing once that tree is gone.
-  const files = {
-    ...import.meta.glob('../../ui/**/*.{ts,tsx,css}', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../src/**/*.{ts,js,cjs}', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../engine/src/**/*.rs', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../engine-core/src/**/*.rs', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../engine-drivers/src/**/*.rs', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../engine-projects/src/**/*.rs', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../engine-store/src/**/*.rs', { query: '?raw', import: 'default' }),
-    ...import.meta.glob('../../src-tauri/src/**/*.{rs,json}', { query: '?raw', import: 'default' }),
-  } as Record<string, () => Promise<string>>;
-  const found: string[] = [];
-  for (const [path, load] of Object.entries(files)) {
-    const lines = (await load()).split('\n');
-    lines.forEach((line, at) => {
-      const why = mojibake(line);
-      if (why) found.push(`${path.replace('../../', '')}:${at + 1} ${why}`);
-    });
-  }
-  ok(Object.keys(files).length > 20, `the scan found only ${Object.keys(files).length} files`);
-  ok(found.length === 0, found.slice(0, 5).join('; '));
-});

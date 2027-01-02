@@ -80,43 +80,7 @@ check('shortcuts: a key keeps the modifiers it always took', () => {
   ok(!pressed(key('B', { ctrlKey: true, shiftKey: true }), 'focus'), 'and never focus mode, which is Ctrl+B alone');
 });
 
-/** The statements that handle a Ctrl key by themselves instead of asking `pressed` (ui/keys.ts): such a key would work
- * without being on the list. A Ctrl shortcut is one character (Ctrl N, Ctrl ,); Tab, Esc and the arrows are not. A
- * condition that runs over several lines is read as one. */
-function unlisted(source: string): string[] {
-  const statements: string[] = [];
-  for (const line of source.split('\n')) {
-    const last = statements.at(-1);
-    if (last !== undefined && (/(?:&&|\|\||\()\s*$/.test(last) || /^\s*(?:&&|\|\||\))/.test(line))) statements[statements.length - 1] = `${last} ${line.trim()}`;
-    else statements.push(line);
-  }
-  const ctrl = /(?<![!\w.])(?:ctrl|e\.ctrlKey|e\.metaKey)\b(?!\s*=[^=])/;
-  const oneKey = /\.key(?:\.toLowerCase\(\))?\s*===\s*'.'|'.'\s*===\s*\w+\.key|\]\.includes\(\s*(?:\w+\.key|key\b)/;
-  return statements.filter((line) => ctrl.test(line) && oneKey.test(line));
-}
-
-check('shortcuts: no Ctrl key works without being on the list', async () => {
-  // The planted twins: handlers that define Ctrl J on their own are found, and one that asks the list is not.
-  for (const twin of [
-    "      if (ctrl && e.key.toLowerCase() === 'j') jump();",
-    "      if (e.ctrlKey && !e.altKey && e.key === 'j') jump();",
-    "      if (e.key === 'j' && ctrl) jump();",
-    "      if (ctrl && ['j'].includes(e.key.toLowerCase())) jump();",
-    "      if (\n        ctrl &&\n        e.key === 'j'\n      ) jump();",
-  ]) {
-    equal(unlisted(twin).length, 1, twin);
-  }
-  equal(unlisted("      if (pressed(e, 'new')) {").length, 0);
-  equal(unlisted("      } else if (e.key === 'Tab' && !ctrl && !e.altKey) {").length, 0);
-  const files = import.meta.glob('../../ui/**/*.{ts,tsx}', { query: '?raw', import: 'default' }) as Record<string, () => Promise<string>>;
-  const found: string[] = [];
-  for (const [path, load] of Object.entries(files)) {
-    if (path.endsWith('/keys.ts')) continue;
-    for (const line of unlisted(await load())) found.push(`${path.replace('../../', '')}: ${line.trim()}`);
-  }
-  ok(Object.keys(files).length > 20, `the scan found only ${Object.keys(files).length} files`);
-  ok(found.length === 0, found.join('\n'));
-  // The sidebar's caps come from the same list.
+check('shortcuts: the caps of the sidebar come from the list', () => {
   ok(/^(Ctrl|Strg) N$|^⌘N$/.test(keysOf('new')), keysOf('new'));
 });
 

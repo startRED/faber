@@ -18,6 +18,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DURABILITY } from './checks/durability.mjs';
@@ -57,6 +58,7 @@ export const READERS = {
   'tests/node/projects/tool_catalog.test.ts': /^(ui\/locales\/|src\/projects\/tools\/tools\.json$)/,
   'tests/node/projects/product_map.test.ts': /^(ui\/[^/]+$|docs\/product-map\.md$)/,
   'tests/node/style_rules.test.ts': /^ui\/.*\.css$/,
+  'tests/node/source_text.test.ts': /^(ui|src)\//,
   'tests/node/core/router.test.ts': /^ui\/api\.ts$/,
   'tests/node/host/running_host.test.ts': /^ui\/api\.ts$/,
   'tests/node/desktop/rules.test.ts': /^ui\/shell\.ts$/,
@@ -204,27 +206,37 @@ export function planScreen({ must, distance }, cost, budget = SCREEN_S * WINDOWS
   return { files: files.sort(), left: left.sort() };
 }
 
-/** How many test files run at once: as many as the free memory holds, at most one per processor but one, at least two. */
-export const atOnce = (free, processors) => Math.max(2, Math.min(processors - 1, Math.floor(free / (300 * 2 ** 20))));
+/** How many test files run at once: as many as the free memory holds, at most half the processors or three, at least two. On
+ * 16 of them, 128 files took 92 s by 8 and by 15 at once: the rest only slowed the person and other agents, and made tests
+ * lose to their time limits. */
+export const atOnce = (free, processors) => Math.max(2, Math.min(Math.max(3, Math.ceil(processors / 2)), Math.floor(free / (300 * 2 ** 20))));
 
 /**
  * Runs `files` in order, `width` at a time. With a `budget` in seconds, a file that would end after it is not started, and
  * one still running at `cut` is ended and counts as left out; a file of `must` is neither. `run` answers whether a file
- * passed, or 'cut' after the `limit` seconds it was given; `clock` answers seconds.
+ * passed, or 'cut' after the `limit` seconds it was given; `clock` answers seconds. While `tight` says the PC is almost out
+ * of memory, because other runs started since, a file starts only beside one other at most.
  */
-export async function pool(files, { width, budget = Infinity, cut = budget, must = new Set(), times = {}, run, clock = () => Date.now() / 1000 }) {
+export async function pool(files, { width, budget = Infinity, cut = budget, must = new Set(), times = {}, run, tight = () => false, nap = () => sleep(1000), clock = () => Date.now() / 1000 }) {
   const began = clock();
   const queue = [...files];
   const done = { ran: [], failed: [], left: [] };
+  let busy = 0;
   const worker = async () => {
-    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    while (queue.length > 0) {
+      if (busy >= 2 && tight()) {
+        await nap();
+        continue;
+      }
+      const file = queue.shift();
       const start = clock();
       const free = budget === Infinity || must.has(file);
       if (!free && start - began + (times[file] ?? UNKNOWN_S) > budget) {
         done.left.push(file);
         continue;
       }
-      const passed = await run(file, free ? undefined : Math.max(1, cut - (start - began)));
+      busy++;
+      const passed = await run(file, free ? undefined : Math.max(1, cut - (start - began))).finally(() => busy--);
       times[file] = Math.round((clock() - start) * 10) / 10;
       if (passed === 'cut') {
         done.left.push(file);
@@ -376,7 +388,7 @@ async function nodeTests(files, distance, budget, said) {
     return code === 0 && !hung;
   };
   const began = Date.now();
-  const done = await pool(ordered(files, distance, times, must, said), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run });
+  const done = await pool(ordered(files, distance, times, must, said), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run, tight: () => freemem() < 2 ** 30 });
   mkdirSync(cache(), { recursive: true });
   writeFileSync(stored, JSON.stringify(times));
   console.log(`Tests: ${done.ran.length} files ran in ${((Date.now() - began) / 1000).toFixed(0)} s, ${done.failed.length} failed.`);

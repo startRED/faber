@@ -7,9 +7,10 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { calls, Engine, talks as talking } from '../../../scripts/compare/engine.mjs';
+import { calls, type Engine, talks as talking } from '../../../scripts/compare/engine.mjs';
 import { fixture, type Loose } from '../drivers/replay.ts';
 import { temporaryFolder } from '../temp.ts';
+import { NO_GIT_ON_PATH, started as start } from './support/live.ts';
 
 const ROOT = temporaryFolder('approve-plan');
 after(() => rm(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
@@ -25,12 +26,8 @@ const worldOf = (name: string): string => {
   for (const folder of ['home', 'tmp', 'data/conversations', 'fake', 'site']) mkdirSync(join(world, folder), { recursive: true });
   return world;
 };
-const started = async (t: TestContext, world: string, clis: readonly Vendor[] = ['claude', 'codex']): Promise<Engine> => {
-  const engine = new Engine('ts', world, clis);
-  t.after(async () => engine.ended ?? engine.stop());
-  await engine.started();
-  return engine;
-};
+const started = (t: TestContext, world: string, clis: readonly Vendor[] = ['claude', 'codex'], more?: Readonly<Record<string, string>>): Promise<Engine> =>
+  start(world, t.after.bind(t), clis, more);
 /** What the next process of each AI plays, its recording changed on the way. */
 const plays = (world: string, vendor: Vendor, name: string, change: (lines: { dir: string; msg: Loose }[]) => void = () => {}, any = false): void => {
   const lines = structuredClone(fixture(vendor, name)) as { dir: string; msg: Loose }[];
@@ -54,8 +51,9 @@ const planned = async (engine: Engine, vendor: Vendor, more: object = {}) => {
   await engine.when(() => engine.said.some(({ event }) => event?.type === 'message' && event.conversationId === id && event.message.permissions?.length > 0 && (vendor === 'claude' || event.message.status === 'done')), 'the plan');
   await engine.idle();
   let before = await open(engine, id);
-  // What Undo needs of a finished turn is closed a moment after its answer: the card is compared with what stays.
-  for (const until = Date.now() + 20_000; vendor === 'codex' && before.messages.some((m: Loose) => m.rewind?.sealed === false) && Date.now() < until; before = await open(engine, id)) await sleep(20);
+  // A captured point closes after the answer, and the card is compared with what stays.
+  const pending = (m: Loose): boolean => m.rewind?.sealed === false && !m.rewind.coverage.unavailable;
+  for (const until = Date.now() + 20_000; vendor === 'codex' && before.messages.some(pending) && Date.now() < until; before = await open(engine, id)) await sleep(20);
   const reply = before.messages.at(-1);
   const [card] = reply.permissions;
   return { id, before, reply, card, click: (mode: string | null, plan: string | null = null, on = engine) => on.call('approve_plan', { id, turnId: reply.id, requestId: card.requestId, mode, plan }) };
@@ -70,7 +68,7 @@ const NATIVE = { ask: 'default', acceptEdits: 'acceptEdits', auto: 'acceptEdits'
 for (const vendor of ['claude', 'codex'] as const) {
   test(`an approved plan is a quiet turn of a new process, in each mode the person picks (${vendor})`, async (t) => {
     const world = worldOf(`modes-${vendor}`);
-    const engine = await started(t, world, [vendor]);
+    const engine = await started(t, world, [vendor], NO_GIT_ON_PATH);
     for (const [n, mode] of (['ask', 'acceptEdits', 'auto', 'dontAsk'] as const).entries()) {
       // In one mode the person rewrites the plan first, which refuses the one of the AI.
       const edited = mode === 'acceptEdits' ? '1. Only inspect.' : null;
@@ -199,7 +197,7 @@ test('a later choice of the default ends what an old plan card can approve, also
 
 test('an approval waits for the planning turn as work the person can stop', async (t) => {
   const world = worldOf('stopped');
-  const engine = await started(t, world, ['claude']);
+  const engine = await started(t, world, ['claude'], NO_GIT_ON_PATH);
   await access(engine, 'plan');
   plays(world, 'claude', 'approve-plan', (lines) => lines.splice(lines.findIndex(({ msg }) => msg.type === 'result'), 0, { dir: 'out', msg: { faber_hold: true } }));
   const id = await send(engine, 'claude', ASKED);
@@ -236,7 +234,7 @@ test('a plan whose AI is not connected any more stays on its card', async (t) =>
 
 test('the levels an older Faber kept in a conversation are not read, and each start follows the default of now', async (t) => {
   const world = worldOf('older');
-  const engine = await started(t, world, ['claude']);
+  const engine = await started(t, world, ['claude'], NO_GIT_ON_PATH);
   await access(engine, 'ask');
   plays(world, 'claude', 'chat', undefined, true);
   const seed = await send(engine, 'claude', ASKED);
@@ -248,7 +246,7 @@ test('the levels an older Faber kept in a conversation are not read, and each st
   for (const [n, id] of ids.entries()) writeFileSync(file(id), JSON.stringify({ ...saved, id, permissions: ['dontAsk', 'plan'][n], permissionsEpoch: 'old', beforePlan: 'ask' }));
   rmSync(join(world, 'fake/calls'), { recursive: true });
 
-  const again = await started(t, world, ['claude']);
+  const again = await started(t, world, ['claude'], NO_GIT_ON_PATH);
   const warmed = async (): Promise<(string | undefined)[]> => {
     const before = talks(world, 'claude').length;
     for (const id of ids) await ok(again, 'warm', { req: { conversationId: id, area: 'chat', choice: { vendor: 'claude' } } });
@@ -266,7 +264,7 @@ test('the levels an older Faber kept in a conversation are not read, and each st
 
 test('a process made ready for a new chat never answers at a default the person left', async (t) => {
   const world = worldOf('warm');
-  const engine = await started(t, world, ['claude']);
+  const engine = await started(t, world, ['claude'], NO_GIT_ON_PATH);
   await access(engine, 'plan');
   plays(world, 'claude', 'chat', undefined, true);
   await ok(engine, 'warm', { req: { area: 'chat', choice: { vendor: 'claude' } } });

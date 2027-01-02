@@ -247,7 +247,10 @@ const callback = (tool: string, command: string, response: unknown, more: Loose 
 });
 
 test('a passing run is replaced by its short form, and the rest of the result keeps its shape', async () => {
-  assert.deepEqual((initialize() as Loose).request.hooks, { PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-test-runs'] }] });
+  assert.deepEqual((initialize() as Loose).request.hooks, {
+    PreToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-room'] }],
+    PostToolUse: [{ matcher: 'Bash|PowerShell', hookCallbackIds: ['faber-test-runs'] }],
+  });
   const output = fixtureText('check-output/cargo-run-pass.txt');
   for (const tool of ['Bash', 'PowerShell']) {
     const replaced = (await answer(callback(tool, 'cargo test', ran(output)), async () => 'short')) as Loose;
@@ -275,6 +278,22 @@ test('anything else keeps its output, unread', async () => {
     throw new Error('the disk is full');
   };
   assert.deepEqual(await answer(plain, fail), {}, 'a log that could not be written changes nothing');
+});
+
+test('a command waits for room, and the answer decides nothing', async () => {
+  const asked: string[] = [];
+  let go = (): void => {};
+  const room = (command: string): Promise<void> => new Promise((done) => (asked.push(command), (go = done)));
+  const unread = async (): Promise<string> => assert.fail('nothing ran yet');
+  const before = callback('Bash', 'cargo test', undefined, { callback_id: 'faber-room' }, 'PreToolUse');
+  let over = false;
+  const answered = answer(before, unread, room).finally(() => (over = true));
+  await new Promise(setImmediate);
+  assert.deepEqual([asked, over], [['cargo test'], false]);
+  go();
+  assert.deepEqual(await answered, {});
+  assert.deepEqual(await answer(before, unread, async () => Promise.reject(new Error('no memory reading'))), {}, 'a broken look holds nothing');
+  assert.deepEqual(await answer(before, unread), {});
 });
 
 // ------------------------------------------------------------------------------------------------------- a real child's streams
