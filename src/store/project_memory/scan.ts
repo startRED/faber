@@ -1,4 +1,6 @@
 // The list of a project's notes: which files are read, and how much of them.
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { MemoryEntry, MemoryFile, MemoryList } from '../../shared/store.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';
 import { revision } from '../../lib/ids.ts';
@@ -99,9 +101,12 @@ export const scan = async (path: string, places: readonly string[], faberOnly: b
     if (!dir && folder === '.faber') return true;
     if (!dir) throw refused();
     const below = (name: string): string => (folder ? `${folder}/${name}` : name);
-    const codex = !faberOnly && source(below('AGENTS.md')) === 'codex' ? await codexFile(project, dir, folder) : undefined;
     const names = (await orFail(READ, dir.names(maxNames + 1))).sort(byteOrder);
+    const asked = !faberOnly && source(below('AGENTS.md')) === 'codex' && names.some((name) => name === 'AGENTS.md' || name === 'AGENTS.override.md');
+    const codex = asked ? await codexFile(project, dir, folder) : undefined;
     const packages = folder !== '' && isPythonHome(names);
+    // Only a hint of what is no folder, so thousands of files are not each opened to learn it: whatever is read is still opened by the held folder.
+    const plain = new Set((await readdir(join(project.root, folder), { withFileTypes: true }).catch(() => [])).filter((one) => one.isFile()).map((one) => one.name));
     for (const name of names) {
       if (++visited > maxNames || full()) return false;
       await rest();
@@ -109,7 +114,7 @@ export const scan = async (path: string, places: readonly string[], faberOnly: b
       if (project.private(path)) continue;
       const from = source(path);
       if (from === undefined) {
-        if (packages || path === '.faber' || !descend(path)) continue;
+        if (packages || plain.has(name) || path === '.faber' || !descend(path)) continue;
         using child = await orNone(project.dir.under(path));
         if (child) pending.push(path);
       } else if (from !== 'codex' || name === codex) {
