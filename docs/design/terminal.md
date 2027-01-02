@@ -72,7 +72,7 @@ Rules:
 - Keyboard: a terminal swallows Tab. Ctrl+Tab leaves it forward and Ctrl+Shift+Tab backward, announced in the
   terminal's description. The first draft said Escape then Tab, but Escape clears the line PowerShell's PSReadLine is
   editing, so it could not be the exit. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, and Ctrl+C copies when text is
-  selected (otherwise it interrupts, as in Windows Terminal). A paste is plain text with every escape character removed.
+  selected (otherwise it interrupts, as in Windows Terminal; also in a Faber an update opened again, which Windows starts with Ctrl+C off). A paste is plain text with every escape character removed.
 - The shell inherits Faber's environment minus `FABER_*` and a Claude Code session's marks. Colours come from the look's
   tokens, a different set of sixteen ANSI colours for light and dark.
 - Settings > Terminal: Shell (a fixed list), Text size (10 to 24) and Scrollback (1,000, 5,000, 10,000, 20,000).

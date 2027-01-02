@@ -60,6 +60,8 @@ mod locale;
 #[cfg(windows)]
 pub use locale::user_language;
 #[cfg(windows)]
+mod ctrl_c;
+#[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod dll_search;
@@ -73,6 +75,8 @@ mod plain_pipe;
 mod user_file;
 #[cfg(windows)]
 mod user_path;
+#[cfg(windows)]
+pub use ctrl_c::let_ctrl_c_through;
 #[cfg(windows)]
 pub use desktop::Desktop;
 #[cfg(windows)]

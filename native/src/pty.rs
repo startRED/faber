@@ -84,6 +84,8 @@ fn open(options: RawPtyOptions) -> io::Result<RawPty> {
     // The first terminal loads a `conpty.dll` by bare name when it finds one.
     #[cfg(windows)]
     faber_winproc::ignore_current_folder_libraries()?;
+    #[cfg(windows)]
+    faber_winproc::let_ctrl_c_through()?;
     let (output, mut to_node) = pair(false)?;
     let (input, mut from_node) = pair(true)?;
     let mut command = CommandBuilder::new(&file);

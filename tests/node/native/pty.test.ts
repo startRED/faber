@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFileSync, existsSync, fstatSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -63,6 +65,30 @@ test('a shell at its prompt has nothing inside it, and has while a program runs'
   await eventually(() => at.data.includes('began'), 'the program');
   assert.equal(pty.busy(), true);
   await eventually(() => !pty.busy(), 'its end');
+});
+
+test('Ctrl+C ends a program in a terminal, also when Faber was opened detached, as after an update', { skip: !windows }, async (t) => {
+  // In a program of its own: one opened this way has Ctrl+C off, and what it starts inherits that.
+  const native = new URL('../../../src/native/index.ts', import.meta.url).href;
+  const source = `
+    const { openPty } = await import(${JSON.stringify(native)});
+    const pty = await openPty({ file: ${JSON.stringify(cmd)}, args: ['/d'], cwd: process.cwd(), cols: 80, rows: 24 });
+    let seen = '';
+    pty.output.on('data', (part) => { seen += part; if (String(part).includes('\\x1b[6n')) pty.input.write('\\x1b[1;1R'); });
+    const until = async (check) => { for (let n = 0; n < 1000 && !check(); n++) await new Promise((next) => setTimeout(next, 10)); return check(); };
+    await until(() => seen.includes('>'));
+    pty.input.write('ping -n 60 127.0.0.1\\r');
+    const ran = await until(() => /TTL=/i.test(seen));
+    pty.input.write('\\x03');
+    const ended = await until(() => pty.tree.descendants().length === 0);
+    // The shell itself goes on: it answers what only it can work out.
+    pty.input.write('set /a 41000+873\\r');
+    const answers = await until(() => seen.includes('41873'));
+    pty.close();
+    process.exit(!ran ? 4 : !ended ? 3 : answers ? 0 : 5);`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', source], { cwd: folder(t), detached: true, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 0, code === 3 ? 'the program went on after Ctrl+C' : code === 5 ? 'Ctrl+C ended the shell too' : 'the program never ran');
 });
 
 test('a terminal closed before anyone read it ends all the same', async (t) => {
