@@ -1,0 +1,133 @@
+/* Motion for the parts that used to jump (R209): what opens, closes, swaps or arrives eases in and out instead of
+   appearing or vanishing. The lists use animateList (ui/motion.ts); this block holds only what CSS can do alone. Every
+   rule is cancelled by the reduced and none levels above, and nothing here writes a duration or a curve of its own. */
+@keyframes settle-out { to { opacity: 0; transform: translateY(var(--arrive-y)); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(var(--motion-scale)); } }
+/* Collapse (ui/controls.tsx) reuses the sidebar's fold. It is clipped while it moves and free once it rests, so a focus ring or a menu inside is never cut. */
+.collapse > .fold-inner { transition: overflow 0s allow-discrete; }
+.collapse.open > .fold-inner { overflow: visible; transition: overflow 0s var(--dur-ui) allow-discrete; }
+@starting-style { .collapse.open { grid-template-rows: 0fr; } .collapse.open > .fold-inner { overflow: hidden; } }
+/* The gap and the separator that a closed Collapse would leave behind belong inside its clip, so nothing jumps when it leaves. */
+.st-opt > .collapse { grid-column: 1 / -1; margin-top: -4px; }
+.st-opt > .collapse > .fold-inner { padding-top: 4px; }
+.st-extra > .collapse { margin-top: -8px; }
+.st-extra > .collapse > .fold-inner { padding-top: 8px; }
+:is(.st-card, .st-fold) > .collapse { border-top: 0; }
+:is(.st-card, .st-fold) > .collapse > .fold-inner { box-shadow: inset 0 1px 0 var(--line); }
+/* The permission menu leaves from the corner it opened from, like the right-click menu. */
+.st-menu { transform-origin: 100% 0; animation: cmenu-in var(--dur-ui) var(--ease-spring) both; }
+.st-menu.leaving { pointer-events: none; animation: cmenu-out var(--dur-exit) var(--ease-in) both; }
+@media (max-width: 960px) { .st-menu { transform-origin: 0 0; } }
+.quota-card { animation: arrive var(--dur-ui) var(--ease) both; }
+.quota-card.leaving { pointer-events: none; animation: settle-out var(--dur-exit) var(--ease-in) both; }
+.pick .tick { animation: pop-in var(--dur-ui) var(--ease-spring) both; }
+:is(.setup-badge, .acct-pill) { transition: color var(--dur-ui) var(--ease), background-color var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease); }
+/* The update screen's words are a block, so an arriving phase can rise; the ghost of the old phase fades under it. */
+.tour-dim { transition: background-color var(--dur-ui) var(--ease); }
+.tour-ring { animation: fade-in var(--dur-ui) var(--ease) both; }
+.tour-ring.leaving { animation: fade-out var(--dur-exit) var(--ease-in) both; }
+
+/* Task 017: the agent's plan under the newest reply, and the closing box of a task. Quiet facts: nothing moves. */
+.plan { margin: 10px 0 4px; font-size: var(--fs-sm); color: var(--ink-2); }
+.reply-plan { padding: 6px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--card-bg); min-width: 0; }
+.reply-plan .plan-head { min-height: 24px; margin-block: 0; }
+.reply-plan ol { margin-block: 6px; gap: 6px; }
+.reply-plan .plan-files { font-family: var(--font-mono); }
+.plan-head { display: flex; align-items: center; gap: 8px; max-width: 100%; margin: 0 0 4px; text-align: left; color: var(--ink-3); }
+.plan-head:hover, .plan-head[aria-expanded='true'] { color: var(--ink-2); }
+.plan-head > :not(.plan-now) { flex: none; }
+.plan-head .plan-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.plan ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.plan li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.plan li .mark { flex: none; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-2); display: inline-grid; place-items: center; transform: translateY(2px); }
+.plan li .text { min-width: 0; overflow-wrap: anywhere; }
+.plan li.done { color: var(--ink-3); }
+.plan li.done .mark { box-shadow: none; color: var(--ink-3); }
+.plan li.active { color: var(--ink); }
+.plan li.active .mark { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.plan li .now { color: var(--ink-3); min-width: 0; overflow-wrap: anywhere; }
+/* A step another conversation does: its title as a quiet link under the step's text, then where it stands. */
+.plan li { flex-wrap: wrap; }
+.plan li .member { flex-basis: 100%; min-width: 0; padding-left: 22px; color: var(--ink-3); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.plan li .member .link { font-size: inherit; }
+.plan li .member-state[data-state='waiting'] { color: var(--amber-ink); }
+.plan .note { margin: 6px 0 0; overflow-wrap: anywhere; }
+.wrap-up { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line-2); display: grid; gap: 8px; }
+.wrap-up .recap { margin: 0; }
+.wrap-up.with-blocker { padding: 0; box-shadow: none; }
+.reply-blocker p { margin: 0; overflow-wrap: anywhere; }
+.reply-wait { color: var(--amber-ink); font-variant-numeric: tabular-nums; }
+.reply-checks { color: var(--ink-2); font-size: var(--fs-sm); }
+.reply-checks summary { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.reply-checks summary::-webkit-details-marker { display: none; }
+.reply-checks summary svg { flex: none; }
+.reply-checks[open] summary svg { transform: rotate(90deg); }
+.reply-checks ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 20px; }
+.reply-checks li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding-block: 4px; }
+.reply-checks code { overflow-wrap: anywhere; min-width: 0; }
+.reply-checks .failed { color: var(--danger); }
+.wrap-proof { display: grid; gap: 2px; color: var(--ink-3); font-size: var(--fs-sm); }
+.wrap-proof p { margin: 0; }
+.wrap-proof[data-labelled] > p:first-child { color: var(--amber-ink); }
+.wrap-ask { display: grid; gap: 8px; }
+.wrap-ask .q { margin: 0; font-weight: 580; }
+.reply-blocker { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.reply-blocker .blocker-copy { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.wrap-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ri .name .plan-n { color: var(--ink-3); margin-right: 6px; font-size: var(--fs-sm); }
+
+/* Task 018: a Keep going run reads as one block. Its header is the work log's disclosure; the questions Faber answered are one
+   quiet card; long narration folds to its last two paragraphs. Nothing moves. */
+.run-block { margin: 12px 0 4px; }
+.run-block > summary .i { flex: none; }
+.run-block .run-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-earlier { display: grid; gap: 12px; padding: 4px 12px 12px; opacity: 0.85; }
+.answers { display: grid; gap: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--s1); }
+.answers .woke { margin: 0; }
+.answers ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.answers li { display: grid; gap: 8px; min-width: 0; font-size: var(--fs-sm); }
+.answers li.open { padding-bottom: 6px; }
+.answers .row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.answers .row .q { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.answers .row .a { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.answers .row .change { flex: none; padding: 2px 8px; font-size: var(--fs-sm); }
+.answers li.open .row .q { white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
+.answer-choices { padding-left: 2px; }
+.answer-choices .chosen { color: var(--ink-3); }
+.answer-actions { display: flex; gap: 8px; }
+/* The list of shortcuts ("?"): the Ctrl+K box's surface, a heading and a close button above the rows of ui/keys.ts. */
+.keys-sheet .keys-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: var(--h-lg); margin-bottom: 4px; padding: 0 4px 0 10px; }
+.keys-sheet h2 { margin: 0; font-size: var(--fs-ui); font-weight: 580; }
+.keys-sheet dl { margin: 0; }
+.keys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-md); padding: 0 10px; color: var(--ink-2); font-size: var(--fs-sm); }
+.keys-row dd { display: flex; flex: none; gap: 4px; margin: 0; }
+.keys-or { color: var(--ink-3); font-size: var(--fs-xs); }
+.keys-row kbd { font: 500 var(--fs-xs) var(--font-data); color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+
+/* The project memory fold holds only the page of entries being read. */
+.project-memory { margin-top: 24px; min-width: 0; }
+/* The fold button sits on the column edge like the rule above it and the terminal sessions below it, and speaks as quietly as the latter. */
+.project-memory > .btn:hover { background: none; }
+.project-memory > .btn { padding-inline: 0; min-height: var(--h-sm); height: auto; font-weight: 400; }
+.memory-body { margin-top: 12px; }
+.memory-head, .memory-actions { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.memory-head .hint { flex: 1; }
+.memory-entries { list-style: none; padding: 0; margin: 12px 0; }
+.memory-entry { border-top: 1px solid var(--line-2); padding: 12px 0; min-width: 0; }
+.memory-from { color: var(--ink-2); font-size: .85em; overflow-wrap: anywhere; }
+.memory-flag.ask { color: var(--ink); }
+.memory-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.memory-entry textarea { width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box; font: inherit; }
+.memory-actions .danger { color: var(--danger); }
+.memory-actions .btn { white-space: normal; height: auto; min-height: var(--h-sm); }
+.skills-title { margin: 0 0 2px; font-size: var(--fs-sm); font-weight: 580; color: var(--ink); }
+.skills-name { color: var(--ink); overflow-wrap: anywhere; }
+/* What Faber learned (R607) sits above the files, in the same rows: the sentence the person reads, then what the AI reads. */
+.memory-lessons { margin-top: 12px; }
+.memory-lessons h3 { margin: 0 0 4px; font-size: inherit; font-weight: 580; }
+.lesson-reads { margin: 8px 0 0; }
+.lesson-edit { display: grid; gap: 8px; margin-top: 8px; }
+.lesson-edit label { display: grid; gap: 4px; color: var(--ink-2); font-size: var(--fs-sm); }
+.lesson-edit .field { width: 100%; box-sizing: border-box; font: inherit; color: var(--ink); }

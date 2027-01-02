@@ -1,0 +1,138 @@
+/* A page Faber's browser opened (R161 step 7): its picture, then its title over its site. */
+.site span { display: grid; }
+.site span b, .site span small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site span b { font-weight: 500; }
+/* What only the person does on the page: the conversation's other amber, with the words carrying it. */
+.site-turn { margin: 0; padding-left: 10px; color: var(--amber-ink); font-size: var(--fs-sm); box-shadow: inset 2px 0 0 var(--amber-ink); }
+.site img { width: 100%; max-width: 480px; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+/* The box Faber's browser is placed over: it fills the column and never scrolls, so the page stays where it is drawn. */
+.site-body { display: flex; flex-direction: column; overflow: hidden; }
+.site-view { flex: 1; min-height: 0; border-radius: var(--r-sm); background: var(--s3); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+/* No page yet: the box stays where the page will be, calm, with what it is for in its middle. */
+.site-view.blank { display: grid; place-items: center; background: none; box-shadow: inset 0 0 0 1px var(--line); }
+:is(.site-empty, .term-blank) { display: grid; justify-items: center; gap: 10px; max-width: 280px; padding: 24px; color: var(--ink-3); font-size: var(--fs-sm); text-align: center; text-wrap: balance; }
+:is(.site-empty, .term-blank) > svg.i { width: 22px; height: 22px; color: var(--ink-2); }
+:is(.site-empty, .term-blank) p { margin: 0; }
+.term-blank { grid-row: 1 / -1; place-self: center; min-width: 0; }
+:is(.term-blank, .term-list) > .bad { color: var(--ink); overflow-wrap: anywhere; }
+.term-blank > .btn { margin-top: 6px; }
+/* Bringing sign-ins from Firefox: the rewind dialog's surface, a short list of sites with the sensitive ones marked. */
+.cookies { width: min(520px, calc(100vw - 32px)); }
+.cookies-from { display: grid; gap: 6px; }
+.cookies-points { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
+.cookies-held { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.cookies-state:empty { display: none; }
+.cookies-all { display: flex; align-items: center; gap: 8px; }
+.cookies-sites { max-height: min(45vh, 360px); margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: var(--r-md); }
+.cookies-sites label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--r-sm); }
+.cookies-sites label:hover { background: var(--s3); }
+.cookies-site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cookies-kind { flex: none; padding: 1px 8px; color: var(--ink-2); font-size: var(--fs-sm); background: var(--s2); border-radius: var(--r-pill); }
+/* Faber's browser: the tab strip in the head, and under it the bar with the steps, the address field and one menu. */
+.site-chrome { display: contents; }
+.site-head { gap: 4px; padding-left: 12px; }
+.site-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow: hidden; }
+/* Tabs share the strip down to a name's first letters; the rest is in All tabs. */
+.site-tab { flex: 0 1 180px; min-width: 76px; display: flex; align-items: center; border-radius: var(--r-sm); color: var(--ink-3); transition: background var(--dur-fast), color var(--dur-fast); }
+.site-tab:hover { background: var(--s2); color: var(--ink-2); }
+.site-tab.front { background: var(--s3); color: var(--ink); }
+.site-tab-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: var(--h-md); padding: 0 2px 0 8px; border-radius: inherit; font-size: var(--fs-sm); text-align: left; }
+.site-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--s2); color: var(--ink-2); font: 600 var(--fs-xs)/1 var(--font-data); }
+.site-tab.front .site-mark { background: var(--s2); color: var(--ink); }
+.site-mark svg.i { width: 14px; height: 14px; }
+/* What went wrong, between the address and the page, starts where they do. */
+.side-meta:has(~ .site-body) { padding: 0 12px 8px; }
+/* The agent is working in this tab: the turning ring, its words in the label. */
+.site-busy { flex: none; display: inline-flex; }
+/* Close shows on the tab in front and on the one under the pointer or the focus. */
+.site-tab-close { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border-radius: var(--r-xs); color: var(--ink-3); opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); }
+.site-tab.front .site-tab-close, .site-tab:hover .site-tab-close, .site-tab:focus-within .site-tab-close { opacity: 1; }
+.site-tab-close:hover { background: var(--s3); color: var(--ink); }
+.site-head .iconbtn + .iconbtn { margin-left: 0; }
+.site-bar { display: flex; align-items: center; gap: 2px; padding: 0 12px 8px; container-type: inline-size; }
+.site-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 12px 8px; color: var(--ink-2); font-size: var(--fs-xs); }
+.site-preview .site-fit { font-size: inherit; }
+.site-picture-history { gap: 4px; padding-bottom: 4px; font-size: var(--fs-ui); }
+.site-picture-history .iconbtn[aria-disabled='true'] { opacity: 0.4; }
+.site-picture-history .btn { font-size: inherit; }
+.site-picture-history .btn[aria-pressed='true'] { color: var(--accent-text); background: var(--accent-soft); }
+.site-picture-count { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.site-history-picture { height: 100%; }
+.site-view .site-history-picture img { object-fit: contain; object-position: center; }
+/* Pick mode on: the button stays lit while the page takes the pointer (task 205). */
+.site-bar .site-pick[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.site-run-app:empty, .site-run-app > .site-preview:empty { display: none; }
+/* What went wrong on the page (board F19): a count and Ask, and the list under them in the column's flow, never over the page. */
+.site-errors .site-errors-count { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-size: inherit; }
+.site-errors .site-errors-fix { font-size: inherit; }
+.site-bar .site-extensions[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.site-extensions-mode { display: inline-flex; align-items: center; gap: 6px; }
+.site-extensions-load { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
+.site-extensions-panel .bad, .site-extensions-none { flex-basis: 100%; margin: 0; }
+.site-extensions-list { flex-basis: 100%; max-height: 10rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.site-extension-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.site-extension-missing { margin: 0 0 6px; color: var(--ink-2); overflow-wrap: anywhere; }
+.site-extension-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.site-extension-meta { flex: 1; min-width: 0; color: var(--ink-3); }
+
+.site-errors-list { flex-basis: 100%; max-height: 8rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.site-errors-list li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.site-error-text { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-mono); }
+.site-error-at, .site-error-sent { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--ink-3); }
+.site-error-sent svg.i { width: 12px; height: 12px; }
+.site-errors .bad { flex-basis: 100%; margin: 0; }
+.site-run-app pre { flex-basis: 100%; min-width: 0; max-height: 7rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.site-run-confirm > span { flex-basis: 100%; }
+.site-run-output { display: block; }
+.site-bar .iconbtn:disabled { opacity: 0.4; pointer-events: none; }
+/* A narrow pane drops Forward first: Back and the field matter more. */
+@container (max-width: 300px) { .site-bar .site-forward { display: none; } }
+/* The address field: a filled pill in normal text, the site bright and the rest quiet until it has the focus. */
+.site-pill { position: relative; flex: 1; min-width: 0; display: flex; margin-inline: 4px; border-radius: var(--r-pill); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; transition: box-shadow var(--dur-fast); }
+.site-pill:hover, .site-pill:focus-within { box-shadow: inset 0 0 0 1px var(--control-line); }
+.site-pill:has(.site-address:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.site-address { flex: 1; min-width: 0; height: var(--h-sm); padding: 0 14px; border: 0; background: none; color: var(--ink); font-size: var(--fs-sm); }
+.site-address:focus-visible { outline: none; }
+.site-address::placeholder { color: var(--ink-3); opacity: 1; }
+.site-address.veiled { color: transparent; }
+.site-shown { position: absolute; inset: 0 14px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; font-size: var(--fs-sm); pointer-events: none; }
+.site-host { flex: none; color: var(--ink); }
+.site-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
+/* A thin line while the page loads: most of the way while it loads, the rest and gone once it is there. */
+.site-load { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent-text); transform: scaleX(1); transform-origin: left; opacity: 0; transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease); }
+.site-pill.loading .site-load { transform: scaleX(0.7); opacity: 1; transition: transform var(--dur-arrive) var(--ease), opacity var(--dur-fast); }
+/* Over the work area the page takes all of it: no reading-column margins, as a subagent's thread has. */
+.runcol.wide .site-head { padding-inline: 18px 12px; }
+.runcol.wide .site-body { padding-inline: 12px; }
+.site-chrome + .bad { margin: 0 18px 8px; }
+/* A step of the log stands in for the live page: the picture the browser took after it, from the page's top. */
+.site-view img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.site-none { margin: 0; padding: 16px; color: var(--ink-3); font-size: var(--fs-sm); }
+/* A check at several screen sizes: each size's picture whole, at its own shape, with its name under it. Still, like the log. */
+.site-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); align-items: start; gap: 16px 12px; height: 100%; margin: 0; padding: 12px; list-style: none; overflow-y: auto; }
+.site-looks li { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--ink-3); font-size: var(--fs-xs); }
+.site-view .site-looks img { width: 100%; height: auto; max-height: 240px; object-fit: contain; object-position: top left; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--line-2); }
+.site-look-none { display: block; aspect-ratio: 16 / 10; border-radius: var(--r-xs); background: var(--s2); }
+.site-look-wider { color: var(--ink-2); }
+/* What the agent did on its pages, oldest first: one quiet row per step, the shown one in the first ink. It never moves. */
+.site-log { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; max-height: 34%; min-height: 0; }
+.site-log .btn { align-self: flex-start; }
+.site-log ol { margin: 0; padding: 0; list-style: none; overflow-y: auto; min-height: 0; }
+.site-log li button { display: flex; gap: 10px; width: 100%; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--r-xs); color: var(--ink-3); font-size: var(--fs-sm); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-fast), color var(--dur-fast); }
+.site-log li button span { flex: none; min-width: 1.5em; font: 400 var(--fs-xs) var(--font-data); line-height: inherit; }
+.site-log li button:hover { background: var(--s2); color: var(--ink-2); }
+.site-log li button[aria-current='step'] { background: var(--s2); color: var(--ink); }
+.note { font-size: var(--fs-xs); color: var(--ink-3); }
+.note.err { color: var(--ink); padding-left: 10px; box-shadow: inset 2px 0 0 var(--danger); }
+.actions { display: flex; gap: 14px; align-items: center; font-size: var(--fs-xs); color: var(--ink-3); }
+.actions button { appearance: none; color: var(--ink-3); background: none; border: 0; padding: 0; font: inherit; }
+.actions button:hover { color: var(--ink); }
+/* Under an answer: three icon buttons, a small text button when a step up is offered, then the cost in the faint data style.
+   Nothing here wraps: the cost gives way first, never the time. */
+.ai .actions { flex-wrap: nowrap; gap: 2px; min-width: 0; }
+.ai .actions .iconbtn { padding: 0; }
+.ai .actions .nudge { flex: none; margin-left: 8px; white-space: nowrap; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+.ai .actions .cost { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs) var(--font-data); color: var(--ink-3); }
+.ai .actions .when { flex: none; margin-left: auto; }
+.ai .actions .when + .cost { margin-left: 0; }

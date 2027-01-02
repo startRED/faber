@@ -1,0 +1,176 @@
+/* The tutorial (ui/Tutorial.tsx): the screen is dimmed, a ring marks the element a card points at, and the card is a small
+   dialog with Curioso, the step, a few words and its buttons. */
+.tour { position: fixed; inset: 0; z-index: 50; }
+.tour-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6); }
+.tour-dim.clear { background: transparent; }
+.tour-ring { position: absolute; left: 0; top: 0; border-radius: var(--r-md); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 200vmax rgba(0, 0, 0, 0.6); pointer-events: none; transition: transform var(--dur-move) var(--ease); }
+.coach { position: fixed; display: grid; gap: 8px; width: min(340px, calc(100vw - 24px)); padding: 14px 18px 16px; border-radius: var(--r-lg); background: var(--s2); box-shadow: var(--lift-shadow); animation: arrive var(--dur-arrive) var(--ease) both; }
+.coach::after { content: ''; display: none; position: absolute; width: 12px; height: 12px; background: var(--s2); transform: rotate(45deg); }
+.coach[data-side]::after { display: block; }
+.coach[data-side='top']::after { top: -6px; left: calc(var(--pointer) - 6px); }
+.coach[data-side='bottom']::after { bottom: -6px; left: calc(var(--pointer) - 6px); }
+.coach[data-side='left']::after { left: -6px; top: calc(var(--pointer) - 6px); }
+.coach[data-side='right']::after { right: -6px; top: calc(var(--pointer) - 6px); }
+.coach-head { display: flex; align-items: center; justify-content: space-between; color: var(--ink); }
+.coach-n { color: var(--ink-3); font-size: var(--fs-xs); }
+.coach h2 { font-size: var(--fs-h3); }
+.coach p { margin: 0; color: var(--ink-2); line-height: 1.5; }
+.coach-act { display: flex; gap: 8px; margin-top: 8px; }
+/* What's new (ui/WhatsNew.tsx): one calm screen after an update, on the stage's own surface and not a card over a dim. Below
+   the title bar (60) so the window's buttons stay in reach. Each line arrives after the one before; reduced motion and none
+   draw it all at once (the rules at the end of this file). */
+.notes { position: fixed; inset: calc(44px + var(--ring)) 0 0; z-index: 55; display: grid; justify-content: center; align-content: safe center; overflow-y: auto; padding: 56px clamp(24px, 6vw, 76px) 40px; background: var(--bg); animation: arrive var(--dur-arrive) var(--ease) both; }
+.notes-col { width: min(100%, 520px); }
+.notes-col > svg { display: block; color: var(--ink); }
+.notes-ver { margin: 20px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.notes h1 { margin-top: 4px; font-size: min(var(--fs-h1), 9vw); overflow-wrap: anywhere; }
+.notes-group { margin-top: 32px; }
+.notes-group h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 580; color: var(--ink-2); }
+.notes-group h2 svg { flex: none; color: var(--accent-text); }
+.notes-group ul { margin: 0; padding: 0; list-style: none; }
+.notes-group li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: var(--fs-read); line-height: 1.5; text-wrap: pretty; }
+.notes-act { display: flex; margin-top: 36px; }
+:is(.notes-group h2, .notes-group li) { animation: arrive var(--dur-arrive) var(--ease) both; animation-delay: min(calc(min(3 + var(--i, 0), 4) * var(--motion-stagger)), var(--dur-stagger-max)); }
+
+/* The effects of the new conversation (ui/Ambient.tsx). The tokens --amb-beam, --amb-loom and --amb-flow are `none`
+   for a look that does not have the effect, and for every look when the ambient switch is off. */
+.ambient { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; container-type: inline-size; }
+.amb { position: absolute; pointer-events: none; }
+/* The black hole behind a new project session (ui/Hole.tsx) reads its colours from --hole-colors and its ripple from caret-color. */
+.amb-hole { display: var(--amb-hole); position: absolute; inset: 0; width: 100%; height: 100%; caret-color: var(--accent); font-family: var(--font-mono); }
+.ambient { --beam-x: min(100% - 120px, 740px); }
+/* A project screen is a place to work, like a terminal: no beam of light or its dust behind it (the timer stays off too). */
+.ambient.project { --amb-beam: none; }
+.amb-beam { display: var(--amb-beam); left: calc(var(--beam-x) - 380px); top: -80px; width: 760px; height: 680px; transform: rotate(22deg); transform-origin: 50% 0; }
+.amb-beam .beam { position: absolute; inset: 0; filter: blur(30px); opacity: 0.9; }
+.amb-beam .beam i { position: absolute; inset: 0; clip-path: polygon(44% 0, 56% 0, 86% 100%, 14% 100%); background: linear-gradient(180deg, var(--beam-color), transparent 92%); }
+.amb-beam .beam i + i { clip-path: polygon(48% 0, 52% 0, 64% 100%, 36% 100%); opacity: 0.8; }
+.amb-beam .dust { position: absolute; left: 0; top: 0; width: 760px; height: 320px; -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 72%); mask-image: linear-gradient(180deg, #000 30%, transparent 72%); }
+/* Every grain is a shadow of a 1 px dot (ui/Ambient.tsx). The three layers twinkle out of step: ui/Ambient.tsx sets their
+   opacity, which only the compositor uses. */
+.dust i { position: absolute; left: 0; top: 0; width: 1px; height: 1px; border-radius: 50%; will-change: opacity; }
+/* The light that breathes lives only around the lens, above and right of the greeting. */
+/* Promote only the visible part of the mask, avoiding a stage-sized software composition each frame. */
+.amb-glow { display: var(--amb-beam); left: calc(var(--beam-x) - 170px); top: 0; width: 340px; height: 110px; overflow: hidden; -webkit-mask-image: radial-gradient(circle 170px at 170px -60px, #000 30%, transparent 100%); mask-image: radial-gradient(circle 170px at 170px -60px, #000 30%, transparent 100%); }
+.amb-glow .amb-beam { position: absolute; display: block; left: -210px; }
+.amb-glow { opacity: 0; }
+.amb-glow .beam { opacity: 1; }
+/* ui/Ambient.tsx fades the composed mask and blur together, so software rendering does not repaint the beam. */
+html[data-motion='full'] .amb-glow { will-change: opacity; }
+.amb-loom { display: var(--amb-loom); right: 0; bottom: 0; width: 440px; height: 600px; overflow: hidden; -webkit-mask-image: radial-gradient(circle at 100% 100%, #000 0, #000 28%, transparent 68%); mask-image: radial-gradient(circle at 100% 100%, #000 0, #000 28%, transparent 68%); }
+.amb-loom svg { position: absolute; right: 0; bottom: 0; width: 660px; height: 600px; }
+.loom-warp line { stroke: var(--ink); stroke-width: 1; opacity: 0.11; }
+.loom-cloth line, .loom-row { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 16 16; opacity: 0.5; }
+/* The shuttle crosses 640 px in 20 steps of 32 px, one dash and its gap, so each step lays about one thread. */
+.loom-row { animation: weave var(--dur-weave) steps(20) infinite; }
+.loom-shuttle { fill: var(--accent); animation: shuttle var(--dur-weave) steps(20) infinite, shuttle-fade var(--dur-weave) steps(2) infinite; }
+@keyframes weave { 0% { clip-path: inset(0 100% 0 0); } 80%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes shuttle { 0% { transform: translateX(0); } 80%, 100% { transform: translateX(640px); } }
+@keyframes shuttle-fade { 0%, 88%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
+.amb-flow { display: var(--amb-flow); right: 60px; top: 60px; width: 340px; height: 200px; }
+.amb-flow svg { width: 100%; height: 100%; overflow: visible; }
+.flow-path { fill: none; stroke: var(--line-3); stroke-width: 1.4; }
+.flow-trace { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 22 360; animation: trace var(--dur-weave) steps(18) infinite; }
+@keyframes trace { from { stroke-dashoffset: 382; } to { stroke-dashoffset: 0; } }
+.flow-label { font: 500 var(--fs-xs) var(--font-ui); fill: var(--ink-3); }
+.flow-node { fill: var(--bg); stroke: var(--line-3); stroke-width: 1.4; }
+/* A project's first screen weaves its loom slower. */
+.ambient.project :is(.loom-row, .loom-shuttle) { animation-duration: var(--dur-weave-slow); }
+/* A look with none of its own effects (and the ambient switch on) gets one soft light that drifts, so no home stands still. */
+.amb-drift { display: none; left: calc(var(--beam-x) - 380px); top: -220px; width: 760px; height: 560px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 16%, transparent), transparent); opacity: 0.55; animation: drift var(--dur-drift) steps(32) infinite alternate; }
+html[data-ambient='on'] .ambient.bare .amb-drift { display: block; }
+@keyframes drift { to { transform: translate(56px, 32px) scale(1.08); opacity: 0.9; } }
+.grain { position: absolute; inset: 0; pointer-events: none; opacity: var(--grain); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* A narrow stage has no room beside the greeting for the loom or the flow line. */
+@container (max-width: 920px) { .amb-loom { display: none; } }
+@container (max-width: 1140px) { .amb-flow { display: none; } }
+
+/* Chrome moves on the compositor; the running stage uses FLIP in motion.ts, never a grid-width transition. */
+/* Only the scrim blurs something worth blurring; a panel that is nearly opaque draws no blur behind it. */
+.scrim { backdrop-filter: blur(var(--motion-backdrop)); }
+:is(.item, .rrow, .ri) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+::view-transition, ::view-transition-group(*), ::view-transition-image-pair(*),
+::view-transition-old(*), ::view-transition-new(*) { pointer-events: none; }
+::view-transition-group(root) { animation: none; }
+::view-transition-old(root) { animation: theme-out var(--dur-ui) var(--ease-in) both; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: theme-in var(--dur-ui) var(--ease) both; mix-blend-mode: normal; }
+@keyframes theme-out { to { opacity: 0; } }
+@keyframes theme-in { from { opacity: 0; } }
+/* Short feedback shares the theme's curve; exits finish sooner. Native selects keep their keyboard behavior. */
+:is(button, select, .plus, .more, .x) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+/* A press gives way on buttons, never on rows a person runs down (R246): a list that shrinks under each click flickers. */
+button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .kit-open, .catalog-tab, .skill-way, .thumb-x) { transform: translateY(1px) scale(.98); }
+[data-base='oficina'] button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .kit-open, .catalog-tab, .skill-way, .thumb-x) { transform: scale(.98); }
+/* The way into a press takes no time: the pressed look is whole in the first frame and only the release eases back. A row, which
+   does not give way, dims instead, and so does every button where motion is reduced or off. */
+:is(button, select, summary, .plus, .x, [role='option'], [role='tab'], [role^='menuitem']):active { transition-duration: 0s !important; transition-delay: 0s !important; }
+:is(.item, .rrow, .message-hit, .thumb-x):active:not(:disabled) { opacity: .78; }
+:is([data-motion='reduced'], [data-motion='none']) button:active:not(:disabled) { opacity: .78; }
+:is(.ask, .toast, .ri.need, .coach, .agent-stuck, .dv-card, .notes, .notes-group h2, .notes-group li, .ask .note.err, .ask-more) { animation-duration: var(--dur-ui); }
+.tour-ring { transition-duration: var(--dur-ui); }
+[data-motion-list] > :is(.ask, .toast, .ri.need, .coach) { animation: none; }
+/* Board 8-29, the motion table: a sent message comes up from the field, a step appears and its mark confirms, Stop turns
+   back into Send, the changes card comes up, the model menu grows beside its chip. */
+@keyframes mark-in { from { opacity: 0; transform: scale(0.5); } }
+.steps.working .steps-list > .step { animation: fade-in var(--dur-appear) var(--ease) both; }
+.steps.working .step-icon > svg, .composer .send > svg { animation: mark-in var(--dur-feedback-max) var(--ease-spring) both; }
+.ai.newest .answer-changes { animation: arrive var(--dur-entry-max) var(--ease-spring) both; }
+.model-menu:popover-open { transform-origin: 0 0; animation: cmenu-in var(--dur-ui) var(--ease-spring) both; }
+.model-menu.conversation-model-menu:popover-open { transform-origin: 0 100%; }
+.motion-exit { animation: none !important; }
+html.resizing :is(.shell, .main, .side, .fold, .tour-ring) { transition: none !important; }
+@supports (appearance: base-select) {
+  select:is(.pill, .mode-pick, .field, .chip.choose *, .catalog-scope *, .always-places *), select::picker(select) { appearance: base-select; }
+  /* A long choice ends before the arrow, which each one draws itself. */
+  select:is(.mode-pick, .field, .catalog-scope *) { align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: nowrap; }
+  select::picker-icon { display: none; }
+  select.field { padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-3) 50%); background-position: calc(100% - 14px) 50%, calc(100% - 10px) 50%; background-size: 4px 4px; background-repeat: no-repeat; }
+  select::picker(select) { border: 0; border-radius: var(--r-md); padding: 4px; background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow); max-width: calc(100vw - 24px); max-height: min(360px, 70vh); overflow: auto; opacity: 0; transform: translateY(var(--motion-rise)) scale(var(--motion-scale)); transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in), display var(--dur-exit) allow-discrete, overlay var(--dur-exit) allow-discrete; }
+  select:open::picker(select) { opacity: 1; transform: translateY(0) scale(1); transition-duration: var(--dur-ui); transition-timing-function: var(--ease-spring); }
+  select option { border: 0; border-radius: var(--r-xs); padding: 8px 12px; background: var(--s2); color: var(--ink-2); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  select option:is(:hover, :focus-visible, :checked) { background: var(--s3); color: var(--ink); }
+  @starting-style { select:open::picker(select) { opacity: 0; transform: translateY(var(--motion-rise)) scale(var(--motion-scale)); } }
+}
+:is([data-motion='reduced'], [data-motion='none']) :is(.cursor, .live, .loom-row, .loom-shuttle, .flow-trace, .amb-drift, .run-btn .i, .hold, .peek svg) { animation: none !important; }
+:is([data-motion='reduced'], [data-motion='none']) :is(.loom-shuttle, .flow-trace) { opacity: 0; }
+[data-motion='reduced'] { --arrive-y: 0px; }
+/* Reduced and none are instant, including native pickers and theme snapshots. */
+:is([data-motion='reduced'], [data-motion='none']) :is(.btn:active, button:active, .tcard:hover, .preset:hover .thumb) { transform: none; }
+:is([data-motion='reduced'], [data-motion='none']) .dust i { will-change: auto; }
+:is([data-motion='reduced'], [data-motion='none']) *,
+:is([data-motion='reduced'], [data-motion='none']) *::before,
+:is([data-motion='reduced'], [data-motion='none']) *::after { animation: none !important; transition: none !important; }
+:is([data-motion='reduced'], [data-motion='none']) select::picker(select) { transition: none !important; transform: none !important; }
+/* Reduced keeps one thing: a menu of the field fades in, with no size change (board 8-29). */
+[data-motion='reduced'] :is(.cmenu, .ctx-panel, .quote, .model-menu:popover-open):not(.leaving) { animation: fade-in var(--dur-appear) linear both !important; }
+:is(html[data-motion='reduced'], html[data-motion='none'])::view-transition-old(root),
+:is(html[data-motion='reduced'], html[data-motion='none'])::view-transition-new(root) { animation: none !important; }
+/* A hidden or minimized window runs no animation at all, nor one behind a game: the root classes come from ui/appearance.ts and ui/quiet.ts. */
+:is(html.hidden-win, html.quiet-win), :is(html.hidden-win, html.quiet-win) *, :is(html.hidden-win, html.quiet-win) *::before, :is(html.hidden-win, html.quiet-win) *::after { animation-play-state: paused !important; }
+/* Another app with the focus pauses the effects of the homes too. */
+html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
+/* The system preference is honoured even before the script runs. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  select::picker(select) { transition: none !important; transform: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+  :is(.btn:active, button:active, .tcard:hover, .preset:hover .thumb) { transform: none; }
+  button:active:not(:disabled) { opacity: .78; }
+  .dust i { will-change: auto; }
+  .loom-shuttle, .flow-trace { opacity: 0; }
+}
+/* A short window: smaller pictures and tighter gaps. */
+@media (max-height: 940px) {
+  .mini { height: 184px; }
+  .themes { margin-top: 16px; }
+}
+
+.pace, .waiting-label { color: var(--ink-2); }
+.pace { font-size: var(--fs-sm); }
+/* The pull request a reply follows (R200): one quiet line whose words link to its page; amber only when its failed checks
+   wait for the person. */
+.follow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 0; }
+.follow a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.follow a:hover { text-decoration-color: currentColor; }
+.follow .btn { height: var(--h-sm); }
+.follow.need, .run-held { color: var(--amber-ink); }

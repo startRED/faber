@@ -789,7 +789,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let columnExit: Animation | undefined;
   // Reactive twin of columnExit: the topbar browser button stays up while the column is leaving, so a reopen can reach it.
   const [leaving, setLeaving] = createSignal(false);
-  // A menu of the composer is open: the Chat home dims around it (ui/styles.css).
+  // A menu of the composer is open: the Chat home dims around it (ui/styles/homes.css).
   const [composerMenu, setComposerMenu] = createSignal(false);
   let columnExitTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelColumnExit = () => {

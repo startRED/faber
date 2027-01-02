@@ -1,0 +1,232 @@
+/* Composer */
+.composer { position: relative; z-index: 1; width: min(calc(100% - 48px), var(--col-w)); margin: 0 auto calc(18px * var(--dens)); display: grid; grid-template-columns: minmax(0, 1fr); background: var(--s1); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--line-3); transition: box-shadow var(--dur-fast) var(--ease); }
+.composer .composer-attachment-error { overflow-wrap: anywhere; min-width: 0; margin: 0; padding: 12px 16px 0; }
+.dock > .composer .composer-attachment-error { padding-inline: 8px; }
+.composer:focus-within { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.composer textarea { resize: none; border: 0; outline: none; background: none; height: 40px; min-height: 40px; max-height: 40vh; overflow-y: auto; font-size: var(--fs-read); line-height: 1.5; padding: 12px 16px 4px; }
+/* An archived conversation (ui/App.tsx): one quiet line where the composer was, and the button that brings it back. */
+.archived-bar { width: min(calc(100% - 48px), var(--col-w)); margin: 0 auto calc(18px * var(--dens)); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; background: var(--card-bg); border-radius: var(--r-lg); box-shadow: var(--lift-shadow); color: var(--ink-2); font-size: var(--fs-sm); }
+.archived-bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.archived-bar .btn { flex: none; height: var(--h-sm); }
+/* On a project's home the message box fills its column, and the line over it does too. */
+.new-task .paused-bar { width: 100%; margin-bottom: 0; }
+.composer textarea::placeholder { color: var(--ink-3); }
+/* `@` in the composer (parity T4): the context menu's surface over the box. It opens on a keystroke, so it does not move. */
+.mentions { position: absolute; inset-inline: 0; bottom: calc(100% + 8px); z-index: 2; display: grid; gap: 1px; max-height: min(320px, 40vh); overflow-y: auto; margin: 0; padding: 7px; list-style: none; border-radius: var(--r-lg); background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); }
+.mentions li { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 6px 10px; border-radius: calc((var(--r-sm) + var(--r-md)) / 2); color: var(--ink); font-size: var(--fs-sm); }
+.mentions li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mentions li .mention-note { flex: 1; color: var(--ink-3); }
+.mentions li .mention-vendor { flex-shrink: 0; margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+.mentions li:is(.on, :hover) { background: var(--s3); }
+.mentions li kbd { margin-inline-start: auto; flex: none; }
+.mentions li.cmd > span:first-child { flex: 0 1 auto; min-width: 102px; font-size: var(--fs-body); font-weight: 500; }
+.welcome-grid .mentions { top: calc(100% + 8px); bottom: auto; }
+.mentions li .mention-insert { flex: none; color: var(--ink-2); font-size: var(--fs-xs); }
+.mentions li kbd + .mention-insert { margin-inline-start: -2px; }
+.mentions .mention-head { min-height: 0; padding: 6px 10px 4px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 580; }
+.mentions.waiting { padding: 8px 14px; color: var(--ink-3); font-size: var(--fs-sm); }
+.mentions li.mention-foot { display: block; min-height: 0; margin-top: 4px; padding: 0; border-top: 1px solid var(--line-2); border-radius: 0; }
+.mentions .mention-all { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--fs-sm); text-align: start; }
+.mentions .mention-all > svg:first-child { flex: none; color: var(--ink-3); }
+.mentions .mention-all > svg:last-child { flex: none; margin-inline-start: auto; color: var(--ink-3); }
+.mentions .mention-all.on { background: var(--s3); color: var(--ink); }
+/* The idle composer (ui/Ghost.tsx): a typing bar and a hint drawn over the empty field, where its placeholder would be. The
+   field keeps its own placeholder for readers of the screen and shows it again whenever the hints are not drawn. */
+.cbar { display: flex; gap: 6px; align-items: center; padding: 8px 10px 10px 12px; }
+.cbar { flex-wrap: wrap; }
+.composer .cbar { flex-wrap: nowrap; align-items: flex-end; padding: 2px 12px 10px 16px; }
+/* The choices wrap when the box is narrow (a side panel open on a laptop); dictation and Send stay together at its end. */
+.cbar-choices { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.cbar-end { display: flex; flex: none; align-items: center; gap: 6px; max-width: 100%; }
+.composer .cbar:has(.model-next) { align-items: flex-start; }
+/* The question of Stop is a sentence with two buttons: it takes a line of its own when it does not fit beside the choices.
+   The question of Full access is drawn the same way but opens over the row, so it moves nothing here. */
+.composer .cbar:has(> .cbar-end > .stop-ask) { flex-wrap: wrap; }
+.composer .cbar:has(> .cbar-end > .stop-ask) > .cbar-choices { flex-basis: auto; }
+.composer .cbar:has(> .cbar-end > .stop-ask) > .cbar-end { flex: 1 1 auto; justify-content: flex-end; }
+:is(.composer-body, .composer-notices) { display: contents; }
+.cbar-end > .attachment-count { display: none; }
+.dock > .composer {
+  --composer-pad-y: 8px;
+  --composer-edge: inset 0 0 0 1px var(--line-3);
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 8px 14px;
+  padding: var(--composer-pad-y) 12px;
+  background: var(--s1);
+  box-shadow: var(--composer-edge);
+}
+.dock > .composer:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), var(--composer-edge); }
+.dock > .composer textarea { height: 36px; min-height: 36px; padding: 4px 8px; }
+
+.dock > .composer .cbar { padding: 0; }
+.dock > .composer :is(.cbar-choices, .cbar-end) > .iconbtn { width: var(--h-md); height: var(--h-md); }
+.composer .cbar-end > .send { width: var(--h-md); height: var(--h-md); padding: 0; justify-content: center; border-radius: 50%; flex: none; }
+.composer .cbar-end > .send:disabled { background: var(--s3); color: var(--ink-3); opacity: 1; }
+.dock > .composer .cbar .chip.choose {
+  min-height: var(--h-sm); height: auto; max-width: 100%; padding-block: 3px;
+  white-space: normal; overflow-wrap: anywhere; border-radius: var(--r-pill);
+}
+.dock > .composer .cbar .model-label { overflow: visible; text-overflow: clip; }
+.dock > .composer .attach-row { gap: 8px 12px; padding: 3px 0 6px; }
+.dock > .composer .attach-row .thumb { height: 40px; }
+.dock > .composer .attach-row .thumb-text { display: flex; align-items: baseline; gap: 6px; }
+@media (max-height: 540px) {
+  .dock > .composer { --composer-pad-y: 2px; margin-block: 3px 6px; }
+  .dock > .composer textarea { height: 26px; min-height: 26px; padding-block: 2px; line-height: 1.35; }
+}
+@media (min-width: 660px) and (max-height: 540px) {
+  .dock > .composer:not(.attachments-open) > .attachments { display: none; }
+  .dock > .composer .cbar-end > .attachment-count {
+    display: inline-flex; min-height: var(--h-sm); padding-inline: 6px;
+    border-radius: var(--r-pill); color: var(--ink-2); white-space: nowrap;
+  }
+  .dock > .composer .cbar:has(.attachment-count) :is(.cbar-choices, .cbar-end) { column-gap: 2px; }
+  .dock > .composer.attachments-open { padding: 0; background: none; box-shadow: none; }
+  .dock > .composer.attachments-open::before {
+    content: ''; grid-area: 2 / 1 / 4 / 2; pointer-events: none;
+    border-radius: var(--r-lg); background: var(--s2); box-shadow: var(--composer-edge);
+  }
+  .dock > .composer.attachments-open:focus-within::before {
+    box-shadow: inset 0 0 0 1px var(--accent-line), var(--composer-edge);
+  }
+  .dock > .composer.attachments-open > .composer-notices { display: grid; position: relative; grid-area: 2 / 1; }
+  .dock > .composer.attachments-open > .composer-body {
+    display: grid; grid-area: 3 / 1; grid-template-columns: minmax(0, 1fr); position: relative;
+    padding: var(--composer-pad-y) 8px;
+  }
+  .dock > .composer.attachments-open > .attachments {
+    grid-area: 1 / 1;
+    justify-self: end; max-width: 100%; margin-block-end: 8px; border: 1px solid var(--line-2);
+    border-radius: var(--r-md); background: var(--s2); transition: none;
+  }
+  .dock > .composer.attachments-open .attach-row { max-height: min(120px, 24vh); overflow: auto; padding: 8px; }
+  .dock > .composer.attachments-open .attach-row .thumb:not(.file) { --thumb: 48px; height: 36px; width: calc(var(--thumb) + var(--h-sm) + 8px); }
+  .dock > .composer.attachments-open .thumb-open { width: var(--thumb); }
+  .dock > .composer.attachments-open .thumb:not(.file) .thumb-x { opacity: 1; }
+  .dock > .composer .attachment-count[aria-expanded='false'] svg { transform: rotate(180deg); }
+}
+/* The model chip: its icon and chevron are drawings, the select on top of them is the control. */
+.chip.choose { position: relative; height: var(--h-sm); gap: 6px; padding: 0 8px 0 10px; white-space: nowrap; }
+.chip.choose:hover { background: var(--s3); color: var(--ink); }
+.chip.choose:focus-within { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.chip.choose select { appearance: none; border: 0; outline: none; background: none; padding: 0; margin: 0; field-sizing: content; }
+.chip.choose select option { background: var(--s2); color: var(--ink); }
+.chip.choose .i { color: var(--ink-3); pointer-events: none; }
+/* One model/effort chip; the top-layer menu shares the context menu's surface and quiet selection. */
+.model-chip { max-width: 100%; min-width: 0; }
+.model-chip:disabled { opacity: 0.4; }
+.model-label { overflow: hidden; text-overflow: ellipsis; }
+.model-effort { color: var(--ink-3); }
+.model-next { color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap; }
+.model-auto-mark { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--ink-2); background: radial-gradient(circle, var(--ink-2) 1px, transparent 1.5px); }
+.model-menu { position: fixed; inset: auto; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); margin: 0; padding: 6px; overflow-y: auto; border: 0; border-radius: var(--r-md); background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); font-size: var(--fs-sm); }
+.model-menu::backdrop { background: transparent; }
+.conversation-model-menu:popover-open { display: grid; grid-template-columns: clamp(108px, 23%, 176px) minmax(0, 1fr); padding: 0; border-radius: var(--r-lg); }
+.conversation-model-menu, .conversation-model-menu .model-content { scroll-padding-block-end: 110px; }
+.conversation-model-menu .model-vendors { padding: 6px; background: var(--s1); border-inline-end: 1px solid var(--line-2); }
+.conversation-model-menu .model-option { min-height: 46px; border-radius: calc((var(--r-sm) + var(--r-md)) / 2); color: var(--ink); }
+.conversation-model-menu .model-option[aria-pressed='true'] { background: var(--s3); }
+.conversation-model-menu .model-group { gap: 8px; justify-content: start; min-height: 46px; padding: 7px 9px; font-size: inherit; }
+.conversation-model-menu .model-option small { display: block; color: var(--ink-2); line-height: 1.25; }
+.conversation-model-menu .model-content { min-width: 0; padding: 8px; }
+.conversation-model-menu .model-content > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 0 6px 7px; }
+.conversation-model-menu .model-search { width: 100%; margin: 0; }
+.model-find { position: relative; display: block; margin-top: 6px; }
+.model-find > svg { position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.model-find .model-search { margin: 0; padding-inline-start: 32px; }
+.conversation-model-menu .model-find { width: min(190px, 100%); margin: 0; }
+.model-sub { margin: 0; padding: 4px 10px 2px; color: var(--ink-2); font-size: var(--fs-sm); }
+.conversation-model-menu .model-auto-note { margin: 10px 6px; color: var(--ink-2); }
+.conversation-model-menu .model-auto-note b { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.conversation-model-menu .model-auto-note p { margin: 5px 0 0; }
+.conversation-model-menu details { margin-top: 7px; padding-top: 5px; border-top: 1px solid var(--line-2); }
+.conversation-model-menu .model-efforts { display: grid; justify-items: start; gap: 8px; position: sticky; bottom: -8px; z-index: 1; margin-top: 0; padding: 7px 12px 12px; border-top: 1px solid var(--line-2); background: var(--s2); }
+.conversation-model-menu .model-efforts > b { padding: 0; font-size: var(--fs-read); font-weight: 580; }
+.conversation-model-menu .model-efforts .seg-ctl { width: auto; height: var(--h-md); padding: 2px; }
+.conversation-model-menu .model-efforts .seg-ctl button { flex: none; height: 100%; padding: 0 12px; font-size: var(--fs-note); font-weight: 500; }
+.conversation-model-menu .model-vendors .model-option { font-size: var(--fs-sm); font-weight: 500; }
+.conversation-model-menu .model-vendors small { font-size: var(--fs-xs); font-weight: 400; }
+.conversation-model-menu .model-content .model-option { gap: 12px; padding: 6px 12px; min-height: 46px; }
+.conversation-model-menu .model-content .model-option > span { font-size: var(--fs-ui); font-weight: 500; }
+.conversation-model-menu .model-content .model-option[aria-pressed='true'] > span { font-weight: 580; }
+.conversation-model-menu .model-content .model-option small { font-size: var(--fs-note); }
+.conversation-model-menu .model-content > header > b { font-size: var(--fs-ui); font-weight: 580; }
+.conversation-model-menu .model-sub { padding: 3px 12px 5px; font-size: var(--fs-sm); font-weight: 500; }
+.conversation-model-menu .model-menu summary, .conversation-model-menu summary { min-height: 38px; padding: 0 12px; color: var(--ink-2); font-size: var(--fs-sm); }
+/* What each model scored: three short bars per row under one line of headings, fuller is better. */
+.conversation-model-menu .model-content .model-option > span:first-child { flex: 1 1 0; min-width: 0; }
+.model-bars { display: grid; grid-template-columns: repeat(3, 72px); flex: none; align-items: center; gap: 14px; }
+.model-bars > span { position: relative; height: 5px; border-radius: 3px; background: linear-gradient(var(--ink-2) 0 0) 0 / calc(var(--fill) * 100%) 100% no-repeat var(--line-2); }
+.model-bars b { position: absolute; inset-inline-end: 0; bottom: 7px; font-size: var(--fs-xs); font-weight: 580; line-height: 1; font-variant-numeric: tabular-nums; }
+.model-bars.model-bars-head { padding: 0 12px 2px; justify-content: end; }
+.model-bars-head > span { height: auto; background: none; color: var(--ink-2); font-size: var(--fs-xs); }
+.conversation-model-menu .model-content { container-type: inline-size; }
+@container (max-width: 470px) { .model-bars { grid-template-columns: 60px; } .model-bars > :nth-child(n + 2) { display: none; } }
+.conversation-model-menu summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
+.conversation-model-menu summary::-webkit-details-marker { display: none; }
+.conversation-model-menu details[open] > summary svg { transform: rotate(90deg); }
+.conversation-model-menu .seg-ctl { max-width: 100%; height: auto; flex-wrap: wrap; }
+.conversation-model-menu .seg-ctl button { height: auto; min-height: var(--h-sm); }
+.composer .model-chip { background: var(--s3); box-shadow: none; }
+.composer .model-chip:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
+.composer .model-chip .model-label { min-width: 0; }
+.model-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--h-md); padding: 6px 10px; border-radius: var(--r-xs); text-align: left; overflow-wrap: anywhere; }
+.model-option:hover, .model-menu summary:hover { background: var(--s3); }
+.model-option[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.model-group { padding: 12px 10px 4px; font-size: var(--fs-xs); }
+.model-menu summary { min-height: var(--h-sm); padding: 6px 10px; color: var(--ink-3); border-radius: var(--r-xs); }
+.model-search { box-sizing: border-box; width: 100%; min-height: var(--h-md); margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--s1); color: var(--ink); }
+.model-empty { padding: 6px 10px; color: var(--ink-3); }
+.model-efforts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; padding: 10px 4px 4px; border-top: 1px solid var(--line-2); }
+.model-efforts > b { flex: 1 1 100%; padding: 0 6px 4px; color: var(--ink); font-size: var(--fs-ui); font-weight: 580; }
+
+/* "Keep going" (R199): a chip that is a switch of this conversation; pressed, it takes the accent's ink, never the amber. */
+.chip.keep { padding: 0 10px 0 8px; transition: color var(--dur-fast), background var(--dur-fast); }
+.chip.keep:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.chip.keep[aria-pressed='true'] { color: var(--accent-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px transparent; }
+.chip.keep[aria-pressed='true'] .i { color: var(--accent-text); }
+/* Keep going and poor quota (ui/KeepGoingNote.tsx): the question before it turns on, and the line while it is on, above the composer at its width. */
+.kg-note { box-sizing: border-box; width: min(calc(100% - 48px), var(--col-w)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 auto 6px; padding: 6px 12px; border-radius: var(--r-sm); color: var(--amber-ink); background: var(--amber-soft); font-size: var(--fs-xs); }
+.kg-note > span { flex: 1 1 220px; min-width: 0; }
+.kg-note button { padding: 3px 10px; border: 0; border-radius: var(--r-pill); color: inherit; background: transparent; font: inherit; font-weight: 500; transition: box-shadow var(--dur-fast); }
+.kg-note .kg-yes { box-shadow: inset 0 0 0 1px var(--amber-line); }
+.kg-note button:hover { box-shadow: inset 0 0 0 1px var(--amber-ink); }
+.kg-note button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.trust-note { box-sizing: border-box; width: min(calc(100% - 48px), var(--col-w)); display: grid; gap: 8px; margin: 0 auto 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--s1); color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.trust-note :is(p, ul) { margin: 0; }
+.trust-note ul { padding-left: 18px; }
+.trust-file { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; }
+.trust-note > div { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A message Faber sent by itself, and a stop of "keep going": one quiet line each, never the person's bubble. */
+.woke { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: var(--fs-sm); }
+.woke .i { flex: none; }
+.away-lines { display: grid; gap: 4px; margin: 6px 0; }
+.away-lines .woke { margin: 0; align-items: flex-start; }
+.away-lines .woke .i { margin-top: 3px; }
+/* The pages a run left while the person was away: a small picture each, with what the agent last did there. */
+.away-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; max-width: 600px; margin: 2px 0 0; padding: 0 0 0 22px; list-style: none; }
+.away-pages li { display: grid; gap: 4px; min-width: 0; }
+.away-pages img, .away-none { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-sm); object-fit: cover; object-position: top; background: var(--s3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.away-pages span[title] { overflow: hidden; color: var(--ink-3); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.send { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: var(--h-md); padding: 0 12px 0 14px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink); font-size: var(--fs-sm); font-weight: 580; transition: background var(--dur-fast) var(--ease); }
+.send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, white); }
+.send:disabled { opacity: 0.45; }
+.send.stop { background: var(--s3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-3); }
+.stop-ask { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.stop-ask > span { color: var(--ink-2); font-size: var(--fs-sm); }
+.stop-ask .send { margin-left: 0; }
+
+/* What is always allowed in this conversation, opened above its chip. */
+.always { position: relative; display: inline-flex; }
+.always-list {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 5; display: grid; justify-items: start; gap: 8px; margin: 0;
+  min-width: 220px; max-width: min(360px, 80vw); max-height: 240px; overflow-y: auto; padding: 12px;
+  background: var(--s2); border-radius: var(--r-md); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2);
+}
+.always-list ul { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.always-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.always-list code { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+
+/* Settings */
+.s-main { overflow-y: auto; overflow-x: hidden; padding: 28px 36px 36px; display: flex; flex-direction: column; gap: 18px; }
+.s-main > * { flex: none; max-width: var(--st-w); }

@@ -1,7 +1,7 @@
 # Each project lists what needs you first, with one line of what it needs
 
 Area: Sidebar, running column
-Files: ui/Sidebar.tsx, ui/running.ts, ui/Running.tsx, ui/styles.css, ui/locales/, tests/ui/, docs/design/sidebar.md, docs/design/running.md, docs/product-map.md
+Files: ui/Sidebar.tsx, ui/running.ts, ui/Running.tsx, ui/styles/, ui/locales/, tests/ui/, docs/design/sidebar.md, docs/design/running.md, docs/product-map.md
 Depends: none
 Size: about 600 changed lines
 

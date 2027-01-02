@@ -22,13 +22,13 @@ The visual direction lives in this folder, one page per part ([the map](../../.f
 
 - `ui/index.html` paints a static first frame before any script runs: the frame colour of Dark Room, or of the light
   theme when the system asks for light, with the mark centred at half strength. No text (so no language is needed) and
-  no animation, reduced motion or not. Its rules sit at the top of `ui/styles.css`, never in an inline `<style>`.
+  no animation, reduced motion or not. Its rules sit at the top of `ui/styles/base.css`, never in an inline `<style>`.
   `main.tsx` removes it once the screen mounts, and the saved look takes over.
 - The window is built hidden. `screen_ready` shows it after the screen's first frame; a 3 s failsafe shows it anyway.
   A second launch before that moment waits for the same reveal. Because the page paints its own frame, a reveal that
   comes early or by the failsafe still shows the mark on the theme colour, never a blank window.
 - The opening screen gives way to the app while update checks and downloads run in the background. The sidebar shows download progress and offers restart when the update is ready (R551; `ui/UpdateStage.tsx`).
-- `tests/ui/first-frame.check.ts` asserts the page carries the mark, `styles.css` its background for both schemes, and the page no inline style.
+- `tests/ui/first-frame.check.ts` asserts the page carries the mark, `ui/styles/base.css` its background for both schemes, and the page no inline style.
 
 ## Rules for every screen
 
@@ -43,12 +43,12 @@ Native pieces and generated pages have their own [visual-answer rules](visual-an
   has one drawing, chosen through `ui/icons/kinds.tsx` and listed in [icons.md](icons.md); the words stay beside it.
 - Choice buttons use `aria-pressed`, or native radio groups. Switches are native checkboxes. "Open file" is a real
   button. Theme thumbnails are `aria-hidden`, and each theme card is named by its name and its description.
-- Areas whose content can grow scroll; they never cut content off. Every scrollbar is the screen's own (`ui/styles.css`): no
+- Areas whose content can grow scroll; they never cut content off. Every scrollbar is the screen's own (`ui/styles/base.css`): no
   arrows, no track, a thin rounded thumb while the pointer is over the list. `scrollbar-width` and `scrollbar-color` stay unset,
   since in Chromium they bring the system bar back with its arrows.
 - It is an app, not a page: the chrome's words are not selectable and keep the arrow; answers, messages, code, files,
   errors and fields are selectable with the text cursor. What a click acts on shows the hand, and the barred circle
-  while it is off, from one rule in `ui/styles.css` (`scripts/checks/cursor.test.mjs`). Pictures and links never drag, and no list bounces past its
+  while it is off, from one rule in `ui/styles/base.css` (`scripts/checks/cursor.test.mjs`). Pictures and links never drag, and no list bounces past its
   end (`tests/ui/shell.check.ts` checks both).
 - Faber's browser is a native view over the window, above everything the screen draws. Anything that can lie over its box
   (the picture viewer, a menu, a dialog, a toast) makes the page leave the window while it is there (`covered` in

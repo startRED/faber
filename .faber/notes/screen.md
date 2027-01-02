@@ -15,6 +15,7 @@ Everything around a conversation: the sidebar, the homes, the running column, Se
 - `ui/catalog-rows.tsx`, `ui/controls.tsx`: controls every screen shares. Use one of these before drawing another.
 - `ui/WhatsNew.tsx`, `ui/ReportProblem.tsx`: news of a version and the report of a problem.
 - `src/host/look.ts`, `assets/themes.json`: colours, worked out by the engine.
+- `ui/styles/`: how every part looks, one file for each, in the order `ui/styles.css` lists; `base.css` has the tokens.
 - `ui/locales/`: every word on screen, written by hand in each language.
 
 ## Depends on

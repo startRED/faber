@@ -1,0 +1,201 @@
+/* Window navigation and area homes (Faber 2.0 boards 2-04, 2-05 and 2-06; the picture counts the window's 1 px outline in the
+   layout, so the content sits 1 px inside: --ring is that pixel, and 0 for the looks whose stage is flush with the window). */
+.app { position: relative; padding: var(--ring); }
+.app::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 var(--ring) var(--line-2); pointer-events: none; z-index: 80; }
+.top { gap: 10px; padding: 0 5px 0 14px; }
+.brand { align-items: center; gap: 10px; }
+.brand b { font-size: var(--fs-ui); font-weight: 700; letter-spacing: 0; }
+.test-edition { flex: none; padding: 2px 8px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.top .side-toggle { flex: none; width: 28px; height: 28px; color: var(--ink); }
+.top .crumb { margin-inline-start: 16px; gap: 8px; font-size: var(--fs-sm); flex: 1; }
+.crumb-project { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.crumb :is(span, button).crumb-project { flex-shrink: 0; max-width: 40%; } /* the project in front of the name keeps its own name (cut only when it is long itself): the conversation's name, the last, gives way first */
+.top .caption { flex: none; }
+.caption button { width: 35px; }
+.caption .close { width: 36px; }
+/* The stage sits one pixel in from the window's edge, so its own 1 px line (drawn outside it) lands on the board's pixel. */
+.main { margin: var(--ring) calc(var(--stage-inset) + var(--ring)) calc(var(--stage-inset) + var(--ring)) calc(var(--stage-inset) + var(--ring)); }
+/* A home has no bar inside the stage. */
+.main:not(:has(> .topbar)) { grid-template-rows: minmax(0, 1fr); }
+
+.side { padding: 6px 10px 10px; gap: 10px; }
+.side-start, .side-search { position: relative; }
+.side-start .newchat { height: var(--h-nav); border-radius: 9px; padding: 0 12px; gap: 8px; font-size: var(--fs-body); }
+.side .areas { height: 34px; padding: 4px; gap: 2px; border-radius: 9px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); }
+.side .areas .area { height: 100%; border-radius: 7px; padding: 0 12px; gap: 6px; font-size: var(--fs-note); font-weight: 500; color: var(--ink-3); }
+.side .areas .area[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: none; }
+.side .areas .area:hover:not([aria-pressed='true']) { background: transparent; color: var(--ink-2); }
+.side-search { display: flex; align-items: center; gap: 2px; }
+.side-search > .iconbtn { flex: none; align-self: stretch; width: 24px; height: auto; }
+.side-search .palette-trigger { display: flex; align-items: center; flex: 1; width: 100%; max-width: none; height: 34px; min-width: 0; padding: 0 8px; gap: 6px; border-radius: 8px; font-size: var(--fs-sm); text-align: start; color: var(--ink-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
+.palette-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-search .palette-trigger kbd, .side-start .newchat kbd { font: 400 var(--fs-cap) var(--font-ui); padding: 2px 6px; border-radius: 5px; background: var(--soft); border: 0; box-shadow: inset 0 0 0 1px var(--line-2); }
+.side :is(.palette-trigger, .newchat):hover { background: var(--s3); color: var(--ink); }
+.top .side-toggle:active, .caption button:active, .side button:active, .home-resume-row:active { background: var(--s3); color: var(--ink); transition: none; }
+/* The new-conversation menu's small button comes out when the pointer or the keyboard is near; it stays in the tab order,
+   over the key hint it replaces. The message search's button always shows: it is the only door to that search. */
+.reveal { opacity: 0; }
+.side-start > .reveal { position: absolute; inset-block: 4px; inset-inline-end: 4px; width: 28px; height: auto; background: var(--s3); }
+.side-start:is(:hover, :focus-within) > .reveal, .reveal:focus-visible { opacity: 1; }
+.side-start:is(:hover, :focus-within) .newchat kbd { opacity: 0; }
+
+/* The Catalog: a named row under the search, with what it holds said beside it. */
+.side-place { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.side-place:hover { background: var(--s2); color: var(--ink); }
+.side-place[aria-pressed='true'] { background: var(--s3); color: var(--ink); }
+.side-place svg { flex: none; color: var(--ink-3); }
+.side-place > span { flex: none; font-weight: 500; }
+.side-place > small { min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-note); }
+.side-scroll { gap: 14px; }
+.side-scroll .group-h { gap: 6px; }
+.side-scroll :is(.chat-groups, .projects) > .group-h { height: 24px; padding: 0 8px; font-size: var(--fs-note); font-weight: 580; line-height: 13px; color: var(--ink-2); }
+/* A long heading at a large text size wraps before its two buttons rather than running under them. */
+.side-scroll .group-h:has(> .list-view) { height: auto; min-height: 24px; padding-right: 56px; line-height: 1.2; }
+.group-h > h2 { margin: 0; font: inherit; color: inherit; }
+.list { gap: 14px; }
+.list > section, .projects .proj { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; }
+.list > section > .group-h { height: 26px; padding: 0 10px; gap: 6px; font-size: var(--fs-label); font-weight: 580; color: var(--ink-3); }
+.list > section > .group-h > svg { width: 13px; height: 13px; flex: none; }
+.side-scroll .crow > .item { height: 32px; min-height: 32px; padding: 0 10px 0 8px; gap: 8px; border-radius: 8px; font-size: var(--fs-body); font-weight: 400; color: var(--ink-2); }
+.side-scroll .crow > .item:hover { background: var(--s2); color: var(--ink); }
+.side-scroll .crow > .item[aria-current='true'] { background: var(--s3); color: var(--ink); font-weight: 500; }
+.list > section.dim .crow > .item { color: var(--ink-3); }
+.side-scroll :is(.crow, .prow):is(:hover, :focus-within) > .item { padding-right: 56px; }
+.side-scroll .crow > .item.needs-you, .foot-status.needs-you { color: var(--amber-ink); }
+.item .row-status { display: grid; place-items: center; flex: 0 0 14px; order: -1; overflow: visible; }
+.activity-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-2); }
+.row-status .state-mark { margin: 0; max-width: none; overflow: visible; }
+/* Project mode: a project is a quiet heading over its conversations, as a day is in Chat. */
+.side-scroll .projects { display: flex; flex-direction: column; gap: 14px; }
+.prow { position: relative; display: flex; align-items: center; }
+.side-scroll .prow > .item { flex: 1; height: 26px; min-height: 26px; padding: 0 10px; gap: 6px; border-radius: 8px; font-size: var(--fs-label); font-weight: 580; color: var(--ink-3); }
+.side-scroll .prow > .item:hover { background: transparent; color: var(--ink-2); }
+.side-scroll .prow > .item[aria-current] { background: transparent; }
+.side-scroll .projects .crow > .item.needs-you { color: var(--ink-2); }
+.side-scroll .prow > .item > svg { width: 13px; height: 13px; flex: none; }
+.side-scroll .prow > .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-scroll .item .project-count { flex: none; margin-left: auto; font: 400 var(--fs-label) var(--font-ui); color: var(--ink-3); }
+.prow > .plus { position: absolute; right: 2px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; opacity: 0; }
+/* The project or group the person is in keeps its two buttons out, so its actions need no hunting. */
+.prow:is(:hover, :focus-within, :has(> .item[aria-current])) > :is(.plus, .more) { opacity: 1; }
+.prow:is(:hover, :focus-within, :has(> .item[aria-current])) .project-count { opacity: 0; }
+.side-scroll .prow:has(> .item[aria-current]) > .item { padding-right: 56px; }
+.proj-chats { display: grid; gap: 1px; }
+/* The tray: what runs, what waits for the person, the free share of each AI, the settings. */
+.side-foot { margin-top: auto; padding-top: 8px; gap: 2px; max-height: 50%; overflow: auto; }
+.foot-status { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; height: 30px; min-height: 30px; padding: 0 10px; border-radius: 8px; color: var(--ink-2); font-size: var(--fs-sm); text-align: start; }
+.foot-status .num { font-size: var(--fs-note); font-weight: 500; }
+.foot-status svg { width: 13px; height: 13px; }
+.foot-status:hover { background: var(--s2); }
+.side-foot :focus-visible { outline-offset: -2px; }
+.foot-status .live { background: currentColor; border-radius: 50%; }
+.foot-row { flex-wrap: nowrap; align-items: center; gap: 10px; padding: 4px 6px 2px 10px; }
+.foot-row .usage { flex: 1; min-width: 0; padding: 0; display: grid; gap: 6px; }
+.foot-row .usage:has(.unread, .note, .more) { flex-basis: 100%; }
+.side-foot .side-place { height: 30px; min-height: 30px; padding: 0 10px; }
+.foot-row .vendor { display: flex; align-items: center; gap: 8px; min-height: 13px; padding: 0; font-size: var(--fs-xs); line-height: 1.1; white-space: normal; }
+.foot-row .vendor .mk { width: 8px; height: 8px; flex: none; }
+.foot-row .vendor .name { flex: none; width: 5.5em; color: var(--ink-2); }
+.foot-row .vendor .meter { flex: none; width: 40px; height: 3px; background: var(--line-2); }
+.foot-row .vendor .meter i, .foot-row .vendor.low .meter i { background: var(--ink-3); }
+.foot-row .vendor .share { flex: none; margin-left: auto; min-width: 0; color: var(--ink-2); }
+.foot-row .vendor .share + .used { margin-left: -4px; color: var(--ink-2); }
+.foot-row .vendor.unread { flex-wrap: wrap; }
+.foot-row .vendor .unavailable { flex-basis: 100%; }
+.foot-row .vendor.more { display: flex; }
+/* In a short window the list comes first: the foot keeps its rows and quota bars, lower, and the heading and the sentence of
+   an account with no reading yet leave the screen (a screen reader still hears them, and the line's tooltip says why). */
+@media (max-height: 600px) {
+  .side { gap: 6px; padding-block-end: 8px; }
+  .side-scroll { gap: 8px; }
+  .side-foot { padding-top: 4px; gap: 0; max-height: 40%; }
+  .side-foot :is(.foot-status, .side-place) { height: 26px; min-height: 26px; }
+  .foot-row { padding-block: 3px 1px; }
+  .foot-row .usage { gap: 4px; }
+  .side-foot .usage-h, .foot-row .vendor .unavailable { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* The homes: one column in the stage (Dark Room mounts no light, hole or dust on them; the other looks keep theirs). The
+   title sits where the board's block (title, composer and five rows: 420 px) is centred in the stage (50vh less the bar,
+   the margins, the 64 px foot and half of 420), and stays there however many rows come under the composer. */
+/* The bar's room is kept on both sides, so what opens at the foot of a home (More, a list that loads) moves nothing sideways. */
+.thread.welcome:has(.welcome-grid) { --home-side: calc(40px - var(--scrollbar-w)); align-content: start; justify-items: center; scrollbar-gutter: stable both-edges; padding: max(24px, calc(50vh - 269px)) var(--home-side) 64px; }
+.thread.welcome:has(.welcome-grid.project) { align-content: start; padding: 92px var(--home-side) 40px; }
+.projects-stage.home { justify-items: center; scrollbar-gutter: stable both-edges; padding-inline: calc(clamp(24px, 4vw, 60px) - var(--scrollbar-w)); }
+:is(.thread.welcome, .projects-stage.home) > .welcome-grid { width: min(100%, 780px); }
+/* With no project open, the drawing's ledge, the line and the folders are as wide as the conversations under them. */
+.projects-stage.home :is(.peek, .recents) { width: 100%; }
+.projects-stage.home .empty > p { max-width: none; }
+.welcome-grid .w-main { display: flex; flex-direction: column; gap: 18px; }
+.welcome-grid.project .w-main { gap: 29px; }
+.welcome-grid .w-main > * { margin: 0; }
+/* With no project open the same column is a short note: its button is as wide as its words. */
+.welcome-grid .w-main.empty { align-items: flex-start; }
+.home-heading { display: flex; align-items: center; gap: 12px; min-width: 0; height: 36px; }
+/* Boards 3-07 to 3-10 keep the field fully lit. Navigation comes back as soon as the person reaches for it. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-base='sala'][data-ground='sala'] .shell[data-screen='chat.new'] {
+    & :is(.home-heading, .home-resume) { transition: opacity var(--dur-move) var(--ease); }
+    /* A class (ui/App.tsx), never a :has() here: see "One grammar" in docs/design/looks.md. */
+    &.home-menu {
+      & :is(.home-heading, .home-resume) { opacity: .42; }
+      @media (min-width: 900px) {
+        /* Keep even the small group labels legible on the sidebar's raised surfaces. */
+        &:not(.focus, .folded) > .side:not(:hover, :focus-within) { --ink-3: var(--ink-2); opacity: .78; }
+      }
+    }
+  }
+}
+.welcome-grid.project .home-heading { height: auto; min-height: 52px; }
+.home-heading > :is(svg, .peek) { flex: none; }
+.home-heading .peek { width: 62px; border: 0; color: var(--ink); }
+.hello { font-size: var(--fs-home); font-weight: 450; font-stretch: 83%; letter-spacing: 0; line-height: 1.2; }
+.welcome-grid.project .hello { font-size: var(--fs-home-project); }
+.new-task { display: contents; }
+.welcome-grid.project .new-task { display: grid; gap: 10px; align-content: start; }
+.new-task > * { margin: 0; }
+.welcome-grid .composer { margin: 0; }
+.welcome-grid .composer:focus-within { box-shadow: inset 0 0 0 1px var(--line-3); }
+.home-section { margin: 0; font-size: var(--fs-lead); font-weight: 580; line-height: 20px; }
+.w-main .lead { margin: 0; max-width: none; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.185; }
+.welcome-grid .home-resume { display: grid; gap: 4px; margin-top: 0; padding-top: 24px; }
+.home-resume > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; margin: 0; }
+.home-resume > header h2 { padding: 0; border: 0; font-size: var(--fs-ui); font-weight: 580; color: var(--ink); }
+.home-resume > header .btn { height: var(--h-sm); padding: 0 12px; gap: 7px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
+.home-resume-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: center; width: calc(100% + 16px); min-height: 38px; margin-inline: -8px; padding: 0 8px; border: 0; border-radius: 8px; }
+.home-resume-row:hover { background: var(--s2); }
+.home-resume-row .t { font-size: var(--fs-body); font-weight: 500; line-height: 1.185; color: var(--ink); }
+.home-resume-row .s { gap: 4px; flex-wrap: nowrap; font-size: var(--fs-note); line-height: 1.2; }
+.home-resume-row .resume-mark { grid-row: span 2; display: grid; place-items: center; width: 14px; }
+.home-resume-row .resume-mark svg { width: 13px; height: 13px; }
+.home-resume-row .resume-mark .st-concluded { color: var(--ink-3); }
+.home-resume-row .resume-mark > svg { color: var(--ink-3); }
+.home-resume-row.needs .resume-state { color: var(--amber-ink); }
+.try { margin-top: 6px; }
+/* The current task of a project, and the folder the tasks started from. */
+.project-task { padding: 0 15px; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
+.task-top { display: flex; align-items: center; gap: 10px; min-height: 83px; }
+.task-mark { display: grid; color: var(--ink-2); }
+.task-mark.needs { color: var(--amber); }
+.task-mark svg { width: 16px; height: 16px; }
+.task-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.task-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); font-weight: 580; line-height: 1.2; }
+.task-state { font-size: var(--fs-body); color: var(--ink-2); }
+.task-state.needs { color: var(--amber-ink); }
+.task-text code { font: 400 var(--fs-note) var(--font-mono); color: var(--ink-2); }
+.task-top .btn { height: var(--h-md); padding: 0 12px; gap: 7px; border-radius: 8px; font-size: var(--fs-body); font-weight: 580; }
+.task-top .btn svg { width: 16px; height: 16px; }
+.task-server { display: flex; align-items: center; gap: 8px; height: 50px; border-top: 1px solid var(--line); font-size: var(--fs-ui); }
+.task-server > span:nth-child(2) { flex: 1; }
+.task-play { display: grid; color: var(--diff-add); }
+.task-play svg { width: 14px; height: 14px; }
+.task-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--fs-body); }
+.task-link svg { width: 12px; height: 12px; color: var(--ink-2); }
+.task-link svg:first-child:not(:last-child) { width: 13px; height: 13px; }
+.original-project { display: grid; gap: 0; margin: 0; }
+.original-project h2 { height: 32px; padding: 0; border: 0; font-size: var(--fs-lead); font-weight: 580; color: var(--ink); }
+.original-project .original-folder { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 53px; margin: 0; padding: 0 15px; border: 0; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); text-align: start; color: var(--ink); }
+.original-project .original-folder > svg { width: 14px; height: 14px; flex: none; color: var(--ink-2); }
+.original-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.original-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); color: var(--ink); }
+.original-line { font-size: var(--fs-note); color: var(--ink-3); }

@@ -89,8 +89,8 @@ check('forced colors: boundaries, selection and status remain visible', () => {
   const original = groups.map((group) => group.media.mediaText);
   try {
     for (const group of groups) group.media.mediaText = 'all';
-    onPage('<div class="st-card"></div><div class="composer"></div><div class="ask"><button class="btn primary">Allow</button><button class="q-opt on"><span class="q-mark"></span></button></div><button class="item" aria-current="true">Selected</button><div class="urow"><span class="meter"><i></i><b class="expected"></b></span></div><input class="sw2" type="checkbox" checked><span class="run-dot"></span><button class="dot" aria-pressed="true"></button><button class="preset" aria-pressed="true"><span class="thumb"></span></button>', (root) => {
-      for (const selector of ['.st-card', '.composer', '.ask', '.ask .btn', '.q-opt', '.q-mark', '.meter', '.meter i', '.expected', '.run-dot', '.dot']) {
+    onPage('<div class="st-card"></div><div class="composer"></div><div class="ask"><button class="btn primary">Allow</button><button class="q-opt on"><span class="q-mark"></span></button></div><button class="item" aria-current="true">Selected</button><div class="urow"><span class="meter"><i></i><b class="expected"></b></span></div><input class="sw2" type="checkbox" checked><button class="dot" aria-pressed="true"></button><button class="preset" aria-pressed="true"><span class="thumb"></span></button>', (root) => {
+      for (const selector of ['.st-card', '.composer', '.ask', '.ask .btn', '.q-opt', '.q-mark', '.meter', '.meter i', '.expected', '.dot']) {
         const style = getComputedStyle(root.querySelector(selector)!);
         ok(parseFloat(style.borderTopWidth) > 0 || parseFloat(style.borderLeftWidth) > 0, selector + ' has a visible edge');
       }

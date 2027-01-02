@@ -1,4 +1,4 @@
-// node --test scripts: one rule in ui/styles.css gives every control the hand, so no control sets the arrow or the hand itself.
+// node --test scripts: one rule in ui/styles/base.css gives every control the hand, so no control sets the arrow or the hand itself.
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ test('only the shared rule says which pointer a control shows', () => {
   const ui = new URL('../../ui/', import.meta.url);
   const own = [];
   let shared = 0;
-  for (const file of readdirSync(ui).filter((name) => name.endsWith('.css'))) {
+  for (const file of readdirSync(ui, { recursive: true }).filter((name) => name.endsWith('.css'))) {
     const css = readFileSync(new URL(file, ui), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/cursor:\s*(default|pointer)/.test(body)) continue;

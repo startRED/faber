@@ -1,0 +1,113 @@
+/* The assistant's own questions: a card in its message with a step per question, a tile per answer and a preview beside the tile
+   it drew one for. The card folds away once answered (the Asks hold keeps it that long); reduced motion is switched off globally. */
+/* One reversible transition keeps an early answer from competing with the entrance keyframes. */
+.ask.question { gap: 0; padding: 0; grid-template-rows: 1fr; container-type: inline-size; animation: none; transition: grid-template-rows var(--dur-exit) var(--ease-in), opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); }
+.ask.question.gone { grid-template-rows: 0fr; opacity: 0; transition-duration: var(--dur-ui); transition-timing-function: var(--ease-in); }
+@starting-style { .ask.question:not(.ri *) { opacity: 0; transform: translateY(var(--arrive-y)); } }
+html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
+.ask .q-inner { min-height: 0; overflow: hidden; }
+.ask .q-body { display: grid; gap: 12px; padding: 12px 14px; }
+.ri .ask .q-body { padding: 0; }
+.ri .ask :focus-visible { outline-offset: -2px; }
+.q-steps { display: flex; gap: 4px; min-width: 0; }
+.q-step { appearance: none; display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: var(--h-sm); padding: 0 11px 0 5px; border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-sm); font-weight: 500; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.q-step:hover { color: var(--ink); }
+.q-step[aria-selected='true'] { background: var(--amber-soft); color: var(--amber-ink); box-shadow: inset 0 0 0 1px var(--amber-line); }
+.q-n { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-pill); background: var(--s3); color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.q-step.done .q-n { background: var(--amber); color: var(--amber-on); }
+.q-n svg.i { width: 11px; height: 11px; stroke-width: 3; }
+.q-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-stage { display: grid; }
+/* Every question sits in the same cell, so the card keeps one height whichever step is open; the others wait beside it, hidden and inert. */
+.ask.question .q { grid-area: 1 / 1; display: grid; gap: 10px; align-content: start; min-width: 0; transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); }
+.ask.question .q:not([data-pos='now']) { opacity: 0; transition-duration: var(--dur-exit); transition-timing-function: var(--ease-in); }
+.ask.question .q[data-pos='before'] { transform: translateX(calc(var(--motion-slide) / -2)); }
+.ask.question .q[data-pos='after'] { transform: translateX(calc(var(--motion-slide) / 2)); }
+.q-text { margin: 0; color: var(--ink); font-weight: 580; font-size: var(--fs-ui); line-height: 1.4; }
+.q-head { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--amber-soft); color: var(--amber-ink); font-size: var(--fs-xs); font-weight: 580; }
+.q-main { display: grid; gap: 10px; min-width: 0; }
+.q-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+@container (min-width: 640px) {
+  .q-main.with-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .q-main.with-preview .q-options { grid-template-columns: minmax(0, 1fr); }
+}
+.ask .q-opt { appearance: none; display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 11px; border: 0; border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: inset 0 0 0 1px var(--line-2); transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.ask .q-opt:hover { background: var(--s3); color: var(--ink); }
+.ask .q-opt.on { background: var(--amber-soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--amber); }
+.q-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); background: var(--s3); color: var(--ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.q-mark svg.i { width: 12px; height: 12px; stroke-width: 3; }
+.q-opt.on .q-mark { background: var(--amber); color: var(--amber-on); }
+.q-txt { display: grid; gap: 2px; min-width: 0; }
+.q-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.q-rec { padding: 0 7px; border-radius: var(--r-pill); background: var(--amber-soft); color: var(--amber-ink); font-size: var(--fs-xs); font-style: normal; font-weight: 580; }
+.q-opt small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.35; }
+.q-preview { min-width: 0; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.q-preview:focus-visible { outline-offset: -2px; }
+.ask .q-preview pre { max-height: none; overflow: visible; white-space: pre; overflow-wrap: normal; animation: q-fade var(--dur-fast) var(--ease) both; }
+@keyframes q-fade { from { opacity: 0; } }
+.q-other { display: grid; justify-items: start; min-width: 0; }
+.q-more { appearance: none; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: var(--h-sm); padding: 0 9px 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); font: inherit; font-size: var(--fs-sm); transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.q-more:hover { background: var(--s1); color: var(--ink); }
+.q-more.has { color: var(--amber-ink); }
+.q-more span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-other .fold { justify-self: stretch; }
+.q-other .fold-inner { padding-top: 2px; }
+.q-field:focus-visible { outline-offset: -2px; }
+.q-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.q-sum { margin-right: auto; color: var(--ink-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ask .note.err, .ask-more { animation: arrive var(--dur-ui) var(--ease) both; }
+
+/* The Ctrl+K palette (ui/Palette.tsx) and the Ctrl+F find bar (ui/Find.tsx). Both exist only while open. They enter and leave with
+   the normal arrival and exit; reduced and no motion are covered by the rules above that switch every animation off. */
+.pal-scrim { position: fixed; inset: 0; z-index: 58; display: grid; justify-items: center; align-content: start; padding: min(135px, 20vh) 16px 16px; }
+.pal-scrim::before { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, light-dark(var(--bg), #000) 92%, transparent); animation: pal-dim var(--dur-ui) var(--ease) both; }
+.pal-scrim.leaving { pointer-events: none; }
+.pal-scrim.leaving::before { animation: pal-undim var(--dur-exit) var(--ease-in) both; }
+.pal { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: min(640px, 100%); max-height: min(76vh, 567px); padding: 8px; overflow: hidden; border-radius: var(--r-lg); background: var(--s1); color: var(--ink); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); animation: pal-in var(--dur-feedback-max) var(--ease) both; }
+.pal-scrim.leaving .pal { animation: pal-out var(--dur-exit) var(--ease-in) both; }
+@keyframes pal-dim { from { opacity: 0; } }
+@keyframes pal-undim { to { opacity: 0; } }
+@keyframes pal-in { from { opacity: 0; } }
+@keyframes pal-out { to { opacity: 0; } }
+.pal .field.search { max-width: none; height: var(--h-xl); margin-bottom: 2px; padding: 0 12px; gap: 8px; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--ink-3); font-size: var(--fs-ui); }
+.pal .field.search > svg { width: 15px; height: 15px; }
+.pal .search input::placeholder { color: var(--ink-2); opacity: 1; }
+.pal .field.search:is(:hover, :focus-within) { box-shadow: none; color: var(--ink-2); outline: none; }
+.pal-list { overflow-y: auto; scrollbar-gutter: auto; margin-inline: -8px; padding: 2px 8px 0; border-top: 1px solid var(--line); overscroll-behavior: contain; }
+/* The first label is 26 px high, the ones after it 34 (8 px of air above), as the board draws them. */
+.pal-head { display: flex; align-items: center; height: 26px; margin-bottom: 2px; padding: 0 10px; color: var(--ink-3); font-size: var(--fs-label); font-weight: 580; }
+.pal-head:not(:first-child) { height: 34px; padding-top: 8px; }
+.pal-row { display: flex; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 2px; padding: 0 10px; border-radius: 8px; color: var(--ink); font-size: var(--fs-body); }
+.pal-row[aria-selected='true'] { background: var(--s3); }
+.pal-row[aria-selected='true'] .pal-t { font-weight: 500; }
+.pal-row:active { background: var(--s3); }
+.pal-row > svg { flex: none; width: 15px; height: 15px; color: var(--ink-2); }
+.pal-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-hint { flex: none; max-width: 45%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-xs); }
+.pal-hint.need, .pal-row:has(.pal-hint.need) > svg { color: var(--amber-ink); }
+.pal-foot { display: flex; align-items: center; gap: 6px; min-width: 0; height: 40px; margin-inline: -8px; padding: 0 18px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--fs-note); }
+.pal-foot kbd { display: grid; place-items: center; flex: none; min-width: 42px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font: 400 var(--fs-xs) var(--font-data); }
+.pal-foot kbd:not(:first-child) { margin-left: 8px; }
+.pal-foot span:not(.pal-t) { flex: none; }
+.pal-modes { margin-inline-start: auto; }
+.pal-none { padding: 24px 10px; color: var(--ink-3); font-size: var(--fs-sm); text-align: center; }
+.find { position: absolute; z-index: 5; top: 62px; right: 24px; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--r-md); background: var(--s2); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); transition: right var(--dur-ui) var(--ease); animation: find-in var(--dur-ui) var(--ease) both; }
+.find.leaving { pointer-events: none; animation: find-out var(--dur-exit) var(--ease-in) both; }
+@keyframes find-in { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-slide) / 2)); } }
+@keyframes find-out { to { opacity: 0; transform: translateY(calc(-1 * var(--motion-slide) / 2)); } }
+.find { max-width: calc(100% - 48px); }
+.main:has(.work.under > .runcol:is([aria-modal], .wide)) .find { right: calc(min(352px, 100%) + 24px); max-width: calc(100% - min(352px, 100%) - 48px); }
+.main:has(> .find) .thread:not(:has(> .col)) { padding-top: calc(22px * var(--dens) + var(--h-lg)); }
+/* Keep the find bar outside the scrollport so restoring a reading anchor cannot scroll away its clearance. */
+.main:has(> .find) .thread:has(> .col) { margin-block-start: calc(10px + var(--h-lg)); }
+.main:has(.thread > .col) > .find { top: calc(var(--head-h) + 10px); }
+.find .field.search { flex: 1 1 200px; width: auto; min-width: 0; }
+.find .iconbtn { flex: none; }
+.find-count { flex: none; min-width: 48px; padding: 0 6px; color: var(--ink-3); font-size: var(--fs-xs); text-align: center; white-space: nowrap; }
+.find .iconbtn:disabled { opacity: 0.4; }
+::highlight(find) { background-color: var(--accent-line); }
+::highlight(find-now) { background-color: var(--accent); color: var(--accent-ink); }
+@media (forced-colors: active) {
+  ::highlight(find) { background-color: Mark; color: MarkText; }
+  ::highlight(find-now) { background-color: Highlight; color: HighlightText; }
+}

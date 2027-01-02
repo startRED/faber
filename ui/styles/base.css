@@ -1,0 +1,111 @@
+/* The screen (docs/design/looks.md). One structure for every look: every colour, size, radius, duration and shadow is a
+   token. The look engine in the shell writes the tokens on <html> (assets/themes.json is their only source), so
+   a theme, a preset and a theme file are only different values for the same names. */
+
+* { box-sizing: border-box; }
+:root {
+  --thread-tail: 40px;
+  --col-w: 760px; --read-lh: 1.6;
+  --scrollbar-w: 12px;
+  /* Control heights: every button, select, chip, input and segmented control is one of the three. */
+  --h-sm: 28px; --h-md: 32px; --h-lg: 40px;
+  /* Two more the Faber 2.0 boards draw: the sidebar's new-conversation button and the palette's search row. */
+  --h-nav: 36px; --h-xl: 44px;
+  /* The pixel of the window outline the boards count inside the layout; 0 for the looks whose stage is flush with the window. */
+  --ring: min(1px, var(--stage-inset));
+  /* The boards' half steps between the text sizes (11, 11.5, 12.5, 13.5, 15 and 16 px; 30 and 37 px for the home titles), made
+     from the tokens by a ratio so they follow the theme and the text-size setting. */
+  --fs-cap: calc(var(--fs-xs) * .91667); --fs-label: calc(var(--fs-xs) * .95833); --fs-note: calc(var(--fs-sm) * .96154);
+  --fs-body: calc(var(--fs-ui) * .96429); --fs-title: calc(var(--fs-lead) * .94118); --fs-group: calc(var(--fs-ui) * 1.07143);
+  --fs-home: calc(var(--fs-h2) * .88235); --fs-home-project: calc(var(--fs-h2) * 1.08824);
+  /* One timing family. The theme sets --dur-fast, --dur-ui, --dur-move, --dur-arrive and --ease; these complete it. */
+  --dur-exit: 80ms; --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-spring: cubic-bezier(.16, 1, .3, 1);
+  --dur-feedback-max: 150ms; --dur-entry-max: 240ms; --dur-stagger-max: 60ms; --dur-appear: 120ms;
+  /* Scenes that loop or play once (the home's effects, the blinking caret, Curioso waking): not interface timing. */
+  --dur-wake: 1100ms; --dur-blink: 1s; --dur-pulse: 3.2s; --dur-spin: 900ms; --dur-weave: 9s; --dur-weave-slow: 12s; --dur-drift: 32s;
+  --motion-slide: 24px; --motion-rise: var(--arrive-y, 6px); --motion-scale: .97;
+  --motion-blur: 2px; --motion-backdrop: 8px; --motion-stagger: 18ms;
+  /* The boards' soft fill (keys, quiet rows): the ink at 6% over whatever is below. */
+  --soft: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+/* The first frame (ui/index.html, R157): Dark Room's frame and ink, or the light theme's by the system's scheme; no motion. */
+#first { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; background: #08080a; color: #f3f2ee; }
+#first svg { width: 64px; height: 64px; opacity: 0.5; }
+@media (prefers-color-scheme: light) { #first { background: #e9ede7; color: #1c2924; } }
+/* A tool move at start (ui/MovingTools.tsx): below the first frame's mark, in its colours, before any theme is known; the
+   size tokens are not written yet, so each falls back to a size relative to the system's own text size. */
+.moving-tools { position: fixed; inset: auto 0 18vh; z-index: 101; display: grid; justify-items: center; gap: 6px; padding: 0 24px; text-align: center; color: #f3f2ee; font-family: system-ui, sans-serif; font-size: var(--fs-ui, .875rem); line-height: 1.45; }
+.moving-tools p { margin: 0; max-width: 46ch; }
+.moving-tools-title { font-size: var(--fs-lead, 1rem); font-weight: 500; }
+.moving-tools-line { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.moving-tools-note { font-size: var(--fs-sm, .8125rem); opacity: 0.65; }
+@media (prefers-color-scheme: light) { .moving-tools { color: #1c2924; } }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--frame); color: var(--ink); font-family: var(--font-ui); font-stretch: var(--ui-stretch); font-size: var(--fs-ui); line-height: 1.45; overflow: hidden; }
+::selection { background: var(--selection); color: var(--ink); }
+button, textarea, select, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; }
+/* A fold with no arrow of its own takes the app's, never the browser's black triangle. */
+:where(summary) { list-style: none; }
+:where(summary:not(:has(> svg)))::after { content: ''; display: inline-block; flex: none; width: 5px; height: 5px; margin-inline-start: 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: .6; transform: translateY(-2px) rotate(45deg); }
+:where([open] > summary:not(:has(> svg)))::after { transform: translateY(1px) rotate(225deg); }
+input, textarea { caret-color: var(--accent); }
+/* A field without a rule of its own never falls back to the browser's grey, which is too faint in every look. */
+::placeholder { color: var(--ink-3); opacity: 1; }
+/* The same for a link nothing else styles: the browser's blue cannot be read on a dark ground. */
+:where(a) { color: var(--accent-text); }
+:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; border-radius: var(--r-xs); }
+/* An app, not a page: the chrome's words are not selected by a stray drag, nothing drags as a picture and no list bounces
+   past its end. What a person reads or copies (answers, messages, code, files, errors, fields) stays selectable,
+   with the text cursor; what a click acts on shows the hand (below), and the rest of the window keeps the arrow. */
+html { -webkit-user-select: none; user-select: none; cursor: default; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+img, svg, a { -webkit-user-drag: none; }
+:is(input, textarea, [contenteditable], .md, .you, .ai, .file-line, .side-body, .bad, [role='alert'], pre, code) { -webkit-user-select: text; user-select: text; cursor: auto; }
+/* The one place that says what a click acts on: the hand on it, the barred circle while it is off. A control never sets
+   its own pointer, except for one that says more (zoom, resize). They are the system's own, so they keep the size and the
+   colours the person chose in Windows. */
+:is(button, summary, select, [type='checkbox'], [type='radio'], [type='color'], [type='range'], [type='file'], [role='button'], [role='option']),
+:where(circle.atlas-dot, label:has([type='checkbox'], [type='radio'], [type='color'], [type='file'], select), .st-opt:has(.sw2) label) { cursor: pointer; }
+:is(:disabled, [aria-disabled='true']), :where(label:has(:disabled)) { cursor: not-allowed; }
+:is(button, summary, label, [role='button'], [role='option']) :is(pre, code, .md, .bad) { cursor: inherit; }
+/* Scrollbars: no arrows and no track; a thin rounded thumb shows while the pointer is over the list that scrolls and widens
+   under the pointer. The standard scrollbar-width and scrollbar-color stay unset everywhere: in Chromium they would bring
+   back the system bar with its arrows and switch these rules off. */
+::-webkit-scrollbar { width: var(--scrollbar-w); height: var(--scrollbar-w); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb { min-height: 40px; border: 4px solid transparent; border-radius: var(--r-pill); background-color: transparent; background-clip: padding-box; }
+/* A short menu says there is more above or below before the pointer comes: the first access level was out of sight with no sign. */
+.st-menu::-webkit-scrollbar-thumb { background-color: var(--line-3); }
+:hover::-webkit-scrollbar-thumb { background-color: var(--line-3); }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 3px; background-color: var(--ink-3); }
+
+.display { font-family: var(--font-display); font-weight: var(--display-weight); font-stretch: var(--display-stretch); letter-spacing: var(--display-tracking); line-height: var(--display-leading); text-wrap: balance; margin: 0; }
+.display em { font-style: var(--em-style); color: var(--em-color); font-weight: var(--em-weight); }
+
+/* The window: a title bar over the frame, the sidebar on the frame, and the stage where the work happens. */
+.app { display: grid; grid-template-rows: 44px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; background: var(--frame); } /* the one column is the window's width, never the widest line in it: a long name in the crumb used to push the window's buttons out of the window */
+.top { display: flex; align-items: center; gap: 10px; padding: 0 6px 0 14px; user-select: none; position: relative; z-index: 60; } /* above a tutorial's dim (50): the window's buttons stay in reach */
+.top.mac { padding: 0 14px 0 78px; } /* room for the traffic lights */
+/* The lockup is a drawing in the ink colour, in every theme. The drag region is the span: Tauri reads the attribute only on the element clicked. */
+.brand { display: flex; color: var(--ink); }
+.brand svg { display: block; pointer-events: none; }
+.caption { display: flex; align-self: stretch; margin-left: auto; }
+.caption button { width: 35px; display: grid; place-items: center; color: var(--ink-3); border-radius: 0; }
+.caption button:hover { background: var(--s3); color: var(--ink); }
+.caption .close:hover { background: var(--danger); color: var(--bg); }
+
+/* Choices that exclude each other: the segmented controls of Settings. */
+.seg-ctl { display: flex; height: var(--h-md); padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
+.seg-ctl button { padding: 0 11px; height: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: calc(var(--r-sm) - 2px); font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; transition: background var(--dur-fast), color var(--dur-fast); }
+.seg-ctl button:hover:not(:disabled) { background: var(--s2); color: var(--ink); }
+.seg-ctl button:disabled { opacity: 0.4; }
+.seg-ctl button[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
+.seg-ctl button { flex: 1; }
+
+/* Over the picture viewer and the tutorial (50), which have buttons of their own that can fail. */
+.toasts { position: fixed; top: calc(44px + var(--ring)); right: 16px; z-index: 51; display: grid; justify-items: end; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(480px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: var(--r-md); background: var(--s3); color: var(--ink); box-shadow: inset 3px 0 0 var(--danger), var(--lift-shadow); animation: arrive var(--dur-arrive) var(--ease) both; }
+.toast button { flex: none; width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-xs); color: var(--ink-2); }
+.toast .toast-retry { width: auto; padding-inline: 8px; }
+.toast button:hover { background: var(--s2); color: var(--ink); }

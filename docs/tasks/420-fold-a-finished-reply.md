@@ -1,7 +1,7 @@
 # A finished reply folds its work into one line, and failures stay open
 
 Area: Work log
-Files: ui/Thread.tsx, ui/timeline.ts, ui/worklog.ts, ui/styles.css, ui/locales/, tests/ui/worklog.check.ts, docs/design/work-log.md, docs/product-map.md
+Files: ui/Thread.tsx, ui/timeline.ts, ui/worklog.ts, ui/styles/, ui/locales/, tests/ui/worklog.check.ts, docs/design/work-log.md, docs/product-map.md
 Depends: one-header-and-one-footer-per-reply
 Size: about 400 changed lines
 

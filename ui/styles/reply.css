@@ -1,0 +1,169 @@
+/* The bar under a message (Thread.tsx): copy, read aloud, retry, open in terminal, the time and how long it took. It is there for
+   the message under the pointer or the keyboard, never for the last one alone (the owner, 2026-10-17), and it keeps its place, so
+   nothing moves when it shows. Reduced and no motion are covered by the rules above that switch every transition off. */
+.bar, .ai .actions > :not(.foot) { opacity: 0; transition: opacity min(var(--dur-fast), var(--dur-feedback-max)) var(--ease-in); }
+:is(.ai, .mine):is(:hover, :focus-within) :is(.bar, .actions > :not(.foot)) { opacity: 1; transition-timing-function: var(--ease); }
+@media (hover: none) { .bar, .ai .actions > :not(.foot) { opacity: 1; transform: none; } }
+@media (hover: hover) {
+/* Hide only the drawing after the fade; visibility transitions also work without discrete display support. */
+:is(.mine-bar, .ai > .actions) .iconbtn > :is(.swap, .i) { visibility: hidden; transition: visibility min(var(--dur-fast), var(--dur-feedback-max)) linear; }
+:is(.ai, .mine):is(:hover, :focus-within) :is(.mine-bar, .actions) .iconbtn > :is(.swap, .i) { visibility: visible; transition-duration: 0s; }
+}
+.mine-bar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: var(--h-sm); margin-bottom: -8px; }
+.mine-bar .iconbtn { width: var(--h-sm); height: var(--h-sm); }
+.when { color: var(--ink-3); font: 400 var(--fs-xs) var(--font-data); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mine-bar .when { margin-right: 6px; }
+/* An icon that turns into another on a short event (copied, reading): the two sit on top of each other and cross-fade. */
+.swap { position: relative; display: grid; place-items: center; }
+.swap > .i { grid-area: 1 / 1; transition: opacity var(--dur-feedback-max) var(--ease), transform var(--dur-feedback-max) var(--ease-spring); }
+.swap > .i:last-child { opacity: 0; transform: scale(0.5); }
+.swap.done > .i:first-child { opacity: 0; transform: scale(0.5); }
+.swap.done > .i:last-child { opacity: 1; transform: none; color: var(--accent-text); }
+
+/* Thumbnails (Thumbs.tsx): the message bubble, the composer and an answer's pictures share them. */
+.thumbs, .attach-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.thumbs { justify-content: flex-end; max-width: 100%; }
+.thumb { --thumb: 72px; position: relative; flex: none; width: var(--thumb); height: var(--thumb); border-radius: var(--r-md); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.composer .thumb { --thumb: 56px; }
+.file .thumb { --thumb: 88px; }
+.thumb-slot { flex: none; }
+.thumb-slot.late { animation: arrive min(var(--dur-arrive), var(--dur-entry-max)) var(--ease) both; animation-delay: min(calc(var(--i) * var(--motion-stagger)), var(--dur-stagger-max)); }
+.thumb-open { position: relative; display: block; width: 100%; height: 100%; border-radius: inherit; cursor: zoom-in; }
+.thumb-open img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.thumb-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--dur-fast) var(--ease); pointer-events: none; }
+.thumb-open:hover::after { box-shadow: inset 0 0 0 1px var(--line-3); }
+.thumb-open:active { transform: none; }
+.thumb-open:focus-visible { outline-offset: -2px; }
+.thumb.file { width: auto; min-width: 132px; max-width: 220px; height: calc(var(--thumb) * 0.72); display: flex; align-items: center; padding: 0 12px 0 10px; }
+.thumb.file:has(.thumb-x) { padding-right: calc(var(--h-sm) + 8px); }
+.thumb-card { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.thumb-card .fi { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-xs); background: var(--accent-soft); color: var(--accent-text); }
+.thumb-text { display: grid; min-width: 0; line-height: 1.25; }
+.thumb-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 500; }
+.thumb-text small { color: var(--ink-3); font-size: var(--fs-xs); letter-spacing: 0.04em; }
+.thumb .thumb-x { position: absolute; top: 4px; right: 4px; width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; border-radius: min(var(--r-xs), 6px); background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-3); opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.thumb:is(:hover, :focus-within) .thumb-x { opacity: 1; }
+.thumb .thumb-x:hover { background: var(--danger); color: var(--bg); }
+@media (hover: none) { .thumb .thumb-x { opacity: 1; } }
+.thumb-more { display: grid; place-items: center; color: var(--ink-2); font-size: var(--fs-ui); font-weight: 580; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+/* An answer's pages before and after (BeforeAfter.tsx): one quiet row under the answer, before then after for each page. */
+.before-after { display: grid; gap: 6px; }
+.before-after-head { color: var(--ink-3); font-size: var(--fs-xs); }
+.before-after-pages { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.before-after-page { display: flex; gap: 6px; }
+.before-after-shot { display: grid; gap: 4px; margin: 0; }
+.before-after-shot .thumb { --thumb: 96px; display: block; height: 60px; border-radius: var(--r-sm); }
+.before-after-shot img { object-position: top; }
+.before-after-shot figcaption { color: var(--ink-3); font-size: var(--fs-xs); }
+.thumb-more:hover { background: var(--s3); color: var(--ink); }
+/* The project map (ProjectMap.tsx): a short list of rooms in the column; the room the answer changes is lit by colour and a
+   label, never by motion alone. */
+.map-rooms { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.map-room { min-width: 0; border-radius: var(--r-sm); border: 1px solid transparent; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.map-room[data-lit] { background: var(--accent-soft); border-color: var(--accent); }
+.map-room-head { width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; }
+.map-room-head:hover { background: var(--s3); }
+.map-room-name { min-width: 0; font-weight: 580; overflow-wrap: anywhere; }
+.map-room-kind { color: var(--ink-3); font-size: var(--fs-xs); }
+.map-room-lit { margin-left: auto; color: var(--accent-text); font-size: var(--fs-xs); }
+.map-room-body { display: grid; gap: 10px; padding: 2px 10px 10px; }
+.map-room-at, .map-room-recent ul { margin: 0; color: var(--ink-3); font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.map-room-recent { display: grid; gap: 4px; }
+.map-room-recent ul { padding: 0; list-style: none; display: grid; gap: 2px; color: var(--ink-2); }
+.map-room-label { color: var(--ink-3); font-size: var(--fs-xs); }
+.map-room-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.composer .attach-row { padding: 12px 14px 4px; }
+.composer .attach-row .thumb.file { height: max(28px, var(--h-sm)); min-width: 0; background: var(--s1); border-radius: var(--r-pill); overflow: visible; }
+.composer .attach-row .thumb-card { gap: 6px; }
+.composer .attach-row .thumb-card .fi { width: 14px; height: 14px; background: none; color: var(--ink-2); }
+.composer .attach-row .thumb.file .thumb-x { top: 50%; right: 3px; translate: 0 -50%; opacity: 1; background: none; box-shadow: none; }
+.composer .attach-row .thumb.file .thumb-x:hover { background: var(--s3); }
+.attach-all { margin-left: 4px; }
+/* Who a message about a helper goes to (task 130): one quiet line above the empty field, never words in it. */
+.composer-about { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 10px 10px 0 18px; color: var(--ink-2); font-size: var(--fs-ui); }
+.composer-about span { min-width: 0; overflow-wrap: anywhere; }
+.md img { max-width: min(100%, 280px); max-height: 200px; border-radius: var(--r-sm); cursor: zoom-in; vertical-align: middle; }
+
+/* A code block (markdown.tsx): the language it was written in, and a button that copies that block only. */
+.md .codeblock { margin: 0 0 14px; border-radius: var(--r-md); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.md .codeblock pre { margin: 0; border-radius: 0; background: none; box-shadow: none; }
+.col .ai .md > div > .cb-drawn > pre, .md .cb-drawn > pre { line-height: 1.2; }
+.md .cb-drawn > pre > code { font-family: "Cascadia Mono", Consolas, monospace; }
+/* The parts of a code block, in the look's own inks (ui/code-colours.ts). */
+.tk-c, .tk-at { color: var(--ink-3); }
+.tk-s, .tk-add { color: var(--diff-add); }
+.tk-n { color: var(--amber); }
+.tk-k { color: var(--codex-ink); }
+.tk-f { color: var(--claude-ink); }
+.tk-del { color: var(--danger); }
+.md blockquote.md-alert { border-left-color: var(--codex-ink); color: var(--ink); }
+.md blockquote > .md-alert-name { margin-bottom: 4px; color: var(--codex-ink); font-weight: 500; }
+.md li:has(> input[type="checkbox"], > p > input[type="checkbox"]) { list-style: none; }
+.md blockquote.md-alert-tip { border-left-color: var(--diff-add); }
+.md blockquote.md-alert-tip > .md-alert-name { color: var(--diff-add); }
+.md blockquote:is(.md-alert-warning, .md-alert-important) { border-left-color: var(--amber); }
+.md blockquote:is(.md-alert-warning, .md-alert-important) > .md-alert-name { color: var(--amber); }
+.md blockquote.md-alert-caution { border-left-color: var(--danger); }
+.md blockquote.md-alert-caution > .md-alert-name { color: var(--danger); }
+.md .math { font-size: 1.12em; }
+.md .math-block { margin: 0 0 14px; overflow-x: auto; }
+.cb-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--h-sm); padding: 2px 4px 0 14px; }
+.cb-lang { color: var(--ink-3); font: 400 var(--fs-xs) var(--font-data); letter-spacing: 0.02em; }
+.cb-bar .cb-copy { width: var(--h-sm); height: var(--h-sm); }
+
+/* "Ask about this" over a selection, and "go to the end" over the thread. Both enter and leave with the menu's motion. */
+.quote-pos { position: fixed; z-index: 40; transform: translate(-50%, -100%); pointer-events: none; }
+.quote-pos.below { transform: translate(-50%, 0); }
+.quote { pointer-events: auto; height: var(--h-sm); padding: 0 13px; border-radius: var(--r-pill); background: var(--s3); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-3); animation: cmenu-in var(--dur-ui) var(--ease-spring) both; }
+.quote:hover { background: var(--accent-soft); color: var(--accent-text); }
+.quote.leaving { pointer-events: none; animation: cmenu-out var(--dur-exit) var(--ease-in) both; }
+.toend { grid-column: 1; grid-row: 1; align-self: end; justify-self: center; z-index: 2; margin-bottom: 12px; display: inline-flex; align-items: center; gap: 6px; height: var(--h-md); padding: 0 15px 0 12px; border-radius: var(--r-pill); background: var(--s2); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-3); }
+.toend:hover { background: var(--s3); }
+.work > .toend { grid-row: 2; margin-block: 2px 4px; }
+@media (forced-colors: active) {
+  .work > .toend { border: 1px solid ButtonText; background: ButtonFace; }
+}
+
+/* The full-screen picture viewer (Viewer.tsx): dark in every look, since a picture is judged against dark. */
+.viewer { position: fixed; inset: 0; z-index: 50; display: grid; background: rgba(8, 8, 10, 0.88); color: #f3f2ee; outline: none; animation: viewer-in var(--dur-ui) var(--ease) both; }
+.viewer.leaving { pointer-events: none; animation: viewer-out var(--dur-exit) var(--ease-in) both; }
+@keyframes viewer-in { from { opacity: 0; } }
+@keyframes viewer-out { to { opacity: 0; } }
+.viewer-stage { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 56px 76px; cursor: zoom-out; }
+.viewer-img { display: block; max-width: calc(100vw - 152px); max-height: calc(100vh - 112px); object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--lift-shadow); cursor: zoom-in; }
+.viewer-stage.enlarged { place-items: safe center; margin-top: calc(44px + var(--ring, 1px)); padding: 0; overflow: auto; }
+.viewer-stage.enlarged .viewer-img { max-width: none; max-height: none; border-radius: 0; cursor: zoom-out; }
+.viewer-img.fresh { animation: viewer-in var(--dur-fast) var(--ease) both; }
+.viewer-btn { position: absolute; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-pill); background: rgba(44, 44, 48, 0.92); color: #f3f2ee; transition: background-color var(--dur-fast) var(--ease); }
+.viewer-btn:hover { background: rgba(74, 74, 80, 0.96); }
+/* In one column beside the picture, under the window's own bar, which stays above the viewer. */
+.viewer-btn.close { top: 56px; right: 16px; }
+.viewer-btn.zoom { top: 104px; right: 16px; }
+.viewer-btn.copy { top: 152px; right: 16px; }
+.viewer-btn.prev { left: 16px; top: 50%; margin-top: -20px; }
+.viewer-btn.next { right: 16px; top: 50%; margin-top: -20px; }
+.viewer-btn:focus-visible { outline-color: #f3f2ee; }
+.viewer-count { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: 400 var(--fs-sm) var(--font-data); color: rgba(243, 242, 238, 0.72); pointer-events: none; }
+.viewer-stage.enlarged ~ .viewer-count { width: fit-content; margin-inline: auto; padding: 4px 10px; border-radius: var(--r-pill); background: rgba(44, 44, 48, 0.92); color: #f3f2ee; }
+/* The foot line: working or done, how long it took, and on the newest reply how long ago it last changed. It gives way before the buttons. */
+/* The foot line alone while the agent works, as tall as the finished row so nothing jumps when its buttons come. */
+.ai .live-foot { display: flex; align-items: center; min-height: var(--h-md); min-width: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.ai .actions .foot, .ai .live-foot .foot { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+/* The buttons beside it keep their room while they hide, so in a narrow column the line of a finished answer takes a second one. */
+.ai .actions .foot { flex-shrink: 99; white-space: normal; }
+
+/* Buttons and small parts */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: var(--h-md); padding: 0 12px; border-radius: var(--r-sm); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line-3); transition: background var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease); }
+.btn:hover:not(:disabled) { background: var(--s3); color: var(--ink); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); box-shadow: none; font-weight: 580; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, white); color: var(--accent-ink); }
+.ask .btn { height: auto; min-height: var(--h-md); padding-block: 6px; white-space: normal; }
+.btn.danger, .btn.danger:hover:not(:disabled) { color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.btn:disabled { opacity: 0.4; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: var(--h-sm); padding: 0 10px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font-size: var(--fs-sm); }
+.chip button { color: var(--ink-3); }
+.pill { height: var(--h-sm); padding: 0 10px; background: var(--s3); border: 0; border-radius: var(--r-pill); color: var(--ink-2); font-size: var(--fs-xs); }
+select.pill { appearance: none; align-items: center; height: var(--h-sm); border-radius: var(--r-sm); background-color: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%), linear-gradient(135deg, var(--ink-3) 50%, transparent 50%); background-position: calc(100% - 12px) 50%, calc(100% - 8px) 50%; background-size: 4px 4px; background-repeat: no-repeat; }
+select.pill option { background: var(--s2); color: var(--ink); }

@@ -1,7 +1,7 @@
 # A finished reply reads as one header line, the answer, and one footer line
 
 Area: Conversation, the line under an answer
-Files: ui/Thread.tsx, ui/FaberAct.tsx, ui/Results.tsx, ui/results.ts, ui/Plan.tsx, ui/Details.tsx, ui/foot.ts, ui/styles.css, ui/locales/, tests/ui/, docs/design/conversation.md, docs/design/answer-line.md, docs/product-map.md
+Files: ui/Thread.tsx, ui/FaberAct.tsx, ui/Results.tsx, ui/results.ts, ui/Plan.tsx, ui/Details.tsx, ui/foot.ts, ui/styles/, ui/locales/, tests/ui/, docs/design/conversation.md, docs/design/answer-line.md, docs/product-map.md
 Depends: none
 Size: about 400 changed lines
 

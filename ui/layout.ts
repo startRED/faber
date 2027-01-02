@@ -1,6 +1,6 @@
 import { type Accessor, createSignal, onCleanup } from 'solid-js';
 
-// The window widths where the shell changes (docs/design/layout.md). ui/styles.css repeats the same two numbers in its
+// The window widths where the shell changes (docs/design/layout.md). ui/styles/ repeats the same two numbers in its
 // media queries, so the first paint is right before any script runs; a screen test checks both sides of each edge.
 //   wide:   1,100 px and more. The sidebar and an open running column sit beside the stage.
 //   mid:    900 to 1,099 px. The sidebar sits beside the stage; an open running column overlays it.
@@ -23,7 +23,7 @@ export function createWindowWidth(): Accessor<number> {
 }
 
 // What the person may drag (docs/design/layout.md). The sidebar and the running column keep these widths, in pixels, and the
-// stage beside them never gets narrower than STAGE_MIN: ui/styles.css clamps a docked column with the same numbers, so a
+// stage beside them never gets narrower than STAGE_MIN: ui/styles/ clamps a docked column with the same numbers, so a
 // window that shrinks after a drag is right before any script runs.
 export type Edge = 'side' | 'run';
 /** What the right column shows. Each kind has its own usual width and its own stored drag (docs/design/layout.md). */

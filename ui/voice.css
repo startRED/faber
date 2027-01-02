@@ -21,7 +21,6 @@
 }
 
 /* Voice settings. */
-.voice-words { display: flex; flex-wrap: wrap; gap: 6px; }
 .voice-model { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 0; }
 .voice-model-name { display: flex; flex-direction: column; min-width: 0; }
 .voice-model .st-hint { margin: 0; }

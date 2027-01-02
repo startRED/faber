@@ -1,0 +1,233 @@
+/* Messages */
+.you { position: relative; justify-self: end; max-width: min(88%, 620px); padding: 12px 17px; background: var(--s2); border-radius: var(--r-lg); box-shadow: var(--card-shadow); font-size: var(--fs-read); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; text-wrap: pretty; }
+.mine { content-visibility: auto; contain-intrinsic-size: auto 160px; overflow-clip-margin: 12px; padding-bottom: 8px; margin-bottom: -8px; display: grid; justify-items: end; gap: 6px; min-width: 0; }
+/* The arrows between a message's versions (parity T7): quiet, under the bubble, the count between them. */
+.versions { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.versions .iconbtn { width: var(--h-sm); height: var(--h-sm); }
+.versions .iconbtn:disabled { opacity: 0.4; pointer-events: none; }
+.you.editing { width: min(88%, 620px); display: grid; gap: 8px; }
+.you.editing textarea { resize: vertical; border: 0; outline: none; background: none; line-height: 1.5; }
+.you.queued { box-shadow: inset 0 0 0 1px var(--line-2), var(--card-shadow); display: grid; gap: 8px; }
+.queue-badge { display: inline-flex; align-items: center; font-size: var(--fs-xs); font-weight: 580; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
+.queue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Many buttons in a narrow bubble: a whole button moves to the next line, never half of its word. */
+.you.queued .actions { flex-wrap: wrap; gap: 4px 14px; overflow-wrap: normal; }
+.you.queued .actions button { white-space: nowrap; }
+.queue-up svg { transform: rotate(180deg); }
+.queue-up, .queue-down { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; min-height: 20px; }
+.ai { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: var(--fs-read); line-height: var(--read-lh); min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.ai > .md > div > :is(p, ul, ol, .codeblock, pre, blockquote, table) { content-visibility: auto; contain-intrinsic-size: auto 3lh; }
+.ai > .md:has(+ .steps) > div > p:last-child { margin-bottom: 2px; }
+.you.queued form { display: grid; gap: 8px; min-width: 0; }
+.you.queued textarea { width: 100%; min-width: 0; color: inherit; font: inherit; }
+.you.queued textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.queue-error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
+.ai :focus-visible { outline-offset: -2px; }
+.model { display: flex; align-self: start; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--ink-3); }
+.model b { color: var(--ink); font-weight: 580; }
+.model em { font-style: normal; }
+/* A turn Faber started by itself, or a history it sent again: a quiet loop mark whose tooltip says which; never a row. */
+.model .by-faber { display: inline-flex; color: var(--ink-3); }
+/* An answer's own text and drawings end at its edge, whatever they try: Faber's cards and buttons stand right beside them. */
+.reply-text { overflow: clip; overflow-clip-margin: 4px; }
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol { margin: 0 0 14px; }
+.md p, .md li { text-wrap: pretty; }
+.md li + li { margin-top: 4px; }
+.md strong { font-weight: 580; }
+.md h3 { margin: 12px 0 8px; font-family: var(--font-display); font-weight: var(--display-weight); font-stretch: var(--display-stretch); letter-spacing: var(--display-tracking); line-height: var(--display-leading); font-size: var(--fs-h3); }
+.md h3 em { font-style: var(--em-style); color: var(--em-color); font-weight: var(--em-weight); }
+/* The marker is drawn from the list-item counter, which follows the list's start and the item's value, so a list that starts at 5 reads 5. */
+.md ol { list-style: none; padding: 0; display: grid; gap: 5px; }
+.md ol > li { position: relative; padding-inline-start: 28px; }
+.md ol > li::before { content: counter(list-item); position: absolute; inset-inline-start: 0; top: 3px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--line-3); color: var(--ink-2); font: 500 var(--fs-xs) / 1 var(--font-data); }
+.md a { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--line-3); }
+.md code { font-family: var(--font-mono); font-size: 0.9em; background: var(--s2); border-radius: var(--r-xs); padding: 1px 5px; }
+.md pre { background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); margin: 0 0 14px; border-radius: var(--r-md); padding: 12px 14px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0 0 14px; }
+.md th, .md td { border: 1px solid var(--line-2); padding: 5px 10px; text-align: left; }
+/* A column is never narrower than its longest word: a table too wide for the page scrolls. Only a link still breaks anywhere. */
+.md :is(th, td) { overflow-wrap: break-word; }
+.md :is(th, td) a { overflow-wrap: anywhere; }
+.md :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
+.md :is(th, td)[align="center"] { text-align: center; }
+.md blockquote { margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--line-3); color: var(--ink-2); }
+.cursor { display: inline-block; width: 8px; height: 16px; background: var(--accent); vertical-align: -3px; margin-left: 2px; animation: blink var(--dur-blink) steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.tools { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--fs-sm); }
+.tools span:not(.sr-only) { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--ink-2); white-space: nowrap; }
+.tools span svg { flex: none; color: var(--accent-text); }
+.tools span b { flex: none; font-weight: 580; color: var(--ink); }
+.tools span i { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-family: var(--font-mono); font-size: 0.92em; }
+.tools span.bad { color: var(--ink-3); text-decoration: line-through; }
+/* A chip that wraps keeps its label on the first line; the running mark stays centred. */
+.tools span.full { align-items: baseline; }
+.tools span .live { align-self: center; }
+/* The reply as it happened (W1, 2026-10-31): the agent's steps and thinking sit between its words as thin quiet rows, never
+   a card. A row is a button the width of its words: an icon of what it acts on (the words carry the meaning), what it did,
+   what it acted on in the mono face, the lines it changed. Two or more together fold into one row that counts them; the
+   words before and after never fold. Only the background and the chevron move, and not at all with reduced motion. */
+.steps { display: grid; justify-items: start; gap: 1px; min-width: 0; margin: -4px 0; font-size: var(--fs-sm); color: var(--ink-3); }
+.steps-list { display: grid; justify-items: start; gap: 1px; min-width: 0; max-width: 100%; padding-inline-start: 14px; }
+.step { display: grid; justify-items: start; min-width: 0; max-width: 100%; }
+.step-line, .steps-head { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-inline-start: -6px; padding: 3px 6px; border: 1px solid transparent; border-radius: var(--r-xs); background: transparent; color: var(--ink-3); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.steps-head { margin-inline-start: -13px; }
+.step-line:hover, .steps-head:hover, .step-line[aria-expanded='true'], .steps-head[aria-expanded='true'] { background: var(--s1); }
+.step-line b, .steps-head b { flex: none; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.steps-head b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.step-line i { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-family: var(--font-mono); font-size: 0.92em; }
+.thought .step-line i { font-family: inherit; font-size: inherit; }
+/* Thinking is an aside, not a step: its label carries no weight, so the answer's words lead the column. */
+.thought .step-line b { font-weight: 400; color: var(--ink-3); }
+.step-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--ink-3); }
+.step-failed { flex: none; font-style: normal; color: var(--danger); }
+.step[data-state='declined'] .step-line :is(b, i) { text-decoration: line-through; }
+.steps .long { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.step-detail { display: grid; gap: 6px; width: 100%; min-width: 0; margin: 2px 0 6px 2px; padding: 4px 0 4px 12px; border-inline-start: 1px solid var(--line-2); }
+.step-what { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-out { margin: 0; max-height: 240px; overflow: auto; padding: 6px 8px; border-radius: var(--r-xs); background: var(--s1); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-picture { display: block; width: fit-content; max-width: 100%; border-radius: var(--r-xs); cursor: zoom-in; }
+.step-picture img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; border-radius: inherit; }
+:is(.col > .you.editing, .col > .mine > .you) { max-width: min(88%, 560px); padding: 12px 16px; border: 1px solid var(--line); box-shadow: none; line-height: 1.55; }
+.col > .you.editing { width: min(88%, 560px); }
+.col > .mine .you .thumbs { justify-content: start; }
+.col > .mine .you .thumbs:has(+ .sent-text) { margin-block-end: 8px; }
+.col > .mine .you .thumb { --thumb: 48px; height: 36px; border-radius: var(--r-xs); }
+.col > .mine .you .thumb.file { min-width: 0; height: var(--h-sm); padding-inline: 8px; }
+.col > .mine .you .thumb-card { gap: 6px; }
+.col > .mine .you .thumb-card .fi { width: 16px; height: 16px; background: none; color: var(--ink-2); }
+.col > .mine .you .thumb-text { display: flex; align-items: baseline; gap: 6px; }
+.col > .mine + .ai { margin-block-start: -4px; }
+.col .ai { font-size: var(--reading-type, var(--fs-read)); gap: 12px; }
+.col .ai .model { flex-wrap: wrap; font-size: var(--fs-ui); line-height: 1.45; }
+.col .ai .model .vm { gap: 8px; }
+.col .ai .model .mk:not(.claude, .codex) { background: var(--accent); }
+.col .ai .model:has(+ .steps) { margin-block-end: -7px; }
+.col .ai .steps { margin-block: 0; font-size: var(--fs-ui); line-height: 1.45; }
+.col .ai :is(.steps-head, .steps.one .step-line) { min-height: var(--h-sm); color: var(--ink-2); margin-inline-start: -6px; }
+.col .ai .steps-list { gap: 0; padding-inline-start: 12px; border-inline-start: 1px solid var(--line-2); }
+/* Alone, its row is as wide as itself less the space it takes back at the start: without that space its own words would be cut. */
+.steps.one .step-line { max-width: calc(100% + 6px); }
+.col .ai .steps-list .step-line { min-height: var(--h-md); }
+.col .ai .step:not(.thought) .step-line b { color: var(--ink); font-weight: 600; }
+.col .ai .md > div > :is(p, ul, ol, blockquote) { max-width: var(--reading-prose); }
+.col .ai .md > div > :is(p, ul, ol) { margin-block-end: 12px; }
+.col .ai .md > div > :is(ul, ol) > li + li { margin-block-start: 8px; }
+.col .ai .md > div > ol { gap: 0; }
+.col .ai .md > div > :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 10px; font: 500 var(--fs-lead) / 1.22 var(--font-ui); }
+.col .ai .md:not(.md ~ .md) > div:first-child > :is(h1, h2, h3):first-child { margin: 0 0 8px; font-size: var(--fs-h3); font-weight: 600; }
+.col .ai .md > div > h3 em { font: inherit; color: inherit; }
+.col .ai .md > div > table :is(th, td) { padding: 8px 10px; border-inline: 0; }
+.col .ai .md > div > .codeblock { box-shadow: inset 0 0 0 1px var(--line-2); }
+.col .ai .md > div > :is(pre, .codeblock > pre) { padding: 12px; font: 400 var(--fs-ui) / 1.55 var(--font-mono); }
+.col .ai .md > div > :is(pre, .codeblock > pre) code { font-size: inherit; }
+.col .ai .md > div > .codeblock > .cb-bar { border-block-end: 1px solid var(--line-2); padding-inline-start: 12px; }
+@media (min-width: 1600px) {
+  .col .ai .md > div > table { max-width: 680px; }
+  .col .ai :is(.model, .steps) { font-size: var(--fs-read); }
+  .col .ai .model .vm:not(.claude):not(.codex) b { color: var(--ink); }
+}
+@media (max-height: 540px) {
+  :is(.col > .you.editing, .col > .mine > .you) { padding: 6px 12px; }
+  .col > .mine .you .thumb { --thumb: 40px; height: var(--h-sm); }
+  .col > .mine + .ai { margin-block-start: -12px; }
+  .col .ai { gap: 6px; }
+  .col .ai .model:has(+ .steps) { margin-block-end: -1px; }
+  .col .ai .md:not(.md ~ .md) > div:first-child > :is(h1, h2, h3):first-child { margin-block-end: 6px; }
+  .col .ai .md:not(.md ~ .md) > div:first-child > p:first-of-type { line-height: 1.5; }
+}
+.step-detail .note { margin: 0; }
+.step-detail .changed { margin-top: 0; }
+/* The newest edit's few lines sit under its own row, lined up with its label, never alone under the reply. */
+.step > .changed, .steps > .changed { margin: 0 0 4px 22px; }
+.thought-text p { margin: 0; white-space: pre-wrap; color: var(--ink-3); }
+.thought-text b { font-weight: 580; color: var(--ink-2); }
+/* Nothing above shows the agent at work: one quiet line says it is thinking, with the running mark. */
+.live-line { align-items: center; gap: 8px; }
+.kit.disclosure { align-self: start; }
+.kit.disclosure .pace { padding: 0 12px 10px; }
+/* An edit's line count: added in the accent's text ink, removed in the error ink, both in the data face. */
+.delta { display: inline-flex; gap: 6px; flex: none; font-style: normal; font-family: var(--font-data); font-size: 0.92em; }
+.delta .add, .changed .add b { color: var(--accent-text); }
+.delta .del, .changed .del b { color: var(--danger); }
+/* The few lines an edit in flight changes, under the status line: quiet, one line each, the sign carrying the meaning. */
+.changed { display: grid; gap: 1px; margin-top: -4px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-3); }
+.changed div { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.changed b { display: inline-block; width: 1.4em; font-weight: 580; }
+.changed p { margin: 0; font-family: var(--font-ui); }
+/* The work log and a helper's row are one kind of disclosure: a quiet card whose summary says what it holds, with a chevron. */
+.disclosure { border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); font-size: var(--fs-sm); }
+.disclosure summary { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: inherit; list-style: none; transition: background-color var(--dur-fast) var(--ease); }
+.disclosure summary::-webkit-details-marker { display: none; }
+.disclosure summary::after { content: ''; flex: none; margin: -2px 2px 0 auto; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: 0.6; transform: translateY(0) rotate(45deg); transition: transform var(--dur-ui) var(--ease); }
+.disclosure[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.disclosure summary:hover { background: var(--s2); }
+.activity-latest { display: flex; min-width: 0; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-sm); }
+/* The step is cut, never its time. */
+.activity-latest .step { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.activity-latest .long { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+/* The checks a running reply ran: one quiet line, a check mark while none failed, the error note's 2 px edge once one did. */
+.tally { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tally svg { color: var(--accent-text); }
+.sources { display: flex; flex-wrap: wrap; gap: 0 6px; margin: -4px 0 0; color: var(--ink-3); font-size: var(--fs-sm); }
+.sources span { overflow-wrap: anywhere; }
+.sources span + span::before { content: '·'; margin-right: 6px; }
+.sources .now { color: var(--ink); }
+.tally.bad { padding-left: 8px; color: var(--ink-2); box-shadow: inset 2px 0 0 var(--danger); }
+/* A subagent the agent started (R161): a row like the activity's, one per helper, that opens it in the running column
+   (R161 step 3); the row open there is marked, and its arrow points the way it goes. */
+.agents { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; container: agents / inline-size; }
+.agent { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.agent::after { content: ''; flex: none; margin: 0 2px 0 auto; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: 0.6; transform: rotate(-45deg); }
+.agent:hover, .agent[aria-current='true'] { background: var(--s2); }
+.agent[aria-current='true'] { box-shadow: inset 2px 0 0 var(--accent); }
+.agent b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 580; color: var(--ink); }
+.agent-name { flex: 1 1 0; display: grid; min-width: 0; }
+.agent-ai { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-xs); }
+.agent-mark { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-text); }
+.agent:is([data-state='running'], [data-state='background']) .st-working { width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
+.agent[data-state='running'] .st-working { background: currentColor; }
+.agent:is([data-state='running'], [data-state='background']) .st-working svg { display: none; }
+.agent:is([data-state='failed'], [data-state='stopped'], [data-state='declined']) .agent-mark { color: var(--ink-3); }
+.agent-meta { display: contents; color: var(--ink-3); }
+.agents-head { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agent-meta > span { order: 2; flex: none; white-space: nowrap; }
+.agent::after { order: 3; }
+.agent-now { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: var(--fs-sm); }
+[data-history='retry'] + .side-brief { margin-top: 16px; }
+.side-body > p.side-meta::first-letter { text-transform: uppercase; }
+.btn.agent-handoff { min-width: 0; max-width: 100%; min-height: var(--h-sm); height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.agent-parent { overflow-wrap: anywhere; }
+.agent-report { color: var(--ink-2); }
+.agent-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 12px; }
+.runcol .toend { position: absolute; inset-inline-start: 50%; bottom: 0; translate: -50% 0; max-width: calc(100% - 24px); }
+.agent-output { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font: var(--fs-sm) var(--font-mono); }
+/* Waiting for the person's answer and seeming stuck are the conversation's amber (R161 step 6): the mark, and for a stuck one
+   the row's edge and one line under it with what the engine saw and two ways in. */
+.agent-item { display: grid; grid-template-columns: minmax(0, 1fr); }
+.agent-item[data-parent] { margin-inline-start: 12px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line-2); }
+.agent[data-state='stuck'] { box-shadow: inset 0 0 0 1px var(--amber-line); }
+@media (forced-colors: active) {
+  .agent[aria-current='true'] { border-color: Highlight; }
+}
+.agent[data-state='stuck'][aria-current='true'] { box-shadow: inset 2px 0 0 var(--amber), inset 0 0 0 1px var(--amber-line); }
+.agent[data-state='stuck'] .agent-meta { color: var(--amber-ink); }
+.agent-stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px 8px 12px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--card-bg); box-shadow: inset 0 0 0 1px var(--amber-line); animation: arrive var(--dur-arrive) var(--ease) both; }
+.agent-why { flex: 1; min-width: 12em; color: var(--amber-ink); font-size: var(--fs-sm); }
+.agent-stuck .btn { height: var(--h-sm); }
+/* Amber in a conversation means the person is needed: a question waiting for them, and the subagent rows above (waiting
+   for you, seems stuck). */
+.ask { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: linear-gradient(180deg, var(--amber-soft), transparent 120%), var(--card-bg); box-shadow: inset 0 0 0 1px var(--amber-line), var(--amber-light); animation: arrive min(var(--dur-arrive), var(--dur-entry-max)) var(--ease) both; }
+.ask b { color: var(--amber-ink); font-weight: 580; font-size: var(--fs-sm); }
+.ask pre { margin: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
+.ask:not(.question) > div:not(.md) { display: flex; gap: 8px; flex-wrap: wrap; }
+@keyframes arrive { from { opacity: 0; transform: translateY(var(--arrive-y)); } }
+.files { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.file { display: flex; align-items: center; gap: 14px; padding: 10px 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); border-radius: var(--r-md); }
+.file > div:last-child { flex: 1; display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); min-width: 0; }
+.file > div:last-child > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file small { color: var(--ink-3); }

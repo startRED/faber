@@ -831,7 +831,7 @@ check('shell: with no composer on screen, a file over the window shows no notice
 
 check('screen: it reads as an app, with no system scrollbar and no stray selection of its chrome', () => {
   // In WebView2 a scrollbar-width or scrollbar-color anywhere brings back the system bar with its arrows and turns off the
-  // screen's own thin one (ui/styles.css), so no rule of the screen may set either.
+  // screen's own thin one (ui/styles/base.css), so no rule of the screen may set either.
   const set: string[] = [];
   const walk = (rules: CSSRuleList) => {
     for (const rule of rules) {

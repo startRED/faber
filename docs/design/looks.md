@@ -139,7 +139,7 @@ Windows contrast themes use system colours and visible edges for cards, the comp
 
 ### One grammar
 
-Every control, text size and timing comes from a short list of tokens in `ui/styles.css`, so two screens never differ by
+Every control, text size and timing comes from a short list of tokens in `ui/styles/base.css`, so two screens never differ by
 accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a break.
 
 - **Control heights:** `--h-sm` 28 px (chips, pills, the plus, the rename field, small icons), `--h-md` 32 px (buttons,

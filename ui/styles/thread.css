@@ -1,0 +1,217 @@
+/* The time, copy and edit of the message wait beside its bubble, so the reply starts one gap under it. */
+.col > .mine > .mine-bar { position: absolute; inset-inline-end: calc(min(520px, 88%) + 8px); bottom: 0; margin: 0; }
+/* A project's message also offers its files in words, too wide for the room beside: the bubble gives way, and in a narrow column the bar goes under it. */
+.col > .mine:has(> .mine-bar > .btn) { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: flex-end; column-gap: 8px; }
+.col > .mine:has(> .mine-bar > .btn) > .you { flex: 1 1 300px; max-width: 520px; }
+.col > .mine:has(> .mine-bar > .btn) > .mine-bar { position: static; order: -1; margin: 0; }
+.col .ai .model { gap: 8px; min-height: var(--h-sm); font-size: var(--fs-body); }
+.col .ai .model b { font-weight: 580; }
+.col .ai .model .vm .mk { width: 10px; height: 10px; }
+.col .ai .model > :is(.effort, em) { font-size: var(--fs-note); color: var(--ink-3); font-style: normal; }
+.col .ai .answer-header-actions { gap: 8px; }
+.col .ai .answer-header-actions .iconbtn { width: var(--h-sm); height: var(--h-sm); color: var(--ink); }
+.col .ai .answer-header-actions .iconbtn svg { width: 14px; height: 14px; }
+.col .ai > .md { font-size: var(--fs-read); line-height: 25px; }
+.col .ai .steps { margin: 0; }
+.col .ai .steps > .steps-head { gap: 10px; min-height: 34px; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.col .ai .steps-head > .step-icon, .col .ai .steps-head > .step-icon svg { width: 15px; height: 15px; color: var(--ink-2); }
+.col .ai .steps-head .work-passed { font-weight: 500; color: var(--ink); }
+.col .ai .steps-head .work-took { color: var(--ink-2); }
+.col .ai .steps-disclosure { gap: 10px; font-size: var(--fs-note); color: var(--ink-2); }
+.col .ai .steps-disclosure svg { width: 14px; height: 14px; color: var(--ink-3); }
+/* The closing card: what is left for the person, with the one filled button of the reply (board 4-11). */
+.col .ai .wrap-up.with-blocker { margin: 0; }
+.reply-blocker { flex-wrap: nowrap; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 12px; background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
+.reply-blocker > svg { flex: none; width: 14px; height: 14px; color: var(--amber); }
+.reply-blocker .blocker-copy { gap: 5px; }
+.reply-blocker :is(.q, .note) { line-height: 1.23; }
+.reply-blocker .q b { font-size: var(--fs-ui); font-weight: 580; color: var(--amber-ink); }
+.reply-blocker .note { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.reply-blocker .note code { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.reply-blocker .wrap-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; flex: none; }
+.reply-blocker .wrap-actions .btn.primary { height: var(--h-md); font-size: var(--fs-body); font-weight: 580; }
+.reply-blocker .wrap-other { padding: 0; border: 0; background: none; font-size: var(--fs-note); color: var(--ink-2); }
+.reply-blocker .wrap-other:hover { color: var(--ink); }
+/* The app it runs and the files it changed, side by side in one card (board 4-11). */
+.answer-artifacts:has(> .files > .site):has(> .answer-changes) { flex-wrap: wrap; gap: 0; min-height: 222px; align-items: stretch; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+/* The pictures share what the words leave: an error line or a second page takes their room, never the buttons'. */
+.answer-artifacts:has(> .answer-changes) > .files:has(> .site) { flex: 1 0 254px; max-width: 100%; height: 222px; min-height: min-content; grid-auto-rows: minmax(min-content, 1fr); gap: 0; border-inline-end: 1px solid var(--line-2); }
+.answer-artifacts:has(> .answer-changes) > .files > .site { height: 100%; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.answer-artifacts:has(> .answer-changes) > .files > .site img { flex: 1 1 0px; min-height: 0; max-width: none; aspect-ratio: auto; }
+.answer-artifacts:has(> .answer-changes) > .files > .site > p { flex: none; margin: 8px 12px 4px; }
+.answer-artifacts:has(> .answer-changes) > .answer-changes { flex: 999 1 260px; min-width: 0; border: 0; border-radius: 0; background: none; }
+.files > .site > div:last-child { flex: none; align-self: stretch; height: 36px; padding: 0 8px 0 12px; gap: 8px; }
+.files > .site > div:last-child > span { flex: 1; min-width: 0; justify-items: start; text-align: start; }
+.files > .site > div:last-child b { font-size: var(--fs-note); font-weight: 400; color: var(--ink-2); }
+.files > .site .site-open { height: var(--h-sm); padding: 0 8px; }
+.answer-changes > summary { display: block; padding: 0; }
+.answer-changes > summary::after { display: none; }
+.answer-change-title { align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); font-weight: 580; }
+.answer-change-title .delta { font: 400 var(--fs-note) var(--font-mono); }
+.answer-change-title > svg { margin-inline-start: auto; color: var(--ink-3); }
+.answer-change-note { display: block; padding: 10px 14px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-2); }
+/* One column no wider than the card: a long path ends in an ellipsis instead of cutting what stands beside it. */
+.answer-change-preview { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.answer-change-row { align-items: center; justify-content: start; gap: 10px; height: 32px; padding: 0 12px; font: 400 var(--fs-note) var(--font-mono); color: var(--ink-2); }
+.answer-change-row > svg { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
+.answer-change-row > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-change-status { font: 400 var(--fs-xs) var(--font-ui); color: var(--ink-3); }
+.answer-change-row .delta { font-size: var(--fs-xs); }
+.answer-change-more { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px 0 35px; font-size: var(--fs-xs); color: var(--ink-2); }
+.answer-change-more svg { width: 12px; height: 12px; color: var(--ink-3); }
+.answer-change-link { display: flex; align-items: center; justify-content: end; gap: 6px; height: 40px; padding: 0 16px; font-size: var(--fs-sm); color: var(--ink-2); }
+.answer-change-link svg { width: 12px; height: 12px; }
+
+/* A reply at work, as board 4-12 draws it: its steps open under "Passos da tarefa", one row per step with its icon in a 22 px
+   box, and the subagents as one more step with a table under it. */
+.work:has(> .thread > .col > .ai.newest:last-child .steps.working), .work:has(> .thread > .col > .ai.newest > .ask) { --thread-start: 28px; }
+.col .ai .steps.working { gap: 14px; }
+.col .ai .steps.working > .steps-head { gap: 12px; min-height: 20px; margin: 0; padding: 0; border: 0; background: none; }
+.col .ai .steps-head .steps-title { font-size: var(--fs-ui); font-weight: 580; color: var(--ink); }
+.steps-tally { display: inline-flex; align-items: center; gap: 12px; font-size: var(--fs-body); color: var(--ink-2); }
+.steps-tally > svg { width: 13px; height: 13px; color: var(--diff-add); }
+.steps-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.col .ai .steps.working .steps-list { width: 100%; gap: 0; padding: 0; border: 0; }
+.col .ai .steps.working .steps-list .step-line,
+.col .ai > .agents-step { gap: 12px; min-height: 31px; margin: 0; padding: 0 0 0 0; border: 0; background: none; font-size: var(--fs-body); }
+.col .ai .steps.working .step-line > .step-icon,
+.col .ai > .agents-step > .step-icon { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--ink-3); }
+.col .ai .steps.working .step-line > .step-icon svg,
+.col .ai > .agents-step > .step-icon svg { width: 14px; height: 14px; }
+.col .ai .steps.working .step:not(.thought) .step-line b,
+.col .ai > .agents-step > b { font-weight: 500; color: var(--ink); }
+.col .ai .steps.working .step-line i { font-size: var(--fs-note); color: var(--ink-3); }
+.col .ai > .agents-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 2px; margin: -20px 0 0; color: var(--ink); }
+.col .ai > .steps:not(.working) + .agents-step { margin-top: -6px; }
+.col .ai > .agents-step > p { grid-column: 2; margin: 0 0 12px; color: var(--ink-2); font-size: var(--fs-sm); }
+.col .ai > .agents-head { display: flex; align-items: center; justify-content: space-between; height: 36px; margin: -20px 0 0 34px; padding: 0 8px 0 12px;
+  border: 1px solid var(--line); border-bottom-color: var(--line); border-radius: 10px 10px 0 0; background: var(--s1); font-size: var(--fs-note); font-weight: 500; color: var(--ink); }
+.agents-activity { gap: 7px; height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; color: var(--ink-2); }
+.agents-activity svg { width: 14px; height: 14px; color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents { margin: -21px 0 0 34px; gap: 0; }
+.col .ai > .agents-head ~ .agents .agent { gap: 10px; min-height: 46px; padding: 6px 12px; border: 1px solid var(--line); border-top: 0; border-radius: 0; background: var(--s1); }
+.col .ai > .agents-head ~ .agents:not(:has(+ .agents)) .agent { border-radius: 0 0 10px 10px; }
+.col .ai > .agents-head ~ .agents .agent-mark { width: 9px; height: 9px; }
+.col .ai > .agents-head ~ .agents .agent-mark svg { width: 9px; height: 9px; }
+.col .ai > .agents-head ~ .agents .agent-name { flex: 0 1 50%; gap: 2px; }
+.col .ai > .agents-head ~ .agents .agent-name b { font-size: var(--fs-body); font-weight: 500; line-height: 1.185; }
+.col .ai > .agents-head ~ .agents .agent-ai { font-size: var(--fs-note); line-height: 1.12; color: var(--ink-2); }
+/* Two lines fit the height of the row: a result is read whole instead of ending in dots beside empty room. */
+.col .ai > .agents-head ~ .agents .agent-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: 1 1 0; white-space: normal; font-size: var(--fs-body); line-height: 1.26; color: var(--ink-2); }
+/* Beside a panel the row is narrow: what a helper came back with takes the room its name leaves, and a second line. */
+@container agents (max-width: 640px) {
+  .col .ai > .agents-head ~ .agents .agent-name { flex: 0 1 auto; max-width: 50%; }
+  .col .ai > .agents-head ~ .agents .agent-now { -webkit-line-clamp: 3; }
+  .col .ai > .agents-head ~ .agents .agent-meta { min-width: 0; }
+}
+.col .ai > .agents-head ~ .agents .agent-meta { display: inline-flex; align-items: center; justify-content: end; gap: 6px; flex: none; margin-inline-start: auto; min-width: 84px; font-size: var(--fs-note); color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents .agent-meta > svg { width: 13px; height: 13px; color: var(--diff-add); }
+.col .ai > .agents-head ~ .agents .agent::after { display: none; }
+/* Narrower still, a column beside the name shows a few letters a line: what the helper is doing goes under it. */
+@container agents (max-width: 440px) {
+  .col .ai > .agents-head ~ .agents .agent { flex-wrap: wrap; row-gap: 2px; }
+  .col .ai > .agents-head ~ .agents .agent-name { flex: 1 1 0; max-width: none; }
+  .col .ai > .agents-head ~ .agents .agent-now { order: 1; flex: 0 0 100%; -webkit-line-clamp: 2; padding-left: 19px; }
+}
+/* The last line of an automatic review: its score in words, and the way to what it found. */
+.review-end { display: flex; align-items: center; gap: 8px; justify-self: start; max-width: 100%; padding: 6px 10px 6px 8px; border: 0; border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.review-end:hover:not(:disabled) { background: var(--s2); color: var(--ink); }
+.review-end svg { flex: none; color: var(--ink-3); }
+/* Stop fills while the reply works (board 4-12). */
+.composer .send.stop:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.col .ai .model:has(+ .steps.working) { margin-bottom: -2px; }
+.col .ai .steps.working { gap: 14px; }
+/* A model chosen while a reply works says, on its own line under the controls, that it starts with the next reply (board 4-12). */
+.composer .cbar-choices > .model-next { order: 99; flex-basis: 100%; min-width: 0; margin-top: -2px; padding-inline-start: 47px; font-size: var(--fs-note); line-height: 1.28; white-space: normal; }
+
+/* Mudanças in the dock (board 5-19): the file list beside the diff, the diff header with its comparison and its more menu,
+   and the commit footer with the local commit and the send to GitHub, as drawn. */
+.dock-panel .changes-split[data-wide] .changes-split-in { grid-template-columns: min(345px, calc(100% - 340px)) minmax(0, 1fr); gap: 0; }
+.dock-panel .rc-body.changes-view > .side-meta { padding: 12px; }
+.dock-panel .change-side { gap: 8px; padding: 8px; border-right: 1px solid var(--line); }
+.dock-panel .change-included { display: grid; gap: 2px; padding: 2px 4px 4px; }
+.dock-panel .change-included p { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dock-panel .change-included p:first-child { color: var(--ink); font-weight: 500; }
+.dock-panel .change-included .delta { font-weight: 400; }
+.dock-panel .change-row { padding: 8px; border-radius: 6px; }
+.dock-panel .change-list li[aria-current] { background: var(--s3); }
+.dock-panel .change-pane { display: grid; align-content: start; min-width: 0; }
+.dock-panel .change-view-head { display: flex; align-items: center; gap: 10px; min-height: var(--h-lg); padding: 0 12px; border-bottom: 1px solid var(--line); }
+.dock-panel .change-view-head > svg { color: var(--ink-3); flex: none; }
+.dock-panel .change-view-head .change-view-path { flex: 1; min-width: 0; margin: 0; color: var(--ink); font: 500 var(--fs-sm) var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-panel .change-compare { display: inline-flex; flex: none; gap: 2px; margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--s1); }
+.dock-panel .change-compare legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dock-panel .change-compare label { position: relative; display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 12px; border-radius: 7px; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.dock-panel .change-compare label input { position: absolute; inset: 0; margin: 0; opacity: 0; }
+.dock-panel .change-compare label:has(input:checked) { background: var(--s3); color: var(--ink); }
+.dock-panel .change-compare label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dock-panel .change-more { position: relative; flex: none; }
+.dock-panel .change-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 5; display: grid; min-width: 260px; gap: 2px; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--s2); box-shadow: var(--lift-shadow); }
+.dock-panel .change-menu button { height: var(--h-md); padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: var(--fs-ui); text-align: start; }
+.dock-panel .change-menu button:hover:not(:disabled), .dock-panel .change-menu button:focus-visible { background: var(--s3); }
+.dock-panel .change-menu button:disabled { color: var(--ink-3); }
+.dock-panel .change-view > .side-meta, .dock-panel .change-view > .change-patch { margin-inline: 12px; }
+.dock-panel .change-patch { font-size: var(--fs-sm); }
+/* Whole pixels: a row that ends on a fraction lets the panel show through as a hairline. */
+.dock-panel .numbered-patch .patch-line { line-height: round(1.8em, 1px); }
+.dock-panel .commit-foot { flex: none; margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--s1); }
+.dock-panel .commit-head h3 { font-size: var(--fs-ui); font-weight: 500; color: var(--ink); }
+.dock-panel .commit-ai { padding: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: var(--fs-sm); }
+.dock-panel .commit-message { display: grid; gap: 5px; padding: 11px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); }
+.dock-panel .commit-subject, .dock-panel .commit-body { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; outline: none; }
+.dock-panel .commit-subject { font-size: var(--fs-body); font-weight: 500; }
+.dock-panel .commit-body { color: var(--ink-2); font-size: var(--fs-body); resize: none; }
+.dock-panel .commit-actions { align-items: flex-end; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.dock-panel .commit-local, .dock-panel .commit-github { display: grid; gap: 7px; min-width: 0; }
+.dock-panel .commit-github { flex: 1 1 auto; justify-items: end; text-align: end; }
+.dock-panel .commit-local h4, .dock-panel .commit-github h4 { margin: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; }
+.dock-panel .commit-local .side-meta, .dock-panel .commit-github .side-meta { margin: 0; font-size: var(--fs-body); color: var(--ink-2); }
+.dock-panel .commit-github code { font: inherit; font-family: var(--font-mono); }
+.dock-panel .commit-actions .btn { height: var(--h-md); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); }
+.dock-panel .commit-local .btn { justify-self: start; border: 1px solid var(--line-3); background: none; color: var(--ink); }
+.dock-panel .commit-github .btn { justify-self: end; gap: 7px; }
+.dock-panel .commit-github kbd { margin-inline-start: 6px; padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--bg) 10%, transparent); font: var(--fs-cap) var(--font-data); }
+
+/* Mudanças fills the dock: the list and the diff scroll side by side, the commit footer stays at the foot (board 5-19). */
+/* In a short window (720x480, or text scaled up) the commit box is taller than what the panel has left: the files and the
+   diff keep this much and the whole view scrolls to the box, instead of being squeezed to nothing above it. */
+.dock-panel .rc-body.changes-view { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden auto; }
+.dock-panel .changes-split { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 180px; }
+.dock-panel .changes-split-in { flex: 1 1 auto; min-height: 0; }
+.dock-panel .changes-split:not([data-wide]) .changes-split-in { overflow: auto; }
+.dock-panel .changes-split[data-wide] .changes-split-in { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden; }
+.dock-panel .changes-split[data-wide] .change-side { position: static; }
+.dock-panel .changes-split[data-wide] .change-side { min-height: 0; overflow: auto; align-content: start; }
+.dock-panel .change-list { max-height: none; }
+.dock-panel .changes-split[data-wide] .change-pane { min-height: 0; overflow: auto; }
+
+/* The Terminal tab in the dock (board 5-16): the runs in a 220 px column on the left, the chosen run's header and output on the
+   right. */
+.dock-panel .rc-body.terminal-view { display: grid; grid-template: minmax(0, 1fr) / 220px minmax(0, 1fr); align-items: stretch; gap: 0; height: 100%; padding: 0; }
+.dock-panel .term-list { align-content: start; min-height: 0; overflow: auto; padding: 8px; border-right: 1px solid var(--line); }
+.dock-panel .term-label { height: var(--h-sm); margin: 0; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); font-size: var(--fs-label); font-weight: 500; }
+.dock-panel .term-label-gap { margin-top: 6px; }
+/* The pull request reads as one page: its headings and the merge start where its words do. */
+.dock-panel .pr-view .term-label { padding-inline: 0; }
+.dock-panel .pr-view .pr-merge { padding-inline: 0; background: none; }
+.dock-panel .term-list > .side-meta { margin: 0; padding: 4px 10px; font-size: var(--fs-sm); }
+.dock-panel .term-run { min-height: var(--h-xl); padding: 0 10px; border-radius: 8px; }
+.dock-panel .term-run.on { background: var(--s3); }
+.dock-panel .term-run-text b { font-size: var(--fs-ui); font-weight: 500; }
+.dock-panel .term-run-text .side-meta { font-size: var(--fs-sm); }
+.dock-panel .term-detail { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 0; min-height: 0; }
+.dock-panel .term-head { min-height: var(--h-xl); padding: 0 10px 0 14px; flex-wrap: nowrap; align-items: center; border-bottom: 1px solid var(--line); }
+.dock-panel .term-head-text { gap: 3px; }
+.dock-panel .term-head-text :is(code, b) { font-size: var(--fs-ui); font-weight: 500; color: var(--ink); }
+.dock-panel .term-head-text .side-meta { font-size: var(--fs-sm); color: var(--ink-2); }
+.dock-panel .term-head .btn { height: var(--h-sm); }
+.dock-panel .term-output { max-height: none; height: 100%; margin: 0; padding: 14px 16px; border: 0; border-radius: 0; background: var(--bg); font-size: var(--fs-ui); line-height: 1.4; color: var(--ink-2); }
+.dock-panel .term-shell { grid-template-rows: auto auto minmax(0, 1fr); height: 100%; }
+.dock-panel .term-shell > .term-emulator { grid-row: 3; height: 100%; min-height: 0; padding: 10px 6px 6px 14px; border: 0; border-radius: 0; background: var(--s1); }
+.dock-panel .term-shell > .bad { margin: 10px 14px; }
+.dock-panel .term-detail > :is(.term-checks, .term-ai, .term-empty) { padding: 12px 16px; margin: 0; align-content: start; overflow: auto; }
+.dock-panel .term-detail :is(.term-checks, .term-ai) .term-output { height: auto; padding: 10px 12px; border-radius: var(--r-sm); background: var(--s1); font-size: var(--fs-sm); }
+.dock-panel .term-list .term-open { height: var(--h-sm); justify-content: center; border: 1px solid var(--line-3); background: none; border-radius: 8px; }
+
+/* A stage button the dock stands in for is kept mounted (so focus stays on it) and hidden while the dock shows (board 5-15). */
+.topbar .stage-pane[hidden] { display: none; }

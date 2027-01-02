@@ -112,7 +112,7 @@ export function stateKind(word: string): StateKind {
 }
 
 /**
- * One state as a drawing. The colour is the state's (`.st-*` in `ui/styles.css`), the silhouette is its own, so a person who
+ * One state as a drawing. The colour is the state's (`.st-*` in `ui/icons/icons.css`), the silhouette is its own, so a person who
  * cannot tell the colours apart still can tell the states. Give it a `label` where nothing beside it says the state; beside
  * the state's words it stays decoration.
  */
