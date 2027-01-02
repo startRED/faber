@@ -1846,6 +1846,8 @@ export interface OwnServer {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  /** When the AI should open it, in one line: the person's, or the one Faber proposed. */
+  use?: string;
 }
 
 /** What the screen reads: everything but the values of `env` and `headers`. */
@@ -1858,6 +1860,10 @@ export interface OwnServerView {
   headers: string[];
   /** Switched off for the project the screen asked about. */
   off: boolean;
+  use?: string;
+  /** How the AI uses it in every project, and what differs in some. */
+  mode?: 'auto' | 'always' | 'off';
+  modes?: Record<string, 'auto' | 'always' | 'off'>;
 }
 
 export interface NumberItem {

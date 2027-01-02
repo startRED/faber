@@ -9,16 +9,20 @@ import { VENDOR_ORDER } from '../core/model.ts';
 import { FOLDER, fullName, isTheirs } from '../core/own_servers.ts';
 import { type Guide, note, plugin, resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { projectNames, rows, serverFiles } from '../projects/mcp_servers.ts';
-import { identity as ownIdentity, joined, session as ownSession } from '../projects/own_launch.ts';
+import { identity as ownIdentity, joined, opening, session as ownSession } from '../projects/own_launch.ts';
 import { claudeFolder, personSetup } from '../projects/person_setup.ts';
 import { file as instructionsFile, personText, text as projectText, textForCodex, together } from '../projects/project_instructions.ts';
 import { foundBy, home, loads } from '../projects/project_settings.ts';
 import { session as skillSession, skipAll, standing as skillStanding } from '../projects/project_skills.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
+import type { SkillMode } from '../shared/host.ts';
 import type { Area, Vendor } from '../shared/model.ts';
 import type { McpServerList } from '../shared/projects.ts';
 import { cardOnThisPc } from '../store/project_rules.ts';
+import type { Offer } from '../projects/server_index.ts';
+import { projectStacks } from '../projects/tools/kits/selection.ts';
+import type { OpenedServers } from './opened_servers.ts';
 import { narrowDelegatedSkills, sessionIdentity, type StartedWith } from './kits.ts';
 import type { ProjectSettings } from './project_settings.ts';
 import { projectOf } from './project_settings.ts';
@@ -44,6 +48,8 @@ export interface KitAsked {
   /** A helper's work and the only skills it may have, instead of the conversation's own. */
   readonly job?: string;
   readonly skills?: readonly string[];
+  /** Servers the conversation that asked for this helper has open. */
+  readonly opened?: readonly string[];
 }
 /** The servers of the thread this start goes on with, for the CLI that keeps them. */
 export interface SavedServers {
@@ -72,6 +78,12 @@ export interface CatalogKit {
   serves(name: string): boolean;
   /** Its names that this CLI never gets, whatever the project says. */
   withheld(vendor: Vendor): Promise<readonly string[]>;
+  /** Its servers the AI may open in this conversation; `always` when its own program has one from the start. */
+  openable?(conversation: string): Promise<(Offer & { readonly id: string; readonly key: string; readonly always: boolean })[]>;
+  /** How to start one of them, from a checked copy held until `release`. */
+  launch?(id: string, conversation: string): Promise<{ readonly launch: ServerLaunch; release(): void } | undefined>;
+  /** How the AI uses each of the person's own servers, by its name. */
+  ownMode?(project: string | undefined): Promise<(name: string) => SkillMode>;
   /** Catalog ID, job group and whether the conversation has a successful call or read. */
   toolsInUse?(conversation: string): Promise<[string, string, boolean][]>;
 }
@@ -111,7 +123,7 @@ export interface McpServers extends Pick<Tools, 'delivery' | 'servers' | 'standi
   outside(project: string, vendor: Vendor, folder: string): readonly string[];
 }
 
-export function mcpServers(s: Services, { settings, skills, catalog }: { settings: ProjectSettings; skills: ProjectSkills; catalog: CatalogKit }): McpServers {
+export function mcpServers(s: Services, { settings, skills, catalog, opened }: { settings: ProjectSettings; skills: ProjectSkills; catalog: CatalogKit; opened: OpenedServers }): McpServers {
   /** The latest start of each project with each CLI. */
   const readings = new Map<string, Reading>();
   const started = new Map<string, { readonly key: string; readonly added: ReadonlySet<string>; readonly folder: string }>();
@@ -127,16 +139,6 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     if (project !== undefined && removed) for (const vendor of VENDOR_ORDER) readings.delete(keyOf(project, vendor));
   });
 
-  /** A model on this PC reads the description of every tool before its first answer, and again after each summary: one server of
-   * 129 tools was 30,000 tokens, a third of what it holds (measured 2026-12-31). It gets a server of the person's once their own
-   * messages in the conversation name it, and keeps it from there. */
-  const unnamed = (conversation: string, vendor: Vendor): string[] => {
-    if (vendor !== 'local') return [];
-    const said = (s.conversations.get(conversation)?.messages ?? []).filter((m) => m.role === 'user' && !m.wake);
-    // The whole word, however it is spaced: "Open Pencil" is `openpencil`, and "digital" is not `git`.
-    const spoken = (name: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N}]/gu, '').split('').join('[^\\p{L}\\p{N}]{0,3}')}(?![\\p{L}\\p{N}])`, 'iu');
-    return s.store.ownServers.now().filter(({ name }) => !said.some(({ text }) => spoken(name).test(text))).map(fullName);
-  };
   const disabledWith = (project: string | undefined, withheld: readonly string[], left: readonly string[] = []): string[] => {
     const switched = (project === undefined ? undefined : s.projects.get(project)?.disabledMcpServers) ?? [];
     return [...new Set([...switched, ...withheld, ...left])].sort(byteOrder);
@@ -219,12 +221,12 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     const files = project ? [[...(await foundBy(vendor, folder, home()))], await skillStanding(folder, await skills.kept(projectId))] : [];
     for (;;) {
       const version = catalog.version();
-      const [catalogNow, withheld] = [await catalog.standing(), await catalog.withheld(vendor)];
+      const [catalogNow, withheld, left] = [await catalog.standing(), await catalog.withheld(vendor), await opened.waiting(conversation)];
       // What the person said of those files, read after them. One small record each: nothing below waits for more.
       const said = project ? [await settings.trusted(projectId), await skills.kept(projectId)] : [];
       if (version !== catalog.version()) continue;
       // Last, with nothing to wait for after it.
-      const disabled = disabledWith(projectId, withheld, unnamed(conversation, vendor));
+      const disabled = disabledWith(projectId, withheld, left);
       const own = ownIdentity(s.store.ownServers.now(), { area, permissions, disabled });
       return { own, all: JSON.stringify([area, projectId ?? null, disabled, own ?? null, catalogNow, said, files]) };
     }
@@ -232,8 +234,8 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
 
   const own: Tools['own'] = async ({ conversation, vendor, permissions }) => {
     const { area = 'chat', projectId } = s.conversations.get(conversation) ?? {};
-    const withheld = await catalog.withheld(vendor);
-    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld, unnamed(conversation, vendor)) });
+    const [withheld, left] = [await catalog.withheld(vendor), await opened.waiting(conversation)];
+    return ownIdentity(s.store.ownServers.now(), { area, permissions, disabled: disabledWith(projectId, withheld, left) });
   };
 
   const delivery = async (start: Start): Promise<ToolDelivery> => {
@@ -247,12 +249,16 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
     const ownFolder = join(s.dataDir, FOLDER);
     if (helper === 'aside') return aside(start, area, { servers: [], folder: ownFolder });
     const project = area === 'project';
-    const disabled = disabledWith(projectId, await catalog.withheld(vendor), unnamed(conversation, vendor));
+    // What the AI may open by itself is not started with its program; a helper, which has no such tool, gets what its lead has open.
+    const disabled = disabledWith(projectId, await catalog.withheld(vendor), await opened.waiting(conversation, helps));
+    const handed = helps && project ? await opened.catalogOpen(conversation, vendor) : [];
     const card = project ? await cardPart(start) : NOTHING;
     const own = await ownSession(s.store.ownServers.now(), { area, permissions, disabled }, ownFolder);
     const guide = await guidePart(await guideFor(start, area));
     // What was checked is held for the session from here on.
-    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: card.manifestStacks, conversation, asText: !takesPlugins(s, vendor), ...(helps ? helperPart(record.delegatedSkills, start) : {}) });
+    const { kit, report, ...given } = await catalog.kit({ vendor, area, permissions, folder, request, disabled, stacks: card.manifestStacks, conversation, asText: !takesPlugins(s, vendor), ...(helps ? helperPart(record.delegatedSkills, start) : {}), ...(handed.length > 0 ? { opened: handed } : {}) });
+    const index = project && !helps ? await opened.index(start, await projectStacks(folder, card.manifestStacks)).catch(() => undefined) : undefined;
+    const words = [given.skillInstructions, index].filter((part) => part !== undefined).join('\n');
     // After the catalog's copy, which may take long to make: the project's skills are given as they are then.
     let context: Pick<ToolDelivery, 'projectSkills' | 'projectInstructions' | 'codexInstructions' | 'ownConfig' | 'person' | 'projectServers'> = NOTHING;
     try {
@@ -266,8 +272,9 @@ export function mcpServers(s: Services, { settings, skills, catalog }: { setting
       const added = new Set([...given.servers, ...own.servers].map((server: ServerLaunch) => server.name));
       started.set(conversation, { key: keyOf(projectId, vendor), added, folder });
     }
-    const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, own.identity), ...(kit.saved ? { saved: { now: joined(kit.saved.now, own.identity), merge: kit.saved.merge } } : {}) } };
-    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...chosen, ...(!helps && report ? { report } : {}), disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
+    const ownNow = vendor === 'codex' && project ? opening(own.identity) : own.identity;
+    const chosen = kit && { kit: { ids: kit.ids, identity: sessionIdentity(vendor, kit, ownNow), ...(kit.saved ? { saved: { now: joined(kit.saved.now, ownNow), merge: kit.saved.merge } } : {}) } };
+    return { ...NOTHING, ...card, ...context, ...guide, ...given, ...(words === '' ? {} : { skillInstructions: words }), ...(index === undefined ? {} : { opensServers: true }), ...chosen, ...(!helps && report ? { report } : {}), disabledServers: disabled, own: { servers: own.servers, folder: own.folder } };
   };
 
   const heard = (conversation: string, sid: number, servers: readonly Reported[]): void => {

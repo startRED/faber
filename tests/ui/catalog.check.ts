@@ -1278,7 +1278,7 @@ check('catalog: what is outside Faber is listed, comes in by one click, and asks
     await tap(at('server::maps').querySelector<HTMLElement>('[data-outside-bring]')!); await tick(); await tick();
     const form = view.root.querySelector<HTMLFormElement>('[data-catalog-servers] form')!;
     ok(form, 'the form opens, filled but for the key');
-    deepEqual([...form.querySelectorAll<HTMLInputElement>('input:not([type=radio]):not([type=checkbox]), textarea')].map((one) => one.value), ['maps', 'node', 'maps.js', 'MAPS_TOKEN=']);
+    deepEqual([...form.querySelectorAll<HTMLInputElement>('input:not([type=radio]):not([type=checkbox]), textarea')].map((one) => one.value), ['maps', '', 'node', 'maps.js', 'MAPS_TOKEN=']);
     deepEqual([asked, saved], [['skill::writer', 'server::maps'], []]);
   } finally { view.close(); }
 });

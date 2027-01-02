@@ -3,9 +3,9 @@
 What a [local model](local-models.md) must never spend time on, each measured in the person's own conversations on 2026-12-31.
 
 - **Tools nobody asked for.** The model reads the description of every tool before its first answer, and again after each summary. One
-  connected server of 129 tools was about 30,000 tokens, a third of its room, and got one call in 2,261. A server the person connected joins
-  once their own messages in the conversation name it, as a whole word however it is spaced, and stays from there (`unnamed`,
-  `src/engine/mcp_servers.ts`). What Faber itself wrote in their place does not count. The other AIs get them all, as before.
+  connected server of 129 tools was about 30,000 tokens, a third of its room, and got one call in 2,261. A server the person connected
+  is now one line of a short index, and its tools are read only once the model [opens it](opened-servers.md): under 900 bytes of lines,
+  and 3 KB of tools at a time. No AI gets them all at the start any more, unless the person sets one to Always.
 - **A place in line lost.** Claude Code gives up on a request after five minutes without a byte, and after ten when only keep-alives
   come. A request that waits behind another conversation's long answer gets none: it was cut and went to the end of the line, up to nine
   times, until the reply failed. The limit is off for these models alone (`API_FORCE_IDLE_TIMEOUT`, `agentEnvironment` in

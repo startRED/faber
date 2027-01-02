@@ -61,7 +61,7 @@ test('every item is whole, pinned, named in each language and within its job bud
   for (const id of ['systematic-debugging', 'test-driven-development', 'ponytail', 'design-taste-frontend', 'skill-creator']) assert.equal(find(id)?.tier, 'recommended', id);
   for (const item of items) if (['marketing', 'games', 'game-design', 'mobile'].includes(item.job)) assert.notEqual(item.tier, 'recommended', item.id);
   // What the model chooses by is written by hand, for everything on offer and nothing else.
-  const offered = items.filter(({ tier, server, runtime }) => tier !== 'retired' && !server && !runtime).map(({ id }) => id);
+  const offered = items.filter(({ tier, runtime }) => tier !== 'retired' && !runtime).map(({ id }) => id);
   assert.deepEqual(Object.keys(USES).sort(), offered.sort());
   for (const { use, not = '', stacks = [] } of Object.values(USES)) assert.ok(use.length <= 120 && not.length <= 90 && stacks.every((one) => knownStack(one)), use);
 });

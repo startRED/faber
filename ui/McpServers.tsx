@@ -1,6 +1,7 @@
 import { createEffect, createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { api, type McpServerList, type McpServerRow, type OwnServer, type OwnServerDraft, type Project } from './api.ts';
+import { ModeSelect } from './catalog-rows.tsx';
 import { Opt, Segmented, Toggle } from './controls.tsx';
 import { setAppsOff } from './McpApp.tsx';
 import { failureText, fromEngine, lang, t } from './i18n.ts';
@@ -102,7 +103,8 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
   let gone = false;
   onCleanup(() => (gone = true));
   const [selected, setSelected] = createSignal('');
-  const projectId = () => selected() || props.projectId || props.projects[0]?.id;
+  /** One project, or every one while none is picked. */
+  const projectId = () => selected() || undefined;
   const [error, setError] = createSignal<string>();
   // By name, so a switch keeps its row, and the keyboard its place, when the list is read again.
   const [rows, setRows] = createStore<{ all: OwnServer[] }>({ all: [] });
@@ -132,13 +134,13 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
 
   const [editing, setEditing] = createSignal<{ edit: boolean }>();
   const [web, setWeb] = createSignal(false);
-  const [form, setForm] = createStore({ name: '', command: '', args: '', env: '', url: '', headers: '' });
+  const [form, setForm] = createStore({ name: '', command: '', args: '', env: '', url: '', headers: '', use: '' });
   const [formError, setFormError] = createSignal<string>();
   const [removing, setRemoving] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   const open = (row?: OwnServer) => {
     setForm({
-      name: row?.name ?? '', command: row?.command ?? '', args: row?.args.join('\n') ?? '', url: row?.url ?? '',
+      name: row?.name ?? '', command: row?.command ?? '', args: row?.args.join('\n') ?? '', url: row?.url ?? '', use: row?.use ?? '',
       env: row?.env.map((name) => `${name}=`).join('\n') ?? '', headers: row?.headers.map((name) => `${name}: `).join('\n') ?? '',
     });
     setWeb(!!row?.url);
@@ -151,7 +153,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
     const { draft } = props;
     if (!draft) return;
     const lines = (values: Record<string, string>, separator: string) => Object.entries(values).map(([name, value]) => `${name}${separator}${value}`).join('\n');
-    setForm({ name: draft.name, command: draft.command, args: draft.args.join('\n'), url: draft.url, env: lines(draft.env, '='), headers: lines(draft.headers, ': ') });
+    setForm({ name: draft.name, command: draft.command, args: draft.args.join('\n'), url: draft.url, use: draft.use, env: lines(draft.env, '='), headers: lines(draft.headers, ': ') });
     setWeb(draft.url !== '');
     setFormError(undefined);
     setEditing({ edit: false });
@@ -173,8 +175,8 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
   const save = (event: SubmitEvent) => {
     event.preventDefault();
     const draft: OwnServerDraft = web()
-      ? { name: form.name, command: '', args: [], env: {}, url: form.url, headers: pairs(form.headers, ':') }
-      : { name: form.name, command: form.command, args: form.args.split('\n').filter((line) => line !== ''), env: pairs(form.env, '='), url: '', headers: {} };
+      ? { name: form.name, use: form.use, command: '', args: [], env: {}, url: form.url, headers: pairs(form.headers, ':') }
+      : { name: form.name, use: form.use, command: form.command, args: form.args.split('\n').filter((line) => line !== ''), env: pairs(form.env, '='), url: '', headers: {} };
     void act(async () => { await api.saveOwnMcpServer(draft, editing()!.edit); if (!gone) setEditing(undefined); props.onDone?.(); }, setFormError);
   };
   const remove = (name: string) => void act(async () => { await api.removeOwnMcpServer(name); if (!gone) { setRemoving(undefined); setEditing(undefined); } }, setError);
@@ -191,17 +193,19 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
       <Toggle id="set-mcp-apps" label={t('set.mcp.apps')} hint={t('set.mcp.appsHint')} checked={apps()} onChange={setMcpApps} />
       <h2>{t('set.mcp.own.title')}</h2>
       <Show when={props.projects.length && rows.all.length}><Opt id="set-mcp-own-project" label={t('set.mcp.project')} htmlFor="set-mcp-own-project-select">
-        <select id="set-mcp-own-project-select" class="pill" value={projectId()} onChange={(event) => setSelected(event.currentTarget.value)}>
+        <select id="set-mcp-own-project-select" class="pill" value={projectId() ?? ''} onChange={(event) => setSelected(event.currentTarget.value)}>
+          <option value="">{t('set.mcp.own.everywhere')}</option>
           <For each={props.projects}>{(project) => <option value={project.id}>{project.name}</option>}</For>
         </select>
       </Opt></Show>
       <For each={matching()}>{(row) => (
         <div data-own-server={row.name}>
-          <Opt id={`set-mcp-own-${row.name}`} label={row.name} hint={`${t('set.mcp.source.own')} · ${row.url || [row.command, ...row.args].join(' ')}${row.url ? ` · ${t('set.mcp.own.noAntigravity')}` : ''}`}>
-            <Show when={projectId()}><input type="checkbox" role="switch" class="sw2" aria-label={t('catalog.switchName', { name: row.name })} checked={!row.off} disabled={busy()} onChange={(e) => { const box = e.currentTarget; void act(() => api.setMcpServer(projectId()!, `own-${row.name}`, box.checked), (text) => { box.checked = !box.checked; setError(text); }); }} /></Show>
+          <Opt id={`set-mcp-own-${row.name}`} label={row.name} hint={`${t('set.mcp.source.own')} · ${row.url || [row.command, ...row.args].join(' ')}`}>
+            <ModeSelect label={t('skill.mode.of', { name: row.name })} mode={row.mode ?? 'auto'} project={projectId() ? { own: row.off ? 'off' : row.modes?.[projectId()!] } : undefined} disabled={busy()} onPick={(mode) => act(() => api.skillMode(`mcp/${row.name}`, mode ?? undefined, projectId()), setError)} />
             <button type="button" class="btn ghost" data-own-edit onClick={() => open(row)}>{t('set.mcp.own.edit')}</button>
             <button type="button" class="btn ghost" data-own-remove disabled={busy()} onClick={() => setRemoving(row.name)}>{t('set.mcp.own.remove')}</button>
           </Opt>
+          <p class="hint" classList={{ note: !row.use }} data-own-use>{row.use || t('set.mcp.own.noUse')}</p>
           <Show when={removing() === row.name}><div class="own-server-actions" role="group">
             <span class="hint">{t('set.mcp.own.removeAsk', { name: row.name })}</span>
             <button type="button" class="btn danger" data-own-confirm disabled={busy()} onClick={() => remove(row.name)}>{t('set.mcp.own.remove')}</button>
@@ -213,6 +217,8 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
       <Show when={editing()} fallback={<div class="own-server-actions"><button type="button" class="btn" data-own-add onClick={() => open()}>{t('set.mcp.own.add')}</button></div>}>
         <form class="own-server-form" onSubmit={save}>
           {field('name', 'set.mcp.own.name', false, editing()!.edit)}
+          {field('use', 'set.mcp.own.use')}
+          <p class="hint">{t('set.mcp.own.useHint')}</p>
           <Segmented bare id="set-mcp-own-kind" label={t('set.mcp.own.kind')} value={web() ? 'web' : 'program'} options={[['program', t('set.mcp.own.program')], ['web', t('set.mcp.own.web')]]} onPick={(kind) => setWeb(kind === 'web')} />
           <Show when={web()} fallback={<>
             {field('command', 'set.mcp.own.command')}

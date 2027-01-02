@@ -22,6 +22,8 @@ export interface Tools {
   readonly views: boolean;
   /** A picture made by the other AI. */
   readonly pictures: boolean;
+  /** Opens the MCP servers in Faber: a project in Full access. */
+  readonly servers: boolean;
 }
 export type ToolSet = keyof Tools;
 export const anyTool = (tools: Tools): boolean => Object.values(tools).some(Boolean);
@@ -50,6 +52,7 @@ const TOOLS: Readonly<Record<string, readonly [ToolSet, string, CallType]>> = {
   memory_search: ['progress', 'MemorySearch', 'toolboxCall'],
   judge_creative: ['progress', 'CreativeJudge', 'toolboxCall'],
   offer_bigger: ['progress', 'OfferBigger', 'toolboxCall'],
+  mcp_server: ['servers', 'McpServer', 'toolboxCall'],
   faber: ['faber', 'Faber', 'faberCall'],
 };
 const known = (name: string): readonly [ToolSet, string, CallType] | undefined => (Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined);
@@ -110,6 +113,9 @@ export const allowedByRole = (name: string, offers: Offers): boolean => {
       return offers.permissions !== 'ask' && offers.permissions !== 'plan';
     case 'faber':
       return offers.faber;
+    // The engine asks the mode of now before anything starts.
+    case 'servers':
+      return offers.permissions === 'dontAsk';
     default:
       return false;
   }
@@ -160,12 +166,15 @@ export const mcpWith = (message: unknown, tools: Tools, tuning: Tuning, parts: S
   return id === null ? answer({}) : error(id, 'Faber has no such method');
 };
 
+/** What a picture in base64 is, by its first bytes. */
+export const pictureType = (data: string): string =>
+  data.startsWith('iVBOR') ? 'image/png' : data.startsWith('R0lG') ? 'image/gif' : data.startsWith('UklG') ? 'image/webp' : 'image/jpeg';
 /** The answer to a tool call, once the work is done. */
 export const mcpResult = (rpc: unknown, ok: boolean, text: string, pictures: readonly string[] = []): Json => ({
   jsonrpc: '2.0',
   id: rpc,
   result: {
-    content: [{ type: 'text', text }, ...pictures.map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' }))],
+    content: [{ type: 'text', text }, ...pictures.map((data) => ({ type: 'image', data, mimeType: pictureType(data) }))],
     isError: !ok,
   },
 });

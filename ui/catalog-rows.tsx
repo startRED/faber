@@ -26,6 +26,8 @@ export const subjectName = (id: string) => words(`catalog.job.${id}`, t('catalog
 export const plugin = (row: ToolRow) => !!row.pluginParts?.length;
 /** Instructions, with no program of their own: the AI may choose it, always read it, or never get it. */
 export const isSkill = (row: ToolRow) => !plugin(row) && !row.server && !row.runtime;
+/** The person says when the AI uses it: a skill or a tool server, never a program or a plugin whole. */
+export const hasMode = (row: ToolRow) => !plugin(row) && !row.runtime;
 /** Written here from nothing, or brought here: no original stands behind it. */
 export const written = (row: ToolRow) => !!row.own && !row.own.copy;
 /** The runtime that sees the screen and operates apps: it is a tool server, and the person reads one card before it is on. */

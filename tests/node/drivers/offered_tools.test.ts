@@ -7,7 +7,7 @@ import { launch } from './claude_support.ts';
 import * as show from '../../../src/drivers/show_view.ts';
 import { definitions } from '../../../src/host/tools.ts';
 
-const ALL: Tools = { helper: true, team: true, browse: true, conversation: true, verify: true, map: true, progress: true, faber: true, views: true, pictures: true };
+const ALL: Tools = { helper: true, team: true, browse: true, conversation: true, verify: true, map: true, progress: true, faber: true, views: true, pictures: true, servers: true };
 
 test('no tool a session is offered composes its schema at the top, which one of the CLIs refuses whole', () => {
   const offered = [...definitions(ALL, {}), ...definitions(ALL, { local: {} } as never)];

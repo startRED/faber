@@ -2,6 +2,7 @@
 import type { AdvertisedCommand } from '../contract.ts';
 import { at, list, str, text } from '../json.ts';
 import { splitWhitespace, take, trim } from '../text.ts';
+import { pictureType } from '../claude/faber_server.ts';
 import { said } from './fields.ts';
 import { samePath } from './approvals.ts';
 
@@ -47,6 +48,6 @@ export const dynamicResult = (ok: boolean, text: string, pictures: readonly stri
   success: ok,
   contentItems: [
     { type: 'inputText', text },
-    ...pictures.map((picture) => ({ type: 'inputImage', imageUrl: `data:image/jpeg;base64,${picture}` })),
+    ...pictures.map((picture) => ({ type: 'inputImage', imageUrl: `data:${pictureType(picture)};base64,${picture}` })),
   ],
 });

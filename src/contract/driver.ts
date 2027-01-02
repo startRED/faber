@@ -96,6 +96,8 @@ export interface ToolDelivery {
   /** The words of the guide and of the catalog for a CLI that takes them as text. */
   readonly guideNote?: string;
   readonly skillInstructions?: string;
+  /** The index names MCP servers this session may open. */
+  readonly opensServers?: boolean;
   readonly projectSkills?: {
     readonly plugin?: string;
     readonly inUse: readonly string[];
@@ -175,6 +177,8 @@ export interface Launch {
   readonly progress: boolean;
   /** Faber's own commands. */
   readonly faber: boolean;
+  /** The MCP servers in Faber may be opened while it works. */
+  readonly servers?: boolean;
   readonly subagents?: Subagents;
   /** Leaves a plan mode the CLI remembers, once, after the person approved the plan. */
   readonly leavePlan?: boolean;

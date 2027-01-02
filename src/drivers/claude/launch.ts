@@ -48,6 +48,8 @@ export interface ClaudeLaunch {
   readonly progress: boolean;
   /** Faber's own commands. */
   readonly faber: boolean;
+  /** Faber's tool that opens MCP servers. */
+  readonly servers?: boolean;
   readonly subagents?: Subagents;
 }
 
@@ -81,6 +83,7 @@ export const mcpTools = (launch: ClaudeLaunch): Tools => ({
   faber: launch.faber,
   views: draws(launch),
   pictures: draws(launch) && launch.permissions !== 'isolated' && launch.permissions !== 'plan',
+  servers: launch.servers === true && launch.area === 'project' && launch.permissions === FULL,
 });
 /** A helper or a reviewer that asks before it acts: nobody sees its cards, so each request is refused. */
 export const unheardHelper = ({ helper, permissions }: ClaudeLaunch): boolean => (helper === 'is' || helper === 'reviewer') && guarded(permissions);

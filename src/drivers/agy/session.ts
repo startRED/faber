@@ -81,6 +81,7 @@ export const NO_TOOLS: Tools = {
   faber: false,
   views: false,
   pictures: false,
+  servers: false,
 };
 
 /** The account in use is the one the person signed in with, never one a variable of theirs names. */

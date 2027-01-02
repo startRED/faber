@@ -4,6 +4,7 @@ import type { ToolDelivery } from '../../contract/driver.ts';
 import type { StartMode } from '../../contract/ports.ts';
 import type { Editable, Read } from '../../contract/state.ts';
 import { changedInstructions } from '../../core/model_instructions.ts';
+import { withoutOpening } from '../../projects/own_launch.ts';
 import type { Vendor } from '../../shared/model.ts';
 import { firstInput, guideCompacted, type LiveGuide, liveGuide, resourceDigest, resourcesChanged, resumeResources, sessionCard } from '../kits.ts';
 
@@ -57,10 +58,13 @@ export const sessionKit = ({ vendor, record, delivery, instructions, resume, mod
   const compacting = mode === 'compact';
   const earlier = record.messages.length > 2;
   const { card, reset } = sessionCard(delivery.startCard, record.sessionStartCards?.[vendor], native, earlier, mode);
-  const revoked = isServers(mine?.[2]) && delivery.kit?.saved !== undefined && mine?.[2] !== delivery.kit.saved.now;
+  const revoked = isServers(mine?.[2]) && delivery.kit?.saved !== undefined && withoutOpening(mine![2]!) !== withoutOpening(delivery.kit.saved.now);
   // While no checked copy is there, a thread keeps the servers it has, unless one of them was taken back.
   const known = vendor !== 'codex' || delivery.catalogReady || revoked;
-  const identity = known ? delivery.kit?.identity : (mine?.[2] ?? undefined);
+  const asNow = delivery.kit?.identity;
+  // An older thread without the tool to open servers goes on as it is until there is one to open: a new one costs its history.
+  const older = vendor === 'codex' && delivery.opensServers !== true && isServers(mine?.[2]) && asNow !== undefined && withoutOpening(asNow) === mine![2];
+  const identity = known && !older ? asNow : (mine?.[2] ?? undefined);
   const otherServers = !compacting && vendor === 'codex' && known && isServers(mine?.[2]) && mine?.[2] !== identity;
   const leaves = (record.temporary === true && earlier) || reset || (resume !== null && otherServers);
   const goesOn = resume !== null && !leaves;

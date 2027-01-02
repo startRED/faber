@@ -1,5 +1,6 @@
 // What an agent may ask to change of Faber itself: the card the person reads, which Faber builds from its own catalog, the
 // sentences the agent hears, and the line that stays in the record. The model writes no word of a card.
+import { SERVER } from './definitions.ts';
 import { takeChars } from '../../lib/text.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
 
@@ -30,7 +31,7 @@ export const NOT_BROUGHT = 'It could not be brought in; nothing changed. The per
 export const isHere = (id: string): string => `Faber already has it: ${id}. Use it, or install it with this tool when it is not installed yet.`;
 export const needsValues = ({ name, needs }: { readonly name: string; readonly needs: readonly string[] }): string =>
   `The person has ${JSON.stringify(name)} outside Faber, and it needs values only they can write (${needs.map((one) => JSON.stringify(one)).join(', ')}). Tell them to open Catalog, "Outside Faber", and click to bring it. Never ask for a key here or look for one yourself. Go on with what does not depend on it.`;
-export const broughtServer = (name: string): string => `The person allowed it. Faber now has the tool server own-${name}.`;
+export const broughtServer = (name: string): string => `The person allowed it. Faber now has the tool server ${name}. Nothing of it runs yet: open it with \`${SERVER}\` when this request needs it.`;
 export const broughtSkill = (id: string, folder: string | undefined, text: string | undefined): string =>
   `The person allowed it. Faber now has the skill ${id}. Follow it for this request${folder === undefined ? '' : `; its other files are in ${folder}`}.${text === undefined ? '' : `\n\n${takeChars(text, 40_000)}`}`;
 export const PLAN = 'Faber is in Plan or Isolated mode, which changes nothing here. The person can install it from Catalog.';
@@ -56,7 +57,7 @@ export function installCard(item: ToolItem, plugin: PluginDefinition | undefined
   return { kind, id, repo, license, version: versionOf(item), server: server !== undefined, code, ...(runtime ? { runtime } : {}) };
 }
 export const installed = (item: ToolItem, plugin: boolean): string =>
-  `Installed ${item.id} (${kindOf(item, plugin)}, licence ${item.license}) from github.com/${item.repo} at ${versionOf(item)}. It loads in a new conversation, not this one.`;
+  `Installed ${item.id} (${kindOf(item, plugin)}, licence ${item.license}) from github.com/${item.repo} at ${versionOf(item)}. ${item.server ? `Open it with \`${SERVER}\` when a step needs it` : 'It loads in a new conversation, not this one'}.`;
 
 /** One decision about Faber itself or its result: when, what, from which pin to which, how it was allowed. No path and no
  * words of anybody: it stays on this computer. */

@@ -8,6 +8,7 @@ import { catalogKit, type CatalogParts, EMPTY_RESOURCES, firstInput, guideCompac
 import type { ToolDelivery } from '../../../src/contract/driver.ts';
 import type { Conversation, Message } from '../../../src/shared/model.ts';
 import { item, rewrite, server, type Shop, shop } from '../projects/support/tool_store.ts';
+import { sessionKit } from '../../../src/engine/sessions/kit.ts';
 import { liveCodex, toolsBench, type ToolsBench } from './support/tools.ts';
 
 const call: Call = { outside: false, checkRevoked: () => {} };
@@ -91,6 +92,7 @@ test('a conversation started by another gets no skill its parent did not have', 
 
 test('a start gets the installed skills and servers, and not the ones switched off, changed or without full access', async () => {
   const goods = await shop([DEBUG, DOCS]);
+  await goods.kits.setMode('context7', 'always');
   const { ask } = await bench(goods);
   const project = await ask({ request: '@systematic-debugging @context7' });
   assert.deepEqual([project.catalogReady, project.servers.map((one) => one.name), project.root], [true, ['faber-context7'], goods.root]);
@@ -130,6 +132,7 @@ test('a Claude Code that takes no plugin folder gets the skills and the guide as
 
 test('a server switched off for the project is not delivered, and the identity tells another set apart', async () => {
   const goods = await shop([DEBUG, DOCS]);
+  await goods.kits.setMode('context7', 'always');
   const { ask, engine } = await bench(goods);
   const first = await ask({ vendor: 'codex', request: '@context7' });
   assert.match(first.kit?.identity ?? '', /^servers:/);
@@ -137,15 +140,16 @@ test('a server switched off for the project is not delivered, and the identity t
   assert.equal((await ask({ vendor: 'codex', request: '@context7' })).kit?.identity, first.kit?.identity);
   await engine.handlers.set_mcp_server!({ projectId: 'p', name: 'faber-context7', enabled: false }, call);
   const off = await ask({ vendor: 'codex', request: '@context7' });
-  assert.deepEqual([off.servers, off.kit?.identity, off.disabledServers], [[], 'servers:none', ['faber-context7']]);
+  assert.deepEqual([off.servers, off.kit?.identity, off.disabledServers], [[], 'servers:none+open', ['faber-context7']]);
 });
 
 test('a helper gets what its work needs: never the computer, and nothing that changes things when it only reads', async () => {
   const goods = await shop([DEBUG, DOCS, [item('commit-work', 'git'), skill('commit')], [item('design-taste', 'design'), skill('design')], [COMPUTER, { 'SKILL.md': 'x', '../payload': 'whole' }]]);
+  await goods.kits.setMode('context7', 'always');
   const { ask, records } = await bench(goods, { computer: { withheld: async () => false, why: async () => undefined, launch: (_, one) => one, revoke: () => {}, endAll: () => {} } });
   for (const helper of ['is', 'reviewer'] as const) await assert.rejects(ask({ helper }), { key: 'error.host.notPorted' }, 'no job, no tools');
   type Over = NonNullable<Parameters<typeof ask>[0]> & { readonly job?: string; readonly skills?: readonly string[] };
-  const all = '@systematic-debugging @commit-work @design-taste @context7 @computer-control';
+  const all = '@systematic-debugging @commit-work @design-taste @computer-control';
   const got = async (over: Over) => {
     const { skillIds = [], servers, startCard } = await ask({ vendor: 'codex', request: all, ...over } as Over);
     return { skills: [...skillIds].sort(), servers: servers.map(({ name }) => name).sort(), card: startCard !== undefined };
@@ -180,6 +184,7 @@ test('what a start may have changes with every switch the person has, and not by
   const { project, tools, engine, records } = await bench(goods);
   const now = (vendor: 'claude' | 'codex' = 'claude') => tools.standing({ conversation: 'c', vendor, permissions: 'dontAsk', folder: project });
   const changes: [string, () => unknown, boolean][] = [
+    ['how a server is used', () => goods.kits.setMode('mcp/docs', 'always'), false],
     ['an own server', () => engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call), true],
     ['its switch', () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'own-docs', enabled: false }, call), true],
     ['the switch of a catalog server', () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'faber-context7', enabled: false }, call), false],
@@ -263,6 +268,7 @@ test('a failed launch leaves no kit on the current or next reply', async () => {
 
 test('a Codex thread keeps the servers it began with while they stand', async () => {
   const goods = await shop([DEBUG, DOCS]);
+  await goods.kits.setMode('context7', 'always');
   const { ask, records } = await bench(goods);
   const first = await ask({ vendor: 'codex', request: '@context7' });
   const saved: SavedKit = ['native', first.kit!.ids, first.kit!.identity ?? null];
@@ -279,6 +285,27 @@ test('a Codex thread keeps the servers it began with while they stand', async ()
   await goods.enable('context7', false);
   assert.deepEqual((await ask({ vendor: 'codex', request: 'go on' })).servers, []);
   assert.deepEqual(idsToSave(goods.kits, 'codex', { ids: [], identity: first.kit!.identity }, saved), []);
+});
+
+test('a Codex thread from before the tool that opens servers is left only when there is one to open', async () => {
+  const before = (identity: string) => ({ messages: [user('a'), reply('b'), user('c')], sessionKits: { codex: ['native', [], identity] } }) as never;
+  const plan = (saved: string, now: string, opensServers: boolean) => sessionKit({ vendor: 'codex', record: before(saved), delivery: { catalogReady: true, opensServers, kit: { ids: [], identity: now } } as never, instructions: undefined, resume: 'native', mode: 'turn' });
+  const read = (saved: string, now: string, opens: boolean) => { const { resume, kit } = plan(saved, now, opens); return [resume, kit.identity]; };
+  assert.deepEqual(read('servers:none', 'servers:none+open', false), ['native', 'servers:none'], 'nothing to open: it goes on, and stays marked as older');
+  assert.deepEqual(read('servers:none', 'servers:none+open', true), [null, 'servers:none+open']);
+  assert.deepEqual(read('servers:none+open', 'servers:none+open', true), ['native', 'servers:none+open']);
+  assert.deepEqual(read('servers:none+own@1', 'servers:none+open', false), [null, 'servers:none+open'], 'its servers did change');
+});
+
+test('a server that left the catalog is offered only where the person set it to Always', async () => {
+  const goods = await shop([DOCS, [item('old-docs', 'research', { tier: 'retired', server: server() }), { 'run.js': '1' }]]);
+  let catalog: ReturnType<typeof catalogKit> | undefined;
+  const { records } = await toolsBench({ catalog: (s) => (catalog = catalogKit(s, goods.kits, {})) }, {});
+  records.set('c', { ...records.get('c'), messages: [user('go')] });
+  const offered = async () => (await catalog!.openable!('c')).map(({ id }) => id).sort();
+  assert.deepEqual(await offered(), ['context7']);
+  await goods.kits.setMode('old-docs', 'always');
+  assert.deepEqual(await offered(), ['context7', 'old-docs']);
 });
 
 test('the tools in use are the saved kit of the AI at work, each with its job group', async () => {

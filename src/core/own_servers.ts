@@ -37,6 +37,7 @@ export const view = (server: OwnServer): OwnServerView => ({
   env: names(server.env),
   headers: names(server.headers),
   off: false,
+  ...(server.use === undefined ? {} : { use: server.use }),
 });
 
 export const fullName = (server: OwnServer): string => `${PREFIX}${server.name}`;
@@ -101,6 +102,8 @@ export function save(saved: readonly OwnServer[], draft: OwnServer, edit: boolea
   const headers = url === '' ? [] : merged(draft.headers ?? {}, before?.headers);
   if (!env.every(([n, value]) => variable(n) && !value.includes('\0'))) return refuse('error.ownServer.variable');
   if (!headers.every(([n, value]) => header(n) && !/[\0\r\n]/.test(value))) return refuse('error.ownServer.header');
+  // A form that knows nothing of the line leaves it as it is.
+  const use = draft.use ?? before?.use;
   const next: OwnServer = {
     name,
     revision,
@@ -109,6 +112,7 @@ export function save(saved: readonly OwnServer[], draft: OwnServer, edit: boolea
     ...(env.length ? { env: Object.fromEntries(env) } : {}),
     ...(url === '' ? {} : { url }),
     ...(headers.length ? { headers: Object.fromEntries(headers) } : {}),
+    ...(use ? { use } : {}),
   };
   const servers = [...saved];
   if (at >= 0) servers[at] = next;

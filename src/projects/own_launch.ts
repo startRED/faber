@@ -33,6 +33,10 @@ export const identity = (saved: readonly OwnServer[], asked: Asked): string | un
   offered(saved, asked).map((server) => `${server.name}@${server.revision ?? ''}`).sort(byteOrder).join(',') || undefined;
 /** The catalog's server identity with the person's own after it. */
 export const joined = (catalog: string, own: string | undefined): string => (own === undefined ? catalog : `${catalog}+${own}`);
+/** Ends the identity of a Codex thread that began with Faber's tool to open servers: it keeps the tools of its first turn. */
+const OPENS = '+open';
+export const opening = (own: string | undefined): string => (own === undefined ? OPENS.slice(1) : own + OPENS);
+export const withoutOpening = (identity: string): string => (identity.endsWith(OPENS) ? identity.slice(0, -OPENS.length) : identity);
 
 /** Loaded by `node` before npm's script, from the folder it is in. */
 const LEAVE_PROJECT = "process.chdir(require('node:path').join(__dirname, 'npm'));\n";

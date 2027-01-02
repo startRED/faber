@@ -1,6 +1,7 @@
 // Which tools the AI used in a conversation and why. The reason is never made up: it is what the AI wrote just before the
 // call, or the few words it gave with it.
 import type { Message, ToolUse } from './model.ts';
+import { serverCall } from './server_use.ts';
 import { skillsOpened } from './skill_use.ts';
 
 /** The call's name, what tells it from others of that name (a skill, an action), how often, how many failed, and why, newest first. */
@@ -15,6 +16,8 @@ const wordsAt = (input: unknown, key: string): string => {
 const usesOf = (tool: ToolUse): (readonly [name: string, detail: string])[] => {
   const skills = skillsOpened(tool);
   if (skills.length) return skills.map((id) => ['Skill', id]);
+  const served = serverCall(tool);
+  if (served) return served.opens || served.tool ? [[`mcp__${served.server}__${served.tool ?? ''}`, '']] : [];
   if (tool.name === 'Skill') return [['Skill', wordsAt(tool.input, 'skill')]];
   const action = tool.name === 'Artifact' ? wordsAt(tool.input, 'action') : '';
   return [[tool.name, action === 'publish' ? '' : action]];
@@ -38,6 +41,8 @@ const before = (text: string, at: number): string => {
  * by itself or not at all.
  */
 const reasonOf = (message: Message, own: readonly ToolUse[], tool: ToolUse): string => {
+  const why = serverCall(tool)?.why;
+  if (why !== undefined) return before(why, Infinity);
   const described = (): string => before(wordsAt(tool.input, 'description'), Infinity);
   if (tool.at === undefined) return described();
   const first = own.find((one) => one.at === tool.at);

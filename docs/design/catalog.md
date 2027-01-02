@@ -137,7 +137,8 @@ Stack gates read cached manifest stacks and a fixed list of file names. This add
 
 Updates, the update check and repairs: [Catalog updates](catalog-updates.md).
 
-An installed server's detail offers the project picker and existing per-project MCP preference. It reads/writes the same
+How the AI opens a server, and the three choices of a server's page: [servers the AI opens](opened-servers.md). An installed
+server's detail offers the project picker and existing per-project MCP preference. It reads/writes the same
 projects.json field, reports each connected CLI's last known state, and never treats global availability as a second
 project preference. A server must be installed and globally on for its project switch to be available. Off or Remove
 shows that switch off and disabled while preserving both its saved project preference and last reported session state;

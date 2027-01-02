@@ -15,6 +15,8 @@ const file = (path: string, text: string): void => {
 };
 const skillFile = (project: string, name: string): void => file(join(project, '.agents/skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: Use for x\n---\n\nBody.\n`);
 const OWN = { name: 'docs', revision: '', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer s3cret' } };
+/** Every server of the person's is in use from the start. */
+const ALWAYS = { ...NO_CATALOG, ownMode: async () => () => 'always' as const };
 
 test('a Chat gets the guide by its line and nothing of a project or of the person\'s servers', async () => {
   const { start, project, engine, data } = await toolsBench();
@@ -29,7 +31,7 @@ test('a Chat gets the guide by its line and nothing of a project or of the perso
 });
 
 test('a skill and a server reach a project only once the person said so, and a changed skill is out again', async () => {
-  const { start, project, engine, store } = await toolsBench();
+  const { start, project, engine, store } = await toolsBench({ catalog: () => ALWAYS });
   skillFile(project, 'deploy');
   const before = await start();
   assert.deepEqual([before.projectSkills?.inUse, before.projectSkills?.offNames, before.projectSkills?.plugin], [[], ['deploy'], undefined]);
@@ -66,22 +68,20 @@ test('a skill and a server reach a project only once the person said so, and a c
   await assert.rejects(async () => engine.handlers.set_mcp_server!({ projectId: 'p', name: 'claude/claude.ai Slack', enabled: false }, call), { key: 'error.tools.unknown' });
 });
 
-test('a model on this PC gets a server of the person\'s only once their own words name it, and keeps it', async () => {
+test('a server of the person\'s is listed and not started, whatever the words name, and a start that differs is another one', async () => {
   const { start, engine, tools, project, records } = await toolsBench();
-  await engine.handlers.save_own_mcp_server!({ server: { ...OWN, name: 'open-pencil' }, edit: false }, call);
-  const say = (text: string, more = {}): unknown => records.get('c')!.messages!.push({ id: text, role: 'user', text, at: 1, ...more });
-  const its = async (vendor: 'local' | 'claude' = 'local'): Promise<string[]> => (await start({ vendor })).own.servers.map((one: ServerLaunch) => one.name);
   const standing = () => tools.standing({ conversation: 'c', vendor: 'local', permissions: 'dontAsk', folder: project });
-  say('fix the build with openpencils');
-  say('Continue in OpenPencil', { wake: { kind: 'keepGoing' } });
   const before = await standing();
-  assert.deepEqual([await its(), await its('claude'), before.own], [[], ['own-open-pencil'], undefined], 'Faber said the name, not the person');
-  say('Now draw it in Open  Pencil, please');
-  assert.deepEqual(await its(), ['own-open-pencil']);
-  assert.notDeepEqual([(await standing()).own, (await standing()).all], [undefined, before.all], 'an open session starts again with it');
-  assert.equal(await tools.own({ conversation: 'c', vendor: 'local', permissions: 'dontAsk' }), (await standing()).own);
-  say('thanks');
-  assert.deepEqual(await its(), ['own-open-pencil']);
+  await engine.handlers.save_own_mcp_server!({ server: { ...OWN, name: 'open-pencil' }, edit: false }, call);
+  assert.notEqual((await standing()).all, before.all, 'an open session starts again with the new line');
+  records.get('c')!.messages!.push({ id: 'm', role: 'user', text: 'Draw it in Open Pencil, please', at: 1 });
+  for (const vendor of ['claude', 'codex', 'gemini', 'local'] as const) {
+    const got = await start({ vendor });
+    assert.deepEqual([got.own.servers, got.disabledServers], [[], ['own-open-pencil']], vendor);
+    assert.match(got.skillInstructions ?? '', /\n- open-pencil; use: /, vendor);
+  }
+  assert.ok(!(await start({ permissions: 'ask' })).skillInstructions?.includes('open-pencil'), 'only in Full access');
+  assert.ok(!(await start({ conversation: 'chat', helper: 'off' })).skillInstructions?.includes('open-pencil'), 'only in a project');
 });
 
 test('whoever has a tool server hears that it is off, changed or gone, and nothing when one comes', async () => {
@@ -183,7 +183,7 @@ test('the start card is the lead\'s, a question on the side gets nothing, and no
 });
 
 test('a question on the side gets no tool server, so it holds none the person may take back', async () => {
-  const { engine, start } = await toolsBench();
+  const { engine, start } = await toolsBench({ catalog: () => ALWAYS });
   await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);
   const names = async (helper: 'offers' | 'aside') => {
     const { servers, own } = await start({ helper });
@@ -237,7 +237,7 @@ test('a project launch without helpers updates its server report', async () => {
 test('the list of servers is what the CLI said of its open session, with where each came from', async () => {
   const handed: ServerLaunch = { name: 'faber-context7', command: 'node', args: [], env: {} };
   const { start, tools, engine, project, live } = await toolsBench({
-    catalog: () => ({ ...NO_CATALOG, kit: async () => ({ catalogReady: true, servers: [handed], agentOverrides: [], release: () => {} }), installed: async () => new Set(['faber-context7', 'faber-other']), serves: (name) => name === 'faber-context7' }),
+    catalog: () => ({ ...ALWAYS, kit: async () => ({ catalogReady: true, servers: [handed], agentOverrides: [], release: () => {} }), installed: async () => new Set(['faber-context7', 'faber-other']), serves: (name) => name === 'faber-context7' }),
   });
   file(join(project, '.codex/config.toml'), '[mcp_servers.repo]\ncommand = "x"\n');
   await engine.handlers.save_own_mcp_server!({ server: OWN, edit: false }, call);

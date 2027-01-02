@@ -7,7 +7,7 @@ import { codexParts } from '../../../src/host/codex.ts';
 import { definitions, shortRun } from '../../../src/host/tools.ts';
 import { temporaryFolder } from '../temp.ts';
 
-const none: Tools = { helper: false, team: false, browse: false, conversation: false, verify: false, map: false, progress: false, faber: false, views: false, pictures: false };
+const none: Tools = { helper: false, team: false, browse: false, conversation: false, verify: false, map: false, progress: false, faber: false, views: false, pictures: false, servers: false };
 const names = (tools: Partial<Tools>) => definitions({ ...none, ...tools }, {} as Parameters<typeof definitions>[1]).map((tool) => tool.name);
 
 test('each session lists only its own tools, always in the same order', () => {

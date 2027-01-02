@@ -129,6 +129,9 @@ export const USES: Readonly<Record<string, Use>> = {
   'roblox-ui': { use: 'HUD, shop and menus in Roblox, on phone and controller too' },
   'minecraft-modding': { use: 'a Fabric, NeoForge or Forge mod' },
   'minecraft-server-admin': { use: 'setting up, tuning or fixing a Minecraft server' },
+  'chrome-devtools': { use: 'measure a web page in a real browser: why it loads slowly, memory, network, accessibility', not: 'reading the code of a page or changing its look' },
+  'playwright-mcp': { use: 'prove that a site works: open it, click, type and look at what happens', not: 'a page that needs no clicking, or one already tested' },
+  context7: { use: 'the current documentation of a library before writing code with it, when its version may have changed', not: 'what the project itself or settled knowledge answers' },
 };
 /** Families whose names say their stack. */
 const FAMILIES = ['android', 'godot', 'unity', 'roblox', 'minecraft'];

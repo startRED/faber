@@ -20,7 +20,8 @@ import { type Files, filesWithin, type Limits } from '../../projects/project_ski
 import { frontValue, standaloneSkill } from '../../projects/project_skills/front.ts';
 import { smallFile } from '../../projects/tools/kits/files.ts';
 import { modeOf } from '../../projects/tools/kits/modes.ts';
-import { hasMode, type Kits, serves } from '../../projects/tools/kits.ts';
+import { fullName } from '../../core/own_servers.ts';
+import { hasMode, type Kits, launchName, OWN_SERVER, serves } from '../../projects/tools/kits.ts';
 import { BODY_BYTES, fileRows, type OwnRecord, type OwnSkills, splitSkill, textOf, USE_CHARS } from '../../projects/tools/own.ts';
 
 type SkillCommands = Pick<HandlersOf<'tools'>, 'skill_read' | 'skill_save' | 'skill_bring' | 'skill_remove' | 'skill_restore' | 'skill_removed' | 'skill_keep' | 'skill_mode' | 'skill_ask' | 'skill_ask_stop' | 'skill_drafts' | 'skill_draft' | 'skill_draft_drop'>;
@@ -95,14 +96,20 @@ export function ownRow({ base }: OwnSkills, id: string, own: OwnRecord, there: R
   return { name: own.name, copy: original !== undefined, versions: own.versions.map(({ digest, at }) => ({ digest, at })), ...(use === undefined ? {} : { use }), ...(state === undefined ? {} : { original: state }) };
 }
 /** How the AI uses each skill, as the rows say it. */
-export async function modeRows(kits: Kits): Promise<(item: ToolItem) => { mode?: SkillMode; modes?: Record<string, SkillMode> }> {
+type ModeRow = { mode?: SkillMode; modes?: Record<string, SkillMode> };
+export async function modeRows(kits: Kits): Promise<((item: ToolItem) => ModeRow) & { ofId(id: string): ModeRow }> {
   const [rule, modes] = await Promise.all([kits.selection(), kits.modes()]);
-  return (item) => {
-    if (!hasMode(kits.store, item)) return {};
+  const ofId = (id: string): ModeRow => {
     if (!modes) return { mode: 'off' };
-    const own = Object.fromEntries(Object.entries(modes).flatMap(([project, all]) => (all?.[item.id] ? [[project, all[item.id]!]] : [])));
-    return { mode: modeOf(rule, item.id), ...(Object.keys(own).length > 0 ? { modes: own } : {}) };
+    const own = Object.fromEntries(Object.entries(modes).flatMap(([project, all]) => (all?.[id] ? [[project, all[id]!]] : [])));
+    return { mode: modeOf(rule, id), ...(Object.keys(own).length > 0 ? { modes: own } : {}) };
   };
+  return Object.assign((item: ToolItem) => (hasMode(kits.store, item) ? ofId(item.id) : {}), { ofId });
+}
+/** One long forgotten may have had this id: a new one takes over none of its choices, nor its place of Always. */
+export async function unruled(kits: Kits, id: string): Promise<void> {
+  if (modeOf(await kits.selection(), id) !== 'auto') await kits.setMode(id, 'auto');
+  for (const [project, all] of Object.entries((await kits.modes()) ?? {})) if (all?.[id] !== undefined) await kits.setMode(id, null, project);
 }
 
 const locks = keyedMutex();
@@ -112,11 +119,6 @@ export function skillCommands(s: Services, { kits, own, original: bringOriginal,
     await kits.changed(true);
     s.tell({ type: 'catalog' });
     return done;
-  };
-  /** One long forgotten may have had this id: a new skill takes over none of its choices, nor its place of Always. */
-  const unruled = async (id: string): Promise<void> => {
-    if (modeOf(await kits.selection(), id) !== 'auto') await kits.setMode(id, 'auto');
-    for (const [project, all] of Object.entries((await kits.modes()) ?? {})) if (all?.[id] !== undefined) await kits.setMode(id, null, project);
   };
   const known = (id: string): ToolItem => {
     const item = kits.store.items.find((one) => one.id === id);
@@ -188,7 +190,7 @@ export function skillCommands(s: Services, { kits, own, original: bringOriginal,
     async skill_save({ edit }, { checkRevoked }) {
       if (edit.id !== undefined && !serves(known(edit.id))) await bringOriginal(edit.id, checkRevoked);
       const id = await told(own.save(edit));
-      if (edit.id === undefined) await unruled(id);
+      if (edit.id === undefined) await unruled(kits, id);
       return id;
     },
     async skill_bring({ path }) {
@@ -202,7 +204,7 @@ export function skillCommands(s: Services, { kits, own, original: bringOriginal,
       const main = files.find(([one]) => one === MAIN);
       const called = main && frontValue(Buffer.from(main[1]).toString('utf8'), 'name');
       const id = await told(own.bring((called ?? basename(folder, alone ? '.md' : '')).replaceAll(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), files));
-      await unruled(id);
+      await unruled(kits, id);
       return id;
     },
     /** The original goes on as the person's version was: on, also when it had been switched off before there was one. */
@@ -219,13 +221,14 @@ export function skillCommands(s: Services, { kits, own, original: bringOriginal,
     skill_keep: ({ id }) => told(own.keepMine(id)),
     async skill_mode({ id, mode: asked, projectId: where }) {
       const [mode, projectId] = [asked ?? undefined, where ?? undefined];
-      const item = known(id);
-      if (serves(item) || item.runtime || kits.store.plugins.some((plugin) => plugin.id === id)) throw new Fail('error.tools.unknown');
+      const server = id.startsWith(OWN_SERVER) ? s.store.ownServers.now().find(({ name }) => OWN_SERVER + name === id) : undefined;
+      const item = server ? undefined : known(id);
+      if (item && !hasMode(kits.store, item)) throw new Fail('error.tools.unknown');
       if (mode === undefined && projectId === undefined) throw new Fail('error.host.badArgs');
       if (projectId !== undefined && !s.projects.get(projectId)) throw new Fail('error.project.gone');
       const next = mode ?? null;
       // One switched off long ago stands in another folder: its files come back first, and its rule for the other projects stays.
-      const back = next !== null && next !== 'off' && (await kits.store.switchedOff(id));
+      const back = item !== undefined && next !== null && next !== 'off' && (await kits.store.switchedOff(id));
       if (back) {
         await enable(id);
         if (projectId !== undefined) await kits.setMode(id, 'off');
@@ -235,6 +238,13 @@ export function skillCommands(s: Services, { kits, own, original: bringOriginal,
         if (back) await disable(id).catch(() => s.log('a skill stays on after its choice was refused'));
         throw e;
       });
+      const name = server ? fullName(server) : item && serves(item) ? launchName(item) : undefined;
+      if (name !== undefined) {
+        // An older switch of the project said the same as Off.
+        const project = projectId === undefined ? undefined : s.projects.get(projectId);
+        if (project?.disabledMcpServers?.includes(name) && next !== 'off') await s.projects.edit(project.id, (one) => ({ ...one, disabledMcpServers: (one.disabledMcpServers ?? []).filter((other) => other !== name) }));
+        if (next !== 'auto') s.sessions.serverGone(name, projectId);
+      }
       s.tell({ type: 'catalog' });
     },
     async skill_ask({ id, name, use, body, request, original }) {

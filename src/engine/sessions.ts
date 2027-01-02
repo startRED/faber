@@ -249,6 +249,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     },
     serverGone(name, project, replaced) {
       takings.serverGone(project);
+      s.news.say('serverGone', { name, ...(project === undefined ? {} : { project }) });
       for (const [id, held] of [...open]) {
         if (project !== undefined && s.conversations.get(id)?.projectId !== project) continue;
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
@@ -609,6 +610,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       verify: fullTools,
       progress: !local && project,
       faber: !local,
+      servers: project && full && (!local || delivery.opensServers === true),
       ...(subagents ? { subagents } : {}),
     };
     return { kit, resume, reset, launch };

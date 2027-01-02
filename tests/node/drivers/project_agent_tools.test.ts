@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { mcpWith, type Tools } from '../../../src/drivers/claude/faber_server.ts';
 import { definitions } from '../../../src/host/tools.ts';
 
-const NONE: Tools = { helper: false, team: false, browse: false, conversation: false, verify: false, map: false, progress: false, faber: false, views: false, pictures: false };
+const NONE: Tools = { helper: false, team: false, browse: false, conversation: false, verify: false, map: false, progress: false, faber: false, views: false, pictures: false, servers: false };
 const parts = { definitions, version: '1', freshId: () => 'fresh' };
 const call = (name: string, tools: Tools) => mcpWith({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: {} } }, tools, {} as never, parts);
 const taken = (name: string, tools: Tools): boolean => {

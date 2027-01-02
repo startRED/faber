@@ -19,14 +19,18 @@ const reported: McpServerList[] = [
   ] },
 ];
 
+/** The person's choice of when the AI uses the server whose page is open. */
+const use = async (root: ParentNode, mode: 'auto' | 'always' | 'off'): Promise<void> => { root.querySelector<HTMLInputElement>(`.skill-modes input[value=${mode}]`)!.click(); await tick(); };
+
 async function panel(read: (id: string) => Promise<McpServerList[]>) {
   const before = { ...api };
   const projects = [{ id: 'first', name: 'First project', path: 'C:/first' }, { id: 'second', name: 'Second project', path: 'C:/second' }];
-  api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, nodeAvailable: true, server: true }];
+  api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, mode: 'auto', nodeAvailable: true, server: true }];
   api.toolsKits = async () => []; api.skillDrafts = async () => [];
   api.toolsInventory = async () => [];
   api.ownMcpServers = async () => [];
   api.toolsSetEnabled = async () => {};
+  api.skillMode = async () => {};
   api.toolsClearRemoved = async () => {};
   let listener: ((event: AppEvent) => void) | undefined;
   api.on = async (receive) => { listener = receive; return () => {}; };
@@ -62,13 +66,11 @@ check('mcp-servers: a catch-up read of an unchanged catalog after an action keep
   const view = await panel(async () => reported);
   try {
     await view.open();
-    const global = [...view.root.querySelectorAll<HTMLInputElement>('[role="switch"]')].find((el) => !el.closest('[data-mcp-vendor]'));
-    ok(global, 'the catalog switch');
-    global.click(); await tick(); global.click(); await tick();
+    await use(view.root, 'off'); await use(view.root, 'auto');
     const toggle = view.root.querySelector<HTMLInputElement>('[data-mcp-vendor] [role="switch"]')!;
     toggle.focus();
     // The engine answers an unchanged catalog in its own shape: status null where the screen left it out.
-    api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, status: null, nodeAvailable: true, server: true }];
+    api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, mode: 'auto', status: null, nodeAvailable: true, server: true }];
     view.publish(); await tick();
     equal(view.root.querySelector('[data-mcp-vendor] [role="switch"]'), toggle, 'the switch stays mounted');
     equal(document.activeElement, toggle, 'the catch-up read keeps focus');
@@ -217,14 +219,13 @@ check('mcp-servers: global off disables project controls in detail and Installed
   api.setMcpServer = async (_id, _name, enabled) => { saved.push(enabled); };
   try {
     await view.open();
-    const global = view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!;
-    global.click(); await tick();
+    await use(view.root, 'off');
     const project = () => view.root.querySelector<HTMLInputElement>('#set-mcp-claude-0-switch')!;
     equal(project().disabled, true); equal(project().checked, false);
     project().click(); await tick(); deepEqual(saved, []);
-    global.click(); await tick();
+    await use(view.root, 'auto');
     equal(project().disabled, false); equal(project().checked, true, 'global availability preserves the saved project choice');
-    global.click(); await tick();
+    await use(view.root, 'off');
     await view.back(); await view.installed();
     equal(project().disabled, true); equal(project().checked, false);
     ok(view.root.querySelector('[data-mcp-row="faber-chrome-devtools"]')?.textContent?.includes(t('catalog.off')));
@@ -284,13 +285,13 @@ check('mcp-servers: the person adds, edits, switches and removes their own serve
   const view = await panel(async () => reported);
   let saved: OwnServer[] = [];
   const writes: [OwnServerDraft, boolean][] = [];
-  const flips: [string, string, boolean][] = [];
+  const flips: unknown[][] = [];
   api.ownMcpServers = async () => structuredClone(saved);
   api.saveOwnMcpServer = async (server, edit) => {
     writes.push([server, edit]);
-    saved = [{ name: server.name, command: server.command, args: server.args, url: server.url, env: Object.keys(server.env), headers: Object.keys(server.headers), off: false }];
+    saved = [{ name: server.name, command: server.command, args: server.args, url: server.url, env: Object.keys(server.env), headers: Object.keys(server.headers), off: false, use: server.use || undefined, mode: 'auto' }];
   };
-  api.setMcpServer = async (id, name, enabled) => { flips.push([id, name, enabled]); };
+  api.skillMode = async (...given) => { flips.push(given); };
   api.removeOwnMcpServer = async () => { saved = []; };
   const one = <T extends HTMLElement>(selector: string) => {
     const found = view.root.querySelector<T>(selector);
@@ -314,16 +315,21 @@ check('mcp-servers: the person adds, edits, switches and removes their own serve
     type('args', '-y\nsome server');
     type('env', 'TOKEN=s3cret\nMODE=a=b');
     await submit();
-    deepEqual(writes[0], [{ name: 'files', command: 'npx', args: ['-y', 'some server'], env: { TOKEN: 's3cret', MODE: 'a=b' }, url: '', headers: {} }, false]);
+    deepEqual(writes[0], [{ name: 'files', command: 'npx', args: ['-y', 'some server'], env: { TOKEN: 's3cret', MODE: 'a=b' }, url: '', headers: {}, use: '' }, false]);
     const row = one('[data-own-server="files"]');
     ok(row.textContent?.includes(t('set.mcp.source.own')), 'marked as theirs');
     ok(!view.root.innerHTML.includes('s3cret'), 'the value is gone from the screen');
-    one<HTMLInputElement>('[data-own-server="files"] [role="switch"]').click(); await tick();
-    deepEqual(flips, [['first', 'own-files', false]]);
+    equal(one('[data-own-use]').textContent, t('set.mcp.own.noUse'), 'one without a line says so');
+    const mode = one<HTMLSelectElement>('[data-own-server="files"] .mode-pick');
+    deepEqual([...mode.options].map((option) => option.value).filter((value) => value !== 'follow'), ['auto', 'always', 'off']);
+    mode.value = 'always'; mode.dispatchEvent(new Event('change', { bubbles: true })); await tick();
+    deepEqual(flips, [['mcp/files', 'always', undefined]], 'every project');
     one('[data-own-edit]').click(); await tick();
     equal(one<HTMLInputElement>('[data-own-field="env"]').value, 'TOKEN=\nMODE=');
     ok(one<HTMLInputElement>('[data-own-field="name"]').disabled);
+    type('use', 'read the files of the shop');
     await submit();
+    equal(one('[data-own-use]').textContent, 'read the files of the shop');
     deepEqual([writes[1][0].env, writes[1][1]], [{ TOKEN: '', MODE: '' }, true], 'empty keeps the saved value');
     one('[data-own-remove]').click(); await tick();
     equal(saved.length, 1, 'removing asks first');

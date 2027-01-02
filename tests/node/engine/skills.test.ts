@@ -35,7 +35,7 @@ async function bench() {
 
 test('the list says what is the person\'s, how each skill is used, and when the original moved on', async () => {
   const { call, row, store, told } = await bench();
-  assert.deepEqual([(await row('careful'))!.mode, (await row('pages'))!.mode, (await row('careful'))!.own], ['auto', undefined, undefined]);
+  assert.deepEqual([(await row('careful'))!.mode, (await row('pages'))!.mode, (await row('careful'))!.own], ['auto', 'auto', undefined]);
   const id = await call('skill_save', { edit: { name: 'Mine', use: 'always', body: 'Do it' } });
   assert.ok(told.some(({ type }) => type === 'catalog'));
   const mine = (await row(id))!;
@@ -46,7 +46,9 @@ test('the list says what is the person\'s, how each skill is used, and when the 
   assert.deepEqual([careful.enabled, careful.mode, careful.modes], [false, 'off', { p: 'always' }]);
   await call('skill_mode', { id: 'careful', projectId: 'p' });
   assert.equal((await row('careful'))!.modes, undefined);
-  assert.equal(await keyOf(call('skill_mode', { id: 'pages', mode: 'always' })), 'error.tools.unknown', 'a server is on or off');
+  await call('skill_mode', { id: 'pages', mode: 'always' });
+  assert.equal((await row('pages'))!.mode, 'always', 'a server has the same three choices');
+  await call('skill_mode', { id: 'pages', mode: 'auto' });
   assert.equal(await keyOf(call('skill_mode', { id: 'careful', mode: 'off', projectId: 'gone' })), 'error.project.gone');
 
   await call('skill_save', { edit: { id: 'careful', base: null, name: '', use: 'Look twice', body: 'Look three times.' } });

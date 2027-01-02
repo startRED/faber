@@ -58,6 +58,7 @@ const KIND_OF_NAME: Record<string, ToolKind> = {
   OfferBigger: 'ask',
   Skill: 'skill',
   mcpToolCall: 'mcp',
+  McpServer: 'mcp',
   Conversation: 'conversation',
 };
 

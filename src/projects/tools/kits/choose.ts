@@ -59,6 +59,8 @@ export interface Wants {
   /** A helper's work, and the only skills it was given. */
   readonly job?: string;
   readonly skills?: readonly string[];
+  /** Servers the conversation that asked for this helper has open. */
+  readonly opened?: readonly string[];
 }
 export interface Choice {
   /** False while no checked copy is there, which is no change of the servers. */
@@ -103,10 +105,13 @@ function inScope(item: ToolItem, { job, skills }: Wants, pinned: boolean): boole
   if (skills) return skills.includes(item.id) && fits;
   return fits || (pinned && job === undefined);
 }
+/** A server is never started from a name in a project, where the AI opens it by itself (`engine/opened_servers.ts`). Chat has no
+ * such tool: there the person's mark still brings one. */
+const asks = ({ request, area }: Wants, item: ToolItem): boolean => named(request, item) && !(serves(item) && area === 'project');
 /** How strongly the person asked for it: a skill given to a helper, a name, then a pin. Switching the control of the computer
  * on is the choice to load it: nobody has to name or pin it. */
-const score = (item: ToolItem, { request, skills }: Wants, pinned: boolean): number =>
-  (pinned || isComputer(item) ? 50 : 0) + (named(request, item) ? 100 : 0) + (skills?.includes(item.id) ? 200 : 0);
+const score = (item: ToolItem, wants: Wants, pinned: boolean): number =>
+  (pinned || isComputer(item) || wants.opened?.includes(item.id) ? 50 : 0) + (asks(wants, item) ? 100 : 0) + (wants.skills?.includes(item.id) ? 200 : 0);
 
 /** Keeps what fits in the session's context, in the order it was asked for. */
 function fitting(items: readonly ToolItem[], ready: Ready, whole: (item: ToolItem) => boolean): ToolItem[] {
@@ -148,11 +153,11 @@ export function choose(shelf: Shelf, wants: Wants): Choice {
   if (!ready || ready.items.some((item) => !trusted(resources, item) || !installed.has(item.id) || selection.disabled.includes(item.id))) return { ...empty, catalogReady: false, report };
 
   // One that left the catalog reaches a session only by the person's own word.
-  const kept = (item: ToolItem): boolean => item.tier !== 'retired' || always.has(item.id) || named(request, item);
+  const kept = (item: ToolItem): boolean => item.tier !== 'retired' || always.has(item.id) || asks(wants, item);
   const current = ready.items.filter((item) => usable(shelf, item, wants) && kept(item) && scoped(item) && (!serves(item) || ready.servers.some(({ name }) => name === launchName(item))));
   // A pin or a name is the person's own word, and what a helper was given its lead's: it loads whatever the project's stack says. Chat has no stack at all.
-  const fits = (item: ToolItem): boolean => always.has(item.id) || skills?.includes(item.id) === true || (item.tier !== 'retired' && onStacks(item, stacks));
-  const onStack = current.filter((item) => named(request, item) || fits(item));
+  const fits = (item: ToolItem): boolean => always.has(item.id) || wants.opened?.includes(item.id) === true || skills?.includes(item.id) === true || (item.tier !== 'retired' && onStacks(item, stacks));
+  const onStack = current.filter((item) => asks(wants, item) || fits(item));
   const scores = new Map(onStack.map((item) => [item.id, score(item, wants, always.has(item.id))]));
   const asked = onStack.filter((item) => scores.get(item.id)! > 0).sort((a, b) =>
     Number(always.has(b.id)) - Number(always.has(a.id)) || scores.get(b.id)! - scores.get(a.id)! || byCodePoint(a.id, b.id));

@@ -6,7 +6,7 @@ import { Toggle } from './controls.tsx';
 import { Icon, type GlyphName } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { catalogName, failureText, fromEngine, lang, nameOwnSkills, t } from './i18n.ts';
-import { about, computer, ComputerCard, credit, glyph, glyphs, hasCopy, isSkill, job, lineOf, shortOf, megabytes, mine, MODES, modeOf, ModeSelect, needsChrome, needsNode, needsPerson, needsUv, NODE, outdated, plugin, PluginLimits, removedCopy, retired, RuntimeInfo, stuck, subjectName, SUBJECTS, unavailable, words, written } from './catalog-rows.tsx';
+import { about, computer, ComputerCard, credit, glyph, glyphs, hasCopy, hasMode, isSkill, job, lineOf, shortOf, megabytes, mine, MODES, modeOf, ModeSelect, needsChrome, needsNode, needsPerson, needsUv, NODE, outdated, plugin, PluginLimits, removedCopy, retired, RuntimeInfo, stuck, subjectName, SUBJECTS, unavailable, words, written } from './catalog-rows.tsx';
 import { CatalogInventory } from './CatalogInventory.tsx';
 import { OutsideTools } from './OutsideTools.tsx';
 import { CatalogGuides, matchingGuides } from './CatalogGuides.tsx';
@@ -243,7 +243,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   const project = () => props.projects.find((one) => one.id === projectId());
   /** How the AI uses a skill where the person is looking. */
   const modeHere = (row: ToolRow): SkillMode => (projectId() ? row.modes?.[projectId()!] : undefined) ?? modeOf(row);
-  const isOff = (row: ToolRow) => row.installed && (isSkill(row) ? modeHere(row) === 'off' : row.enabled === false);
+  const isOff = (row: ToolRow) => row.installed && (hasMode(row) ? modeHere(row) === 'off' : row.enabled === false);
   const holds = (row: ToolRow, one: Filter) => mine(row) && (one === 'all' || (one === 'own' ? !!row.own : one === 'needs' ? needsPerson(row) : isOff(row)));
   const matching = createMemo(() => {
     if (view() === 'kits' && !text() && !source()) return [];
@@ -270,8 +270,8 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     return [...list].sort((a, b) => at(a) - at(b));
   };
   /** The skills read before every task have places of their own above the rest, unless one asks for the person. */
-  const always = createMemo(() => rows.filter((row) => mine(row) && isSkill(row) && !stuck(row) && modeHere(row) === 'always'));
-  const placed = () => view() === 'installed' && !text() && filter() === 'all' && rows.some((row) => mine(row) && isSkill(row));
+  const always = createMemo(() => rows.filter((row) => mine(row) && hasMode(row) && !stuck(row) && modeHere(row) === 'always'));
+  const placed = () => view() === 'installed' && !text() && filter() === 'all' && rows.some((row) => mine(row) && hasMode(row));
   const ordered = createMemo(() => {
     if (placed()) { const above = new Set(always().filter((row) => !needsPerson(row)).map((row) => row.id)); return inGroups(matching().filter((row) => !above.has(row.id))); }
     return view() !== 'installed' || text() ? matching() : inGroups(matching());
@@ -401,7 +401,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
         // The last one removed is still here for Undo: bringing it back is the install, with its own on/off choice.
         if (action === 'install') await (removedCopy(rows.find((row) => row.id === id)!) ? api.toolsRestore(id) : api.toolsInstall(id));
         else if (action === 'remove') await api.toolsRemove(id);
-        else if (isSkill(rows.find((row) => row.id === id)!)) await api.skillMode(id, action === 'on' ? 'auto' : 'off');
+        else if (hasMode(rows.find((row) => row.id === id)!)) await api.skillMode(id, action === 'on' ? 'auto' : 'off');
         else await api.toolsSetEnabled(id, action === 'on');
         done.push(id);
         // An install from this screen is logged as the person's; a removal clears the origin with the copy.
@@ -668,7 +668,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       <Show when={needsNode(row) && !row.installed}>{nodeHelp()}</Show>
       <Show when={hasCopy(row) && !removedCopy(row) && (outdated(row) || stuck(row))}><button type="button" class="btn secondary" data-catalog-fix aria-label={`${t(outdated(row) ? 'catalog.update' : 'catalog.replace')}: ${name()}`} disabled={busy() || taken(row.id)} onClick={(e) => open(row.id, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : taken(row.id) ? 'catalog.queued' : outdated(row) ? 'catalog.update' : 'catalog.replace')}</button></Show>
       <Show when={row.own?.original}><button type="button" class="btn secondary" data-catalog-compare aria-label={`${t('skill.compare')}: ${name()}`} disabled={busy() || taken(row.id)} onClick={(e) => void lookAtOriginal(row, e.currentTarget)}>{t(fetching(row.id) ? 'catalog.downloading' : 'skill.compare')}</button></Show>
-      <Show when={row.installed && !stuck(row) && !retired(row)}><Show when={isSkill(row)} fallback={
+      <Show when={row.installed && !stuck(row) && !retired(row)}><Show when={hasMode(row)} fallback={
         <Show when={!projectId() || view() !== 'installed' || selected()} fallback={<span class="hint">{t(row.enabled === false ? 'catalog.offEverywhere' : 'catalog.onEverywhere')}</span>}><input type="checkbox" role="switch" class="sw2" aria-label={t('catalog.switchName', { name: name() })} title={t(row.enabled === false ? 'catalog.off' : 'catalog.on')} checked={row.enabled !== false} aria-disabled={busy() || taken(row.id)} aria-busy={busy()} onClick={(e) => { if (busy() || taken(row.id)) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>}>
         <ModeSelect label={t('skill.mode.of', { name: name() })} mode={modeOf(row)} project={view() === 'installed' && !selected() && projectId() ? { own: row.modes?.[projectId()!] } : undefined} disabled={busy() || taken(row.id)} onPick={(mode) => setMode(row, mode, view() === 'installed' && !selected() ? projectId() : undefined)} />
       </Show></Show>
@@ -793,14 +793,14 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       <For each={Array.from({ length: Math.max(0, 3 - always().length) }, (_, i) => i)}>{() => <li class="free"><label><Icon name="plus" small /><span><b>{t('catalog.always.place')}</b><small>{t('catalog.always.pick')}</small></span>
         <select data-always-add aria-label={t('catalog.always.pick')} disabled={busy()} onChange={(e) => { const row = rowOf(e.currentTarget.value); e.currentTarget.value = ''; if (row) void place3(row, 'always', `[data-always-place="${CSS.escape(row.id)}"] > button`); }}>
           <option value="">{t('catalog.always.pick')}</option>
-          <For each={rows.filter((row) => mine(row) && isSkill(row) && !stuck(row) && modeHere(row) !== 'always')}>{(row) => <option value={row.id}>{catalogName(row.id)}</option>}</For></select></label></li>}</For></ul>
+          <For each={rows.filter((row) => mine(row) && hasMode(row) && !stuck(row) && modeHere(row) !== 'always')}>{(row) => <option value={row.id}>{catalogName(row.id)}</option>}</For></select></label></li>}</For></ul>
   </section>;
   const checkButton = () => <button type="button" class="btn ghost" data-catalog-check disabled={busy() || !!batch() || !!looked()?.busy || loading()} onClick={() => void lookForUpdates()}><Show when={looked()?.busy} fallback={<Icon name="retry" small />}><StateGlyph state="working" small /></Show>{t(looked()?.busy ? 'catalog.checking' : 'catalog.checkUpdates')}</button>;
   const library = () => <>
     <Show when={placed()}>{places()}</Show>
     <div class="catalog-chips"><Show when={placed()}><h2>{t('catalog.others')} <span>{shelfOf('all') - always().filter((row) => !needsPerson(row)).length}</span></h2></Show><div role="group" aria-label={t('catalog.filter')}>
       <For each={FILTERS}>{(one) => <button type="button" class="chip" data-catalog-filter={one} aria-pressed={filter() === one} onClick={() => { setFilter(one); setPage(0); }}>{t(`catalog.filter.${one}`)}<Show when={one !== 'all'}> <span>{shelfOf(one) + (one === 'needs' ? drafts().length : 0)}</span></Show></button>}</For></div>
-      <Show when={ordered().some(isSkill)}><span class="catalog-how" aria-hidden="true">{t('skill.mode.title')}</span></Show></div>
+      <Show when={ordered().some(hasMode)}><span class="catalog-how" aria-hidden="true">{t('skill.mode.title')}</span></Show></div>
     <Show when={looked() && !looked()!.busy ? looked() : undefined}>{(seen) => <p class="hint" role="status" data-catalog-looked>
       {seen().error ?? (seen().updates ? t('catalog.updatesFound', { n: seen().updates! }) : t('catalog.upToDate'))}
       <Show when={seen().app}> {t('catalog.appUpdateReady')}</Show>
@@ -843,7 +843,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     const getButton = () => <button type="button" class="btn primary" data-catalog-get disabled={busy() || taken(id) || unavailable(row())} onClick={() => hasCopy(row()) ? void prepareReplacement(id) : void change(id, 'install')}>{working()}{fetching(id) ? fetchingText(row()) : t(busy() ? 'catalog.working' : taken(id) ? 'catalog.queued' : outdated(row()) ? 'catalog.update' : hasCopy(row()) ? 'catalog.replace' : 'catalog.install')}</button>;
     const differs = () => props.projects.filter((one) => row().modes?.[one.id]);
     let projects: HTMLElement | undefined;
-    const free = () => Math.max(0, 3 - rows.filter((one) => mine(one) && isSkill(one) && modeOf(one) === 'always').length);
+    const free = () => Math.max(0, 3 - rows.filter((one) => mine(one) && hasMode(one) && modeOf(one) === 'always').length);
     const addProject = async (where: string) => { if (where && await setMode(row(), modeOf(row()), where)) queueMicrotask(() => projects?.querySelector<HTMLElement>(`[data-mode-project="${CSS.escape(where)}"] select`)?.focus()); };
     return <article class="catalog-page" data-catalog-detail={id} aria-busy={busy() || fetching(id)}>
       <div class="catalog-return"><button type="button" class="btn ghost" onClick={back}><Icon name="left" small />{backTo()}</button></div>
@@ -883,14 +883,14 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
               <div class="catalog-strip" data-skill-answered><Icon name="sparkle" small /><p>{t('skill.ask.ready')}</p><button type="button" class="btn secondary" onClick={() => show(`edit:${id}`)}>{t('catalog.strip.see')}</button></div></Show></Show>
           <Show when={!usual(row()) || !ready()}><section><h2>{t('catalog.when')}</h2><p>{when(row())}</p><PluginLimits row={row()} claude={props.vendors.includes('claude')} />
             <Show when={words(`tools.${id}.needs`, '')}>{(needs) => <p>{needs()}</p>}</Show></section></Show>
-          <Show when={row().installed && !isSkill(row()) && !retired(row())}><Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!stuck(row()) && row().enabled !== false} disabled={busy() || taken(id) || !!replacement() || !!stuck(row())} onChange={(next) => change(id, 'toggle', next)} /></Show>
+          <Show when={row().installed && !hasMode(row()) && !retired(row())}><Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!stuck(row()) && row().enabled !== false} disabled={busy() || taken(id) || !!replacement() || !!stuck(row())} onChange={(next) => change(id, 'toggle', next)} /></Show>
           <Show when={plugin(row())}><section><h2>{t('catalog.pluginParts')}</h2>
             <ul class="catalog-source-list"><For each={row().pluginParts}>{(part) => <li data-plugin-part={part.id}><div><span>{part.id} · {t(`catalog.part.${part.kind}`)}</span><p class="hint">{t(part.kind === 'skill' ? 'catalog.accessSkill' : part.kind === 'server' ? 'catalog.accessPluginServer' : part.kind === 'command' ? 'catalog.accessCommand' : 'catalog.accessAgent')}</p></div></li>}</For></ul></section></Show>
           <Show when={row().server && row().installed}>{projectServers(row(), { serverName: `faber-${id}` })}</Show>
           <Show when={plugin(row()) && row().installed && row().pluginParts?.some((part) => part.kind === 'server')}>{projectServers(row(), { serverNames: row().pluginParts?.filter((part) => part.kind === 'server').map((part) => `faber-${id}--${part.id}`) })}</Show>
         </div>
         <div class="catalog-rail">
-          <Show when={ready() && isSkill(row()) && !retired(row())}><div class="skill-use"><fieldset class="skill-modes" disabled={busy()}><legend>{t('skill.mode.title')}</legend>
+          <Show when={ready() && hasMode(row()) && !retired(row())}><div class="skill-use"><fieldset class="skill-modes" disabled={busy()}><legend>{t('skill.mode.title')}</legend>
             <For each={MODES}>{(mode) => <label><input type="radio" name={`mode-${id}`} value={mode} checked={modeOf(row()) === mode} onChange={(e) => { const box = e.currentTarget; void setMode(row(), mode, '').then((done) => { if (!done && box.isConnected) box.form ?? box.closest('fieldset')?.querySelectorAll<HTMLInputElement>('input').forEach((one) => { one.checked = one.value === modeOf(row()); }); }); }} />
               <b>{t(`skill.mode.${mode}`)}</b><span>{mode === 'always' && modeOf(row()) !== 'always' ? free() ? t('skill.mode.always.left', { n: free() }) : t('skill.mode.always.full') : t(`skill.mode.${mode}.note`)}</span></label>}</For></fieldset>
             <Show when={props.projects.length}><section data-skill-projects ref={(el) => (projects = el)}><div class="catalog-group-head"><h2>{t('skill.projects')}</h2>

@@ -1,7 +1,8 @@
 import { readCommand, type CommandKind, type CommandRead } from './commands.ts';
 import { prettyModel } from './models.ts';
 import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse, type Vendor } from './api.ts';
-import { lang, skillName, t } from './i18n.ts';
+import { catalogName, lang, skillName, t } from './i18n.ts';
+import { serverCall } from '../src/shared/server_use.ts';
 import { skillsNamed } from '../src/shared/skill_use.ts';
 import { readsIn } from './language.ts';
 import type { Key } from './locales/en.ts';
@@ -196,6 +197,10 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
   if (SHELL_TOOLS.has(tool.name)) return commandRow(tool, say);
   // Which tools it got ready says nothing to a person beyond whose they are.
   if (tool.name === 'ToolSearch') return { label: say('tool.toolSearch'), detail: toolOwners(tool.input) };
+  // A server the AI opened by itself, or a tool of it called through Faber, reads as the AI's own would.
+  const served = serverCall(tool);
+  if (served?.opens) return { label: t(done ? 'step.serverOpen' : 'tool.serverOpen', { name: catalogName(served.server) }), detail: served.why && readsIn(served.why, lang()) ? served.why : '' };
+  if (served) return served.tool ? toolRow({ ...tool, name: `mcp__${served.server}__${served.tool}`, input: served.input }, done, folder) : { label: say('tool.toolSearch'), detail: catalogName(served.server) };
   if (tool.name === 'Settings') {
     const value = (tool.input && typeof tool.input === 'object' ? tool.input as Record<string, unknown> : {}).web_search;
     return { label: say('tool.settingsWebSearch'), detail: value === 'off' || value === 'cached' || value === 'live' ? say(`set.webSearch.${value}`) : '' };

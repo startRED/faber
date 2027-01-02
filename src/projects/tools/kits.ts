@@ -28,10 +28,14 @@ import { hasMode, isComputer, launchName, ownerOf, serves, type ToolStore } from
 
 export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
 export { jobAllowsSkill } from './kits/selection.ts';
-export { COMPUTER, hasMode, isComputer, launchName, serves } from './kits/store.ts';
+export { COMPUTER, hasMode, isComputer, launchName, ownerOf, serves } from './kits/store.ts';
+export { useOf } from './kits/uses.ts';
+export { inProject, modeOf } from './kits/modes.ts';
 export type { AgentPart, PluginParts, Runtimes, ToolStore } from './kits/store.ts';
 export { type Downloaded, type Installer, InstallRefused, type Refused } from './kits/installer.ts';
 
+/** The person's own servers have their choice beside the catalog's; no id of an item has a slash. */
+export const OWN_SERVER = 'mcp/';
 const MAX_ALWAYS = 3;
 const RETRY_FIRST = 1_000;
 const RETRY_MAX = 60_000;
@@ -301,7 +305,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     // A switch turned since that copy was found counts.
     await refresh().catch(() => {});
     const asks = (item: ToolItem): boolean =>
-      eligible(item, wants) && (isComputer(item) || named(wants.request, item) || selection.always.includes(item.id) || inProject(rule, modes, wants.project).always.includes(item.id) || wants.skills?.includes(item.id) === true);
+      eligible(item, wants) && (isComputer(item) || named(wants.request, item) || selection.always.includes(item.id) || inProject(rule, modes, wants.project).always.includes(item.id) || wants.skills?.includes(item.id) === true || wants.opened?.includes(item.id) === true);
     if (!ready?.unchecked || ready.unchecked.some(asks)) await prepare();
   };
 
@@ -495,7 +499,7 @@ export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} 
     },
     modes: () => readModes(store.root),
     async setMode(id, mode, project) {
-      if (!store.items.some((item) => item.id === id && hasMode(store, item))) throw new Fail('error.tools.unknown');
+      if (!id.startsWith(OWN_SERVER) && !store.items.some((item) => item.id === id && hasMode(store, item))) throw new Fail('error.tools.unknown');
       await store.locked(async () => {
         const [saved, own] = [await readSelection(store), await readModes(store.root)];
         if (!saved || !own) throw new Fail('error.tools.toggle');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { biggerCard, biggerReply, catalog, changeLine, changeTool, claudeTool, codexTools, english, type Entry, installCard, installed, isSelfChange, mcpTools, NOT_ALLOWED, pickedOf, quota, type Shelves, toolOf, versionOf } from '../../../src/projects/toolbox.ts';
+import { biggerCard, biggerReply, catalog, changeLine, changeTool, claudeTool, codexTools, english, type Entry, installCard, installed, isSelfChange, mcpTools, NOT_ALLOWED, pickedOf, quota, serverTool, type Shelves, toolOf, versionOf } from '../../../src/projects/toolbox.ts';
 import { list } from '../../../src/shared/codec/codec.ts';
 import { decode } from '../../../src/shared/codec/json.ts';
 import { toolItem } from '../../../src/shared/codec/projects.ts';
@@ -105,7 +105,8 @@ test('a card and the record of a change hold catalog facts alone', () => {
 
 test('both CLIs get the same six tools by their names, and the settings one takes one choice', () => {
   assert.deepEqual(mcpTools().map((tool) => tool.name), ['judge_creative', 'settings', 'quota', 'catalog', 'memory_search', 'offer_bigger']);
-  assert.deepEqual(codexTools(), mcpTools().map((tool) => ({ type: 'function', ...tool })));
+  const { _meta: _, ...opens } = serverTool();
+  assert.deepEqual(codexTools(), [...mcpTools(), opens].map((tool) => ({ type: 'function', ...tool })), 'and the one that opens servers, which Codex keeps for the whole thread');
   assert.deepEqual(['quota', 'catalog', 'memory_search', 'offer_bigger', 'map'].map(toolOf), ['Quota', 'Catalog', 'MemorySearch', 'OfferBigger', undefined]);
   assert.deepEqual([claudeTool('mcp__faber__settings'), claudeTool('mcp__other__quota')], ['Settings', undefined]);
   const [creative, settings, , shelf] = mcpTools();

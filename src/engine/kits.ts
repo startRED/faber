@@ -15,7 +15,8 @@ import { resumable } from '../core/model.ts';
 import { byteLength } from '../lib/text.ts';
 import { joined } from '../projects/own_launch.ts';
 import { commandOf } from '../projects/tools/runtime/words.ts';
-import { agentOverrides, COMPUTER, isClaude, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
+import { agentOverrides, COMPUTER, inProject, isClaude, isComputer, modeOf, OWN_SERVER, ownerOf, useOf, type Kits, launchName, resources, serves } from '../projects/tools/kits.ts';
+import { serverCall } from '../shared/server_use.ts';
 import type { Conversation, KitReport, Vendor } from '../shared/model.ts';
 import type { CatalogKit, KitAsked, SavedServers } from './mcp_servers.ts';
 
@@ -205,6 +206,10 @@ function activity(record: Read, kits: Kits, selected: readonly string[]): [strin
         const name = field(tool.input, 'skill');
         const item = resources.find((one) => !serves(one) && name === 'faber:' + (one.cliName ?? one.id));
         if (item) add(item.id, true);
+      } else if (tool.name === 'McpServer') {
+        const called = serverCall(tool)?.server;
+        const item = resources.find((one) => serves(one) && !isComputer(one) && (called === (one.cliName ?? one.id) || called === launchName(one)));
+        if (item) add(item.id, true);
       } else if (tool.name.startsWith('mcp__faber-')) {
         const item = resources.find((one) => serves(one) && tool.name.startsWith('mcp__' + launchName(one) + '__'));
         if (item) add(item.id, true);
@@ -308,6 +313,37 @@ export function catalogKit(s: Services, kits: Kits, { computer }: CatalogParts =
     async withheld(vendor) {
       if (!(await kits.installed()).has(COMPUTER)) return [];
       return computer && !(await computer.withheld(vendor)) ? [] : [computerName];
+    },
+    async openable(conversation) {
+      const record = s.conversations.get(conversation);
+      if (record?.area !== 'project') return [];
+      const [installed, saved, modes] = [await kits.installed(), await kits.selection(), await kits.modes()];
+      // With the choices unreadable nothing the person may have turned off is offered.
+      if (!modes) return [];
+      const rule = inProject(saved, modes, record.projectId);
+      const only = record.delegatedSkills ?? [];
+      return kits.store.resources.filter((item) => serves(item) && !isComputer(item) && installed.has(item.id) && (only.length === 0 || only.includes(item.id))).flatMap((item) => {
+        const modesOf = [item.id, ownerOf(kits.store, item.id)].map((id) => modeOf(rule, id));
+        // One that left the catalog is used only where the person set it to Always, as such a skill is.
+        if (item.tier === 'retired' && !modesOf.includes('always')) return [];
+        if (modesOf.includes('off') || kits.statusOf(item.id) === 'error.tools.reinstall') return [];
+        const { use, not, stacks = [] } = useOf(item.id) ?? {};
+        return [{ id: item.id, name: launchName(item), label: item.cliName ?? item.id, key: `${item.commit} ${installed.get(item.id)}`, stacks, always: modesOf.includes('always'), ...(use === undefined ? {} : { use }), ...(not === undefined ? {} : { not }) }];
+      });
+    },
+    async launch(id, conversation) {
+      const { projectId } = s.conversations.get(conversation) ?? {};
+      const got = await kits.kit({ vendor: 'codex', area: 'project', permissions: 'dontAsk', request: '', disabled: [], stacks: [], folder: undefined, project: projectId, wait: true, skills: [id] });
+      const found = got.choice.servers.find(({ name }) => name === launchName({ id }));
+      if (found) return { launch: found, release: got.release };
+      got.release();
+      return undefined;
+    },
+    async ownMode(project) {
+      const [saved, modes] = [await kits.selection(), await kits.modes()];
+      if (!modes) return () => 'off';
+      const rule = inProject(saved, modes, project);
+      return (name) => modeOf(rule, OWN_SERVER + name);
     },
     async toolsInUse(conversation) {
       const record = await s.conversations.open(conversation).catch((error: unknown) => {

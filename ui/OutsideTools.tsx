@@ -23,7 +23,7 @@ export function OutsideTools(props: { revision: number; query?: string; onOpen: 
     setSaid(undefined);
     try {
       const done = await api.outsideBring(row.id);
-      if (done.form) return props.onForm({ name: done.form.name, command: done.form.command ?? '', args: done.form.args ?? [], env: done.form.env ?? {}, url: done.form.url ?? '', headers: done.form.headers ?? {} });
+      if (done.form) return props.onForm({ name: done.form.name, command: done.form.command ?? '', args: done.form.args ?? [], env: done.form.env ?? {}, url: done.form.url ?? '', headers: done.form.headers ?? {}, use: '' });
       await refetch();
       setSaid({ text: t('catalog.outside.brought', { name: row.name }) });
     } catch (error) {

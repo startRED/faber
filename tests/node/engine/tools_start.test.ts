@@ -171,7 +171,7 @@ test('nothing changed: one session, opened at the first try with all that is on'
   await a.turnOn('deploy');
   await a.engine.handlers.save_own_mcp_server!({ server: { name: 'docs', revision: '', url: 'https://example.com/mcp' }, edit: false }, call);
   const { tools } = await a.open('claude');
-  assert.deepEqual([tools.projectSkills?.inUse, tools.own.servers.map(({ name }) => name), a.opened.length, a.tries()], [['deploy'], ['own-docs'], 1, 1]);
+  assert.deepEqual([tools.projectSkills?.inUse, tools.own.servers.map(({ name }) => name), a.opened.length, a.tries()], [['deploy'], [], 1, 1]);
   await a.open('claude');
   assert.deepEqual([a.opened.length, a.tries(), a.looks()], [1, 1, 0], 'the next message goes to it, and the project is not read again');
 });

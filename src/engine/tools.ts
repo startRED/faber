@@ -9,6 +9,7 @@ import { type Computer, computerUse } from './computer.ts';
 import { type CatalogKit, mcpServers, NO_CATALOG } from './mcp_servers.ts';
 import { catalogKit, type ComputerUse } from './kits.ts';
 import { mcpApps } from './mcp_apps.ts';
+import { openedServers } from './opened_servers.ts';
 import { ownServers } from './own_servers.ts';
 import { projectSettings } from './project_settings.ts';
 import { type LessonSkills, projectSkills } from './project_skills.ts';
@@ -25,7 +26,7 @@ import { openSearch } from '../projects/open_search.ts';
 import type { Outside } from '../projects/outside_tools.ts';
 import { resources } from '../projects/tools/catalog.ts';
 import { COMPUTER } from '../projects/tools/kits.ts';
-import { english } from '../projects/toolbox.ts';
+import { english, SERVER_TOOL } from '../projects/toolbox.ts';
 import { patientReader } from '../projects/tool_inventory.ts';
 
 /** What other lanes bring. Without the shop there is no catalog: its commands and the agent's `Catalog` say they are not there. */
@@ -41,6 +42,8 @@ export interface ToolsParts {
   readonly setup?: SetupParts;
   /** For a test: what is installed in the CLIs, in place of this computer's. */
   readonly outside?: () => Promise<Outside[]>;
+  /** For a test: the web as the tool servers' client reaches it. */
+  readonly fetch?: typeof fetch;
   /** For a test of what a start gets: a catalog with no store behind it. */
   readonly catalog?: (s: Services) => CatalogKit;
   /** What a skill is written from. */
@@ -50,13 +53,14 @@ export interface ToolsParts {
 /** The one that turns can tell of, and not only what a test hands to a start. */
 const isWhole = (computer: ComputerUse | undefined): computer is Computer => computer !== undefined && 'turn' in computer;
 
-export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons, outside: installed }: ToolsParts = {}): Built<'tools'> {
+export function buildTools(s: Services, { shop: opened, computer: given, windowsPid, commands, setup: guide, catalog: stocked, lessons, outside: installed, fetch: reach }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
   const computer = given ?? (shop && computerUse(s, { on: () => shop.kits.on(COMPUTER), windowsPid }));
   const catalog = shop ? catalogKit(s, shop.kits, computer && { computer }) : (stocked?.(s) ?? NO_CATALOG);
-  const servers = mcpServers(s, { settings, skills, catalog });
+  const gateway = openedServers(s, catalog, reach);
+  const servers = mcpServers(s, { settings, skills, catalog, opened: gateway });
   const identityOf = (id: string): string | undefined => {
     const among = (ids: readonly string[]): string | undefined => shop?.kits.serverIdentity(ids, { area: 'project', permissions: 'dontAsk', disabled: [] });
     const key = among([id]);
@@ -72,7 +76,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
   };
   // `settings_change.ts` writes in the same file under a lock of its own.
   const log = decisionLog(s.dataDir);
-  const own = ownServers(s);
+  const own = ownServers(s, { shop, propose: gateway.propose });
   const shelf = shop ? catalogCommands(s, shop, log, computer) : undefined;
   const away = outsideDesk(s, shop, { ...own, ...shelf }, installed);
   const box = shop && toolbox(s, { ...shop, ...(computer ? { computer } : {}), log, reader, search, outside: servers.outside, away });
@@ -113,12 +117,13 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
       tools_in_use: async ({ id }) => (await catalog.toolsInUse!(id)).map(([key, job]) => [key, job] as [string, string]),
     } : {}) },
     ...(commands ? { calls: { faberCall: faberCall(s, commands) } } : {}),
-    tools: { ...limitsAndOffers(s), ...box?.tools },
+    tools: { ...limitsAndOffers(s), [SERVER_TOOL]: gateway.answer, ...box?.tools },
     // Its files are checked outside the start: a catalog that is not ready yet never holds up a session.
     async start() {
       if (shop && 'open' in shop) void shop.open().catch(() => s.log('the catalog could not be prepared'));
     },
     async stop() {
+      gateway.close();
       shop?.kits.close();
     },
   };

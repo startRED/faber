@@ -210,7 +210,7 @@ test('two files whose names differ only in case never share one place', async ()
   assert.equal(readFileSync(join(await own.folder(id), 'Examples.md'), 'utf8'), '2');
 });
 
-test('with what differs in a project unreadable, no skill is offered that may be off there', async () => {
+test('with what differs in a project unreadable, no skill or server is offered that may be off there', async () => {
   const { all, ask, base } = await shelf();
   await all.setMode('ponytail', 'off', 'p');
   writeFileSync(join(base.root, 'modes.json'), '{ broken');
@@ -221,7 +221,7 @@ test('with what differs in a project unreadable, no skill is offered that may be
   const mixed = await shop([[item('careful'), { 'SKILL.md': 'look' }], [item('pages', 'browser', { server: server() }), { 'run.js': '' }]]);
   const other = kits(mixed.store, { clock: mixed.clock, node: () => NODE, vram: async () => null });
   writeFileSync(join(mixed.root, 'modes.json'), '{ broken');
-  assert.deepEqual([await other.on('careful'), await other.on('pages')], [false, true], 'that file says nothing about a server');
+  assert.deepEqual([await other.on('careful'), await other.on('pages')], [false, false], 'nor a server');
 });
 
 test('files changed behind a version never enter the next one, and names that lead elsewhere are refused', async () => {

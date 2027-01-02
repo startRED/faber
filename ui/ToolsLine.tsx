@@ -30,9 +30,9 @@ export function UsedRow(props: { row: ToolUsed; quiet?: boolean; onCatalog?: (id
   // The AI may write to itself in English: words in the person's language come first.
   const reasons = said.toSorted((a, b) => Number(readsIn(b, lang())) - Number(readsIn(a, lang())));
   const skill = name === 'Skill' && detail !== '';
-  const server = /^mcp__.+?__(.+)$/.exec(name);
+  const server = /^mcp__.+?__(.*)$/.exec(name);
   const row = skill ? { label: skillName(detail), detail: t(`tools.kind.${skillKind(detail)}`) }
-    : server ? { label: toolName(name)!, detail: server[1]!.replace(/[_-]+/g, ' ').trim() }
+    : server ? { label: toolName(name)!, detail: server[1] ? server[1].replace(/[_-]+/g, ' ').trim() : t('tools.opened') }
     : toolRow({ id: '', name, input: name === 'Artifact' && detail ? { action: detail } : undefined, ok: true }, true);
   const inCatalog = () => (skill && skillKind(detail) === 'catalog' ? props.onCatalog : undefined);
   return (

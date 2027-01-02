@@ -47,6 +47,7 @@ export const toolsOf = (launch: Launch): Tools => {
     faber: project && launch.faber,
     views: true,
     pictures: false,
+    servers: project && launch.servers === true,
   };
 };
 

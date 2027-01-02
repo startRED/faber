@@ -14,6 +14,8 @@ import { temporaryFolder } from '../temp.ts';
 import { item, rewrite, server, type Shop, shop, skills } from './support/tool_store.ts';
 
 const FULL = { permissions: 'dontAsk' } as const;
+/** As a helper whose lead has the server open. */
+const OPEN = { ...FULL, opened: ['measure'] };
 const root = (kit: Kit): string => kit.choice.ready!.snapshot!.root;
 const text = (kit: Kit): string | undefined => instructions(kit.choice).text;
 /** Asks and lets go at once: what is looked at is only what was chosen. */
@@ -71,6 +73,16 @@ test('Claude Code loads only what fits the project, from one folder for conversa
   await shelf.kits.changed(true);
   await shelf.kits.prepare();
   assert.ok(!existsSync(folder), 'and gone after');
+});
+
+test('a name in a project starts no server: the AI opens one by itself, and Always brings it from the start', async () => {
+  const shelf = await shop([measure()]);
+  const servers = async (request: string, over = {}): Promise<number> => (await once(shelf, request, { ...FULL, ...over })).choice.servers.length;
+  assert.deepEqual([await servers('Run @measure'), await servers('Run it', { opened: ['measure'] }), await servers('Run it', { opened: ['measure'], permissions: 'ask' })], [0, 1, 0]);
+  await shelf.kits.setMode('measure', 'always');
+  assert.deepEqual([await servers('Hello'), await servers('Hello', { permissions: 'ask' })], [1, 0]);
+  await shelf.kits.setMode('measure', 'off');
+  assert.deepEqual([await servers('Run @measure'), await servers('Run it', { opened: ['measure'] })], [0, 0]);
 });
 
 test('what left the catalog reaches a session only when named or pinned, and never as an offer', async () => {
@@ -142,7 +154,7 @@ test('after a start of Faber a conversation takes the copy of the last one and d
   const before = await shop([runtime('processor-audio', 'qa'), measure(), [item('debug'), { 'SKILL.md': 'debug' }]]);
   const first = await once(before, '@debug');
   const index = skillIndex(first.choice)!;
-  const { servers } = await once(before, 'Run @measure', { permissions: 'dontAsk' });
+  const { servers } = await once(before, 'Run it', OPEN);
   let last = before;
   const again = (): { shelf: Shop; end: () => void } => {
     last.kits.close();
@@ -159,7 +171,7 @@ test('after a start of Faber a conversation takes the copy of the last one and d
   const early = await once(shelf, '@debug');
   assert.deepEqual([early.report.ids, early.report.error, early.choice.catalogReady, root(early)], [['debug'], undefined, true, root(first)]);
   assert.ok(!skillIndex(early.choice)!.includes('processor-audio'), 'a program nobody checked yet is not offered');
-  assert.deepEqual((await once(shelf, 'Run @measure', { permissions: 'dontAsk' })).servers, servers);
+  assert.deepEqual((await once(shelf, 'Run it', OPEN)).servers, servers);
   const asks = once(shelf, 'Narrate with @processor-audio');
   assert.ok(await pending(asks), 'one that is asked for is checked first');
   end();
@@ -169,7 +181,7 @@ test('after a start of Faber a conversation takes the copy of the last one and d
   // A server changed in that copy is seen before it runs, and only the whole check gives another.
   writeFileSync(join(root(first), 'servers/measure/run.js'), 'planted');
   const second = again();
-  const served = once(second.shelf, 'Run @measure', { permissions: 'dontAsk' });
+  const served = once(second.shelf, 'Run it', OPEN);
   assert.ok(await pending(served), 'nothing planted runs');
   second.end();
   const kit = await served;
@@ -193,7 +205,7 @@ test('after a start of Faber a conversation takes the copy of the last one and d
 
 test('a thread keeps its server when the whole check ends while it starts', async () => {
   const before = await shop([runtime('processor-audio', 'qa'), measure(), [item('debug'), { 'SKILL.md': 'debug' }]]);
-  const { servers } = await once(before, 'Run @measure', { permissions: 'dontAsk' });
+  const { servers } = await once(before, 'Run it', OPEN);
   before.kits.close();
   const shelf = before.again();
   const { runtimes, parts } = shelf.store;
@@ -360,16 +372,16 @@ test('a server needs full access, a project or a review for Chat, and the projec
 
 test("a running server's files are not the store's, and each start checks them again", async () => {
   const shelf = await shop([[item('debug'), { 'SKILL.md': 'x'.repeat(100), 'scripts/run.py': 'trusted script' }], [item('design', 'design'), { 'SKILL.md': 'design' }], measure()]);
-  const kit = await shelf.ask('@debug with @measure', FULL);
+  const kit = await shelf.ask('@debug', OPEN);
   const script = kit.choice.servers[0]!.args[0]!;
   assert.deepEqual([kit.choice.servers[0]!.name, readFileSync(script, 'utf8')], ['faber-measure', 'trusted server']);
   writeFileSync(join(shelf.folder('measure'), 'run.js'), 'injected server');
   assert.equal(readFileSync(script, 'utf8'), 'trusted server');
-  assert.equal((await once(shelf, '@measure', FULL)).choice.servers.length, 1, 'the shared copy is still the checked one');
+  assert.equal((await once(shelf, 'Run it', OPEN)).choice.servers.length, 1, 'the shared copy is still the checked one');
   writeFileSync(script, 'injected server');
   writeFileSync(join(root(kit), 'skills/debug/scripts/run.py'), 'injected script');
   for (const vendor of ['claude', 'codex'] as const) {
-    const next = await once(shelf, '@debug with @measure', { vendor, ...FULL });
+    const next = await once(shelf, '@debug', { vendor, ...OPEN });
     assert.deepEqual(next.choice.servers, []);
     assert.ok(!next.choice.skillIds.includes('debug') && !resources(next.choice)!.includes('faber:debug;'));
     assert.equal(next.report.error, vendor === 'claude' ? 'error.tools.reinstall' : undefined, 'said once: Catalog keeps saying it');
@@ -588,11 +600,11 @@ test('a copy being made is locked for every other Faber until it is done', async
 
 test('the server set is known by the servers alone, and a saved thread keeps its own', async () => {
   const shelf = await shop([[item('debug'), { 'SKILL.md': 'debug' }], [item('design', 'design'), { 'SKILL.md': 'design' }], measure()]);
-  const first = await once(shelf, '@debug with @measure', FULL);
+  const first = await once(shelf, '@debug', OPEN);
   assert.match(first.servers!, /^servers:[0-9a-f-]{36}$/);
   assert.equal(shelf.kits.serverIdentity(['measure'], { area: 'project', disabled: [], ...FULL }), first.servers);
   await shelf.enable('design', false);
-  const same = await once(shelf, '@debug with @measure', FULL);
+  const same = await once(shelf, '@debug', OPEN);
   assert.equal(same.servers, first.servers);
   assert.notEqual(root(same), root(first));
   const on = await once(shelf, 'go on', { ...FULL, previous: ['measure'] });
@@ -607,7 +619,7 @@ test('the server set is known by the servers alone, and a saved thread keeps its
 
 test('a kept server is checked before it goes on', async () => {
   const shelf = await shop([measure()]);
-  const kit = await shelf.ask('@measure', FULL);
+  const kit = await shelf.ask('Run it', OPEN);
   for (const file of [kit.choice.servers[0]!.args[0]!, join(shelf.folder('measure'), 'run.js')]) writeFileSync(file, 'injected');
   const next = await once(shelf, 'go on', { ...FULL, previous: ['measure'] });
   assert.deepEqual([next.choice.servers, shelf.kits.statusOf('measure')], [[], 'error.tools.reinstall']);

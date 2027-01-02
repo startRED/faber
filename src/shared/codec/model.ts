@@ -1231,8 +1231,10 @@ export const ownServer: Codec<OwnServer> = struct<OwnServer>({
   env: some((map(str) as Codec<Record<string, string>>)),
   url: some(str),
   headers: some((map(str) as Codec<Record<string, string>>)),
+  use: some(str),
 }, { extra: true });
 
+const ownMode = oneOf<'auto' | 'always' | 'off'>('auto', 'always', 'off');
 export const ownServerView: Codec<OwnServerView> = struct<OwnServerView>({
   name: req(str),
   command: req(str),
@@ -1241,6 +1243,9 @@ export const ownServerView: Codec<OwnServerView> = struct<OwnServerView>({
   env: req(list(str)),
   headers: req(list(str)),
   off: req(bool),
+  use: some(str),
+  mode: some(ownMode),
+  modes: some(map(ownMode) as Codec<Record<string, 'auto' | 'always' | 'off'>>),
 });
 
 export const numberItem: Codec<NumberItem> = struct<NumberItem>({

@@ -49,6 +49,8 @@ export interface EngineNews {
   held: { on: boolean };
   /** The files of the conversation's project folder may have changed. */
   files: { conversation: string };
+  /** The person took a tool server back: off, removed or changed. No project: everywhere. */
+  serverGone: { name: string; project?: string };
   /** The window came to the front: what the person may have changed outside Faber is looked at again. */
   focused: Record<string, never>;
 }

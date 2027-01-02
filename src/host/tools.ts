@@ -26,6 +26,7 @@ export const definitions: Definitions = (tools, tuning) =>
     ...(tools.verify ? [verify.mcpTool()] : []),
     ...(tools.map ? [map.mcpTool()] : []),
     ...(tools.progress ? [...progress.mcpTools(), ...toolbox.mcpTools()] : []),
+    ...(tools.servers ? [toolbox.serverTool()] : []),
     ...(tools.views ? views.mcpTools() : []),
     ...(tools.pictures ? [picture.mcpTool()] : []),
     ...(tools.faber ? [faberTool.mcpTool()] : []),

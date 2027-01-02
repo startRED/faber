@@ -45,9 +45,6 @@ test('all shipped skills leave the context room for a pinned skill and the serve
     assert.ok(kit.choice.servers.some((server) => server.name === 'faber-chrome-devtools'));
     return instructions(kit.choice).text;
   };
-  const selected = await ask('Measure my page with @chrome-devtools and debug its crash');
-  assert.ok(selected.report.ids.includes('chrome-devtools'));
-  assert.equal(check(selected), undefined);
   assert.equal(check(await ask('Debug the crash', ['chrome-devtools'])), undefined);
   await shelf.kits.setAlways('systematic-debugging', true);
   await shelf.kits.setAlways('chrome-devtools', true);

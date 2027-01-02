@@ -85,7 +85,7 @@ test("a server comes from npm's path, runs under Node, and is thrown out once a 
   const leaf = join(data, 'tools/servers/measure/node_modules/middle/node_modules/@scope/leaf/run.js');
   assert.ok(existsSync(leaf));
   assert.deepEqual([...(await store.prune())!], ['measure']);
-  const ask = { vendor: 'claude', area: 'project', permissions: 'dontAsk', request: '@measure', disabled: [], folder: undefined, stacks: [], wait: true } as const;
+  const ask = { vendor: 'claude', area: 'project', permissions: 'dontAsk', request: 'Run it', opened: ['measure'], disabled: [], folder: undefined, stacks: [], wait: true } as const;
   const kit = await kits.kit(ask);
   assert.deepEqual(kit.choice.servers.map(({ name }) => name), ['faber-measure']);
   kit.release();
