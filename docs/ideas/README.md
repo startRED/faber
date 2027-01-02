@@ -8,8 +8,8 @@ usarem todo seu potencial". The person is almost always a vibe coder and a laype
 Proof that the work is right is one feature of that, never the whole offer.
 
 An idea is not a decision and not a task. The owner's choices go to [decisions.md](../decisions.md); work that starts
-goes to the [task queue](../tasks/README.md). On 2026-12-03 the owner chose eight of the pages below ("gostei") and asked
-for a brief each; the briefs are tasks 450 to 455. Later that day he chose the meta-harness thesis and approved its plan.
+goes to the [task queue](../tasks/README.md). On 2026-12-03 the owner chose eight ideas ("gostei") and, later that day,
+the meta-harness thesis and its plan. The pages of the built ones are in [history](../history/research/).
 
 ## Ideas with a page
 
@@ -17,19 +17,15 @@ for a brief each; the briefs are tasks 450 to 455. Later that day he chose the m
 | :--- | :--- | :--- |
 | [meta-harness.md](meta-harness.md) | building, the owner's (R602) | Deciding what Faber does by itself instead of the person, ordering the ideas below, or measuring Faber over a week of work |
 | [maker-structures.md](maker-structures.md) | chosen, the owner's | Choosing a format or mechanism for a feature, or asking what Claude Code, Codex and Antigravity share today |
-| [learn-by-itself.md](learn-by-itself.md) | chosen, the owner's; tasks 450, 453 | Changing what Faber remembers from finished work, lessons, project or global memory, or comparing with Hermes |
-| [routed-markdown.md](routed-markdown.md) | chosen, the owner's; tasks 450, 454 | Adding or moving instructions an AI reads (persona, guides, notes, docs), or deciding how such files stay current |
-| [recipes.md](recipes.md) | chosen, changed by the owner; task 453 | Letting a person save how a finished piece of work was done |
-| [guides-with-tests.md](guides-with-tests.md) | chosen, an AI proposal; task 451 | Adding, measuring or removing a guide; deciding whether an instruction earns its bytes |
-| [slim-standing-text.md](slim-standing-text.md) | chosen, an AI proposal; task 454 | Changing the instructions Faber appends to every session, or using hooks to enforce a rule |
-| [short-test-output.md](short-test-output.md) | built, not measured; task 455 | Changing what a tool's output looks like to the AI, or cutting tokens on equal work |
+| [learn-by-itself.md](learn-by-itself.md) | chosen, the owner's; the loop is built | Changing what Faber remembers from finished work, lessons, project or global memory, or comparing with Hermes |
+| [routed-markdown.md](routed-markdown.md) | chosen, the owner's; the router is built | Adding or moving instructions an AI reads (persona, guides, notes, docs), or deciding how such files stay current |
+| [short-test-output.md](short-test-output.md) | built, not measured | Changing what a tool's output looks like to the AI, or cutting tokens on equal work |
 
 ## Raised, not discussed yet
 
 AI proposals from 2026-12-03. One line each. A line gets a page when the owner talks it through, or when it survives a
 curation he asked for.
 
-- **A map of the project at the start.** Faber keeps what every session rediscovers (how to run, test, where things are).
 - **A clean context per piece of work.** Each step of a plan starts fresh with only its guide and the map.
 - **A screen for a layperson.** The result first, the process one click away; less on screen than T3 Code shows.
 - **See it working, then put it online.** The app opens by itself after a change; publishing is one guided step.
@@ -41,9 +37,9 @@ curation he asked for.
 
 From a critical pass on usage limits (2026-12-03), checked on `origin/dev` at `84b8acac2`:
 
-- **One read of the first request.** Router (`engine/src/engine/auto.rs`), ask judge (`clarify.rs`) and title
-  (`title.rs`) are three small-model calls on the same first message; one call could return kind, level, open question
-  and title, with fewer processes and less wait before the first word.
+- **One read of the first request.** Router (`src/engine/auto.ts`), ask judge (`src/engine/clarify.ts`) and title
+  (`src/engine/conversations/title.ts`) are three small-model calls on the same first message; one call could return kind,
+  level, open question and title, with fewer processes and less wait before the first word.
 - **A new subject starts a new conversation.** The router already reads each request; when it is unrelated and the
   conversation's cache went cold, Faber starts fresh with a short handoff, or compacts a big one before sending.
 - **Every part pays its way.** Each engine-started call carries its part's name in the ledger; Usage shows what Faber
@@ -66,8 +62,8 @@ Rules for whoever edits this folder, person or AI. They are the first draft of
    current base and fixes it in the same commit as the work.
 4. **Never copy, link.** A fact written in two pages is wrong in one of them within a week. What the makers offer is
    written once, in [maker-structures.md](maker-structures.md).
-5. **A built idea leaves.** The commit that builds it deletes the page and its row, and the product map gets the row. A
-   dropped idea becomes one line under "Dropped" with the reason.
+5. **A built idea leaves.** The commit that builds it moves the page to `docs/history/research/` and deletes its row, and
+   the product map gets the row. A dropped idea becomes one line under "Dropped" with the reason.
 6. **Status is one of:** `idea`, `chosen` (the owner said do it), `building` (names its task or branch), plus the author:
    the owner's or an AI proposal.
 

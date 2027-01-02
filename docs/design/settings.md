@@ -18,8 +18,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   group requires a connected account. If a saved model is unavailable, the draft uses Auto until the model comes back.
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.
 
-- Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input explicitly carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
-- Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, Instructions, Access and security. Tools
+- Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
+- Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, Instructions, Access and security, What Faber does by itself. Tools
   groups Browser, Terminal, Projects and Git, and Voice. App groups Notifications, Shortcuts, Privacy and About. The
   Catalog is the sidebar's tab. About has the version. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
   Back to Faber returns to the opener. With a list open, here or on any page, the first Esc closes only the list.
@@ -38,7 +38,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   `.field`. Under 960 px the control slot moves under the name.
 - Settings uses plain names in all five languages: automatic actions (with "hooks" explained beside the switch),
   Stored copy for saved web results, and named limit periods. The hook hint and help explain that Claude Code keeps automatic actions off outside Full access to protect saved approvals; the stored switch still applies to other backends. Incomplete readings say "at least" instead of a symbol once they are no longer recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old); a recent one shows the share as read (R580).
-  The account total keeps the shared "in API value" wording and immediately explains the estimate and that it is not a bill.
+  The account total keeps the shared "in API value" wording and explains the estimate and that it is not a bill.
   Both access menus show every choice's description, with Ask's existing approvals and Full access's file, command and
   internet access stated in plain words. Long security warnings remain. Names and choices: [access.md](access.md). The Full access explanation also says in every language that the AI can bypass approval of project preferences and lessons.
   The permission row's closed details explain the requested CLI policies and their limits; they do not claim machine isolation has been verified.
@@ -85,7 +85,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Unreadable sizes say "Unknown". A partial scan says sizes may be larger. It announces
   "Measuring…"; failure offers "Try again". Copy cleanup runs automatically and has no button here. Below 600 px the
   bars go under their rows.
-- Reply style is one select row for both AIs in AI and models, before the Codex fold: AI's own way, Short (default, R605), Explained,
+- Reply style is one select row for both AIs in AI and models, after the Codex fold: AI's own way, Short (default, R605), Explained,
   My own words. My own words opens a three-line text field below the row, named by the row's label, limited to 400
   characters. Leaving the field or closing Settings (including Escape while typing) saves trimmed plain text;
   switching away keeps it for next time. A failed save restores it. The short line says it applies from the next message in Chat and Projects; the closed "?"
@@ -129,10 +129,10 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   The model picker refresh shares one isolated Codex process with this account reading. The account and limits update as
   soon as those two requests settle, even if the model list is still waiting; a reply received before the deadline is kept
   if another request fails or never answers.
-- Antigravity has a card in Accounts and limits when connected. It shows the tier name and the same quota bars as the
+- Antigravity has a card in AI and models when connected. It shows the tier name and the same quota bars as the
   other accounts, labeled with their shared model group and reset window. The sidebar shows its tightest live window and
   names the others in the tooltip. A CLI without a valid quota reading still shows the existing no-reading state.
-- Accounts and limits has one card per AI: its mark, name, a line per part a tool update broke ([tool-updates.md](tool-updates.md)),
+- AI and models has one card per AI: its mark, name, a line per part a tool update broke ([tool-updates.md](tool-updates.md)),
   the plan with its first letter capital, and one status word in a pill that is amber only when a window is really near
   its limit (C002; fast use is said calmly). Then one row per quota window the vendor has reported (name, used share, a
   bar with a mark at the share of the window's clock time gone, and the reset time in days and hours, such as "3 d 13 h"); an old reading, or none, has no bar and reads "No reading yet", and the card says once, above its spend line, to check the limits with the provider. The card ends

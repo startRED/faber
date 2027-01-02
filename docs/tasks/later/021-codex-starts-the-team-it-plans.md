@@ -1,11 +1,11 @@
 # Codex starts the team it plans for a big request
 
 Area: Agent's plan and closing box
-Files: engine-drivers/src/persona.rs, engine-drivers/src/codex.rs, engine/examples/leader_eval.rs
+Files: src/drivers/persona.ts, src/drivers/codex.ts, scripts/bench/selfdev.mjs
 Depends: leader-size-rule
 Size: about 60 changed lines
 
-Why: with the lead text of task 020 (`persona::LEADS`), the `leader_eval` trial of 2026-10-30 (user plugins on, the
+Why: with the lead text of task 020 (`LEADS` (`src/drivers/persona.ts`)), the `leader_eval` trial of 2026-10-30 (user plugins on, the
 realistic sample of `grown`, the six big requests that each span three or more areas) gave:
 
 | AI | big: 2+ conversations | big: plan of 3+ steps | small: direct |
@@ -21,9 +21,9 @@ skill" (a user plugin).
 Build: first read one cut run's tool calls (keep the trial's folder for one request, as task 020 did) to see whether Codex
 starts the team after reading or builds the first step itself. Then tighten the Codex side only: either an order in the
 words ("once the plan is sent, start the conversations before reading further") or the conversation tool's description
-in `engine-drivers/src/codex.rs`, whichever the read shows. If Codex needs more than 150 s to reach its first start on every big
-request, say so instead of raising `RUN_LIMIT` silently.
+in `src/drivers/codex.ts`, whichever the read shows. If Codex needs more than 150 s to reach its first start on every big
+request, say so instead of raising the run's time limit silently.
 
-Done: `FABER_EVAL_TMP=<folder outside any repository> node scripts/cargo.mjs run -p faber-engine --example leader_eval --
-codex` gives at least 5 of 6 big requests with 2+ conversations and 6 of 6 small ones direct, and the Claude run keeps its
-5 of 6 and 6 of 6; both tables are in the pull request. One review by the other vendor.
+Done: `node scripts/bench/selfdev.mjs split --vendor codex` gives at least 5 of 6 big requests with 2+ conversations and 6
+of 6 small ones direct, and the Claude run keeps its 5 of 6 and 6 of 6; both tables are in the commit body. One review by
+the other vendor.

@@ -139,7 +139,7 @@ nothing and a timeout or read error stops the start. The next start retries.
   servers the person has in Faber stay on, while those, the plugins and the hooks set up in the CLI itself stay out (R652); what a folder brings that can run by itself loads only after
   the person's yes (R598, [what counts](../product-map.md#project-instruction-discovery)). Claude Code runs in bypass mode. Since R564 its
   file tools reach every folder, the person's key folders (`.ssh`, cloud and GitHub sign-ins), the tools' own settings
-  folders and `.git` included, as commands and Codex already did. The deny rules it keeps (`claude::full_access_deny`) close
+  folders and `.git` included, as commands and Codex already did. The deny rules it keeps (`fullAccessDeny`) close
   only the AI tools' own sign-in files (`.credentials.json`, `.claude.json`, Codex `auth.json`, Antigravity `oauth_creds.json`,
   also where a documented variable moved their folder), the release signing key and changes to Faber's approval records. A
   token a file tool read would be saved in the conversation and sent to the model's maker, which is why those stay closed;
@@ -153,7 +153,7 @@ nothing and a timeout or read error stops the start. The next start retries.
   closed if creation or assignment fails. A reaped CLI keeps its exit status and no longer supplies a PID for repeated
   cleanup. Faber starts as few CLIs as it can: Codex is
   asked for its models only while Faber has none, one asking at a time. Settings shows the
-  details; the thread shows nothing about it (R168). The isolated mode below is `Permissions::Isolated`: Faber's
+  details; the thread shows nothing about it (R168). The isolated mode below (`isolated`): Faber's
   own model list, router, internal checks and self-development roles use it, and the person cannot pick it.
 - The shared Codex connection protects conversation tokens for the life of the service, including late output from
   a closed conversation. It passes ordinary lines through without checking each registered token when their shared
@@ -162,7 +162,7 @@ nothing and a timeout or read error stops the start. The next start retries.
   question the agent asks the person is a card. Whatever else Claude Code still holds back in bypass mode (a protected path,
   a delete it finds risky, the person's own ask rules) is answered yes at once, on every CLI version: refusing it left the work
   undone behind a note with nothing to allow. Only a request that names one of the sign-in files or approval records above
-  is refused, with no card (`permissions::touches_sign_in`: what a request writes is not judged, `auth.json` counts only
+  is refused, with no card (`touchesSignIn`: what a request writes is not judged, `auth.json` counts only
   beside its folder, and a command line is matched by its text, so best effort). A reply saved before R564 may still carry
   such a held-back request ("Needs you", a card with nothing to allow) as safe metadata only (tool, a kind, a file path or a
   page host, for a command one fixed word, the time; never a command or any input), until its "Got it". Where the CLI lists `--autocompact`, every launch but a side question compacts at its model's window (Haiku 150k,

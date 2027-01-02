@@ -38,7 +38,7 @@ A sent message waits up to 10 s for the router ([nearly every read](cache-router
 ends sooner). When it is later, or nobody may be asked, the request starts without a verdict. In a project that used to mean
 the row for hard code every time.
 
-- **Faber reads it alone** (`src/core/route/simple.ts`, `Core::unjudged`), with word lists in the five screen languages and no
+- **Faber reads it alone** (`src/core/route/simple.ts`, `auto.unjudged`), with word lists in the five screen languages and no
   model call. It knows four small jobs: one edit to a page's text, color, font or icon that says its result ("the title in
   blue"); spelling fixed on a page or in one file; one document translated; and the files of a folder put in order. Those
   start on the table's medium row of their kind and say `reason.autoSimple`. A document to translate also needs a file
@@ -70,7 +70,7 @@ the row for hard code every time.
   (`reason.autoLate`); it never steps down.
 
 Measured on 2026-12-24 on hand-labelled project requests, with Claude alone and no quota pressure
-(`src/core/route/labelled.ts`; the test `no_heavy_request_is_read_as_simple_and_unread_ones_cost_less` prints it for
+(`src/core/route/labelled.ts`; the test "no heavy request is read as simple and unread ones cost less" prints it for
 the other accounts too). Price is the table's US$ per task, summed; no set has a heavy request read as small.
 
 | Requests | Read as small | On the label's model, before and after | Price before, after, and by label |

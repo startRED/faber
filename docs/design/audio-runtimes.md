@@ -65,3 +65,5 @@ weights and wheels, not just the small Python package.
 
 The narration launcher accepts a UTF-8 `--text-file`, or positional text after `--`, and validates the WAV extension
 and an existing writable output directory before loading a model.
+
+Never listed: TangoFlux, AudioLDM2 and MMAudio (non-commercial licences), and Sonniss (forbids use with AI).

@@ -1,7 +1,7 @@
 # Let the engine's loop enforce "Done means", then shrink AGENTS.md and measure the method
 
 Area: none
-Files: AGENTS.md, docs/dev/workflow.md, engine/examples/bench.rs, docs/dev/benchmark.md, docs/history/superpowers/specs/2026-10-22-own-work-method.md
+Files: AGENTS.md, docs/dev/workflow.md, scripts/bench/light.mjs, docs/dev/benchmark.md, docs/history/superpowers/specs/2026-10-22-own-work-method.md
 Depends: independent-review-gate, adapters-for-faber-own-files, start-card-token-benchmark
 Size: about 250 changed lines
 

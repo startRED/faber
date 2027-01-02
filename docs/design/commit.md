@@ -48,7 +48,7 @@ How a save stays safe:
   the person's own live git. One present before the save, or after a kill, is named in the message and the person decides.
 - A commit that ran out of time is a saved commit when `HEAD` moved and `git show --name-only HEAD` holds exactly the chosen files
   (a slow post-commit hook): the save compares `HEAD` with what it was before. When git cannot say, the message is "it may have
-  been saved" (`error.commit.unsure`) and nothing is put back. Only the deadline says "took too long" (`GitError::Timeout`); any other git failure says what git said.
+  been saved" (`error.commit.unsure`) and nothing is put back. Only the deadline says "took too long" (a `GitError` whose `why` is `timeout`); any other git failure says what git said.
 - Trade-off, on purpose: the repository's hooks (`.git/hooks`) run as they do for the person, because a commit that skips them is
   not the commit they know. What the repository's own `.git/config` declares is off for this click, as for every other git call
   Faber makes: `hook.*` hooks and `filter.*` drivers (an agent can write that file). Global and system config is not read by
@@ -56,8 +56,8 @@ How a save stays safe:
   written in the repository's own config (`git lfs install --local`) is off, and its files are committed as they are.
 - A save starts only when no answer, check or helper works in the conversation (a dev server the AI left running does not count).
   While it runs the conversation counts as busy (`committing`): a message sent meanwhile waits in the queue and goes out when the
-  save returns (also when it fails), and a rewind is refused. So an answer cannot edit the ticked files under it. Clearing the
-  mark on a panic holds in dev and test builds only; a release build aborts on panic.
+  save returns (also when it fails), and a rewind is refused. So an answer cannot edit the ticked files under it. The mark is
+  cleared however the save ends.
 - A failed read of the committable files (git did not answer in time, or too many to list) is an error the box shows
   (`error.commit.read`), never "nothing to commit".
   The "Saved commit" line stays on screen when the save empties the list.

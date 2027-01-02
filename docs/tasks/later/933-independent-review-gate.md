@@ -1,7 +1,7 @@
 # Require a fresh read-only review before a sized task counts as done
 
 Area: Agent's plan and closing box
-Files: engine-drivers/src/helper.rs, engine/src/engine/helpers.rs, engine-drivers/src/progress.rs, engine-core/src/model.rs, engine-core/src/route.rs, engine/tests/project_review.rs
+Files: src/drivers/helper.ts, src/engine/helpers.ts, src/engine/review.ts, src/drivers/progress.ts, src/shared/model.ts, src/core/route.ts, tests/node/engine/
 Depends: size-raised-by-permissions, receipt-from-checked-hashes
 Size: about 400 changed lines
 
@@ -23,7 +23,7 @@ Build:
 
 Leave out: the receipt itself (task receipt-from-checked-hashes) and the Changes buttons, which stay as they are.
 
-Done: engine tests in `engine/tests/project_review.rs` that fail today show the gate starting for a security-sized plan
+Done: engine tests in `tests/node/engine/` that fail today show the gate starting for a security-sized plan
 twice, a blocking finding stopping "done" until answered, the same-vendor fallback and the "not reviewed" ending; the
 commit body states the token and quota cost on a sample task. Extends: the product-map row "Conversation changes" and
 "Agent's plan and closing box", and the toolbox table in `docs/product/areas.md` (`review.request`). What's-new entry in

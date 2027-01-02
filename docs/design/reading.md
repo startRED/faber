@@ -93,7 +93,7 @@ belongs to the file on screen and is not remembered.
 ## Verification
 
 The hidden Chat and Projects screen scenarios in `tests/screen/scenarios/reading.ts` each use 160 synthetic messages and no AI. Each closes the
-first app and requires its process tree, including WebView2, to exit before enlarging an earlier saved message and
+first app and requires its process tree to exit before enlarging an earlier saved message and
 relaunching the same profile. It checks the real message id and viewport offset, native wheel scrolling, the latest
 message and forgotten tail position, the unchanged conversation file, and screenshots at 1280 and 720 px.
 

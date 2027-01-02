@@ -351,7 +351,7 @@ stops.
 | Where data lives | JSON files on the user's computer; project memory in the project's `.faber/` folder |
 | Drive it from outside | The `faber` command (in the Windows installer today) and `faber mcp`: [command line](docs/product/cli.md) |
 | How it fits together | [Architecture](docs/product/architecture.md) |
-| To work on Faber | Read [AGENTS.md](AGENTS.md), then [docs/README.md](docs/README.md) for which page answers which question |
+| To work on Faber | Read [AGENTS.md](AGENTS.md), then [the map](.faber/notes/index.md): one note for each part, with its files, pages and checks |
 
 </details>
 

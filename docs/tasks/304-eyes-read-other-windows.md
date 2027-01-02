@@ -1,7 +1,7 @@
 # Eyes: the AI reads other windows as text, and as a picture only when needed
 
 Area: Named app control
-Files: winproc/src/eyes.rs, winproc/src/lib.rs, engine-core/src/eyes.rs, engine/src/engine/eyes.rs, engine/src/engine.rs, engine-drivers/src/helper.rs, docs/design/eyes.md, docs/product-map.md
+Files: winproc/src/eyes.rs (new), winproc/src/lib.rs, native/src/lib.rs, src/core/eyes.ts (new), src/engine/eyes.ts (new), src/drivers/helper.ts, docs/design/eyes.md, docs/product-map.md
 Depends: the-key-for-eyes-and-hands
 Size: about 900 changed lines
 

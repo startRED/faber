@@ -138,7 +138,7 @@ An active emulated screen size stays visible above the live page as “Preview: 
 
 Back and Forward refresh after each completed load, including when the address already shows the requested page; an older history reply cannot replace a newer one. An unsupported address and a native failure to open a valid page have distinct translated errors beside the address. The field retains its text for retry; only an unsupported address is marked invalid.
 
-The native child explicitly reuses the host's WebView2 environment while keeping its InPrivate controller and the per-conversation clearing rules. Creating a second environment with different browser options in the same data folder is refused by WebView2, including in hidden test runs.
+The page is a `WebContentsView` in an Electron session apart from the screen's, with the per-conversation clearing rules.
 
 A page a project's agent opened in Faber's browser (R161 step 7) is a card among the reply's files, in the file card's
 surface: the picture the browser took of the page's top (a 16:10 crop at most 480 px wide, the page loaded at 1280 by 800
@@ -154,7 +154,7 @@ card's site, the title is the site the page is on now; no back arrow, since the 
 pick what the column shows), Back, Forward and Reload as quiet icon buttons, then an address field in the data font with where the page is (Enter opens what was typed, Esc
 puts the address back) and, once there is a page, a quiet icon button that opens it in the person's own browser, a meta line with the site it is on now,
 and under it a box that fills the rest of the column, in the third surface with the hairline edge, over which the page
-itself is drawn by a second webview of the same window. The box is measured and the page placed again when it changes
+itself is drawn by a `WebContentsView` of the same window. The box is measured and the page placed again when it changes
 size, when the window does and once the column has slid in; when the box goes, the page moves out of the window, where
 it keeps drawing, and it closes after five minutes nobody used it. Opening a subagent parks the live page; reopening
 the browser replaces the subagent view. A menu, dialog or toast covering its box temporarily parks the native page; it returns when the layer goes.

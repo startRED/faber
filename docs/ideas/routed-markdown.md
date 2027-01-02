@@ -1,7 +1,7 @@
 # One line that points to a file, everywhere
 
-Status: chosen, the owner's (2026-12-03). Task 450 (the tools pick the guide) shipped as R601 and R606; the brief of
-task 454 (Faber's own text) is in `docs/tasks/`. Nothing here is built unless "What exists today" says so.
+Status: chosen, the owner's (2026-12-03). The tools picking the guide (R601, R606) and the lead's rare rules moving to
+guides are built. Nothing else here is built unless "What exists today" says so.
 
 ## In the owner's words
 
@@ -27,7 +27,7 @@ The three tools load a skill's name and description always and its body only on 
 ([maker-structures.md](maker-structures.md#what-the-three-share-2026-12-03)). So Faber writes no router: a guide is a
 skill, and writing its one line well is the whole job. The line is not free. Codex gives the whole list 2% of the
 context and Antigravity caps its rules at 20,000 tokens, so a project holds few guides, each earning its place
-([guides-with-tests.md](guides-with-tests.md)).
+([guide tests](../dev/evals.md#guides-carry-their-tests)).
 
 ## How a page stays true
 
@@ -46,7 +46,7 @@ A file goes stale when nobody is told it is wrong and nobody is made to fix it. 
 
 ## What exists today
 
-Checked on `origin/dev` at `3226530e2` (2026-12-01).
+Checked on the base at `ac425cacc` (2027-01-02).
 
 - **Faber's own documents already work this way.** `docs/README.md` lists every living page with "Read it when";
   `scripts/docs.mjs` fails when a page is missing from the list, passes 240 lines or 20,000 bytes, or links nowhere
@@ -56,20 +56,16 @@ Checked on `origin/dev` at `3226530e2` (2026-12-01).
 - **Guides for a kind of work** exist as skills: `src/projects/guide/skills/` (frontend-craft, frontend-proof,
   media-craft, media-proof, workflow-proof), `src/projects/guide/skills/roblox-game-dev/`, and the catalog.
 - **The router** shipped with task 450 (R601, checked at `44f398895`): the AI picks a catalog guide from one frozen index
-  and Faber loads only what is pinned or named, with no keyword matching (`engine-projects/src/tools/kits/`,
+  and Faber loads only what is pinned or named, with no keyword matching (`src/projects/tools/kits/`,
   [catalog](../design/catalog.md)). A project's own guides in `.agents/skills/` reach the three tools the same way,
   one line each, when in use (R606, [project skills](../design/project-skills.md)).
+- **The lead's rare rules moved to guides** (`team-work`, `record-decision`, `fix-a-bug`); its instructions are
+  bounded at 11,500 bytes (`tests/node/drivers/claude_flags.test.ts`).
 
 ## What is missing
 
 - **Rule 4 and rule 7.** No checked-on stamp and no count of opens, in notes or in guides.
-- **Guides for the work vibe coders ask for.** There is none for sign-in, a database, putting an app online, payments
-  or fixing a bug.
-- **The always-loaded part is still large.** The lead's instructions have an 11,800-byte budget
-  (`engine/tests/claude_session.rs`, `LEAD_BUDGET`); the same split has not been applied to them
-  ([slim-standing-text.md](slim-standing-text.md)).
-- **The product map is 191,324 bytes in 722 lines**, exempt from the 20,000-byte limit, and its two guides disagree:
-  `docs/README.md` says "Read whole on purpose", `AGENTS.md` says to search it and never read it whole.
+- **Guides for the work vibe coders ask for.** There is none for sign-in, a database, putting an app online or payments.
 
 ## How we would know it works
 

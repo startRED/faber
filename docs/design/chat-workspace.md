@@ -45,14 +45,14 @@ place as the only open Faber, so the folder can be moved and opening Faber again
 ## The window itself
 
 A window opens at 1280x800 logical px, centred on the main screen. Where the work area (the screen less the taskbar) is
-smaller, it opens that much smaller, 8 px a side left free, so nothing starts under the taskbar (`opening_size`,
-`src/desktop/main.ts`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
+smaller, it opens that much smaller, 8 px a side left free, so nothing starts under the taskbar (`openingSize`,
+`src/desktop/rules.ts`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
 common laptop sizes and scales and was not measured on a real laptop. Size and place are not remembered. Hidden test runs
 stay 1280x800 offscreen.
 
 If a running Faber cannot build its window again (a click on the tray icon, **Open Faber**, a second start), it tries once
 more after a second. If that fails too, it writes one `window` line to `startup.log` and shows one system message, in the
-language of Settings or else the system's: running work goes on; try again, or quit and reopen (`refusal.rs`). Clicks
+language of Settings or else the system's: running work goes on; try again, or quit and reopen (`src/desktop/window.ts`). Clicks
 made while that message is up add no second one.
 
 This extends the existing Chat flow without a picker, setting or first-run step. The conversation

@@ -1,7 +1,7 @@
 # Before the leader joins a wave, Faber compares what each worker really changed and checks the combined result
 
 Area: Conversation started by the agent
-Files: engine/src/engine/plan.rs, engine/src/engine/copies.rs, engine/src/engine/siblings.rs, engine/src/engine/verifying.rs, engine/tests/, docs/product-map.md
+Files: src/engine/plans.ts, src/engine/copies.ts, src/engine/siblings.ts, src/engine/verifying.ts, tests/node/engine/, docs/product-map.md
 Depends: waves-start-workers-from-the-leaders-commit
 Size: about 400 changed lines
 

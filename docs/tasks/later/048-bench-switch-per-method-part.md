@@ -1,7 +1,7 @@
 # The bench switches each part of the method on and off and prices every run
 
 Area: none
-Files: engine/examples/bench.rs, docs/dev/benchmark.md, scripts/bench/
+Files: scripts/bench/light.mjs, scripts/bench/faber-turn.mjs, docs/dev/benchmark.md
 Depends: worker-packet-and-short-reports, join-checks-real-changes, independent-review-gate
 Size: about 300 changed lines
 

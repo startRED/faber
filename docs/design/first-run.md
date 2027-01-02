@@ -2,10 +2,9 @@
 
 How the first run's one screen and the tutorial look and behave. The Settings screen is in [settings.md](settings.md).
 
-- On a new installation with no saved data, when the default drive has less than 10 GB free, a modal offers Change and
-  Keep default before the first run's question. The first run must still be due.
-  Change opens the system folder picker for new project copies and catalog installs. The choice also lives in
-  Settings > General > Storage.
+- On a new installation with no saved data, when the default drive has less than 10 GB free, a modal offers to move Faber
+  to another disk or keep the default, before the first run's question. The first run must still be due. Where Faber
+  cannot move, Change picks the folder for new copies and installs. The choice also lives in Settings > General > Storage.
 
 - The first run is one screen with one question (board F01, R618), in a window with no sidebar, no frame and no steps; the
   title bar says "First run". It is a modal dialog: its heading takes focus when it opens, and Esc and the shortcuts of the

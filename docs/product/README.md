@@ -1,7 +1,7 @@
 # Faber roadmap
 
 What Faber is, its principles and goals, and the order of work. Each part of the plan has its own page in this folder;
-[docs/README.md](../README.md) says which page answers what.
+[The map](../../.faber/notes/index.md) says which page answers what.
 
 Status: Faber 2.0, the first beta, came out on 2026-12-23. It has the engine and the app (on Rust and Tauri then; TypeScript on Electron since R629), Chat, Projects with the
 lead agent, Auto, the [command line](cli.md), five languages and the updater, and the first pieces of later phases:
@@ -93,7 +93,7 @@ each version, the benchmark measures it, and the version ships only with the mai
 
 | Phase | Scope | What comes with it |
 | :-- | :--- | :--- |
-| 1 | New base | the license and these documents, Faber's own Rust test runner, the design system and themes, the identity, the shell layout and running list, the tray number and notifications, the first run and tutorial, Settings, and the CLI download written straight to disk. A shipping change is a preview minutes after it lands, and a stable goes out when the owner says (R636) |
+| 1 | New base | the license and these documents, Faber's own test runner, the design system and themes, the identity, the shell layout and running list, the tray number and notifications, the first run and tutorial, Settings, and the CLI download written straight to disk. A shipping change is a preview minutes after it lands, and a stable goes out when the owner says (R636) |
 | 1a (R96) | Self-development | the project conversation that builds Faber ([self-development](../dev/self-development.md)): separate copies, conversations the agent starts, Keep going, following its pull request, the built-in verifier and Faber's own checks; the missions plan it replaced is history |
 | 2 | Full Chat | the benchmark, visual answers, asking Faber about Faber (built, a file of Faber's own every session can read), search, moving a chat to a project, Auto learning from approvals (built) and reporting failed writes of conversation and project files (built) |
 | 3 | Projects with the lead agent | the lead agent, toolbox, 15 powers, modes, guardrails and big-work rules, the rules for running many workers, the progress view, watching the agent work (living sentences, side chat, Faber's browser and app pane), the decision list, the catalog, learning and the `.faber/` folder, and rules 4 and 7 | |

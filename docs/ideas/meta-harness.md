@@ -33,7 +33,7 @@ Faber already has most of the techniques. Three things keep it from being a meta
    off. The default reply style is the AI's own, with no brevity. Settings holds about 29 values. Each one asks the
    person to know the technique, which is what a meta-harness exists to remove.
 2. **They run every time, not when they pay.** Three small-model calls read the first message (router, ask judge,
-   title); the standing text and tool definitions go into every session; review is two sessions. Measured: at least 29%
+   title); the standing text and tool definitions go into every session; review was two sessions. Measured: at least 29%
    more tokens than plain Codex and slower than both plain tools (615 s against 397 s, 255 s against 166 s, on
    10 November); 17 against direct Codex's 18 on the paired twenty tasks; a 10 to 10 tie on the contract suite, with a
    median of 60.6 s against 50.4 s. Today the machinery costs and does not pay yet.
@@ -57,28 +57,31 @@ Faber already has most of the techniques. Three things keep it from being a meta
 
 ## The invisible cycle of each request
 
-| Expert technique | What Faber does by itself | Today |
-| :-- | :-- | :-- |
-| **Understand:** turn a vague request into a contract | The one read writes the goal, the limits and "done when"; the done gate uses it. The person sees it only in the plan of medium or large work | A plan contract exists in Full access; the request itself is not rewritten |
-| Ask only when it pays | One question, only when a wrong guess would throw most of the work away | Built, on a project's first short request with Auto, in a call of its own |
-| **Prepare:** the right model and effort | As today, inside the one read | Auto (built) |
-| A new subject, a new session | New subject and a cold cache: a fresh session with a short handoff. Same subject: keep the cache | An idea; today the person opens a new conversation |
-| Load only what serves | The guide for this kind of work, the project map and the lessons that match; the rest is one line | Skills index and `.faber` notes built; a map at the start is an idea |
-| Know how to prove the project | Finds or creates the test and build commands | The person confirms them in Settings > Projects |
-| Resume old work | Brings the copy up to the base and checks the problem still exists | Not checked |
-| **Do:** plan first when it is big | By size: big work plans, small work goes straight to it | Plan is a mode the person picks |
-| Ask for the minimal, practical version | A standing rule: no test or extra nobody asked for, and review holds the work to it | "Change only what was asked" in the persona |
-| Keep the context clean | Heavy reading goes to a helper, test output is short, compaction happens at the boundary between steps with the goal pinned | Helpers, short test output and the goal pin are built; Faber compacts by itself only under Keep going |
-| Carry on to the end | A request with a "done when" runs to the end; Stop stays | The Keep going chip, switched on by the person |
-| Debug with method | Reproduce, give the cause with a confidence; under about 80%, or after two failed fixes, ask the other maker's AI | A loop notice (same step six times, same check failing three times); no second opinion by confidence on the pages read |
-| **Prove:** real checks before "done" | As today | The done gate (built) |
-| Review by another AI, sized by risk | Small and low risk: none. High risk: the other maker | Always two sessions and a score out of 25; the risk-sized version waits on `lane/adaptive-checks` |
-| **Deliver:** a short answer, the result first | The default for everyone; detail one click away | The default is the AI's own style; on ten questions one brevity sentence cut output from 6,983 to 4,334 tokens |
-| See it working | Opens the app after a change | Run my app (npm, Windows), before and after pictures |
-| **Learn:** keep what worked | What a machine checked is kept by itself with undo; taste becomes a card ([learn-by-itself.md](learn-by-itself.md)) | No loop yet (task 453) |
-| Remember who the person is | Global preferences (language, taste, stack) learned once | No global memory in code |
-| **Look after:** watch without spending | A cheap script checks on a schedule and wakes an AI only when something broke | Standing goals, off by default; pull requests followed |
-| Use quota that would expire | A review of the week, clean-up, lessons | An idea |
+| Expert technique | What Faber does by itself |
+| :-- | :-- |
+| **Understand:** turn a vague request into a contract | The one read writes the goal, the limits and "done when"; the done gate uses it. The person sees it only in the plan of medium or large work |
+| Ask only when it pays | One question, only when a wrong guess would throw most of the work away |
+| **Prepare:** the right model and effort | As today, inside the one read |
+| A new subject, a new session | New subject and a cold cache: a fresh session with a short handoff. Same subject: keep the cache |
+| Load only what serves | The guide for this kind of work, the project map and the lessons that match; the rest is one line |
+| Know how to prove the project | Finds or creates the test and build commands |
+| Resume old work | Brings the copy up to the base and checks the problem still exists |
+| **Do:** plan first when it is big | By size: big work plans, small work goes straight to it |
+| Ask for the minimal, practical version | A standing rule: no test or extra nobody asked for, and review holds the work to it |
+| Keep the context clean | Heavy reading goes to a helper, test output is short, compaction happens at the boundary between steps with the goal pinned |
+| Carry on to the end | A request with a "done when" runs to the end; Stop stays |
+| Debug with method | Reproduce, give the cause with a confidence; under about 80%, or after two failed fixes, ask the other maker's AI |
+| **Prove:** real checks before "done" | As today |
+| Review by another AI, sized by risk | Small and low risk: none. High risk: the other maker |
+| **Deliver:** a short answer, the result first | The default for everyone; detail one click away |
+| See it working | Opens the app after a change |
+| **Learn:** keep what worked | What a machine checked is kept by itself with undo; taste becomes a card ([learn-by-itself.md](learn-by-itself.md)) |
+| Remember who the person is | Global preferences (language, taste, stack) learned once |
+| **Look after:** watch without spending | A cheap script checks on a schedule and wakes an AI only when something broke |
+| Use quota that would expire | A review of the week, clean-up, lessons |
+
+This table is the aim. What of it is built is in [design/meta-harness.md](../design/meta-harness.md) and
+[What exists today](#what-exists-today).
 
 ## A week of someone using it
 
@@ -124,7 +127,8 @@ bug that comes back, a pause of days and a request to change how something looks
 - **Target:** Faber ties or beats the expert on quality, spends the same tokens or fewer, and is well above the
   layperson direct.
 - **Measures:** proofs passed, corrections asked for after "done", messages the person had to send, tokens and time.
-- **Per technique:** each runs on and off; one that does not move the score leaves ([guides-with-tests.md](guides-with-tests.md)).
+- **Per technique:** each runs on and off; one that does not move the score leaves
+  ([guide tests](../dev/evals.md#guides-carry-their-tests)).
 - The paired twenty tasks stay as a regression check.
 - It also answers the launch post: "the same layperson's request, direct and in Faber" is understood in two seconds.
 
@@ -167,15 +171,14 @@ is one conversation that does the right thing. "Venture capital with tokens" fit
 
 ## What exists today
 
-Checked on `origin/dev` at `4a1a7e694` (2026-12-06).
+Checked on the base at `ac425cacc` (2027-01-02).
 
-- Unified one-read, declarative `ActionPlan`, auto-plan, cold-cache fresh-session rotation, default carry-on, debug
-  confidence + cross-maker second opinion, risk-sized review, auto-discovered checks, deterministic project map,
-  verified lesson loop (R606–R607), global memory and expiring-quota off-hours watcher: shipped ([design](../design/meta-harness.md)).
-- Week-test suite, strict scoreboard and live runner (`scripts/bench/week-test.mjs`, `scripts/bench/faber-turn.mjs`):
-  building in R619 Slice 1.
-- On-demand coordination, engine-enforced caps/pause, batch pre-flight/integrated proof and 3-day return deliverables:
-  building in R619 Slices 2–5.
+- Review sized by risk (R604), checks found by themselves (R603), the project map, carrying an unfinished turn on,
+  lessons (R606, R607), global memory and the watcher of quota that would expire are shipped. There is no single plan of
+  action per request, and a new subject only names the conversation again ([design](../design/meta-harness.md)).
+- The week test is built, suite, scoreboard and live runner ([week test](../dev/week-test.md)).
+- Project pause and limits, checked batches and the deliveries of a request (R615, R619):
+  [project controls](../design/project-controls.md).
 
 ## What could make it wrong
 
@@ -206,21 +209,3 @@ quando eu quiser."
 
 - **The week test's budget.** About twelve live requests in each of three arms. Money is the owner's: ask with an
   estimate before the first live run.
-- **Decisions this plan revises.** The commit that starts the work writes the decision rows and names what each
-  revises, so the owner sees it: carrying on by default against R199 (Keep going as a chip, "never a setting"); review
-  sized by risk, none on small low-risk work, against R571 (two reviewers, chosen by the owner); short answers by
-  default against today's `replyStyle` default. Approving the plan as a whole covers them; if one of these is not what
-  he meant, it is his to say.
-
-## Starting it
-
-When the owner says go:
-
-1. Land `docs/ideas/` in a `docs` commit (teach `scripts/docs.mjs` the folder, one row in `docs/README.md`, one line in
-   `AGENTS.md`) and write the decision rows above. The main checkout is behind the base: work from a worktree cut from
-   `origin/dev`.
-2. Step 1 of [Order](#order): write the week test's twelve requests and the expert arm's script; validate and preview
-   freely, and ask for the budget before any live run.
-3. Step 2 can run beside it in a lane of its own (at most three lanes): the one read, slim standing text (task 454),
-   short answers by default.
-4. Tasks 450 to 454 are already briefed in `docs/tasks/`; place them in the order instead of writing new briefs.

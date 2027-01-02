@@ -116,9 +116,9 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   explicitly requested checks, a compaction and approved work waiting to advance keep the row. Messages held after a failed or stopped
   turn, or unable to start, do not count as working and keep Send now available. The topbar's count follows the column.
 - With no items it shows an empty state with Curioso.
-- "Quick question" (R250), the first topbar pane button, and Ctrl+; open the quick
-  question in place of the list, titled, with close; `/btw` in the conversation's box does too, at any width (over the
-  stage under about 1,030 px). Without Claude or Codex, or in an Antigravity or local-model conversation, a line says why
+- "Quick question" (R250), from Ctrl+; or the command palette, opens
+  in place of the list, titled, with close; `/btw` in the conversation's box does too, at any width (over the
+  stage under about 1,015 px). Without Claude or Codex, or in an Antigravity or local-model conversation, a line says why
   instead of suggestions and box; `/btw` words stay there, Ask off. It
   reads as a chat (R430): each question on the right in the thread's own bubble (`.you`, smaller type, no lift), each answer on the left
   as thread markdown under the model's mark (`.model .vm`), and a quiet "Send to the agent"

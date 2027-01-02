@@ -58,7 +58,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   Easy/medium chat allows slower premium rows within its 450 s pool.
   Ties favor lower price, then shorter time. Quota factors can apply this rule across vendors.
   The existing stronger retry also carries xhigh through the choice contract; the manual picker still offers three buttons.
-- **Long reads are priced by the token** (`src/core/route.ts`, `read_cost`). Per-task prices assume a typical read; a
+- **Long reads are priced by the token** (`src/core/route.ts`, `readCost`). Per-task prices assume a typical read; a
   message with a long document or many pictures, or a long conversation moved to another model, reads far more, so each
   model's cost adds what that read costs at its own price per token (its long-prompt tiers included), with the context
   the conversation's model already holds read from its cache. The bar does not move: a long read only changes which of the
@@ -158,7 +158,7 @@ phase.
    completed answer offers the existing stronger retry on a new branch once per conversation when a rung is available.
    Other changes still need the person's picker, permission mode or setting, revoked or changed Codex catalog tools,
    a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after a light start or a late verdict, or
-   Auto's model by role (R612, `by_role`).
+   Auto's model by role (R612, `byRole`).
    Proof: `tests/node/engine/routing.test.ts`, `tests/node/engine/auto_roles.test.ts` and `tests/node/engine/warm.test.ts`.
 4. **Hand work to another model through a written summary or a diff, not the conversation.** Thinking blocks are tied to
    the model that wrote them.
@@ -181,7 +181,7 @@ phase.
 9. **Keep each Haiku request under 100K tokens and each GPT-6 request under 272K.** Above those points the whole request
    is billed more.
 
-A project agent can hand reading, building or review to a helper, and is told to give it building and review. With quota factors in the price, reading gets a low-cost model that clears the reading bar and building the project work bar, preferring one no stronger than the lead (an open piece gets the hard bar, as in Auto, not in economy). Review uses the other connected AI when possible. Economy lowers the build bar one level and the review bar. Helpers use the one AI when only one is connected. The agent's own CLI subagents get the same reading and building picks on its AI (`helper::subagents`); a model named on the call wins. Reply token totals include the helpers' cached input and cache writes.
+A project agent can hand reading, building or review to a helper, and is told to give it building and review. With quota factors in the price, reading gets a low-cost model that clears the reading bar and building the project work bar, preferring one no stronger than the lead (an open piece gets the hard bar, as in Auto, not in economy). Review uses the other connected AI when possible. Economy lowers the build bar one level and the review bar. Helpers use the one AI when only one is connected. The agent's own CLI subagents get the same reading and building picks on its AI (`helper.subagents`); a model named on the call wins. Reply token totals include the helpers' cached input and cache writes.
 
 These rules hold today. Work out of quota [moves to any AI with room](../design/keep-going.md#out-of-quota), with
 its earlier messages or their summary; a helper gets a brief. The silence cutoff protects commands, other tools, helper

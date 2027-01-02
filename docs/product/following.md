@@ -37,8 +37,8 @@ something finishes.
   window covering its whole monitor suppresses that toast too (including borderless games, excluding Faber's windows).
   Locked/screensaver and initial-login/upgrade quiet-time states stay silent; quiet time is not Focus Assist/DND.
   Failed or unknown state queries also suppress the toast. Delivery never opens, flashes or focuses a window.
-- macOS and Linux send a toast and the chime; full-screen detection comes later. Sound uses Windows' `PlaySound`,
-  macOS' `afplay`, or Linux's `paplay` with `aplay` as a fallback. These players come from the system, never the bundle.
+- macOS and Linux send a toast and the chime; full-screen detection comes later. The chime is Faber's own sound, played
+  by an Electron page; no system player is used.
 - The [notification review](../history/research/2026-10-12-notifications-review.md) records the findings and limits.
 
 ## Visual answers
@@ -77,12 +77,10 @@ frames) and checked against today's code. It fills the steps of R161 and never b
 
 **In order, each one extending what exists:**
 
-1. **Words for every step (now, Chat too).** Today the work log names only Codex's four item kinds; Claude's tools show
-   their raw names ("Read", "Task"), and the open log is a flat list (`ui/worklog.ts`, `ui/Thread.tsx`). Each tool
-   gets a plain present-tense phrase built from its input with no model call ("Reading akitaonrails.com/en/posts",
-   "Running the tests", "Changing 3 files"): the engine-side event stays as it is, and `worklog.ts` maps it to a key
-   with arguments that each language writes by hand. The status line that already shows the newest step becomes this
-   living sentence.
+1. **Words for every step (Chat too).** Built: each tool reads as a plain present-tense phrase built from its input with
+   no model call ("Reading akitaonrails.com/en/posts", "Running the tests", "Changing 3 files"): the engine-side event
+   stays as it is, and `ui/worklog.ts` maps it to a key with arguments that each language writes by hand. The status
+   line shows the newest one.
 2. **Subagents as rows inside the step (R161 step 2).** Claude's stream marks every event of a subagent with
    `parent_tool_use_id`, and the Task/Agent call already carries the whole
    brief in its input. The engine keeps that mark on `Tool`, `Text` and `ToolResult`; the screen groups a child's
@@ -113,7 +111,7 @@ frames) and checked against today's code. It fills the steps of R161 and never b
    the recorded fixtures show no false amber. Built (R174): neither CLI can be told about its subagent while the main agent waits for it, so
    the main agent's chance is the retry the thresholds leave (a check shows only after it failed three times).
 7. **Faber's own browser and app pane (R161 step 4, the largest piece).** Built (R195): Faber's own browser, a
-   second webview of the window on the same WebView2 (Windows only). A project's agent in full access gets a `browse`
+   sandboxed Electron view of the window. A project's agent in full access gets a `browse`
    tool (Faber's MCP server for Claude Code, a dynamic tool for Codex) that opens a page there, answers with its visible
    text marked as the site's words, and keeps a picture in the conversation's attachments; the reply shows a card with
    it, and "See the page" puts the page over the running column. Built (R197): the agent reads the page again, clicks,

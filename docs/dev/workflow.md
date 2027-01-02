@@ -78,9 +78,7 @@ the list waits: `next` skips it. `list` shows who holds what and what waits, `re
 A task is one feature or fix with its tests. Its file names the area, the files, what done looks like and the tasks it
 depends on. A task that needs much more than 1,000 changed lines is split into tasks that land one after another.
 
-New task files go in through a pull request and `land.mjs`, which batches them on top of the pull requests already queued,
-never as a plain push to `queue/<name>`: each landing moves the base, and today every queued commit is then checked
-again from the start (task 000 changes that for moves of words only).
+A new task file lands with `node scripts/ship.mjs`, like any change.
 
 A session asks the owner only what is the owner's to decide (direction, taste, money), in one short card, and takes the
 next task while the question waits. It stops when `next` says no task is free.

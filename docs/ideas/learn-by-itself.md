@@ -1,7 +1,7 @@
 # Faber learns by itself
 
-Status: chosen, the owner's (2026-12-03). Task 450 (where a lesson lives) shipped as R606; the brief of task 453 (the
-loop) is in `docs/tasks/`. Nothing here is built unless "What exists today" says so.
+Status: chosen, the owner's (2026-12-03). Where a lesson lives (R606) and the loop that writes one (R607) are built.
+Nothing else here is built unless "What exists today" says so.
 
 ## In the owner's words
 
@@ -50,7 +50,8 @@ handed to each session the same way, so they never appear in the person's tools 
 A lesson is a line inside a skill for its topic, not a skill of its own: every skill costs a line in every session,
 and Codex gives the whole list 2% of the context. A new skill appears only when no topic fits, and a project has a cap.
 
-The first slice is [recipes.md](recipes.md): the person presses the button, so nothing is learned by mistake.
+The first slice is built: "Do it this way next time", where the person presses the button
+([what Faber learned](../design/lessons.md)).
 
 ## Where Faber can be better
 
@@ -63,33 +64,26 @@ The first slice is [recipes.md](recipes.md): the person presses the button, so n
 4. **A lesson that does not help goes away.** Each use records whether the work then passed. One never used, or used
    and followed by failures, is offered for removal instead of living forever.
 5. **Measured.** The same cases run with and without the lessons; a lesson set that does not move the score is cut
-   ([guides-with-tests.md](guides-with-tests.md)).
+   (as for [guides](../dev/evals.md#guides-carry-their-tests)).
 6. **Free at the margin.** The reviewer is a cheap model and can run on quota that would expire unused (an AI proposal).
 
 ## What exists today
 
-Checked on `origin/dev` at `3226530e2` (2026-12-01).
+Checked on the base at `ac425cacc` (2027-01-02).
 
-- Project notes with a short index and one file per topic, 6 KiB and 12 KiB targets, a path line in the start card, and
-  a stale mark on notes whose cited files disappeared: `engine-store/src/project_memory.rs`,
-  `src/projects/guide/skills/project-notes/SKILL.md`.
-- A Memory screen where a person reviews and edits project instructions, notes and learning: product map, "Project memory".
-- Approvals for taste and lesson entries, without which they stay out of sessions: `engine/src/engine.rs`
-  (`append_project_learning`), stored in `faber-trust/learning-kept.json`.
-- Search over a project's past conversations and notes: `engine-projects/src/memory_search.rs`.
-- Where a lesson lives (task 450, R606): a skill folder in the project's `.agents/skills/` reaches Claude Code, Codex
-  and Antigravity while its files are the ones recorded in `faber-trust/skills-kept.json`; Memory lists them with Turn
-  on, Turn off and Remove; `Engine::write_project_skill` (`engine/src/engine/project_skills.rs`) writes one and records
-  it, and has no caller yet. Limits and what no real CLI confirmed: [project skills](../design/project-skills.md).
-- Auto learns which model to pick from answers retried or kept, with Forget: `engine-store/src/auto_learned.rs`.
+- The loop that writes a lesson after finished work, kept by itself or shown first (R607): `src/engine/lessons.ts`,
+  [what is kept](../product/learning.md).
+- Where a lesson lives (R606): a skill folder in the project's `.agents/skills/`, which reaches Claude Code, Codex and
+  Antigravity: [project skills](../design/project-skills.md).
+- Global memory across projects: `src/engine/global_memory.ts`.
+- Each lesson counts its uses and passes; two failures in a row turn it off, and at 24 the least used is offered to go
+  (`src/store/lessons.ts`).
+- Project notes with a short index and a stale mark on notes whose cited files disappeared:
+  `src/store/project_memory.ts`. Search over past conversations and notes: `src/projects/memory_search.ts`.
 - The design rules for project and global memory: [following.md](../product/following.md#learning-and-memory).
 
 ## What is missing
 
-- **The loop.** No step was found that runs after finished work and writes a lesson (searched the Rust sources for
-  lesson writers by name; `append_project_learning` has no caller outside tests in that search).
-- **Global memory.** Described in the design; no code was found for it.
-- **Use counts and removal.** Nothing records whether a lesson was used or helped.
 - **A with and without measurement.**
 
 ## How we would know it works

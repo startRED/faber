@@ -36,8 +36,8 @@ costs no model call.
 <br />
 
 - **Your project's checks.** You say which commands prove the project works. In Full access the AI runs them through
-  Faber and gets back a short failure list instead of the whole log, with file and line for Rust, TypeScript and
-  oxlint (other tools: the last 20 lines). On the quick pass, a check that already passed on exactly the same content
+  Faber and gets back a short failure list instead of the whole log, with file and line for common compilers,
+  linters and test runners (others: the last 20 lines). On the quick pass, a check that already passed on exactly the same content
   is not run again; the full pass before delivery runs them all.
 - **One question before the work starts.** On a project's first short request with Auto, only when a wrong guess
   would throw most of the work away (or two or three looks to pick from when you name none).
@@ -218,7 +218,7 @@ tool used on its own, without Faber. Where a goal is not met yet, the table says
 | Auto picking the right model | 81 of 88 picks right in October 2026, on 22 requests with the real router; half the routes under 2.8 s. The table has changed since | [models](./models.md) |
 | Prompt cache across a change of effort, Claude Code | The whole earlier conversation still read from the cache (10,876 tokens read both times); Codex showed no loss beyond its usual variance | [cache and router](./cache-router.md) |
 | Rereading a page in Faber's browser | 67 tokens, against 899 and 2,254 for the whole page again; the first read is larger | [benchmark](../dev/benchmark.md#browser-reads) |
-| Tokens against the plain tools, eight requests, one run each (10 November) | **Not cheaper yet.** At least 29% more than plain Codex; 5% less than plain Claude Code on a count that leaves out Faber's routing and helper tokens, with five of eight requests costing more | [release checklist](../dev/release-1.0.md#real-use-the-owners-pc-real-subscriptions) |
+| Tokens against the plain tools, eight requests, one run each (10 November) | **Not cheaper yet.** At least 29% more than plain Codex; 5% less than plain Claude Code on a count that leaves out Faber's routing and helper tokens, with five of eight requests costing more | [release checklist](../history/reports/release-1.0.md#real-use-the-owners-pc-real-subscriptions) |
 | Time against the plain tools, same runs | **Slower.** 615 s against 397 s, and 255 s against 166 s | same page |
 | Blind quality against plain Codex, an earlier run (6 November) | 3 wins, 1 loss, 4 ties, judged by one AI of the same maker | same page |
 

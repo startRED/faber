@@ -109,3 +109,11 @@ arrival, allowing up to five minutes once the lead can answer. This physical cos
 a hard deadline and, once the lead can answer, a five-minute deadline; stale deadlines cannot answer it again.
 Records and timer tasks are bounded by the message limit; there is no CLI process or team polling at rest. Checks: `tests/node/engine/helpers_team.test.ts`, both driver suites, and the
 "team messages" check in `tests/ui/agents.check.ts`.
+
+## How a result reaches the lead
+
+- Words sent to a CLI have 30 s to be written (`WRITE_LIMIT`, `src/drivers/runner.ts`). The lead has 35 s to take a helper's result
+  (`TAKEN_WITHIN`, `src/engine/helpers/run.ts`).
+- A result the lead's CLI did not take, or one whose lead's turn already ended, comes back as a saved message (`wake.childDone`,
+  `src/engine/helpers/working.ts`). Its receipt outlives a restart, so it is never delivered twice.
+- A lead that ends well leaves its helpers at work and waits for them by name, without a turn spent looking.

@@ -1,7 +1,7 @@
 # Make the Windows updater recover and reopen after an interrupted installer transaction
 
 Area: Public self-update
-Files: update/src/handoff.rs, winproc/src/dev_security.rs, installer/windows/
+Files: src/desktop/update.ts, installer/windows/
 Depends: none
 
 - Reopen Faber when the installer never ends or its exit cannot be confirmed (a slow one is waited for and Faber reopens after it). Recover the full install on FAT, exFAT, shares, and drive roots.

@@ -53,7 +53,7 @@ sign-ins and Faber's own data show their card each time, in Chat too (`riskyOnTh
 words decide; what a script it runs does is not looked into, and installing packages follows the "Always allow". With no block there is no "done" to hold against the project's checks, so
 Faber's own run of them does not start when *Keep going* ends.
 
-**Its context is shared out for a home PC** (`Room`, `src/store/local_models.ts`). Claude Code keeps room for its longest
+**Its context is shared out for a home PC** (`roomOf`, `src/store/local_models.ts`). Claude Code keeps room for its longest
 answer (20,000 tokens at most) and 13,000 tokens more, numbers made for windows of 200K. A 64K context was summed up at 32K, and with
 32K nothing was left. A summary takes five to eight minutes here, and files of up to 25,000 tokens filled the rest again after each
 one, until the program gave up ("Autocompact is thrashing"). Faber limits the answer to a sixth of the context and what a file or a
@@ -63,9 +63,9 @@ gives up, the line under the reply says to send "continue", which goes on from t
 ## Handing work to another AI
 
 Only when a subscription is connected, and one piece at a time. Faber adds the person's own messages, word for word, to every
-piece a local lead hands over, and tells the other AI to judge the piece by them (`with_request`, `src/drivers/helper.ts`).
+piece a local lead hands over, and tells the other AI to judge the piece by them (`withRequest`, `src/drivers/helper.ts`).
 The person can turn that off for each model ("Send your request too", on by default): the other AI then gets the
-brief alone and is told that a model on this PC wrote it and that the person's messages were left out (`without_request`). It
+brief alone and is told that a model on this PC wrote it and that the person's messages were left out (`withoutRequest`). It
 counts from the next piece on, and only the person can change it. When the choice cannot be read, the piece is refused. A model
 taken off the list and added again starts with it on, as with its other settings. The rest of this section stays the same either way.
 A refusal is a result: it goes back to the lead, and Faber neither rewords the piece nor tries it on another vendor. A request
@@ -73,18 +73,18 @@ hands over at most 12 pieces, because this lead costs nothing to run and what it
 out: it cannot start or write to other conversations, and in a conversation another AI started it hands over nothing, because
 the words there are not the person's.
 
-It sees its own, shorter version of the helper tool (`local_tool`, `src/drivers/helper.ts`), with a field the other leads do
+It sees its own, shorter version of the helper tool (`localTool`, `src/drivers/helper.ts`), with a field the other leads do
 not have: the AI the person asked for by name. That AI does the piece even when Faber would have picked a stronger one; without a name
 Faber picks. The name counts only when the person's own messages have it, never inside a file name, so the model cannot name another
 AI to take a refused piece to, and a name Faber does not know is answered with the ones it does. A small model fills the call in wrong ways that are
-still plain (an AI's name where a helper's name goes), so `local_call` reads those as the new piece they ask for.
+still plain (an AI's name where a helper's name goes), so `localCall` reads those as the new piece they ask for.
 
 Faber's own jobs keep out too: no title, lesson or commit message is drafted by a subscription while a conversation answers on this
 PC, and the memory search of a project's agents leaves it out. When Auto or the person picks an account again in the same
 conversation, that account is told what was said meanwhile.
 
-Auto, helpers, reviews, titles and every other automatic job never pick a local model: `Vendor::Local` is outside
-`Vendor::ALL`, and `Core::vendors` leaves it out. Only `Core::choices`, what the person may pick, has it.
+Auto, helpers, reviews, titles and every other automatic job never pick a local model. Only the person can, among
+the models the picker shows (`choices`).
 
 ## The settings page
 
@@ -101,7 +101,7 @@ add-on, one made for less than 16K tokens. A model the person takes off the list
 "Bring a model file" takes any `.gguf`, the first part when it comes in parts.
 
 **Its settings come ready.** The ones LM Studio kept for that same file win (matched by publisher, repository and file name,
-wherever the file is; read once, never written). Without them (`LocalModel::suited`): 64K tokens of context for a mixture of
+wherever the file is; read once, never written). Without them (`suited`): 64K tokens of context for a mixture of
 experts or a card with 16 GB, 32K for the others, never past what the model was made for; the cache at `q8_0`, half the memory of
 `f16`; and three tokens guessed ahead when the model has the heads for it.
 
@@ -149,7 +149,7 @@ verdict away, because it was measured with others.
   opens the panel: how fast it reads and writes, what it uses of the PC, and "Free the memory".
 - **On the settings page** the row of the loaded model has the same figures (`LocalUseFigures`, `ui/LocalUse.tsx`), also during a test.
 - **The speeds** are the engine's own, from its log: the last three seconds while it writes, and the whole step when one ends
-  (`speed_of`, `src/engine/local.ts`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
+  (`speedOf`, `src/engine/local/log.ts`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
 - **The use** is the model's alone, never the whole PC's: its share of the processor and of the graphics card, and its part of the
   memory of each (`src/engine/local/usage.ts`). The card's numbers are Windows' own counters for one program
   (`card_use`, `winproc/src/gpu.rs`), so any maker's card has them; other systems show the
@@ -193,7 +193,7 @@ the model itself, outside Faber's 625 MB (R630): with the 34 GB model above, 12.
 ## Limits
 
 - The person's own Claude Code rules and hooks do not apply here; Faber's permissions do. In Full access projects a tool
-  server they connected joins [once named](local-speed.md), and gets what the model sends it.
+  server they connected joins [once the model opens it](local-speed.md), and gets what the model sends it.
 - Another AI at work in Faber can open this conversation through Faber's commands, as it can any other.
 - Before opening a web page the program asks its maker whether the address is safe, sending the site's name alone.
 - In Auto a second model of the maker's judges each action. Here is none, so Accept edits runs and the reply says so.

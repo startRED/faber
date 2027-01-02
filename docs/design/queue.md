@@ -5,7 +5,7 @@
 - While a reply runs, a waiting row's badge says when it goes: "as soon as the AI can take it" (the default, or "when
   its current step ends" while a tool runs) or "after this reply", with one button to switch. A message told to wait
   never enters the running reply; a later one not told to wait may. While Auto's light model answers a small request, a
-  message that may need more starts as "after this reply" by itself, with every one behind it (`set_apart`); the same button
+  message that may need more starts as "after this reply" by itself, with every one behind it; the same button
   switches it, and once the conversation moved up those marks go.
   With more than one of the person's messages waiting, Move up and Move down, drawn as arrows, reorder them (each names its message, keeps the keyboard's focus and announces the new place); Faber's own lines and messages already handed over keep their places. A held row
   offers no timing. In a narrow row a whole button moves to the next line; its words never split.
@@ -41,7 +41,7 @@
   pushed back by each report that joins it and never past 30 seconds after the first (`report_hold.ts`); a failed,
   stopped, cut-off, unconcluded or needs-the-person report goes out at once and takes the held ones along, as does the
   last report of a team. Each report starts with Faber's own record of the conversation: files changed, checks run, and
-  whether a check ran after the last edit (`results::record_line`); a check whose clean exit does not cover it (piped
+  whether a check ran after the last edit (`recordLine`); a check whose clean exit does not cover it (piped
   into `tail`) counts as no result, and a conclusion Faber let through unconfirmed says so. Successes can reach the lead up to 30 seconds later
   (R573).
 - A child report still in the queue shows its current delivery state. With no connected subscription, Connect opens the

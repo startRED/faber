@@ -1,8 +1,8 @@
 # Faber: guide for agents
 
 Faber is an open-source desktop app (MIT) with a Chat area and a Projects area that run the official AI CLIs
-with the user's own subscriptions. [docs/README.md](docs/README.md) lists the living pages: read what your task needs, never
-a folder; `docs/history/` and dated specs are never a source. Before changing scope read [docs/product/](docs/product/README.md);
+with the user's own subscriptions. Start at [the map](.faber/notes/index.md): one note for each part, with its files, pages,
+checks and decisions and the parts it depends on. Read the note of your task and what it names, never a folder; `docs/history/` and dated specs are never a source. Before changing scope read [docs/product/](docs/product/README.md);
 before changing what a person sees, sets or calls follow [docs/product-rules.md](docs/product-rules.md) and search
 [docs/product-map.md](docs/product-map.md) and [docs/decisions.md](docs/decisions.md) for its words, never reading them whole.
 Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](docs/ideas/README.md).
@@ -35,7 +35,8 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   `node scripts/dev-edition.mjs merge`, tell him what to look at, then prove and ship as always (R639, [how](docs/dev/dev-edition.md#live-on-the-real-data)).
 - Review by risk: engine state, stored data, permissions, processes and security changes get a fresh session that did not
   write them, from the other vendor when available (else a new read-only session; two for security, R146); the rest ships on proofs.
-- Done means a check fails without the change, and the product map and the design page of what changed follow in the same commit.
+- Done means a check fails without the change, and the product map, the design page and the [note](.faber/notes/index.md) of what
+  changed follow in the same commit ([where a fact lives](docs/README.md#where-a-fact-lives)).
 - Finished work lands without asking (R624): once its proofs pass, and its review when the risk asks for one, ship it to
   `dev` in the same turn and report what landed; never end a turn on "may I publish?". Unproven work is not finished: say what
   is missing and go on. A hold the owner sets stands until he lifts it; money, posts in his name and releases made by hand stay his.

@@ -25,7 +25,7 @@ and resuming it inside the hour is free, and so is a change of effort through `-
 next message therefore needs no deferral to a natural break. A change of model still starts a new cache.
 
 The result of every Claude turn names which bucket its cache writes went into (`usage.cache_creation.ephemeral_1h_input_tokens` and
-`ephemeral_5m_input_tokens`). Faber keeps "warm until" on the reply (`Message::cache_warm_until`: an hour for the 1-hour bucket, five
+`ephemeral_5m_input_tokens`). Faber keeps "warm until" on the reply (`cacheWarmUntil`: an hour for the 1-hour bucket, five
 minutes for the 5-minute one, nothing when neither is named) and the latest reply shows it in the tooltip of its cost, hidden when
 unknown or cold. The lifetime counts from the start of the last request (its assistant message start in the stream, less a 5 s margin),
 not from the result; a turn whose start was not seen shows nothing. It is display only: Auto does not route by it, because a change of model starts a new cache anyway. Codex names no
@@ -65,8 +65,8 @@ prompt was settled, six to ten at once (Claude and Codex connected, neutral quot
 
 ## Lean starts
 
-What a Claude Code project session is started without, because nobody uses it (`lean_env` and `UNKEPT_TOOLS`,
-`src/drivers/claude.ts`). Each variable is set on the process, never in the settings Faber passes: a value the
+What a Claude Code project session is started without, because nobody uses it (`leanEnv` and `UNKEPT_TOOLS`,
+`src/drivers/claude/args.ts`). Each variable is set on the process, never in the settings Faber passes: a value the
 person has in their environment, or in the `env` block of their own Claude Code settings, stays theirs.
 
 | Session | Left out | How |
@@ -94,19 +94,18 @@ Two cuts were looked at on 2026-12-24 and left out:
   Verify report may hold 20 failures of 8 lines of 300 characters, about 12,000 tokens, and a page read by Faber's browser
   24,000 characters, so both would lose their middle. A thread's setting also replaces the person's own `config.toml`.
 
-Checks: `src/drivers/claude.ts` (`each_role_starts_without_the_text_it_never_uses`,
-`a_value_the_person_set_is_never_replaced`, `a_reviewers_process_gets_the_lean_variables_and_keeps_the_persons_hooks`).
+Checks: `tests/node/drivers/claude_launch.test.ts` and `tests/node/drivers/claude_session.test.ts`.
 
 ## Antigravity benchmark profiles
 
 - Antigravity has 15 profiles for its Gemini models, and Auto can select them. Auto requires a runnable CLI, confirmed
   sign-in and a recognized subscription tier. The Gemini group's five-hour and weekly readings pace its Gemini models
-  as the `gemini` family (`budget::family_of`), so a full group never blocks a third-party model picked by hand. Without a
+  as the `gemini` family (`familyOf`), so a full group never blocks a third-party model picked by hand. Without a
   reading the quota factor stays neutral, and an out-of-quota error excludes Antigravity until the reported reset or
   the default backoff. Turns and long reads are priced at Google's standard token rates (`src/core/usage.ts`). The small
   classifier still uses Luna or Haiku.
 - Gemini 4 Argon left Antigravity on 2026-11-30: its rows are gone, and a saved conversation held on it starts on Neon
-  (`agy::RETIRED`). Gemini 3.8 Flash was gone on 2026-12-21; a conversation held on it starts on Gemini Helium, which is
+  (`RETIRED`). Gemini 3.8 Flash was gone on 2026-12-21; a conversation held on it starts on Gemini Helium, which is
   also the starting model. Helium and Gemini 4 Carbon joined the table the same day.
 - Antigravity's Intelligence Index scores were read on 2026-12-21 from [Artificial Analysis's model table](https://artificialanalysis.ai/leaderboards/models),
   Intelligence Index v5.1, the same scale as the other makers. Coding scores use the rounded mean of Terminal-Bench 4.1 and

@@ -145,7 +145,7 @@ export function loaderHashes(page: string): string[] {
   );
 }
 
-/** The screen's policy, the one `tauri.conf.json` gives it with this shell's own addresses. */
+/** The screen's policy, with this shell's own addresses. */
 export function screenPolicy(page: string): string {
   return [
     "default-src 'self'",

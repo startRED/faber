@@ -1,7 +1,7 @@
 # Classify directory searches without guessing their contents
 
 Area: Agent's plan and closing box
-Files: engine-store/src/permissions.rs, engine/src/engine/plan.rs, engine/tests/plan.rs, docs/dev/plan-boundary-qualification.md
+Files: src/store/permissions/boundary.ts, src/engine/approvals/boundary.ts, tests/node/store/permissions-boundary.test.ts, docs/dev/plan-boundary-qualification.md
 Depends: none
 Size: about 400 changed lines
 
@@ -17,7 +17,7 @@ Build:
   inside skipped folders and beyond the cap, and directory deletes containing .git or .env.
 - Resolve hard-link aliases conservatively without reading credentials; cover Glob descendants below ** instead
   of checking only the literal prefix. Keep existing symbolic-link, junction and network-path guards.
-- Measure directory inspection cost under the engine lock and avoid blocking unrelated work. Test secret() in
+- Measure directory inspection cost in the engine and avoid blocking unrelated work. Test secret() in
   downstream guards when the project lives below .claude/worktrees ancestors, with relocated credential roots.
 - Add failing regression checks for the findings in srp.review5.md, srp.review6.md and srp.review6b.md before
   replacing the fallback. Obtain the independent security reviews required by product-rules.md.

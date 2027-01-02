@@ -54,26 +54,24 @@ Pages read: code.claude.com/docs/en/plugin-evals, /memory and /hooks; learn.chat
 
 ## What exists today
 
-Checked on `origin/dev` at `3226530e2`.
+Checked on the base at `ac425cacc` (2027-01-02).
 
-- Faber already starts the tools through their official options: `--plugin-dir`, `--mcp-config`, `--settings`,
-  `--append-system-prompt`, `--agents` and streamed JSON in `engine-drivers/src/claude.rs`; Codex's app-server in
-  `engine-drivers/src/codex.rs`; ACP for Antigravity.
-- Faber's first-party guides are already `SKILL.md` folders, handed over as a session plugin: `engine-projects/src/guide.rs`.
-- Faber's own formats, the candidates to move: the lead's appended instructions (11,800-byte budget) and the `.faber/`
-  notes, rules and decisions. The keyword matching is gone: the AI picks catalog skills from one index (task 450, R601).
-- A project's own `SKILL.md` folders in `.agents/skills/` reach the three tools, each through its maker's way, when
-  the person has them in use (task 450, R606): [project skills](../design/project-skills.md),
-  `engine-projects/src/project_skills.rs`. No real CLI was run to confirm that Codex and Antigravity skip the rest.
-- No hook of Faber's own was found in the engine sources by a search for the event names; they appear only in tests.
+- Faber starts the tools through their official options (`--plugin-dir`, `--mcp-config`, `--settings`,
+  `--append-system-prompt` and streamed JSON): `src/drivers/claude.ts`; Codex's app-server in `src/drivers/codex.ts`;
+  ACP for Antigravity in `src/drivers/agy.ts`.
+- Faber's first-party guides are `SKILL.md` folders, handed over as a session plugin: `src/projects/guide.ts`.
+- Faber's own formats, the candidates to move: the lead's appended instructions (11,500-byte bound,
+  `tests/node/drivers/claude_flags.test.ts`) and the `.faber/` notes, rules and decisions. The AI picks catalog skills
+  from one index (R601).
+- A project's own `SKILL.md` folders in `.agents/skills/` reach the three tools when the person has them in use (R606):
+  [project skills](../design/project-skills.md), `src/projects/project_skills.ts`. No real CLI was run to confirm that
+  Codex and Antigravity skip the rest.
+- Claude Code gets one `PostToolUse` hook, which shortens its test runs: `src/drivers/claude/test_runs.ts`.
 
 ## Ideas that follow from it
 
 - [learn-by-itself.md](learn-by-itself.md): what Faber learns is written as skills, so three AIs share one memory.
-- [recipes.md](recipes.md): the person saves a finished piece of work as a skill.
-- [guides-with-tests.md](guides-with-tests.md): a guide stays only while a with-and-without run shows it helps.
 - Built: after a tool updates, Faber says what broke ([tool-updates.md](../design/tool-updates.md)).
-- [slim-standing-text.md](slim-standing-text.md): each always-loaded rule becomes a guide, code at the moment, or stays.
 - [short-test-output.md](short-test-output.md): after a test run the AI gets the failures, through the after-tool hook.
 
 ## What could make it wrong

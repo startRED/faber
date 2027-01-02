@@ -32,7 +32,7 @@ new side also prints whether it opened the guide. The grader is plain functions 
 `npm run test:scripts`); the run prints passes per case and side and the cost (Claude Code's figure, both CLIs' tokens),
 and keeps every answer in `target/persona-eval/`. Claude Code adds the signed-in account's email to every run, and a name in it can pull an answer
 toward another language with either version, so compare the two sides, never one side's count alone. A change to the persona runs it before landing and names the result. The largest prompt Faber appends (a project lead's)
-has a length budget in `tests/node/drivers/persona.test.ts` (E2 of the 2026-11-13 harness study): raising it is a change
+has a byte budget in `tests/node/drivers/claude_flags.test.ts` (E2 of the 2026-11-13 harness study): raising it is a change
 with this evaluation's number, never a silent growth. A change to when a lead starts a team also runs
 `node scripts/bench/selfdev.mjs split` ([self-development](self-development.md)).
 

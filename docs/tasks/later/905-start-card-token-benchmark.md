@@ -1,13 +1,13 @@
 # Measure what the start card costs in tokens before it stays
 
 Area: none
-Files: engine/examples/bench.rs, bench/requests/, docs/dev/benchmark.md, docs/history/superpowers/specs/2026-10-22-own-work-method.md
+Files: scripts/bench/light.mjs, scripts/bench/faber-turn.mjs, bench/requests/, docs/dev/benchmark.md, docs/history/superpowers/specs/2026-10-22-own-work-method.md
 Depends: start-card-in-sessions
 Size: about 350 changed lines
 
 Why: the spec's "Cost" section (`docs/history/superpowers/specs/2026-10-22-own-work-method.md`) makes a token gate for the card,
 declared before any run. Compare identical Faber configurations with and without the card on the five R410 requests
-(`bench/requests/`, run by `cargo run -p faber-engine --example bench`, see `docs/dev/benchmark.md`), three paired runs
+(`bench/requests/`, run by `node scripts/bench/light.mjs`, see `docs/dev/benchmark.md`), three paired runs
 each, on both CLIs, in cold, warm and resumed sessions; report input, cached input, output and extra model calls apart,
 with the spread. It passes only with no fewer successes and at most 5% more input-plus-output tokens with the card; a
 difference inside the spread earns three more pairs, then counts as failing. A pass covers this suite only. If no card
@@ -27,5 +27,5 @@ Build:
 Leave out: any change of the card itself.
 
 Done: the unit tests for the gate fail without the rule; the measured table is in the commit body and the dated result
-in `docs/dev/benchmark.md`; the bench never runs in CI or `cargo t`. Extends: the benchmark page and the product-map
+in `docs/dev/benchmark.md`; the bench never runs in CI or `npm test`. Extends: the benchmark page and the product-map
 start-card row. Review by the other vendor (R146).

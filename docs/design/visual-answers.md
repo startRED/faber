@@ -191,12 +191,8 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
 - tests/ui/visual-answers.check.ts extends the real App at 720 px and reduced motion to file and Mermaid cards,
   earlier versions and pane exclusion; a file page runs the same real-frame isolation probe. Mermaid checks cover
   source escaping, pinned integrity, the existing loader and offline code fallback. Native Windows rendering and
-  memory/processor checks passed in the lead's run above; this sandbox cannot run screen suites. The existing
-  visual_answers_pane_memory scenario now also opens the real pinned Mermaid CDN library with Live, confirms an SVG
-  and hidden code/fallback through a scoped DevTools session, measures opening CPU and idle CPU before/open/closed,
-  and applies the same memory cap and 15 MiB post-close margin after collection. The separate visual_answers_memory
-  scenario allows 25 MiB over the cold baseline for the first close after twenty switches (browser cache warm-up), then
-  5 MiB over that warmed reading for the 720 px reopen, twenty more switches and Escape; the 500 MB cap (R630) and frame/process checks stay.
-  Only FABER_LIVE_CDN=1 enables this
-  real-CDN step; otherwise it prints that Mermaid Live was not measured. Offline HTML always runs. The opted-in
-  check requires internet and fails if drawing falls back to code. Task 310 is complete and parity M1 is implemented.
+  memory/processor checks passed in the lead's run above; this sandbox cannot run screen suites. The pane scenario
+  (`tests/screen/scenarios/visual-memory.ts`) does not measure Mermaid Live (not ported; `FABER_LIVE_CDN=1` fails it).
+  The versions scenario allows 25 MB over the cold baseline for the first close after twenty switches (browser cache
+  warm-up) and for the first 720 px reopen, then 8 MB of growth on the second; the 500 MB cap (R630) and frame/process
+  checks stay. Task 310 is complete and parity M1 is implemented.

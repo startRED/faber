@@ -15,7 +15,8 @@ conversation (R160, R161) with the parts below.
 3. Turn on Keep going in the composer to let it go on to the next task by itself, or leave it off to read each result.
 
 The CLI reads AGENTS.md by itself, so the rules, the Rust paths (`export RUSTUP_HOME=…`) and the proof commands come
-from there. Faber's own checks need the Rust paths too, from the project folder's untracked `.faber/verify.local.json`
+from there. Only a change to `native/` or `winproc/` needs the Rust paths, which Faber's own checks then take from the
+project folder's untracked `.faber/verify.local.json`
 (`{"env": {"RUSTUP_HOME": "…", "CARGO_HOME": "…"}, "path": ["…/cargo/bin"]}`). Faber never reads or forwards CLI credentials; `gh` uses the owner's own sign-in.
 
 ## What each part does
@@ -27,7 +28,7 @@ from there. Faber's own checks need the Rust paths too, from the project folder'
 | It splits work it can run in parallel | Conversations the agent starts, at most 3 per project (R198) | product map, Conversation started by the agent |
 | It knows in seconds whether a change works | The `verify` tool and the Checks Faber runs itself when a turn changed files (R203; product map, Checks) | product map, Checks; [spec](../history/superpowers/specs/2026-10-17-built-in-verifier.md) |
 | Someone else reviews it | The helper from the other AI (R161, R146) | product map, Helper from the other AI |
-| It lands | A pull request queued with `node scripts/landing/land.mjs <number>` (R182) | [workflow](workflow.md#merge-on-green) |
+| It lands | `node scripts/ship.mjs` (R556) | [fast lane](landing.md#fast-lane) |
 | A red check wakes it | Follow (a pull request) (R200) | product map, Follow |
 | It goes on while the owner is away | Keep going (R199) | product map, Keep going |
 | The owner gets the new build | Green shipping changes are a preview minutes later, a stable when the owner says (R636), and the installed Faber updates itself | product map, Public self-update |
@@ -46,10 +47,5 @@ to the agent's instructions or tools (`src/drivers/persona.ts`, `src/drivers/sib
 ## What stays the owner's
 
 Direction, taste, money and license (AGENTS.md). The agent asks those in a question card inside its message and goes on
-with the next task while the card waits. What goes in `docs/tasks/` and in what order is the owner's too; a session may
-add a follow-up it found after the owner's tasks.
-
-## Not built yet
-
-The open steps are tasks in `docs/tasks/`, so the first conversation can take them: a quick Rust check for the verifier's fast level, the rest of verifier V1, its GitHub confirmation
-and conflict-aware queue (R190 V2 to V4), and the project map built from the code (R146).
+with the next task while the card waits. What goes in `docs/tasks/` and in what order is the owner's too; a session that
+finds a follow-up tells the owner's session instead of writing a task.

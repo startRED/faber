@@ -5,7 +5,7 @@ What proves that people's Faber can take a release, and what is left to a person
 
 | Proof | When | What it shows |
 |---|---|---|
-| `installer-proof.yml` | a push to `check/ts-installer-<n>` | Everything an install can meet: from nothing, over 2.0.0, both open at once, failures, this Faber's own updates, back to 2.0, uninstall. Its installers are signed with a key made in the run. |
+| `installer-proof.yml` | a push to `check/installer-<n>` | Everything an install can meet: from nothing, over 2.0.0, both open at once, failures, this Faber's own updates, back to 2.0, uninstall. Its installers are signed with a key made in the run. |
 | `release-build.yml` | every release | The file people will get. The updater's own code takes its signature for that version with the key inside Faber, then an untouched public 2.0.0 in the tray finds it, updates itself, opens and still has its conversation. |
 | `release-trial.yml` | a push to `check/ts-release-<n>` | The same build, signature and proof for a version of each channel, with a key made in the run. It has no secret and can only read the repository. |
 

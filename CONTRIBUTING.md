@@ -20,9 +20,8 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 Start with an open issue labelled [`good first issue`](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 or [`help wanted`](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
-Three kinds of help need no TypeScript:
+Two kinds of help need no TypeScript:
 
-- Try Faber on Linux or an Intel Mac and [report what happened](https://github.com/startRED/faber/issues/new?template=platform_report.yml).
 - Review your own language in `ui/locales/` as a native speaker, with the [translation form](https://github.com/startRED/faber/issues/new?template=translation.yml).
 - Fix a sentence in the docs.
 
@@ -39,7 +38,7 @@ fix it and it will be reviewed. There is no promised reply time.
 
 - Read the [non-goals](docs/product/README.md#non-goals) so effort does not go to something Faber will not do.
 - Open an issue first for a new feature or a large change. Small bug fixes and documentation typos can skip it.
-- [docs/README.md](docs/README.md) says which living page answers which question: read the page for the area you touch,
+- [The map](.faber/notes/index.md) has a note for each part, with its files, pages and checks: read the note of the area you touch,
   not a whole folder. For a change a person sees, also read [product-rules.md](docs/product-rules.md) and search
   [product-map.md](docs/product-map.md) for the words of your change.
 
@@ -100,8 +99,8 @@ A change is done when a check fails without it. When it changes what a person se
 - Never bundle third-party tools, skills, models or MCP servers.
 - Child processes never go through a shell. Unit tests never spawn real processes, touch real git or call a real CLI.
 - Every text on screen lives in `ui/locales/`; English (`en.ts`) is the source.
-- Living pages under `docs/` stay within 240 lines and 20 KB, are listed in [docs/README.md](docs/README.md) and have
-  working links. `npm run docs` checks this.
+- Living pages under `docs/` stay within 240 lines and 20 KB, have a row in a note of [the map](.faber/notes/index.md)
+  and working links. A new screen file or engine module is named in a note too. `npm run docs` checks this.
 - Memory is a feature. With no CLI running Faber stays under 625 MB, and the end-to-end test fails above 500 MB. A change
   to processes, long-lived state or how much the screen keeps drawn states its memory and processor cost in the pull
   request.

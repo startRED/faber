@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { anchors, links, mentions, problems, MAX_LINES, READ_FIRST } from './docs.mjs';
+import { anchors, links, mentions, NOTE_BYTES, problems, MAX_LINES, READ_FIRST } from './docs.mjs';
 
 /** A tree of files for `problems`. */
 function tree(files) {
@@ -43,7 +43,49 @@ test('a page missing from the index fails, history does not', () => {
     'docs/dev/c.md': '# C\n',
     'docs/history/research/old.md': '# Old\n'.repeat(500),
   });
-  assert.deepEqual(found, ['docs/dev/c.md: not in docs/README.md; add a row that says when to read it']);
+  assert.deepEqual(found, ['docs/dev/c.md: in no note of .faber/notes/ and not in docs/README.md; add a row that says when to read it']);
+});
+
+/** A tree with a map: the index, one note and what the note names. */
+const mapped = (more = {}) => tree({
+  'docs/README.md': '# Docs\n\nThe map is [the index](../.faber/notes/index.md).\n',
+  'docs/a.md': '# A\n',
+  'docs/decisions.md': '| R7 | 2026-10-11 | Two areas. | Owner |\n',
+  'ui/Thread.tsx': '',
+  'src/engine/turns.ts': '',
+  'src/engine/turns/queue.ts': '',
+  '.faber/notes/index.md': '| [turns](turns.md) | T |\n',
+  '.faber/notes/turns.md': '- `ui/Thread.tsx`, `src/engine/turns.ts`: parts in `src/engine/turns/`.\n\n| [a](../../docs/a.md) | A |\n| [decisions](../../docs/decisions.md) | D |\n\n- R7: Two areas.\n',
+  ...more,
+});
+
+test('a page with its row in a note of the map needs none in docs/README.md', () => assert.deepEqual(mapped(), []));
+
+test('a screen file or an engine module no note names fails; a file in the folder of a module does not', () => {
+  assert.deepEqual(mapped({ 'ui/New.tsx': '', 'src/engine/fresh.ts': '', 'src/engine/turns/more.ts': '', 'ui/helper.ts': '' }), [
+    'ui/New.tsx: in no note of .faber/notes/; name it in the note of its part',
+    'src/engine/fresh.ts: in no note of .faber/notes/; name it in the note of its part',
+  ]);
+});
+
+test('a note that names a gone file, page or decision fails, and so does a page with two homes', () => {
+  const found = mapped({
+    '.faber/notes/index.md': '| [turns](turns.md) | T |\n| [b](b.md) | B |\n',
+    '.faber/notes/b.md': '`src/engine/old.ts` and [gone](../../docs/gone.md).\n\n| [a](../../docs/a.md) | A |\n\n- R10: Economy wins.\n',
+  });
+  assert.deepEqual(found, [
+    '.faber/notes/b.md: names src/engine/old.ts, which does not exist',
+    '.faber/notes/b.md: R10 is not in docs/decisions.md; drop it or name the one that replaced it',
+    '.faber/notes/b.md: docs/a.md already has its row in .faber/notes/turns.md; keep one',
+    '.faber/notes/b.md: link ../../docs/gone.md: docs/gone.md does not exist',
+  ]);
+});
+
+test('a note outside the index fails, and so does one that grew into a page', () => {
+  const found = mapped({ '.faber/notes/lost.md': 'x'.repeat(NOTE_BYTES.note + 1) });
+  assert.match(found[0], /^\.faber\/notes\/lost\.md: \d+ bytes; the limit is 12288/);
+  assert.equal(found[1], '.faber/notes/lost.md: not in .faber/notes/index.md; add a row that says when to read it');
+  assert.equal(found.length, 2);
 });
 
 test('a link or a code pointer to a gone page or anchor fails', () => {

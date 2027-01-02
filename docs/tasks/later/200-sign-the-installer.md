@@ -1,7 +1,7 @@
 # Sign the Windows installer and app with the owner's certificate
 
 Area: Public self-update
-Files: .github/workflows/, electron/forge.config.ts, scripts/, docs/dev/release.md, docs/product-map.md
+Files: .github/workflows/, scripts/dist.mjs, installer/windows/, docs/dev/windows-installer.md, docs/product-map.md
 Depends: none
 Size: about 250 changed lines
 

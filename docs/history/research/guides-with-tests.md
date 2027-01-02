@@ -1,6 +1,8 @@
 # A guide stays only while it helps
 
-Status: chosen. An AI proposal of 2026-12-03 (four idea runs, a skeptic's pass, a check against the base); the owner
+Status: history, done on or before 2027-01-02.
+
+Before: chosen. An AI proposal of 2026-12-03 (four idea runs, a skeptic's pass, a check against the base); the owner
 said "gostei" the same day. Brief: task 451 in `docs/tasks/`.
 
 ## What the person gets
@@ -12,16 +14,16 @@ a guide that no longer improves the result is removed, so sessions stay short an
 
 - It is how guides stay current without a person re-reading them. Models improve; a guide written for an older model
   becomes dead weight or a wrong instruction. A measurement notices; a file does not.
-- Faber measured itself at 17 of 20 against the plain tool's 18 ([growth.md](../product/growth.md)), and at 29% more
-  tokens than plain Codex on eight requests ([why-faber.md](../product/why-faber.md)). Every guide adds bytes; one
+- Faber measured itself at 17 of 20 against the plain tool's 18 ([growth.md](../../product/growth.md)), and at 29% more
+  tokens than plain Codex on eight requests ([why-faber.md](../../product/why-faber.md)). Every guide adds bytes; one
   that adds no passes is pure cost.
-- It answers [routed-markdown.md](routed-markdown.md#how-a-page-stays-true) rule 7 with evidence instead of age.
+- It answers [routed-markdown.md](../../ideas/routed-markdown.md#how-a-page-stays-true) rule 7 with evidence instead of age.
 
 ## Rides on
 
 - Claude Code's `claude plugin eval`: each case runs with the plugin and with none, and the report gives both scores
   and the difference. Cases live in the plugin's `evals/` folder
-  ([maker-structures.md](maker-structures.md#what-they-do-not-share)).
+  ([maker-structures.md](../../ideas/maker-structures.md#what-they-do-not-share)).
 - No equivalent was found for Codex or Antigravity, so Faber's own paired runner covers them.
 
 ## What exists today

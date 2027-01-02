@@ -54,7 +54,7 @@ shared box is described in [composer.md](composer.md); the kit is pinned and ins
 tool), the consent line (a model comes from its publisher's
 public page and is checked against a fixed fingerprint; nothing said is sent anywhere) and the person's own words
 (at most 60 of 40 characters). It writes `Settings.dictation` (`language`, `model`, `device`, `words`), merged like the
-other settings by `Core::save_settings`. The whole group is Person reach (`PERSON_SETTINGS`), not a card: voice is the
+other settings by `save_settings`. The whole group is Person reach (`PERSON_SETTINGS`), not a card: voice is the
 person's alone, and what the words steer (the recogniser writes into the person's draft), the memory a model takes and the
 microphone are never an AI's to set, in any permission mode. The terminal cannot set it either.
 
@@ -146,14 +146,14 @@ order and the screen puts the answers in speaking order.
 
 ## Worker protocol
 
-The engine starts the kit's interpreter, only after `runtime::verify_cached` passed, with `-I -B -X utf8`, no shell, in
-the job object of `proc::spawn_command` (killed with Faber, no window):
+The engine starts the kit's interpreter, only after `verifyCached` passed, with `-I -B -X utf8`, no shell, through
+`native.spawn` (killed with Faber, no window):
 
 `python -I -B -X utf8 worker.py --clips <folder> --model <folder> --threads <n>`
 
 The worker's environment is cleared: it gets `SystemRoot`, `PATH`, and `HOME`, `USERPROFILE`, `TEMP`, `TMP` and `TMPDIR`
 set to Faber's own `dictation` folder, nothing else (no token, proxy, library path or variable of a session that started
-Faber). It is not an agent's child, so it is not started with `proc::marked`. A phrase's base64 is refused by its length
+Faber). It is not an agent's child. A phrase's base64 is refused by its length
 before it is decoded, and a `.staging-*` model folder a crash left is swept when the next download starts.
 
 `worker.py` is Faber's own script, embedded in the engine and written next to the data whenever its content
@@ -175,7 +175,7 @@ phrases whose no-speech probability is above 0.6 and whose confidence is low.
 ## Where the audio goes
 
 The screen holds a few seconds of samples in memory and sends each closed phrase as base64 through `invoke`. The engine
-writes it to `<data>/dictation/clips/<random>.wav`, created new, readable by the user only (`winproc::write_user_only`
+writes it to `<data>/dictation/clips/<random>.wav`, created new, readable by the user only (`writeUserOnly`
 on Windows, mode 0600 elsewhere), and a guard deletes it right after the answer, on every path (error, timeout, drop).
 The folder is swept when Faber starts. No transcript, clip name or path is logged.
 
@@ -184,18 +184,12 @@ The folder is swept when Faber starts. No transcript, clip name or path is logge
 `ui/capture.ts` uses `getUserMedia` and an `AudioWorklet` (`ui/capture-worklet.js`, a file because the page's CSP has no
 blob scripts) that resamples to 16 kHz mono 16-bit in 20 ms blocks. It never uses `MediaRecorder` (its format depends on
 the web view) or the Web Speech API (it sends audio to a vendor). `src/desktop/microphone.ts` decides who may
-listen with one rule, `decide`: the microphone only for Faber's own page (`tauri://localhost`, or the dev server in a
-debug build, no other port), never the camera, anything else as before. Windows wires it to WebView2's
-`PermissionRequested` (which names the requesting frame) on the main window, and a refusing handler on the browser pane
-and on the agent's app pane; Linux to WebKitGTK's `permission-request`, with media streams on for the main window only.
-WebKitGTK and WKWebView do not tell the handler which frame asks, and wry's macOS delegate grants every capture request
-when nothing answers it, so the rule is also written where the web engines enforce it: the screen document carries
-`Permissions-Policy: microphone=(self), camera=()` (`tauri.conf.json`, `security.headers`), every `faber-visual` response
-carries `microphone=(), camera=()`, and the answer's iframe has `allow="microphone 'none'; camera 'none'"`. macOS then
-also relies on `NSMicrophoneUsageDescription` (`Info.plist`) and the audio-input entitlement (`Entitlements.plist`) for
-the system prompt. Only Windows is exercised by a scenario (a visual-answer frame, the agent's app pane and a camera
-request on the main screen are refused); Faber 2.0 ships for Windows only: only Windows is gated and tested, and the Linux and macOS wiring and the policy on those
-engines have not been run.
+listen with one rule, `granted`: audio only for Faber's own screen (`faber://app`), never the camera.
+`src/desktop/screen.ts` wires it to Electron's permission handlers; the browser pane and the agent's app pane get
+neither. The rule is also written where the web engine enforces it: the screen document carries
+`Permissions-Policy: microphone=(self), camera=()`, every `faber-visual` response carries `microphone=(), camera=()`,
+and the answer's iframe has `allow="microphone 'none'; camera 'none'"`. A scenario proves the refusals (a
+visual-answer frame, the agent's app pane and a camera request on the main screen). Only Windows is gated and tested.
 
 ## Checks
 

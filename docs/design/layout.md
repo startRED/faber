@@ -30,13 +30,13 @@ These are the usual widths; the shell keeps the ones the person chooses (R211).
 
 - **Edges.** The sidebar's right edge and the running column's left edge are separators (`role="separator"`, focusable).
   A drag moves them between 200 and 420 px (sidebar, 264 by default) and from 300 px to as wide as the window lets it (column: a docked one leaves the stage 440 px; one over the stage, the work area). While the column is docked beside the stage, the sidebar
-  leaves the column and the stage their minimums (360 px at most in a 1,100 px window). A docked column also leaves the stage 440 px:
+  leaves the column and the stage their minimums (349 px at most in a 1,100 px window). A docked column also leaves the stage 440 px:
   the stylesheet clamps it with the same numbers, so a window that shrinks after a drag is right before any script runs.
   Only a short rounded grip appears on hover (after the fast duration, so crossing the edge flashes nothing): on the frame's side of the
   sidebar's edge and just inside the column's, never a line the window's height. It brightens while dragged, is accent when
   focused, and its name is its tooltip. The arrow keys move an edge 16 px (48 with Shift), Home and End go to its limits, a double
   click or Enter glides it back to the usual width. The sidebar has no edge below 900 px, where it is an overlay.
-- **Each view of the column has its own usual width** (`paneUsual`, R428). A page in Faber's browser, Changes, a visual answer and a file open at 64% of the work area (the window less the sidebar); the quick question at 420 px; the running list, Commands, Technical details and a helper keep `autoRun`: the window less the sidebar less 800 px, 360 to 560 px (`RUN_USUAL`). A drag is kept for the view's kind only (`faber.layout.panes`: `list`, `browser`, `changes`, `visual`, `file`, `aside`), so widening the browser leaves the running list alone. A drag ending on the usual width, a double click or Enter goes back to following it, for that kind. The width of the old single `run` value becomes every kind's, once. Switching views while the column stays open changes the width in one step and the views cross-fade (`.shell.glide` still marks the switch for the page's placement; no track animates); the glide state is computed before a newly mounted browser page measures layout, including an asynchronous return after the earlier switch settled (`tests/ui/site.check.ts`, saved-page reopening). Opening and closing it slides the column over `transform` and `opacity` while the stage settles in one step.
+- **Each view of the column has its own usual width** (`paneUsual`, R428). A page in Faber's browser, Changes, a visual answer and a file open at 64% of the work area (the window less the sidebar); the quick question at 420 px; the running list, Commands, Technical details and a helper keep `autoRun`: the window less the sidebar less 800 px, 360 to 560 px (`RUN_USUAL`). A drag is kept for the view's kind only (`faber.layout.panes`: `list`, `browser`, `changes`, `terminal`, `pr`, `visual`, `file`, `aside`), so widening the browser leaves the running list alone. A drag ending on the usual width, a double click or Enter goes back to following it, for that kind. The width of the old single `run` value becomes every kind's, once. Switching views while the column stays open changes the width in one step and the views cross-fade (`.shell.glide` still marks the switch for the page's placement; no track animates); the glide state is computed before a newly mounted browser page measures layout, including an asynchronous return after the earlier switch settled (`tests/ui/site.check.ts`, saved-page reopening). Opening and closing it slides the column over `transform` and `opacity` while the stage settles in one step.
 - **Docking is by room.** The column sits beside the stage whenever the window leaves the sidebar (at most its usual 264 px, it gives way), the column's 300 px minimum and the stage's 440 px, its 9 px gap and the window's 2 px outline (`dockable`, about 1,015 px with the usual sidebar), instead of the fixed 1,100 px; under 900 px the sidebar is an overlay and the column covers the stage. When a wide view (browser, Changes, visual answer, file) would leave the stage under 560 px, the sidebar folds away like focus mode's (`.shell.folded`, the stage keeps the room) and the usual width is then 64% of the whole window; it comes back when the view closes or another kind replaces it. The fold is derived, never stored. A subagent can fill the stage ([subagents.md](subagents.md)).
 - **How a drag stays light.** The pointer events of the window (listened to only while dragging) set `--side-w` and `--run-w` on the
   shell once per frame; nothing is measured and no state changes until the drag ends, when the width is stored (`faber.layout`)
@@ -71,7 +71,7 @@ These are the usual widths; the shell keeps the ones the person chooses (R211).
   buttons with their names in the tooltip: Changes (only while the project conversation has changed files) and Faber's
   browser (Windows). Quick question (Ctrl+;) and the project map have none here. Each puts its own view in the right column,
   apart from the running list; the one on screen stays lit (`aria-pressed`) and pressing it again closes the column.
-  The run button is the way to the running list, so these views have no back arrow. Where the column does not dock (about 1,004 px), a column the person
+  The run button is the way to the running list, so these views have no back arrow. Where the column does not dock (about 1,015 px), a column the person
   opened sits over the stage as a modal dialog and the topbar waits behind it: its close button or Esc closes it.
 
 ### Sidebar
@@ -94,14 +94,14 @@ cannot be picked, and a refused folder is never stored. Right-click on a row ope
 from recents", which asks once before it forgets (C009). In the project area a "+" on each row builds a selection that
 can be opened at once or saved as a named environment (up to 12 environments, 8 folders each; the same name replaces).
 Starting an environment opens the folders that still exist as
-projects. Faber has no worktree creation for projects, so an environment has no "own worktree" flag. Both lists live in
+projects. An environment has no "own worktree" flag. Both lists live in
 `recents.json` next to `settings.json`, written through a temp file and renamed.
 
 ### Running column
 
 Its rows, cards, file changes and when it opens by itself: [running.md](running.md). The topbar's pane buttons put
-Changes, the quick question or Faber's browser in that same column in place of the running list, each a view of its own
-with its title and close; it never adds a second column. Docked (about 1,004 px and wider), the column is a card of its own beside
+Changes or Faber's browser (Ctrl+; the quick question) in that same column in place of the running list, each a view
+with its title and close; it never adds a second column. Docked (about 1,015 px and wider), the column is a card of its own beside
 the stage, the frame between them and every corner as round as the stage's; a look with no inset keeps it flush. Faber's
 browser's head is its tab strip: tabs share it from 180 px down to 76 px each (the site's letter in a 16 px square, the
 title in one line, close on the tab in front and on hover or focus), the one in front on the raised surface, then New tab,

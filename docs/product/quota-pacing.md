@@ -5,17 +5,12 @@ How Auto paces the shared quota, and what was measured about it.
 ## Auto quota pacing
 
 Auto prices the per-task runs of Artificial Analysis's Intelligence Index v5.1 (read 2026-12-21),
-using rounded intelligence and coding scores, seconds per task and US$ per task. The class floors and exclusions
-are in [models.md](models.md#auto-a-blind-router). Spare quota buys one rung within 600 seconds per task, or 1,200
+using rounded intelligence and coding scores, seconds per task and US$ per task. The class floors, exclusions and how
+the row is chosen are in [models.md](models.md#auto-a-blind-router). Spare quota buys one rung within 600 seconds per task, or 1,200
 for hard-or-higher code, non-easy math and expert-or-higher work where quality matters (code, math, research).
 Frontier can step to summit (61/60), currently Opus high, only through spare quota or the existing learned rung;
 no verdict lands there directly and nothing steps above it. Visual work (pages, interfaces, animations, videos made with code) stops at hard and takes no spare-quota step or learned rung (R568); Claude leads it while its quota has room, and near its limit or running fast Sol leads with the `low` or `fast` note (R569). Multipliers, gates and learned adjustments keep their rules.
-The strongest sufficient row within 15% of the cheapest factored price wins if neither score falls and one improves,
-within the task's time cap. Easy/medium chat permits slower quality upgrades within its eligible 450 s pool.
-Ties favor lower price then shorter time. This includes token-read cost and learned weights.
-Medium chat uses a 31 intelligence floor and
-excludes rows over 450 s when a sufficient row within 450 s exists. At neutral factors medium work, chat included and math
-aside, uses Sol low, Sonnet low with Claude alone, or Terra medium on an account without Sol 6.2. The concrete easy/medium/hard task guide, unchanged
+The concrete easy/medium/hard task guide, unchanged
 scope/check contract and stronger-answer order are in [auto-task-guide.md](auto-task-guide.md):
 below high raise effort first, then compare that row against the cheapest stronger model by
 price and time. Sources read 2026-11-11: [Anthropic task guide](https://claude.dev/blog/which-claude-model-should-you-build-with/),
@@ -80,7 +75,7 @@ turn telemetry, error reports and updates off by name instead ([issue 770](https
   Claude Code 2.1.307 and later print no percentages there (only what contributes to the limits). The structured slash
   report exposes only the server
   `limits[]` rows, which may be null even for a subscriber. The control reply instead exposes the named windows. If both
-  local readers yield no windows, the same scheduled reading may send one tiny request instead (`account::claude_probe`):
+  local readers yield no windows, the same scheduled reading may send one tiny request instead (`claudeProbe`):
   cheapest model, no tools, no skills, one turn, about 500
   cached tokens (US$0.0001 at list price, measured 2026-10-28). Its rate-limit event carries both windows. A probe that failed
   or cost over US$0.01 is no reading; it is never stamped as zero-turn evidence for R131 and never counted as Faber's own
@@ -107,11 +102,9 @@ reading starts a heavy Node process, about 12 CPU-seconds and 330 MB for a few s
 CPU-second), whatever caused the last one. The timer counts from the last reading too. A sleeping PC reads nothing.
 
 Reads are short-lived, hidden (no console window, no shell), one at a time per vendor (a marker lifted by a guard, whichever way
-the read ends), and a failure leaves the old reading in place. Windows creates them below normal priority
-(`BELOW_NORMAL_PRIORITY_CLASS` in the creation flags; never idle, which a PC with every core busy starves: a status check took
-over 45 s at idle and 1.6 s below normal, so every AI read as not connected and all conversations waited, 2026-12-06); elsewhere there is no safe way to
-lower the priority from Rust (it would need unsafe code, which Faber keeps to one Windows file), so they run at normal
-priority. `/usage` is accepted only after a clean exit, `is_error` false, and every metering field present and well typed
+the read ends), and a failure leaves the old reading in place. Account reads start below normal priority
+(never idle, which a PC with every core busy starves: a status check took over 45 s at idle and 1.6 s below normal, so
+every AI read as not connected and all conversations waited, 2026-12-06). `/usage` is accepted only after a clean exit, `is_error` false, and every metering field present and well typed
 (`num_turns`, the four token counts, the cost); a missing field is no reading, never zero, and any model work makes it `Spent`.
 The reset times it prints are parsed defensively (ASCII am/pm only, minutes 0 to 59, hours 1 to 12, days 1 to 31, checked
 arithmetic), because the text comes from a program Faber does not control.

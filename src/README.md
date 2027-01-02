@@ -19,7 +19,8 @@ same data folder, so files keep their exact shape.
 | `projects/` | Git, tools, checks, rewind, project files | `core`, `store` and above |
 | `engine/` | One module per file, each a port plus its commands | everything above |
 | `host/` | The process: entry, dispatcher, who may ask what, feed to the screen | everything above |
-| `channel/`, `cli/`, `desktop/` | The command line's way in, the command line, the Electron main process | `contract`, `shared`, `lib`, `native` |
+| `channel/`, `cli/` | The command line's way in, the command line | `contract`, `shared`, `lib`, `native` |
+| `desktop/` | The Electron main process | those, `core`, `store`, `projects`, `host` |
 
 An import never points down this table. Two modules of `engine/` never import each other: they meet in `contract/ports.ts`.
 

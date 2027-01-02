@@ -59,7 +59,7 @@ What each gets now, each through its maker's own way:
 A folder is never in use, whatever is recorded, when it is or holds a link, its name is not a skill name (lowercase
 letters, digits and single dashes, at most 64), its `SKILL.md` does not open with its settings block, names another
 skill, has no one-line description of at most 1,024 characters, or sets a key that widens what the AI may do
-(`allowed-tools`, `hooks`, and every key outside the allowlist of `tools::standalone_skill`), when it holds a second
+(`allowed-tools`, `hooks`, and every key outside the allowlist of `standaloneSkill`), when it holds a second
 `SKILL.md`, or passes 64 files or 1 MB. Only 32 folders are read, the recorded ones first; the rest are not listed and
 not in use. The text of a skill is not judged: turning one on is the person's word for all of it.
 
@@ -85,7 +85,7 @@ drops the record first.
 Each tool shows the model a short listing, names and descriptions, and cuts it when it grows: Codex keeps 2% of the
 model's window, or 8,000 characters when it does not know the window; Claude Code keeps 1% of the window (2,000 tokens
 of 200,000) and at most 1,536 characters of one entry; a description is at most 1,024 characters for all three.
-`project_skills::listing_cost` counts names and descriptions the same way for Faber's guides and a project's skills,
+`listingCost` counts names and descriptions the same way for Faber's guides and a project's skills,
 which share the 8,000. The catalog's index is Faber's own text with its own limit; where the catalog's plugin is
 loaded, its skills also sit in the tool's listing, so the project's share there is smaller than the table says:
 
@@ -137,7 +137,7 @@ the folder.
   the person turned on. A record is not dropped when its project is removed.
 - A person's own skills (`~/.agents/skills`, `~/.claude/skills`) are theirs, unchanged and [outside Faber](outside-tools.md) until brought.
 
-Code: `src/projects/project_skills.ts` (reading, hashing, copies, the count), `src/store/store.ts` (the
+Code: `src/projects/project_skills.ts` (reading, hashing, copies, the count), `src/store/trust.ts` (the
 record), `src/engine/project_skills.ts` (list, on and off, remove), `src/engine/mcp_servers.ts` (a
 session's set), `src/drivers/claude.ts`, `codex.ts` and `agy/session.ts` (delivery), `ui/ProjectSkills.tsx`.
 Checks: the tests of `src/engine/project_skills.ts` (one recorded tool per maker) and of the files above,

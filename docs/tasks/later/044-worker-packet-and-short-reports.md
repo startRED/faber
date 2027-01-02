@@ -1,7 +1,7 @@
 # Each worker gets a packet instead of a history and reports back in a short summary
 
 Area: Conversation started by the agent
-Files: engine/src/engine/siblings.rs, engine/src/engine/helpers.rs, engine-drivers/src/helper.rs, engine-drivers/src/persona.rs, engine/src/engine/kits.rs, engine/tests/, docs/product-map.md
+Files: src/engine/siblings.ts, src/engine/siblings/, src/engine/helpers.ts, src/drivers/helper.ts, src/drivers/persona.ts, src/engine/kits.ts, tests/node/engine/, docs/product-map.md
 Depends: plan-steps-files-and-waits
 Size: about 350 changed lines
 

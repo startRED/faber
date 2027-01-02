@@ -69,7 +69,7 @@ img, svg, a { -webkit-user-drag: none; }
 :is(:disabled, [aria-disabled='true']), :where(label:has(:disabled)) { cursor: not-allowed; }
 :is(button, summary, label, [role='button'], [role='option']) :is(pre, code, .md, .bad) { cursor: inherit; }
 /* Scrollbars: no arrows and no track; a thin rounded thumb shows while the pointer is over the list that scrolls and widens
-   under the pointer. The standard scrollbar-width and scrollbar-color stay unset everywhere: in WebView2 they would bring
+   under the pointer. The standard scrollbar-width and scrollbar-color stay unset everywhere: in Chromium they would bring
    back the system bar with its arrows and switch these rules off. */
 ::-webkit-scrollbar { width: var(--scrollbar-w); height: var(--scrollbar-w); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }

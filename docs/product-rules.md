@@ -11,7 +11,7 @@ as the change it governs.
 | What it is | Where it lives | Never |
 | :--- | :--- | :--- | :--- |
 | The work (a conversation, a project goal) | The area's screen: hero, composer, a short "continue" list, one quiet status line (C011) | Switches, option rows, command lists or long explanations on that screen |
-| A setting | Settings, in its sections (General, Projects, Appearance, Accounts and limits, Privacy): one row per option with one short line, the longer text behind the "?" of the row (C011) | A work screen; a new section when an existing one fits |
+| A setting | Settings, in its sections (listed in `ui/settings-sections.ts`): one row per option with one short line, the longer text behind the "?" of the row (C011) | A work screen; a new section when an existing one fits |
 | Browsing or managing catalog tools | Catalog, opened from its named row in the sidebar or the command palette; item details and reversible actions in the same tab | Catalog cards in Settings; a conversation or composer in Catalog |
 | A choice everyone must make before Faber is usable | A first-run step (today: accounts, appearance) | A new step for anything a good default covers |
 | A one-time consent or confirmation | Just in time, when the action first needs it, then never again (C011) | The first run; a banner that stays |
@@ -64,10 +64,10 @@ yes/no question. The owner's own words and screenshots stay in the private notes
 
 | Card | Touches | Rule | Check |
 | :--- | :--- | :--- | :--- |
-| C001 | Thread hints | A notice that is not an error never looks like one: one short calm line, details behind a link. A permission mode is not a notice at all: it lives in Settings. | advisory |
+| C001 | Thread hints | A notice that is not an error never looks like one: one short calm line, details behind a link. A permission mode is not a notice at all: each conversation's level is on the composer's access chip, its default in Settings. | advisory |
 | C002 | `reason.pace.*` keys, Auto pacing | Never alarm about quota unless it is really near the limit; say what happened in plain words ("Codex is spending fast this week; Auto used Claude to save it"). | `tests/ui/quota.check.ts` |
 | C003 | `ui/Thread.tsx` answer header, Auto | Show what is known as soon as it is known: Auto's chosen model appears when the answer starts streaming, not when it ends. | advisory |
-| C004 | Updater, `tauri.conf.json` | Updates install by themselves into the app's own folder (never the data folder), never pop a window or steal focus, and never interrupt running work. | tests in `src/desktop/update.ts` |
+| C004 | Updater, `src/desktop/update.ts` | Updates install by themselves into the app's own folder (never the data folder), never pop a window or steal focus, and never interrupt running work. | `tests/node/desktop/updater.test.ts` |
 | C005 | Area homes, `ui/Welcome.tsx`, `ui/Ambient.tsx` | Every area's home has the quality of the Chat home: same structure, light, composer position and "pick up where you left off". | `tests/screen/scenarios/homes.ts` |
 | C006 | Anything that starts a process or a window | Never open a visible window or console and never steal focus: people play full-screen games while Faber works. | advisory |
 | C007 | `ui/locales/*` | No broken characters: a "?" in place of an accented letter is a bug, and the locale checks fail on one. | `tests/ui/mojibake.check.ts` |

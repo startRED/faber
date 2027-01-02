@@ -64,7 +64,7 @@ The newest finished reply's foot line says its state, its work time and what the
   keeps no buttons: the reply's answers card says what it chose ([keep-going.md](keep-going.md)). Both cards wrap at 720 px.
 - A completed plan in Plan mode ends with the shared plan approval card ([running.md](running.md)): Approve and run,
   its run mode, and Keep planning. A closing box keeps its recap but no reply buttons while plan approval waits. The composer
-  reads the shared Settings mode; the card says it applies to all conversations. Faber's work turn is one quiet line.
+  shows this conversation's access; the card says the choice applies to it only. Faber's work turn is one quiet line.
 - Sent and queued attachments lead the text inside the right-aligned bubble. Pictures (48 × 36 px) and file chips (28 px tall,
   with icon, name and kind) wrap at 8 px gaps, with "+N" as the fifth tile past five. The bubble is at most 88% or 560 px,
   with 12 × 16 px padding and 1.55 leading. At heights up to 540 px it uses 6 × 12 px padding and 40 × 28 px pictures.
@@ -80,9 +80,9 @@ The newest finished reply's foot line says its state, its work time and what the
 - The reading column does not animate message arrivals or reordering: scrolling never runs its
   style and geometry reads. Disclosures and controls retain their own motion.
 - Hidden copy/edit/reply-action glyphs skip painting using `visibility` on the existing SVG or swap span; their layout and the buttons' focus targets remain.
-  Hover and focus within the message reveal them with no visibility transition or delay; the visibility exit waits for the existing opacity fade to finish, including on WebKit without discrete display transitions.
+  Hover and focus within the message reveal them with no visibility transition or delay; the visibility exit waits for the existing opacity fade to finish.
   Touch keeps them visible; reduced and no motion disable both transitions through the shared motion rules.
-- There is no permission sentence over a conversation: the mode is a Settings matter.
+- There is no permission sentence over a conversation: its level is on the composer's access chip.
 - The project's own web-search change uses the existing self-change card, with localized current and proposed
   choices, Allow once, its own Always allow choice and Deny. The card explains that stricter choices stop replies
   in progress, including the requesting reply. Engine facts alone supply the choices; unknown input never becomes

@@ -11,7 +11,7 @@ check('first frame: index.html paints the mark, styles.css themes it for both sc
   ok(/#first \{[^}]*background: #[0-9a-f]{6}/.test(first), 'a dark background');
   ok(/prefers-color-scheme: light\) \{[^}]*background: #[0-9a-f]{6}/.test(first), 'a light background');
   ok(!/animation|transition/.test(first), 'no motion');
-  // The shell adds a hash to the CSP for an inline style, and a CSP with a hash ignores 'unsafe-inline': every style the page adds later is blocked.
+  // The first frame's rules live in styles.css, never in the page.
   ok(!/<style|style=/.test(bare), 'no inline style in the page');
   ok(html.indexOf('id="first"') < html.indexOf('<script'), 'the frame sits before the script');
   const visible = bare.replace(/<title>[\s\S]*?<\/title>/, '').replace(/<[^>]*>/g, '').trim();

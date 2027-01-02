@@ -1,7 +1,7 @@
 # Search skills and servers beyond the list, with the checked ones first
 
 Area: Faber's catalog search and install
-Files: engine-projects/src/toolbox.rs, engine/src/engine/toolbox.rs, engine/tests/toolbox.rs, docs/design/catalog.md, docs/product-map.md
+Files: src/projects/toolbox.ts, src/projects/open_search.ts, src/engine/toolbox.ts, tests/node/engine/toolbox.test.ts, docs/design/catalog.md, docs/product-map.md
 Depends: faber-kits-by-goal
 Size: about 500 changed lines
 

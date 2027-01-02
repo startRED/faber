@@ -1,6 +1,9 @@
-// Keeps the living documents small enough to read whole, findable from docs/README.md, and linked correctly (R187).
+// Keeps the living documents small enough to read whole, findable from the project's map, and linked correctly (R187).
 // An agent reads only the pages its task names, so each page answers one kind of question; a page past the limit splits
 // by topic instead of growing. Dated history (docs/history/, docs/superpowers/) and the logo sources are left alone.
+//
+// The notes of .faber/notes/ are the map over those pages: one note for each part of Faber, with its files, what it depends on
+// and its pages. A page, a screen file or an engine module with no note fails, and so does a note that names what is gone.
 //
 //   node scripts/docs.mjs        (npm run docs)
 //
@@ -87,6 +90,48 @@ export function mentions(text) {
   return [...text.matchAll(/(?<!["'\w/.-])docs\/[\w./-]+?\.md(#[\w-]+)?/g)].map((m) => m[0]);
 }
 
+/** The map's notes, how long each may be (src/store/project_memory/entries.ts asks for the same), and the page that leads to them. */
+const NOTES = '.faber/notes/';
+export const NOTE_BYTES = { index: 6 * 1024, note: 12 * 1024 };
+const isNote = (file) => file.startsWith(NOTES) && file.endsWith('.md');
+/** Files somebody would look for by name: each has a home in a note. Parts of a module, in folders, follow the module. */
+const HOMED = /^(?:ui\/[^/]+\.tsx|src\/engine\/[^/]+\.ts)$/;
+/** A path of this repository written in backticks: a file, or a folder with its slash. */
+const PATH = /^(?:\.faber|\.github|assets|bench|demos|docs|installer|native|scripts|src|tests|ui|winproc)\/[\w./@-]*$/;
+
+/** What is wrong with the notes: size, index, files that are gone, decisions no longer in force, and parts no note speaks of. */
+export function noteProblems(files, read, exists) {
+  const notes = files.filter(isNote);
+  if (!notes.length) return [];
+  const found = [];
+  const index = `${NOTES}index.md`;
+  const to = (note, href) => posix.normalize(posix.join(posix.dirname(note), href.split('#')[0]));
+  const indexed = new Set(notes.includes(index) ? links(read(index)).map((href) => to(index, href)) : []);
+  const decisions = files.includes('docs/decisions.md') ? new Set([...read('docs/decisions.md').matchAll(/^\| (R\d+) \|/gm)].map((m) => m[1])) : undefined;
+  const named = new Set();
+  const homes = new Map();
+  for (const note of notes) {
+    const text = read(note);
+    const [bytes, limit] = [Buffer.byteLength(text), note === index ? NOTE_BYTES.index : NOTE_BYTES.note];
+    if (bytes > limit) found.push(`${note}: ${bytes} bytes; the limit is ${limit}: move what it explains to the page it names`);
+    if (note !== index && !indexed.has(note)) found.push(`${note}: not in ${index}; add a row that says when to read it`);
+    for (const [, path] of text.matchAll(/`([^`\n]+)`/g)) {
+      if (!PATH.test(path)) continue;
+      named.add(path);
+      if (!exists(path.replace(/\/$/, ''))) found.push(`${note}: names ${path}, which does not exist`);
+    }
+    for (const [, number] of text.matchAll(/^- (R\d+):/gm)) if (decisions && !decisions.has(number)) found.push(`${note}: ${number} is not in docs/decisions.md; drop it or name the one that replaced it`);
+    if (note === index) continue;
+    for (const [, href] of text.matchAll(/^\| \[[^\]]*\]\(([^)]+)\)/gm)) {
+      const page = to(note, href);
+      if (homes.has(page)) found.push(`${note}: ${page} already has its row in ${homes.get(page)}; keep one`);
+      else homes.set(page, note);
+    }
+  }
+  for (const file of files) if (HOMED.test(file) && !named.has(file)) found.push(`${file}: in no note of ${NOTES}; name it in the note of its part`);
+  return found;
+}
+
 const CATALOG = 'src/projects/tools/tools.json';
 const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
@@ -132,7 +177,11 @@ export function problems(files, read, exists) {
     for (const page of ['README.md', ...pages]) if (files.includes(page)) found.push(...staleCounts(page, read(page), catalog));
   }
   const index = read('docs/README.md');
-  const listed = new Set(links(index).map((href) => posix.join('docs', href.split('#')[0])));
+  const listed = new Set([
+    ...links(index).map((href) => posix.join('docs', href.split('#')[0])),
+    ...files.filter(isNote).flatMap((note) => links(read(note)).map((href) => posix.join(posix.dirname(note), href.split('#')[0]))),
+  ]);
+  found.push(...noteProblems(files, read, exists));
   const ideasIndex = files.includes('docs/ideas/README.md') ? read('docs/ideas/README.md') : '';
   const listedIdeas = new Set(links(ideasIndex).map((href) => posix.join('docs/ideas', href.split('#')[0])));
   const anchorsOf = new Map();
@@ -154,13 +203,13 @@ export function problems(files, read, exists) {
     if (isIdea(page)) {
       if (!listedIdeas.has(page)) found.push(`${page}: not in docs/ideas/README.md; add a row that says when to read it`);
     } else if (page !== 'docs/README.md' && !listed.has(page)) {
-      found.push(`${page}: not in docs/README.md; add a row that says when to read it`);
+      found.push(`${page}: in no note of ${NOTES} and not in docs/README.md; add a row that says when to read it`);
     }
   }
 
   // Links in the living pages and the agents' own guides.
   const guides = files.filter(
-    (f) => isLiving(f) || f === 'AGENTS.md' || f === 'README.md' || /^\.claude\/skills\/.+\.md$/.test(f) || f === 'tests/coherence/weekly.md',
+    (f) => isLiving(f) || isNote(f) || f === 'AGENTS.md' || f === 'README.md' || /^\.claude\/skills\/.+\.md$/.test(f) || f === 'tests/coherence/weekly.md',
   );
   for (const file of guides) {
     for (const href of links(read(file))) {
@@ -195,5 +244,5 @@ if (process.argv[1]?.endsWith('docs.mjs')) {
   const found = problems(files, read, exists);
   for (const line of found) console.log(line);
   if (found.length) process.exit(1);
-  console.log(`docs: ${files.filter(isLiving).length} living pages, each within its limit, listed and linked`);
+  console.log(`docs: ${files.filter(isLiving).length} living pages and ${files.filter(isNote).length} notes, each within its limit, listed and linked`);
 }

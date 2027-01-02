@@ -15,7 +15,7 @@ under a reply for the plan, the team or the before and after pictures.
   at once, or not on screen yet (`view_drawn`, only the screen can say it).
 - `view_guide` returns the drawing guide (`src/drivers/view_guide.md`, about 7 KiB): theme variables, width,
   diagrams, charts, comparisons, explainers, accessibility and what not to do. It enters the context only when read.
-- The persona adds one sentence on when to draw (`persona::VIEWS`) and one on when not: numbers to compare or before and
+- The persona adds one sentence on when to draw (`VIEWS`, `src/drivers/persona.ts`) and one on when not: numbers to compare or before and
   after, parts that connect, looks to choose from, a screen restyled; never a quick answer or a small fix. The tool's own
   description carries the five theme colors a plain bar chart needs, so that one needs no guide first. Both name the
   moments because "when seeing beats reading" with "if unsure, write" gave one view in 191 real replies (R643); the cases

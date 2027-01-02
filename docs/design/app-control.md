@@ -57,7 +57,7 @@ ends after the tool stopped waiting for it (120 seconds), and a process of the s
 inherited (it is that conversation).
 
 `show_panel` lets the AI show the person something: it opens a Settings section (`general`, `projects`, `appearance`,
-`accounts`, `access`, `browser`, `notifications`, `privacy`) or the Catalog on the main screen through a `showPanel` event (the hidden renderer drops it). Opening
+`accounts`, `local`, `access`, `browser`, `notifications`, `privacy`) or the Catalog on the main screen through a `showPanel` event (the hidden renderer drops it). Opening
 one Catalog item is left out: it needs screen plumbing the Catalog does not have yet. The check costs a few engine reads
 under its lock per ask refusal, no process and nothing kept.
 
@@ -81,8 +81,7 @@ money: `approve_credits`, `answer_plan`, and every turn started outside the conv
 root; `answer`, `approve_plan`, `answer_question`, `answer_ask`, `chat_folder`, `open_folders`, `add_project`,
 `repoint_project`, `set_mcp_server`, `project_proof_confirm`, `run_app_*`, `edit_project_memory` (a kept decision can
 be a "never touch" rule), `set_project_skill` and `remove_project_skill` (what a session may load); a project's own switches `start_environment`, `project_copies` and `project_goals_auto`; and
-`save_settings` touching `permissions`, `beforePlan`, `permissionsRevision`, `grantsEpoch`, `blockedHosts`,
-`extensionDevMode`, `faberTrust` or `userHooks` (`PERSON_SETTINGS`). Installing, removing, enabling or replacing a
+`save_settings` touching any field of `PERSON_SETTINGS` (`src/host/reach.ts`). Installing, removing, enabling or replacing a
 tool stays `ask`. A temporary chat is closed only by a send from the screen, never by an agent's. The tool costs one
 definition of under 1,000 bytes per turn, no process and no memory kept between calls.
 

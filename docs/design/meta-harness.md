@@ -51,7 +51,8 @@ adding zero per-turn overhead.
 `src/store/global_memory.ts` stores cross-project preferences (`language`, `taste`, `stack`, `lesson`) in
 `<data_dir>/global-memory.json`, never touching `~/.claude`, `~/.codex`, or CLI credentials. Mutations require
 `Write Person` host commands (`global_memory_add`, `global_memory_remove`, `global_memory_promote`, `global_memory_dismiss`),
-viewable and editable inside a closed fold under Settings > General > You (`ui/GlobalMemory.tsx`, zero DOM when closed).
+viewable and editable inside a closed fold under Settings > AI and models, below Web search (`ui/GlobalMemory.tsx`,
+zero DOM when closed).
 Every preference is validated on both write and read (`validateText`, `src/store/global_memory.ts`), rejecting URLs,
 secrets, credentials, private CLI paths, control/bidi characters, backtick fences, and permission-widening or check-skipping
 instructions. Repeating patterns seen across 3 distinct projects (`PROMOTION_PROJECTS = 3`) surface as promotion suggestions
@@ -60,12 +61,12 @@ for the person to keep or dismiss.
 ## Off hours: expiring quota and script-gated morning summary (R605)
 
 Background AI work runs only on expiring subscription quota (`expiringQuotaCandidate` in `src/core/budget.ts`):
-`Billing::Subscription`, fresh reading (`<= 1 h`), no overage/paid fallback/counting/shared-account jump,
+`'subscription'` billing, fresh reading (`<= 1 h`), no overage/paid fallback/counting/shared-account jump,
 all vendor-wide windows below 80%, and a live window with `<= 20%` remaining (`> 10 min` left) and `>= 30%` unused quota.
 `src/engine/expiring_quota.ts` rides on the existing 30-second look (checked every 5 minutes,
 at most once per expiring window via cooldown, zero new timers/processes at rest) and runs one bounded read-only pass
 tagged `watcher` on a quiet, unpaused project with off-hours watching enabled. Standing goals record zero-spend
-passing script checks, fixes, and expiring-quota reviews in `Goals::Day` and surface a calm one-line morning summary
+passing script checks, fixes, and expiring-quota reviews in `GoalsDay` and surface a calm one-line morning summary
 (`away.summary.*`) in the project's Standing goals fold.
 
 ## Engine-enforced limits, durable pause and 1-to-1 approvals (R619)
@@ -73,7 +74,7 @@ passing script checks, fixes, and expiring-quota reviews in `Goals::Day` and sur
 `src/core/project_guard.ts` and `src/engine/project_guard.ts` enforce project-level limits in code rather
 than prompt hints (a project's `paused` and `limits`, `project_pause` and `project_limits` in `Person` reach):
 
-- **Durable whole-project pause**: `set_project_paused(id, true)` persists `paused = true` to `projects.json` before
+- **Durable whole-project pause**: `project_pause` persists `paused = true` to `projects.json` before
   interrupting active conversations, helpers and PR timers, and blocks schedules, standing goals, quota-reset resumes,
   PR auto-fixes, expiring-quota passes, helpers and child starts across restarts until resumed. Queued messages stay queued,
   and sends, session starts and compaction wait for resume. Unsaved local work stays intact and uncertain external actions
@@ -107,8 +108,8 @@ work, and the last progress when available. The engine uses conversation, runnin
 Opening the disclosure adds no request, process, timer, or approval action.
 
 
-The person sets the rules in Settings ([project controls](project-controls.md)); `set_project_limits` replaces the whole
-record. The `rules` argument of `project_limits` still takes whole directives, one per line, and patches the saved
+The person sets the rules in Settings ([project controls](project-controls.md)); `project_limits` with `limits` replaces
+the whole record. Its `rules` argument still takes whole directives, one per line, and patches the saved
 limits; no screen uses it. Conversation prompts, quoted lines and examples embedded in other text do not configure a
 project.
 
