@@ -255,6 +255,60 @@ test("a file in another folder opens for the person's click, a program never doe
   assert.deepEqual(callsOf(world, 'reveal'), [{ path: join(other, 'run.bat') }]);
 });
 
+const listedAs = (world: Awaited<ReturnType<typeof opened>>, id: string, area: 'chat' | 'project') => { world.s.conversations.listed = () => [{ id, area }] as unknown as ReturnType<typeof world.s.conversations.listed>; };
+
+test("the project map reads a project's own files, never one outside it, and does not close the conversation's pictures", async (t) => {
+  const project = { id: 'p1', name: 'Game', path: join(root, 'game'), trustRules: false } as unknown as Project;
+  const world = await opened(t, { projects: { get: (id: string) => (id === 'p1' ? project : undefined), folder: async () => project.path } });
+  const { id, folder } = await chat(world);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const outside = join(root, 'outside');
+  for (const dir of [join(project.path, 'docs'), outside]) mkdirSync(dir, { recursive: true });
+  for (const [dir, name, what] of [[project.path, 'docs/plan.md', '# Plan'], [project.path, 'docs/a.png', png], [project.path, '.env', 'K=1'], [outside, 'note.md', 'x'], [outside, 'a.png', png], [folder, 'own.png', png]] as const) writeFileSync(join(dir, name), what);
+  const read = (path: string) => world.ask('read_linked_file', { id: 'map:p1', path }) as Promise<{ path: string; text: string; error?: string | null }>;
+  assert.equal((await read('docs/plan.md')).text, '# Plan');
+  for (const path of ['.env', '../outside/note.md', join(outside, 'note.md')]) assert.equal((await read(path)).error, 'error.file.outside', path);
+  assert.deepEqual(Object.keys(await world.ask('page_parts', { id: 'map:p1', page: 'docs/plan.md', names: ['a.png', '../../outside/a.png'] }) as object), ['a.png']);
+  assert.equal(await world.ask('open_linked_file', { id: 'map:p1', path: join(outside, 'note.md'), reveal: true }), false);
+  const media = (name: string, args: object) => world.ask(name as 'media_enter', args as { id: string }) as Promise<string>;
+  await media('media_enter', { id });
+  const own = await media('media_grant', { id, path: 'own.png' });
+  const lease = await media('media_enter', { id: 'map:p1' });
+  const shown = await media('media_grant', { id: 'map:p1', path: 'docs/a.png' });
+  await assert.rejects(media('media_grant', { id: 'map:p1', path: join(outside, 'a.png') }), /error\.media/);
+  const bytes = async (token: string) => 'bytes' in (await mediaOf(world.s).read(token, null));
+  assert.deepEqual([await bytes(own), await bytes(shown)], [true, true]);
+  await media('media_leave', { lease });
+  assert.deepEqual([await bytes(own), await bytes(shown)], [true, false]);
+  // A link inside the project that leads out of it is not the project.
+  symlinkSync(outside, join(project.path, 'way'), 'junction');
+  assert.ok((await read('way/note.md')).error);
+  await media('media_enter', { id: 'map:p1' });
+  await assert.rejects(media('media_grant', { id: 'map:p1', path: 'way/a.png' }), /error\.media/);
+  // A chat is no copy of a project.
+  listedAs(world, id, 'chat');
+  assert.equal(((await world.ask('read_linked_file', { id: `map:${id}`, path: 'own.png' })) as { error?: string }).error, 'error.file.outside');
+  await media('media_enter', { id: `map:${id}` });
+  await assert.rejects(media('media_grant', { id: `map:${id}`, path: 'own.png' }), /error\.media/);
+});
+
+test('the map of the copy a conversation works in ends with the conversation', async (t) => {
+  const world = await opened(t);
+  const { id, folder } = await chat(world);
+  writeFileSync(join(folder, 'own.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  listedAs(world, id, 'project');
+  const media = (name: string, args: object) => world.ask(name as 'media_enter', args as { id: string }) as Promise<string>;
+  await media('media_enter', { id: `map:${id}` });
+  const shown = await media('media_grant', { id: `map:${id}`, path: 'own.png' });
+  const there = async () => 'bytes' in (await mediaOf(world.s).read(shown, null));
+  assert.equal(await there(), true);
+  world.s.news.say('gone', { conversation: id, removed: false });
+  assert.equal(await there(), true, 'one that only left the memory is still there');
+  world.s.news.say('gone', { conversation: id, removed: true });
+  assert.equal(await there(), false);
+  await assert.rejects(media('media_grant', { id: `map:${id}`, path: 'own.png' }), /error\.media/);
+});
+
 test('a page brings its own styles, scripts and pictures, from its folder and never from above it', async (t) => {
   const world = await opened(t);
   const { id, folder } = await chat(world);

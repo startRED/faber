@@ -309,20 +309,18 @@ export interface Room {
   touched: boolean;
 }
 
-/** A file of the project's map. `area` and `uses` are places in the lists of `ProjectAtlas`. */
+/** A file of the project's map. `uses` are places in the list of `ProjectAtlas`. */
 export interface AtlasFile {
   path: string;
   bytes: number;
-  area: number;
+  /** When it was last worked on, in milliseconds; 0 when it only came with a copy of the project. */
+  at: number;
   uses: number[];
 }
-/** A part of the project: a folder, `''` for the files beside them, `*` for every folder that did not fit. */
-export interface AtlasArea {
+/** A folder of the project that holds what others wrote: libraries, or a program that is there ready-made. */
+export interface AtlasForeign {
   at: string;
-  /** All its files, drawn or not. */
   files: number;
-  /** The parts its files use, with how many times. */
-  uses?: { to: number; count: number }[];
 }
 /** What one of the last conversations did in the project. */
 export interface AtlasWork {
@@ -332,6 +330,8 @@ export interface AtlasWork {
   files: string[];
   /** Its own closing words. */
   recap?: string;
+  /** It works in a copy of the project of its own, which the map can show too. */
+  copy?: boolean;
 }
 export interface AtlasNote extends MappedNote {
   /** The start of its words. */
@@ -339,10 +339,8 @@ export interface AtlasNote extends MappedNote {
 }
 /** The whole project for one picture. */
 export interface ProjectAtlas {
-  areas: AtlasArea[];
   files: AtlasFile[];
-  /** Every file counted, drawn or not. */
-  total: number;
+  foreign: AtlasForeign[];
   /** The folder is bigger than what one read looks at. */
   cut: boolean;
   /** Folders left out of it: copies, backups and logs. */

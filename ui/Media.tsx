@@ -85,6 +85,8 @@ export function mediaSession(id: string, folder: string, web?: Accessor<ReplyWeb
   const session = {
     folder,
     web,
+    /** The file changed: a refusal of what it was says nothing of it now. */
+    forget(path: string) { refusals.delete(path); },
     retry(path: string) {
       if (!refusal(refusals.get(path))) refusals.delete(path);
     },

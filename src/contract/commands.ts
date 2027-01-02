@@ -1043,8 +1043,8 @@ export const COMMANDS = {
   },
   project_atlas: {
     module: 'projects', kind: 'read', reach: 'screen',
-    about: 'A whole project for one picture: its parts and files, which use which, the notes an AI keeps about them and what the last conversations changed. One scan of the folder per opening of the map.',
-    args: { projectId: text },
+    about: "A whole project for one picture: its files, which use which, the notes an AI keeps about them and what the last conversations changed. With `conversation`, one of the project's, it is the copy that conversation works in. One scan of the folder per opening of the map.",
+    args: { projectId: text, conversation: optional(text) },
     result: projectAtlas,
   },
   open_terminal: {

@@ -203,3 +203,5 @@ import './voice.check.ts';
 import './instructions.check.ts';
 import './local-models.check.ts';
 import './still-answers.check.ts';
+import './opened-servers.check.ts';
+import './project-atlas.check.ts';

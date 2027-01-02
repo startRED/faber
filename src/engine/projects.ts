@@ -243,7 +243,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       },
       answer_pictures: ({ id }) => answerPictures(s, id),
       project_rooms: ({ id }) => projectRooms(s, id),
-      project_atlas: ({ projectId }) => projectAtlas(s, projectId),
+      project_atlas: ({ projectId, conversation }) => projectAtlas(s, projectId, conversation ?? undefined),
       async project_starts({ projectId, starts }) {
         await port.edit(checkId(projectId), ({ starts: _before, ...project }) => (starts ? { ...project, starts } : project));
       },

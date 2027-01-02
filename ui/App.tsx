@@ -2308,10 +2308,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!c || reply?.status !== 'streaming') return undefined;
     return changingIn(reply, [c.copy?.path, c.workingFolder]);
   });
-  const askAbout = async (id: string, text: string) => {
+  /** The conversation on the screen, when it changes a copy of the project of its own: the folder everyone shares does not have its work yet. */
+  const atlasCopy = (id: string) => (current()?.projectId === id && current()?.copy ? current()!.id : undefined);
+  const askAbout = async (id: string, text: string, copy?: string) => {
     const here = place().projectId === id;
     setAtlas(undefined);
-    if (!here) await fresh({ area: 'project', projectId: id });
+    // What only one conversation's copy has is asked in that conversation.
+    const owner = copy !== undefined && place().id !== copy ? state().conversations.find((one) => one.id === copy) : undefined;
+    if (owner) await go(openPlace(place(), owner));
+    else if (!here) await fresh({ area: 'project', projectId: id });
     requestAnimationFrame(() => fill?.(text, true));
   };
   const mapOpener = () => (talkOnScreen() && current()?.area === 'project' ? toggleMap : undefined);
@@ -3258,8 +3263,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               </Show>
               <Show when={atlasShown()}>{(id) => (
                 <div class="layer" classList={{ leaving: !atlas() }} inert={!atlas()}>
-                  <ProjectAtlas projectId={id()} name={state().projects.find((p) => p.id === id())?.name ?? ''} stamp={atlasStamp()} working={atlasWorking()}
-                    onAsk={(text) => void askAbout(id(), text)}
+                  <ProjectAtlas projectId={id()} name={state().projects.find((p) => p.id === id())?.name ?? ''} conversation={atlasCopy(id())} stamp={atlasStamp()} working={atlasWorking()}
+                    onAsk={(text, copy) => void askAbout(id(), text, copy)}
                     onOpen={(conversation) => { const c = state().conversations.find((one) => one.id === conversation); if (c) openSummary(c); }}
                     onClose={() => { setAtlas(undefined); queueMicrotask(() => document.querySelector<HTMLElement>('.atlas-door')?.focus()); }} />
                 </div>

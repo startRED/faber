@@ -346,7 +346,7 @@ export const api = {
    * `sitePicture` shows each picture by its name. */
   answerPictures: (id: string) => invoke<Record<string, AnswerPage[]>>('answer_pictures', { id }),
   /** A project conversation's rooms, read once per open of the map and once per answer end. */
-  projectAtlas: (projectId: string) => invoke<ProjectAtlas>('project_atlas', { projectId }),
+  projectAtlas: (projectId: string, conversation?: string) => invoke<ProjectAtlas>('project_atlas', { projectId, conversation: conversation ?? null }),
   projectRooms: (id: string) => invoke<Room[]>('project_rooms', { id }),
   cookieProfiles: () => invoke<CookieProfile[]>('cookie_profiles'),
   cookieSites: (profile: string) => invoke<{ ticket: string; sites: CookieSite[] }>('cookie_sites', { profile }),

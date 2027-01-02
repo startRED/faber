@@ -11,7 +11,7 @@ import { readable } from '../projects/changes/files.ts';
 import { literal } from '../projects/fileview.ts';
 import { nativePath } from '../projects/project/git.ts';
 import { Fail } from '../shared/failure.ts';
-import { checked, elsewhereChecked } from './library/folder.ts';
+import { checked, elsewhereChecked, onMap, shownFolder } from './library/folder.ts';
 import { relocatedCredentials } from '../store/permissions.ts';
 import { bounds, CHUNK, IMAGE_LIMIT, kind, type MediaChunk, MediaError, PATH_LIMIT } from './media/kind.ts';
 import { fetchMedia, mode, type Net, policy, realNet } from './media/web.ts';
@@ -108,19 +108,24 @@ export interface Media {
   readonly handlers: Pick<AllHandlers, 'media_enter' | 'media_leave' | 'media_release' | 'media_grant' | 'media_grant_web'>;
   /** A piece for the page protocol. */
   read(token: string, range: string | null): Promise<MediaRead>;
-  close(conversation: string): void;
+  close(conversation: string, removed: boolean): void;
   clear(): void;
 }
 
 export function mediaWith(s: Services, net: Net): Media {
-  let view: View | undefined;
+  /** The conversation on the screen and the project map over it: one never closes the other's. */
+  const views = new Map<'conversation' | 'map', View>();
+  const placeOf = (id: string) => (onMap(id) === undefined ? 'conversation' : 'map');
+  const held = (lease: string | undefined): View | undefined => [...views.values()].find((view) => view.lease === lease);
   const need = (id: string): View => {
+    const view = views.get(placeOf(id));
     if (view?.id !== id) throw new MediaError(CLOSED);
     return view;
   };
   /** The settings and the lease as they are now, asked again at every step of a fetch. */
   const webPolicy = (lease: string, grant: string | undefined) => (url: URL): void => {
-    if (view?.lease !== lease || (grant !== undefined && !view.grants.has(grant))) throw new MediaError(CLOSED);
+    const view = held(lease);
+    if (!view || (grant !== undefined && !view.grants.has(grant))) throw new MediaError(CLOSED);
     const settings = s.store.settings.now();
     policy(settings.webSearch ?? 'live', settings.blockedHosts ?? [], url);
   };
@@ -128,6 +133,7 @@ export function mediaWith(s: Services, net: Net): Media {
   /** A picture, sound or film the AI saved in another folder of this PC: shown to the person, never sent anywhere. */
   const grantElsewhere = async (id: string, lease: string, name: string): Promise<string> => {
     need(id);
+    if (placeOf(id) === 'map') throw new MediaError('error.media.path');
     const other = await elsewhereChecked(s, name);
     const root = other && (await pin(s, other.root));
     if (!root) throw new MediaError('error.media.path');
@@ -137,8 +143,8 @@ export function mediaWith(s: Services, net: Net): Media {
       const found = await open(root, path);
       found.file.close();
       if (found.type.startsWith('image/') && found.length > IMAGE_LIMIT) throw new MediaError('error.media.limit');
-      const now = view;
-      if (now?.lease !== lease) throw new MediaError(CLOSED);
+      const now = held(lease);
+      if (!now) throw new MediaError(CLOSED);
       room(now);
       const made = token();
       now.grants.set(made, { local: path, root: { path: other.root, identity: root.identity } });
@@ -152,7 +158,7 @@ export function mediaWith(s: Services, net: Net): Media {
     const { lease, root: known } = need(id);
     let folder = known?.path;
     if (folder === undefined) {
-      folder = await s.conversations.folder(id).catch(() => undefined);
+      folder = (await shownFolder(s, id).catch(() => undefined)) ?? undefined;
       if (folder === undefined || (await checked(s, folder)) === undefined) throw new MediaError(GONE);
     }
     const root = await pin(s, folder);
@@ -167,8 +173,8 @@ export function mediaWith(s: Services, net: Net): Media {
       found.file.close();
       if (found.type.startsWith('image/') && found.length > IMAGE_LIMIT) throw new MediaError('error.media.limit');
       // The disk took a while: the view may be another by now.
-      const now = view;
-      if (now?.lease !== lease) throw new MediaError(CLOSED);
+      const now = held(lease);
+      if (!now) throw new MediaError(CLOSED);
       if (now.root && !now.root.identity.equals(root.identity)) throw new MediaError(GONE);
       now.root = { path: folder, identity: root.identity };
       room(now);
@@ -182,11 +188,11 @@ export function mediaWith(s: Services, net: Net): Media {
 
   const read = async (text: string, range: string | undefined): Promise<MediaChunk> => {
     const wanted = parsed(text);
-    const current = view;
+    const current = wanted === undefined ? undefined : [...views.values()].find((view) => view.grants.has(wanted));
     const grant = wanted === undefined ? undefined : current?.grants.get(wanted);
     if (!current || !grant || wanted === undefined) throw new MediaError(CLOSED);
     if ('web' in grant) return fetchMedia(grant.web, range, false, webPolicy(current.lease, wanted), net);
-    const still = (): boolean => view?.lease === current.lease && view.grants.has(wanted);
+    const still = (): boolean => !!held(current.lease)?.grants.has(wanted);
     const folder = grant.root ?? current.root;
     if (!folder) throw new MediaError(CLOSED);
     const root = await pin(s, folder.path);
@@ -205,15 +211,16 @@ export function mediaWith(s: Services, net: Net): Media {
   return {
     handlers: {
       media_enter({ id }) {
-        view = { id, lease: token(), grants: new Map() };
+        const view: View = { id, lease: token(), grants: new Map() };
+        views.set(placeOf(id), view);
         return view.lease;
       },
       media_leave({ lease }) {
-        if (view && view.lease === parsed(lease)) view = undefined;
+        for (const [place, view] of views) if (view.lease === parsed(lease)) views.delete(place);
       },
       media_release({ lease, url }) {
         const grant = parsed(url.split('/').at(-1) ?? '');
-        if (grant !== undefined && view?.lease === parsed(lease)) view?.grants.delete(grant);
+        if (grant !== undefined) held(parsed(lease))?.grants.delete(grant);
       },
       media_grant: ({ id, path }) => grantLocal(id, path),
       async media_grant_web({ id, url }) {
@@ -229,8 +236,8 @@ export function mediaWith(s: Services, net: Net): Media {
           throw new MediaError('error.media.webHttps');
         }
         await fetchMedia(address, undefined, true, webPolicy(lease, undefined), net);
-        const now = view;
-        if (now?.lease !== lease) throw new MediaError(CLOSED);
+        const now = held(lease);
+        if (!now) throw new MediaError(CLOSED);
         room(now);
         const made = token();
         now.grants.set(made, { web: address });
@@ -246,11 +253,12 @@ export function mediaWith(s: Services, net: Net): Media {
         return { error: e.key, length: e instanceof MediaError ? (e.length ?? null) : null };
       }
     },
-    close(conversation) {
-      if (view?.id === conversation) view = undefined;
+    close(conversation, removed) {
+      // The map of its copy ends with the conversation, not when one that rests only leaves the memory.
+      for (const [place, view] of views) if (view.id === conversation || (removed && onMap(view.id) === conversation)) views.delete(place);
     },
     clear() {
-      view = undefined;
+      views.clear();
     },
   };
 }
@@ -265,7 +273,7 @@ export const mediaOf = (s: Services): Media => {
   if (!media) {
     media = mediaWith(s, realNet(s.version));
     made.set(s, media);
-    s.news.on('gone', ({ conversation }) => media!.close(conversation));
+    s.news.on('gone', ({ conversation, removed }) => media!.close(conversation, removed));
   }
   return media;
 };

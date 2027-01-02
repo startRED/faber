@@ -1,5 +1,7 @@
 // The runner of the screen's checks (scripts/ui-suite.mjs): what it refuses to call a pass, and how it splits the checks.
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { judge, options, pageFilter, parseReport, quarantine, tolerated } from '../../scripts/ui-suite.mjs';
 import { readFilter, shardOf } from '../ui/shard.ts';
@@ -49,4 +51,10 @@ test('a CI job asks for one part of many', () => {
 test('a run asked for some check files says them beside the words and the part', () => {
   assert.deepEqual(readFilter(pageFilter(undefined, 1, 2, 'pin,commit')), { words: undefined, files: ['pin', 'commit'], part: [1, 2] });
   assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 1, 'pin')), { words: 'mcp apps', files: ['pin'], part: undefined });
+});
+
+test('every file of checks is in the list the page runs: one that is not would never say so', () => {
+  const folder = join(import.meta.dirname, '../ui');
+  const list = readFileSync(join(folder, 'index.ts'), 'utf8');
+  assert.deepEqual(readdirSync(folder).filter((name) => name.endsWith('.check.ts') && !list.includes(`'./${name}'`)), []);
 });

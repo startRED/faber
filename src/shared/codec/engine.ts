@@ -1,6 +1,6 @@
 // How the shapes of ../engine.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f32, f64, i32, json, list, map, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, u32, u64, word } from './codec.ts';
-import type { AccountStatus, AnswerPage, Aside, AtlasArea, AtlasFile, AtlasNote, AtlasWork, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, InstructionFile, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, ProjectAtlas, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
+import type { AccountStatus, AnswerPage, Aside, AtlasFile, AtlasForeign, AtlasNote, AtlasWork, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, InstructionFile, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, ProjectAtlas, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
 import { area, backgroundCommand, backgroundList, choice, contextFill, contextPart, effort, fileReceipt, image, message, permissionMode, plan, project, queuedTurn, quotaReading, runningItem, runningList, settings, summary, usagePartRow, usageRow, usageTotals, vendor, vendorUsage } from './model.ts';
 import { attachment, chatGroup, lesson, lessonState, localModel } from './store.ts';
 import { uncleanExit } from './projects.ts';
@@ -223,17 +223,13 @@ export const room: Codec<Room> = struct<Room>({
   touched: req(bool),
 });
 
-const atlasArea: Codec<AtlasArea> = struct<AtlasArea>({
-  at: req(str),
-  files: req(u64),
-  uses: opt(list(struct<{ to: number; count: number }>({ to: req(u64), count: req(u64) }))),
-});
 const atlasFile: Codec<AtlasFile> = struct<AtlasFile>({
   path: req(str),
   bytes: req(u64),
-  area: req(u64),
+  at: req(u64),
   uses: req(list(u64)),
 });
+const atlasForeign: Codec<AtlasForeign> = struct<AtlasForeign>({ at: req(str), files: req(u64) });
 const atlasNote: Codec<AtlasNote> = struct<AtlasNote>({ path: req(str), links: req(list(str)), missing: req(list(str)), files: req(list(str)), stale: req(bool), text: req(str) });
 const atlasWork: Codec<AtlasWork> = struct<AtlasWork>({
   id: req(str),
@@ -241,11 +237,11 @@ const atlasWork: Codec<AtlasWork> = struct<AtlasWork>({
   at: req(u64),
   files: req(list(str)),
   recap: opt(str),
+  copy: opt(bool),
 });
 export const projectAtlas: Codec<ProjectAtlas> = struct<ProjectAtlas>({
-  areas: req(list(atlasArea)),
   files: req(list(atlasFile)),
-  total: req(u64),
+  foreign: req(list(atlasForeign)),
   cut: req(bool),
   left: req(list(str)),
   notes: req(list(atlasNote)),

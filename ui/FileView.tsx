@@ -1,10 +1,12 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Show } from 'solid-js';
 import { api, type FileView, type VisualAnswer } from './api.ts';
 import { Breakable } from './AgentChat.tsx';
 import { Segmented } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { fromEngine, t } from './i18n.ts';
 import { Markdown, openLinks } from './markdown.tsx';
+import { mediaKind, ReplyMedia, ReplyMediaContext, type MediaRef, type MediaSession } from './Media.tsx';
+import { colouredLines } from './code-colours.ts';
 import { attempt } from './refused.ts';
 import { VisualPane } from './VisualAnswer.tsx';
 import { opensOutside } from '../src/shared/opens.ts';
@@ -101,16 +103,43 @@ function Table(props: { grid: Grid }) {
 const failed = (key: string): FileView => ({ path: '', first: 1, text: '', total: 0, tooLarge: false, binary: false, error: key });
 
 export function FilePane(props: { conversationId: string; at: string; onBack: () => void; onClose: () => void }) {
+  return <FileReader {...props} head={(path) => {
+    const name = () => path().split(/[\\/]/).pop() || path();
+    return <div class="rc-head side-head">
+      <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
+      <h2 id="running-title" class="display" title={path()}>{name()}</h2>
+      <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+    </div>;
+  }} />;
+}
+
+/** The file itself under a head of the caller's own. With `session` its pictures, sounds and videos show too: the project map reads
+ * that way, where `offline` also keeps a page from asking the web for anything; a diagram still loads what draws it, as in a reply. */
+export function FileReader(props: {
+  conversationId: string; at: string; onBack: () => void; onClose: () => void; head: (path: () => string) => JSX.Element;
+  /** Another value reads the same file again. */
+  edited?: string; session?: MediaSession; offline?: boolean; words?: (text: string, path: string) => string;
+}) {
+  // One value, so a picture goes away whole when a text opens after it, and never asks for the kind of a file that is not one.
+  /** The map knows the name the disk has; the engine reads `%20` in one as a space. */
+  const exact = (at: string) => (props.session ? at.replace(/%/g, '%25') : at);
+  const media = createMemo((): MediaRef | undefined => {
+    const kind = props.session && mediaKind(props.at);
+    void props.edited;
+    if (kind) props.session!.forget(props.at);
+    return kind ? { path: props.at, name: props.at.split('/').pop()!, kind } : undefined;
+  });
   // One string, so the file is read again only when another one opens, never on a change elsewhere in the conversation.
   const [view, { refetch }] = createResource(
-    () => JSON.stringify([props.conversationId, props.at]),
+    () => (media() ? undefined : JSON.stringify([props.conversationId, props.at, props.edited])),
     (key) => {
       const [id, at] = JSON.parse(key) as [string, string];
-      return api.readFileAt(id, at).catch(() => failed('error.file.read'));
+      return api.readFileAt(id, exact(at)).catch(() => failed('error.file.read'));
     },
   );
   const lines = createMemo(() => (view()?.text ? view()!.text.split('\n') : []));
-  const name = () => (view()?.path || props.at).split(/[\\/]/).pop() || props.at;
+  const colours = createMemo(() => { const v = view(); return v?.text && !reading() ? colouredLines(v.text, v.path) : undefined; });
+  const path = () => (!media() && !view.loading && view()?.path) || props.at;
   const marked = (n: number) => {
     const v = view();
     return !!v?.line && n >= v.line && n <= (v.end ?? v.line);
@@ -120,10 +149,10 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
     const v = view();
     if (!v || !lines().length) return;
     const text = v.text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
-    if (/\.(?:md|markdown)$/i.test(v.path)) return { page: settingsAsCode(text) };
+    if (/\.(?:md|markdown)$/i.test(v.path)) return { page: settingsAsCode(props.words?.(text, v.path) ?? text) };
     const kind = /\.html?$/i.test(v.path) ? 'html' : /\.svg$/i.test(v.path) ? 'svg' : /\.(?:mmd|mermaid)$/i.test(v.path) ? 'mermaid' : undefined;
     // Half a page is no page: one cut at the last line shown stays as its lines.
-    if (kind) return v.total > lines().length ? undefined : { drawn: { id: 'file', name: v.path, kind, versions: [{ messageId: '', block: 0, start: 0, end: 0, kind, source: text, file: v.path }] } };
+    if (kind) return v.total > lines().length ? undefined : { drawn: { id: 'file', name: v.path, kind, versions: [{ messageId: '', block: 0, start: 0, end: 0, kind, source: text, file: exact(v.path) }] } };
     if (!/\.[ct]sv$/i.test(v.path) || v.first > 1) return;
     const grid = tableOf(v.path, text);
     return grid.rows.length ? grid : undefined;
@@ -159,34 +188,32 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
     ].filter(Boolean).join(' ');
   };
   /** In another folder of this PC: its whole path is what names it. */
-  const away = () => /^(?:[a-z]:)?\//i.test(view()?.path ?? '');
+  const away = () => props.offline || /^(?:[a-z]:)?\//i.test(view()?.path ?? '');
   const outside = (reveal: boolean) => attempt(async () => {
-    if (!(await api.openLinkedFile(props.conversationId, view()!.path, reveal))) throw 'error.file.missing';
+    if (!(await api.openLinkedFile(props.conversationId, exact(path()), reveal))) throw 'error.file.missing';
   });
   return (
     <>
-      <div class="rc-head side-head">
-        <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
-        <h2 id="running-title" class="display" title={view()?.path || props.at}>{name()}</h2>
-        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
-      </div>
+      {props.head(path)}
       {/* The path and its action stay above the lines, which scroll to the marked one. */}
-      <Show when={view() && !view.loading && !view()!.error}>
+      <Show when={media() || (view() && !view.loading && !view()!.error)}>
         <div class="file-meta">
-          <Show when={view()!.path !== name()}><span class="side-meta change-path"><Breakable text={view()!.path} /></span></Show>
+          <Show when={path().includes('/')}><span class="side-meta change-path"><Breakable text={path()} /></span></Show>
           <Show when={where()}><span class="side-meta">{where()}</span></Show>
           <Show when={readable()}>
             <Segmented id="file-side" bare label={t('file.side')} value={side()} options={[['read', t(!('drawn' in readable()!) ? 'file.read' : /\.html?$/i.test(view()!.path) ? 'visual.page' : 'visual.drawing')], ['source', t('file.source')]]}
               onPick={(next) => setPicked({ of: view(), side: next })} />
           </Show>
           <span class="file-acts">
-            <Show when={opensOutside(view()!.path)}><button class="btn ghost" title={t('file.openHint')} onClick={() => outside(false)}>{t('file.open')}</button></Show>
+            <Show when={opensOutside(path())}><button class="btn ghost" title={t('file.openHint')} onClick={() => outside(false)}>{t('file.open')}</button></Show>
             <button class="btn ghost" onClick={() => outside(true)}>{t('files.show')}</button>
           </span>
         </div>
       </Show>
-      <div class="rc-body side-body file-view" classList={{ 'file-drawn': !!drawn() }} ref={(el) => (body = el)}>
-        <Show when={!view.loading} fallback={<p class="side-meta" role="status">{t('file.loading')}</p>}>
+      <div class="rc-body side-body file-view" tabindex={-1} classList={{ 'file-drawn': !!drawn() }} ref={(el) => (body = el)}>
+        <Show when={!media()} fallback={<Show keyed when={media()}>{(one) => <ReplyMedia session={props.session!} media={one} />}</Show>}>
+        {/* The same file read again stays on the screen until the new words are here. */}
+        <Show when={view() && (!view.loading || view()!.path === props.at)} fallback={<p class="side-meta" role="status">{t('file.loading')}</p>}>
           <Show
             when={!view()?.error}
             fallback={<>
@@ -200,18 +227,21 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
                   <Show when={part()}><p class="side-meta">{part()}</p></Show>
                   <Show keyed when={reading()} fallback={
                     <pre class="file-text" aria-label={view()!.path}>
-                      <For each={lines()}>{(line, i) => <span class="file-line" classList={{ mark: marked(view()!.first + i()) }} data-n={view()!.first + i()}>{line || ' '}</span>}</For>
+                      <For each={lines()}>{(line, i) => <span class="file-line" classList={{ mark: marked(view()!.first + i()) }} data-n={view()!.first + i()}>{line ? colours()?.[i()] ?? line : ' '}</span>}</For>
                     </pre>
                   }>
                     {(what) => 'drawn' in what
-                      ? <VisualPane bare offline={away()} answer={what.drawn} open={{ conversationId: props.conversationId, answerId: 'file', messageId: '', block: 0, file: view()!.path }} onBack={props.onBack} onClose={props.onClose} />
+                      ? <VisualPane bare offline={props.offline ? what.drawn.kind !== 'mermaid' : away()} answer={what.drawn} open={{ conversationId: props.conversationId, answerId: 'file', messageId: '', block: 0, file: exact(view()!.path) }} onBack={props.onBack} onClose={props.onClose} />
                       : 'rows' in what ? <Table grid={what} />
-                      : <div class="md" style={{ 'min-width': 0 }} onClick={openLinks}><Markdown text={what.page} file={view()!.path} /></div>}
+                      : <div class="md" style={{ 'min-width': 0 }} onClick={openLinks}>
+                        <Show when={props.session} fallback={<Markdown text={what.page} file={view()!.path} />}>{(session) => <ReplyMediaContext.Provider value={session}><Markdown text={what.page} file={view()!.path} /></ReplyMediaContext.Provider>}</Show>
+                      </div>}
                   </Show>
                 </Show>
               </Show>
             </Show>
           </Show>
+        </Show>
         </Show>
       </div>
     </>

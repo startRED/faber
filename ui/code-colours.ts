@@ -38,10 +38,10 @@ const TAGS = /(?<c><!--[\s\S]*?(?:-->|$))|(?<k><\/?[A-Za-z][\w:.-]*|\/?>)|(?<n>(
 
 /** Writes `code`'s own text again with its parts marked (`tk-c` comment, `tk-s` text, `tk-n` number, `tk-k` word, `tk-f`
  * call; in a diff `tk-add`, `tk-del`, `tk-at`). The text itself never changes, so copying it gives the same words. */
-export function colourCode(code: HTMLElement, language: string): void {
+export function colourCode(code: HTMLElement, language: string, limit = LIMIT): void {
   const text = code.textContent ?? '';
   const name = language.toLowerCase();
-  if (!text || text.length > LIMIT) return;
+  if (!text || text.length > limit) return;
   const out = document.createDocumentFragment();
   let at = 0;
   const mark = (from: number, to: number, kind: string) => {
@@ -76,4 +76,24 @@ export function colourCode(code: HTMLElement, language: string): void {
   if (!at) return;
   if (at < text.length) out.append(text.slice(at));
   code.replaceChildren(out);
+}
+
+/** A file is opened to be read, so more of it is coloured than of a block in a reply. */
+const FILE_LIMIT = 60_000;
+/** The same colours for a file shown line by line: what each line holds, or nothing when it stays plain. */
+export function colouredLines(text: string, path: string): Node[][] | undefined {
+  const code = document.createElement('code');
+  code.textContent = text;
+  colourCode(code, /\.([^./]+)$/.exec(path)?.[1] ?? '', FILE_LIMIT);
+  if (!code.firstElementChild) return undefined;
+  const lines: Node[][] = [[]];
+  // A comment or a text of many lines is cut at each line's end, and each piece keeps its colour.
+  for (const node of [...code.childNodes]) for (const [n, piece] of (node.textContent ?? '').split('\n').entries()) {
+    if (n > 0) lines.push([]);
+    if (!piece) continue;
+    const held = node.cloneNode(false);
+    held.textContent = piece;
+    lines.at(-1)!.push(held);
+  }
+  return lines;
 }

@@ -15,6 +15,18 @@ export const folderOf = async (s: Services, c: Pick<Read, 'id' | 'area' | 'proje
   return project && (c.copy ? s.copies.folder(c.id, c.copy) : project.path);
 };
 
+/** How the project map names what it shows: `map:` and the id of a project, or of a conversation with a copy of its own. */
+export const onMap = (id: string): string | undefined => (id.startsWith('map:') ? id.slice(4) : undefined);
+/** The folder a view on the screen reads files from. */
+export const shownFolder = async (s: Services, id: string): Promise<string | null> => {
+  const at = onMap(id);
+  if (at === undefined) return s.conversations.folder(id);
+  // Resolved, as a conversation's is: the folder the person added may stand behind a link.
+  if (s.projects.get(at)) return s.projects.folder(at);
+  // Only a conversation of a project has a copy to show; a chat's folder is no map.
+  return s.conversations.listed().some((row) => row.id === at && row.area === 'project') ? s.conversations.folder(at) : null;
+};
+
 // A disconnected drive must not hold up the worker that saves conversations.
 export async function folderJob<T>(s: Services, check: (pool: Workers) => Promise<T>): Promise<T | undefined> {
   if (s.folderWorker === null) return undefined;

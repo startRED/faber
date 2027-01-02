@@ -172,7 +172,18 @@ function picturesAsWords(root: DocumentFragment) {
 
 // A document of the conversation's folder: a link starts from the document's own place, and one the view cannot follow (out
 // of the folder, to a heading, to a mail program) is only its words.
-function asDocument(root: DocumentFragment, file: string) {
+function asDocument(root: DocumentFragment, file: string, session?: MediaSession) {
+  // With a view of the folder its pictures show, each from the document's own place too.
+  if (session) for (const img of root.querySelectorAll('img')) {
+    let at = besideFile(file, img.getAttribute('src')?.trim() ?? '') ?? '';
+    try { at = decodeURIComponent(at); } catch { /* A name with a percent sign of its own. */ }
+    const ref = localMedia(at, img.alt);
+    if (ref?.kind !== 'picture') continue;
+    session.forget(ref.path);
+    const slot = document.createElement('div');
+    (img.closest('a') ?? img).replaceWith(slot);
+    registerMedia(slot, { raw: '', media: [ref] }, session);
+  }
   picturesAsWords(root);
   for (const link of root.querySelectorAll<HTMLAnchorElement>('a')) {
     const named = link.dataset.file;
@@ -628,7 +639,7 @@ function registerMedia(slot: HTMLElement, block: Block, session: MediaSession) {
 }
 
 export function renderMarkdown(root: HTMLElement, text: string, references?: Links, session?: MediaSession, file?: string): void {
-  const { blocks, links: ownLinks } = blocksOf(text, references, session?.folder);
+  const { blocks, links: ownLinks } = blocksOf(text, references, file === undefined ? session?.folder : undefined);
   const links = references ?? ownLinks;
   const linked = JSON.stringify(links);
   const before = shown.get(root) ?? { raws: [], nodes: [], links: linked };
@@ -656,7 +667,7 @@ export function renderMarkdown(root: HTMLElement, text: string, references?: Lin
     };
     const source = block.parts || block.pictureSlots ? mediaMarkup(block) : markup(block);
     template.innerHTML = tidy(source);
-    if (file !== undefined) asDocument(template.content, file);
+    if (file !== undefined) asDocument(template.content, file, session);
     raws.push(block.raw);
     if (session && (block.media || block.web || block.webPictures)) {
       const slot = document.createElement('div');

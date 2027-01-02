@@ -1,74 +1,77 @@
-// The whole project for one picture: its parts (folders, split where most of the work is), the files of each and which file uses
-// which, read from the files themselves. No model, no command and no link followed. It runs in the worker, once per opening of
-// the map (ui/ProjectAtlas.tsx), and keeps nothing.
+// A whole project for one picture: every file of it, which file uses which, and which folders hold what nobody here wrote. Read
+// from the files themselves: no model, no command and no link followed. It runs in the worker, once per opening of the map
+// (ui/ProjectAtlas.tsx), and keeps nothing. Where each thing sits is the screen's own work (ui/atlas-layout.ts).
 import type { Dirent } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { isPythonHome } from '../lib/files.ts';
 import { asciiLower, byCodePoint, trim } from '../lib/text.ts';
-import type { AtlasArea, AtlasFile } from '../shared/engine.ts';
+import type { AtlasFile, AtlasForeign } from '../shared/engine.ts';
 
-/** Folders that hold nothing of the project's own: dependencies, builds and caches. */
-const SKIP = new Set('node_modules target dist dist-test build out vendor coverage __pycache__ venv env obj'.split(' '));
+/** Folders that hold nothing of the project's own and that everybody knows: dependencies, builds and caches. */
+const SKIP = new Set('node_modules target dist dist-test build out coverage __pycache__ venv env obj'.split(' '));
 /** What a project only keeps: the map says it is there and leaves it out, or a year of logs would be most of the picture. */
 const KEPT = /^(?:logs?|te?mp|cache|caches|worktrees?|backups?(?:[-_ ].*)?|bkp)$/i;
-const MOST_FILES = 6000;
-/** Files one folder puts on the map; the rest of it is counted. */
-const MOST_IN_FOLDER = 300;
-const MOST_ENTRIES = 60_000;
+/** Every file is on the map, so the search finds it and a click reaches it: the limits are only for a folder that is no project. */
+const MOST_FILES = 20_000;
+const MOST_ENTRIES = 80_000;
 const MOST_DEPTH = 24;
 /** What is read for the links: a bigger file is generated or data. */
 const MOST_BYTES = 256 * 1024;
 const MOST_TOTAL = 24 << 20;
-/** Parts one picture holds, and files it draws. The rest is counted. */
-export const MOST_AREAS = 18;
-export const MOST_DRAWN = 450;
 /** Names of what was left out that the map tells. */
-const MOST_LEFT = 12;
-/** A part with more than this share of the work is shown as the folders in it. */
-const TOO_BIG = 0.22;
-/** A part that big is opened even when the picture is full: the smallest ones then share one place. */
-const OPENED = 5;
+const MOST_LEFT = 24;
 /** Links one file tells of. */
 const MOST_USES = 40;
-/** A folder this small stays inside the one that holds it. */
-const SMALL = 3;
-/** The part of every folder that did not fit. */
-export const REST = '*';
+
+/** Folders whose name says that others wrote what is in them. */
+const BROUGHT = /^(?:vendor|third[-_ ]?party|externals?|extern|bower_components|site-packages|pods|carthage)$/i;
+/** What a compiler, an installer or a game engine writes. */
+const PROGRAM = /\.(?:dll|exe|so|dylib|pdb|lib|class|jar|nupkg|whl|pyc|xnb|pak|vpk|uasset|wasm|asar|msi|cab|node|winmd)$/i;
+/** A file a bundler names after its contents, or made small for a browser: `index-c9f3a1b2.js`, `app.min.css`. */
+const BUNDLED = /\.min\.(?:js|css)$|\.(?:js|css|mjs)\.map$|(?<!\w)(?=\w*\d)(?=\w*[a-z])\w{8,}\.(?:js|css|mjs)$/i;
+/** From how many files, and which share of them, a folder is a program somebody else made. */
+const FOREIGN_FROM = 20;
+const FOREIGN_SHARE = 0.6;
+/** This share of the files written in the same minutes is a copy or a checkout being made, not work. */
+const AT_ONCE = 0.3;
+const NEAR = 2 * 60_000;
 
 const CODE = new Set('ts tsx js jsx mjs cjs mts cts vue svelte astro py rs lua luau cs java kt kts gd go rb php c h cpp hpp cc swift dart html css scss less json tscn tres xml yml yaml toml md'.split(' '));
 /** Languages whose files are named after the class they hold, and that name other classes with no path. */
 const NAMED = new Set(['cs', 'java', 'kt', 'gd']);
-/** What a file says of where the work is: a folder of a thousand pictures is not a bigger part than the code that uses them. */
-const WORDS = new Set(['md', 'txt', 'json', 'xml', 'yml', 'yaml', 'toml']);
-const worth = (path: string): number => (WORDS.has(ending(path)) ? 0.4 : CODE.has(ending(path)) ? 1 : 0.08);
 const ending = (path: string): string => asciiLower(posix.extname(path).slice(1));
 const stem = (path: string): string => posix.basename(path, posix.extname(path));
 
-interface Found {
-  path: string;
-  bytes: number;
-}
-/** The plain folder names a `.gitignore` leaves out: what it says with wildcards is not read. */
+/** The plain folder names a `.gitignore` leaves out. What it says with wildcards is not read: an ignored picture or video is
+ * often just what the person wants to see. */
 const ignored = async (root: string): Promise<Set<string>> => {
   const meta = await lstat(join(root, '.gitignore')).catch(() => undefined);
   if (!meta?.isFile() || meta.size > MOST_BYTES) return new Set();
   const text = await readFile(join(root, '.gitignore'), 'utf8').catch(() => '');
-  return new Set(text.split('\n').flatMap((line) => /^\/?([\w.-]+(?:\/[\w.-]+)*)\/?$/.exec(trim(line))?.[1] ?? []));
+  // `/saves` and `app/saves` are one place; `saves` is every folder of that name, kept as `*/saves`.
+  return new Set(text.split('\n').flatMap((line) => {
+    const [, first, path] = /^(\/?)([\w.-]+(?:\/[\w.-]+)*)\/?$/.exec(trim(line)) ?? [];
+    return path === undefined ? [] : [first || path.includes('/') ? path : `*/${path}`];
+  }));
 };
 
+interface Found {
+  path: string;
+  bytes: number;
+  /** When it was last written. */
+  at: number;
+}
 interface Walked {
   files: Found[];
   cut: boolean;
-  /** Folders left out, and the files of a full folder that were only counted. */
+  /** Folders left out. */
   left: string[];
-  more: Map<string, number>;
 }
 async function walk(root: string): Promise<Walked> {
   const out: string[] = [];
   const skipped = await ignored(root);
   const left: string[] = [];
-  const more = new Map<string, number>();
   let seen = 0;
   let cut = false;
   // Wide before deep, so a project cut short still shows all of its parts.
@@ -83,7 +86,6 @@ async function walk(root: string): Promise<Walked> {
         continue;
       }
       const built = entries.some((one) => one.name.endsWith('.csproj'));
-      let inFolder = 0;
       for (const entry of entries) {
         seen += 1;
         if (out.length >= MOST_FILES || seen > MOST_ENTRIES) {
@@ -91,67 +93,62 @@ async function walk(root: string): Promise<Walked> {
           break;
         }
         const path = dir === '' ? entry.name : `${dir}/${entry.name}`;
-        if (entry.name.startsWith('.') || entry.isSymbolicLink() || skipped.has(path)) continue;
+        if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
         if (entry.isDirectory()) {
-          if (SKIP.has(entry.name) || skipped.has(entry.name) || (built && entry.name === 'bin')) continue;
-          if (KEPT.test(entry.name)) left.push(path);
+          if (SKIP.has(entry.name) || (built && entry.name === 'bin')) continue;
+          if (KEPT.test(entry.name) || skipped.has(path) || skipped.has(`*/${entry.name}`)) left.push(path);
           else next.push(path);
-        } else if (entry.isFile()) {
-          inFolder += 1;
-          if (inFolder > MOST_IN_FOLDER) more.set(dir, (more.get(dir) ?? 0) + 1);
-          else out.push(path);
-        }
+        } else if (entry.isFile() && !skipped.has(path) && !skipped.has(`*/${entry.name}`)) out.push(path);
       }
     }
     level = next;
   }
   const files: Found[] = [];
-  for (let at = 0; at < out.length; at += 64)
-    files.push(...(await Promise.all(out.slice(at, at + 64).map(async (path) => ({ path, bytes: (await lstat(join(root, path)).catch(() => undefined))?.size ?? 0 })))));
-  return { files, cut, left: left.slice(0, MOST_LEFT), more };
+  for (let at = 0; at < out.length; at += 128)
+    files.push(...(await Promise.all(out.slice(at, at + 128).map(async (path) => {
+      const meta = await lstat(join(root, path)).catch(() => undefined);
+      return { path, bytes: meta?.size ?? 0, at: Math.floor(meta?.mtimeMs ?? 0) };
+    }))));
+  return { files, cut, left: left.slice(0, MOST_LEFT) };
 }
 
-/** The part of each file, by folder: the biggest folder is opened into the ones in it while there is room for them. */
-export function areasOf(paths: readonly string[]): string[] {
-  const areas = new Map<string, string[]>();
-  const put = (at: string, path: string): void => {
-    const held = areas.get(at);
-    if (held) held.push(path);
-    else areas.set(at, [path]);
-  };
-  const childOf = (at: string, path: string): string | undefined => {
-    const rest = at === '' ? path : path.slice(at.length + 1);
-    const cut = rest.indexOf('/');
-    return cut < 0 ? undefined : posix.join(at, rest.slice(0, cut));
-  };
-  for (const path of paths) put(childOf('', path) ?? '', path);
-  const weigh = (held: readonly string[]): number => held.reduce((sum, path) => sum + worth(path), 0);
-  const all = weigh(paths);
-  const whole = new Set<string>(['']);
-  for (;;) {
-    const biggest = [...areas].filter(([at]) => !whole.has(at)).map(([at, held]) => ({ at, held, weight: weigh(held) })).sort((x, y) => y.weight - x.weight || byCodePoint(x.at, y.at))[0];
-    if (!biggest || biggest.weight <= Math.max(SMALL * 2, all * TOO_BIG)) break;
-    const { at, held } = biggest;
-    const inside = new Map<string, number>();
-    for (const path of held) {
-      const child = childOf(at, path);
-      if (child !== undefined) inside.set(child, (inside.get(child) ?? 0) + worth(path));
-    }
-    const room = MOST_AREAS - areas.size;
-    const opened = new Set([...inside].filter(([, n]) => n >= SMALL).sort(([a, x], [b, y]) => y - x || byCodePoint(a, b)).slice(0, Math.max(room, OPENED)).map(([child]) => child));
-    whole.add(at);
-    if (opened.size === 0) continue;
-    areas.delete(at);
-    for (const path of held) {
-      const child = childOf(at, path);
-      put(child !== undefined && opened.has(child) ? child : at, path);
+/**
+ * The folders nobody of this project wrote, the outermost of each: libraries brought in, and a program or a game that is there
+ * ready-made. They stay on the map, in the background, and their files are not read for links.
+ */
+export function foreignIn(paths: readonly string[]): AtlasForeign[] {
+  const all = new Map<string, number>();
+  const made = new Map<string, number>();
+  const brought = new Set<string>();
+  for (const path of paths) {
+    const parts = path.split('/');
+    const odd = PROGRAM.test(path) || BUNDLED.test(path) || parts.slice(0, -1).some((part) => BROUGHT.test(part));
+    for (let n = 1; n < parts.length; n += 1) {
+      const dir = parts.slice(0, n).join('/');
+      all.set(dir, (all.get(dir) ?? 0) + 1);
+      if (odd) made.set(dir, (made.get(dir) ?? 0) + 1);
+      if (BROUGHT.test(parts[n - 1]!)) brought.add(dir);
     }
   }
-  const order = [...areas].map(([at, held]) => [at, weigh(held)] as const).sort(([a, x], [b, y]) => y - x || byCodePoint(a, b));
-  const kept = new Set(order.slice(0, order.length > MOST_AREAS ? MOST_AREAS - 1 : MOST_AREAS).map(([at]) => at));
-  const of = new Map<string, string>();
-  for (const [at, held] of areas) for (const path of held) of.set(path, kept.has(at) ? at : REST);
-  return paths.map((path) => of.get(path)!);
+  const is = (dir: string): boolean => brought.has(dir) || (all.get(dir)! >= FOREIGN_FROM && (made.get(dir) ?? 0) >= all.get(dir)! * FOREIGN_SHARE);
+  const found = [...all.keys()].filter((dir) => is(dir)).sort((a, b) => a.length - b.length || byCodePoint(a, b));
+  const out: AtlasForeign[] = [];
+  for (const dir of found) if (!out.some((one) => dir.startsWith(`${one.at}/`))) out.push({ at: dir, files: all.get(dir)! });
+  return out;
+}
+
+/** The time each file was worked on; 0 for the ones that came all at once, with a copy or a download of the project. */
+export function workedAt(times: readonly number[]): number[] {
+  const counts = new Map<number, number>();
+  for (const at of times) {
+    const minute = Math.floor(at / 60_000);
+    counts.set(minute, (counts.get(minute) ?? 0) + 1);
+  }
+  const at = [...counts].sort((a, b) => b[1] - a[1])[0];
+  if (!at || times.length < FOREIGN_FROM) return [...times];
+  const from = at[0] * 60_000;
+  const near = (one: number): boolean => one >= from - NEAR && one < from + 60_000 + NEAR;
+  return times.filter(near).length >= times.length * AT_ONCE ? times.map((one) => (near(one) ? 0 : one)) : [...times];
 }
 
 /** The files `text` names: by a path in quotes, or by what the language writes instead of one. */
@@ -220,22 +217,22 @@ export function knownOf(paths: readonly string[]): Known {
 }
 
 export interface Scanned {
-  areas: AtlasArea[];
   files: AtlasFile[];
-  total: number;
+  foreign: AtlasForeign[];
   cut: boolean;
   /** Folders the map leaves out: copies, backups and logs. */
   left: string[];
 }
-/** `first` are the files the notes and the last conversations name: they are drawn whatever their size. */
-export async function atlasOf(root: string, first: readonly string[]): Promise<Scanned> {
-  const { files: found, cut, left, more } = await walk(root);
+export async function atlasOf(root: string): Promise<Scanned> {
+  const { files: found, cut, left } = await walk(root);
   const paths = found.map(({ path }) => path);
+  const foreign = foreignIn(paths);
+  const own = (path: string): boolean => !foreign.some(({ at }) => path.startsWith(`${at}/`));
   const known = knownOf(paths);
   const uses: number[][] = paths.map(() => []);
   let total = 0;
   // Small files first: the links of many say more than the words of one.
-  const readable = found.map(({ path, bytes }, n) => ({ n, path, bytes })).filter(({ path, bytes }) => CODE.has(ending(path)) && bytes > 0 && bytes <= MOST_BYTES).sort((a, b) => a.bytes - b.bytes);
+  const readable = found.map(({ path, bytes }, n) => ({ n, path, bytes })).filter(({ path, bytes }) => CODE.has(ending(path)) && bytes > 0 && bytes <= MOST_BYTES && own(path)).sort((a, b) => a.bytes - b.bytes);
   for (let at = 0; at < readable.length && total < MOST_TOTAL; at += 32) {
     const some = readable.slice(at, at + 32);
     const texts = await Promise.all(some.map(({ path }) => readFile(join(root, path), 'utf8').catch(() => '')));
@@ -244,41 +241,6 @@ export async function atlasOf(root: string, first: readonly string[]): Promise<S
       uses[n] = usesIn(path, texts[i]!, known);
     }
   }
-  const at = areasOf(paths);
-  const used = paths.map(() => 0);
-  for (const list of uses) for (const n of list) used[n]! += 1;
-  const named = new Set(first.map(asciiLower));
-  const weight = (n: number): number => (named.has(asciiLower(paths[n]!)) ? 1e6 : 0) + used[n]! * 4 + uses[n]!.length + Math.log2(found[n]!.bytes + 2);
-  const held = Map.groupBy(paths.keys(), (n) => at[n]!);
-  const size = (all: readonly number[]): number => all.reduce((sum, n) => sum + worth(paths[n]!), 0);
-  const order = [...held].map(([area, all]) => ({ area, all, size: size(all) })).sort((x, y) => y.size - x.size || byCodePoint(x.area, y.area));
-  const sizes = order.reduce((sum, one) => sum + one.size, 0);
-  const extra = new Map<string, number>();
-  for (const [dir, n] of more) {
-    const area = at[paths.findIndex((path) => posix.dirname(path) === (dir === '' ? '.' : dir))]!;
-    extra.set(area, (extra.get(area) ?? 0) + n);
-  }
-  const drawn: number[] = [];
-  const areas = order.map(({ area, all, size }, n): AtlasArea => {
-    // A small project shows all it has; in a big one each part gets room by what it holds.
-    const room = paths.length <= MOST_DRAWN ? all.length : Math.max(8, Math.floor((MOST_DRAWN * size) / Math.max(sizes, 1)));
-    const shown = all.toSorted((a, b) => weight(b) - weight(a) || byCodePoint(paths[a]!, paths[b]!)).slice(0, room);
-    for (const one of shown) { drawn.push(one); at[one] = String(n); }
-    return { at: area, files: all.length + (extra.get(area) ?? 0) };
-  });
-  const place = new Map(drawn.map((n, i) => [n, i]));
-  const files = drawn.map((n): AtlasFile => ({ path: paths[n]!, bytes: found[n]!.bytes, area: Number(at[n]), uses: uses[n]!.flatMap((to) => place.get(to) ?? []) }));
-  // Links between parts are counted over every file, drawn or not.
-  const areaOf = new Map(order.flatMap(({ all }, n) => all.map((one) => [one, n] as const)));
-  const links = new Map<string, { from: number; to: number; count: number }>();
-  for (const [n, list] of uses.entries()) for (const to of list) {
-    const [a, b] = [areaOf.get(n)!, areaOf.get(to)!];
-    if (a === b) continue;
-    const key = `${a} ${b}`;
-    const link = links.get(key);
-    if (link) link.count += 1;
-    else links.set(key, { from: a, to: b, count: 1 });
-  }
-  for (const { from, to, count } of links.values()) (areas[from]!.uses ??= []).push({ to, count });
-  return { areas, files, total: areas.reduce((sum, one) => sum + one.files, 0), cut, left };
+  const times = workedAt(found.map(({ at }) => at));
+  return { files: found.map(({ path, bytes }, n): AtlasFile => ({ path, bytes, at: times[n]!, uses: uses[n]! })), foreign, cut, left };
 }

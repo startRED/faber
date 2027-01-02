@@ -11,7 +11,7 @@ import { plainSize, read, readable } from '../projects/changes/files.ts';
 import { opensOutside } from '../shared/opens.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Project } from '../shared/model.ts';
-import { checked, elsewhereChecked, folderJob, folderOf } from './library/folder.ts';
+import { checked, elsewhereChecked, folderJob, folderOf, onMap, shownFolder } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';
 import { remember, rules } from './projects/recents.ts';
@@ -77,11 +77,17 @@ async function chatFile(s: Services, id: string, path: string): Promise<{ root: 
 const workFolder = (s: Services, id: string): Promise<string | null> =>
   s.conversations.folder(id).then(async (folder) => (await checked(s, folder)) ?? null).catch(() => null);
 
-/** Where a file a reply names is: in the conversation's folder, or in another one of this PC that Faber may read. */
+/** The same for a view, which may also be the project map. */
+const viewFolder = (s: Services, id: string): Promise<string | null> =>
+  shownFolder(s, id).then(async (folder) => (await checked(s, folder)) ?? null).catch(() => null);
+
+/** Where a file a reply names is: in the conversation's folder, or in another one of this PC that Faber may read. What the
+ * project map shows stays in the project: the files that name others there may come from anyone. */
 async function linked(s: Services, id: string, raw: string): Promise<{ root: string; at: FileRef; outside: boolean } | null> {
-  const folder = await workFolder(s, id);
+  const folder = await viewFolder(s, id);
   const inside = folder === null ? null : parse(folder, raw, readable);
   if (folder !== null && inside) return { root: folder, at: inside, outside: false };
+  if (onMap(id) !== undefined) return null;
   const other = await elsewhereChecked(s, raw);
   return other && { ...other, outside: true };
 }
@@ -205,7 +211,7 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       return found.outside && shown.path !== '' ? { ...shown, path: join(found.root, found.at.path).replaceAll('\\', '/') } : shown;
     },
     async page_parts({ id, page, names }) {
-      const folder = await workFolder(s, id);
+      const folder = await viewFolder(s, id);
       const found = page != null ? await linked(s, id, page) : folder === null ? null : { root: folder, at: { path: '' } };
       const parts: Record<string, string> = {};
       if (!found) return parts;

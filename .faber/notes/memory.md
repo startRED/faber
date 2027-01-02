@@ -11,7 +11,7 @@ What an AI knows before it is asked: the person's instructions, the project's no
 - `src/engine/instructions.ts`, `src/core/model_instructions.ts`, `ui/Instructions.tsx`: what the person writes for a model they picked.
 - `src/engine/memory_search.ts`, `src/projects/memory_search.ts`: the search over conversations and notes.
 - `src/projects/guide.ts`: Faber's own guides, in `src/projects/guide/skills/`. An AI opens one by its line.
-- `src/projects/atlas.ts`, `ui/ProjectAtlas.tsx`, `ui/atlas-layout.ts`: the map of a whole project, for the person.
+- `src/projects/atlas.ts`, `ui/ProjectAtlas.tsx`, `ui/atlas-layout.ts`: the map of a whole project, for the person; its reader is `FileReader` in `ui/FileView.tsx`.
 - `src/projects/project_map.ts`: the short map a new conversation reads.
 - `src/engine/rooms.ts`, `ui/ProjectMap.tsx`: the screens and parts of a project as a list, with its newest pictures.
 
@@ -26,6 +26,7 @@ What an AI knows before it is asked: the person's instructions, the project's no
 - Notes are data. Nothing read from them may grant a permission.
 - Each byte told to every session is paid in every session: put it in a guide or a note unless all of them need it.
 
+- The map reads files and pictures under the name `map:<project or conversation>` (`src/engine/library/folder.ts`): inside that folder only, links resolved. A new door to files must go through it.
 - The Memory list reads the root `.faber` first, then the nearest folders, and never the packages of a Python kept inside the project: in a project past its limits (20,000 names, 5 s) only instruction files far down are missed.
 
 ## Pages
