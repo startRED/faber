@@ -96,7 +96,7 @@ const LAST = 10_000;
 
 type Part = { readonly gives?: Partial<LatePorts>; handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void>; last?(): Promise<void> };
 /** What the others find until `apps` and `terminals` are built, and in an engine without them: nothing runs, nothing is open. */
-const NONE: LatePorts = { apps: { active: () => false, end: async () => {} }, terminals: { holds: () => false, endOf: () => {} } };
+const NONE: LatePorts = { apps: { active: () => false, running: () => false, end: async () => {} }, terminals: { holds: () => false, working: () => false, endOf: () => {} } };
 /** The whole engine. `replaced`: other modules in the place of its own, for a test of the whole. */
 export const buildEngine = (world: World, replaced: Partial<Ports> = {}): Engine => buildModules(world, { ...PORTS, ...replaced }, Object.values(LEAVES));
 /** Only these modules, for a test: a port that is not given says so (`error.host.notPorted`) when something is asked of it. */

@@ -270,6 +270,22 @@ test('an app that will not end is told so, holds its folder, and can be asked ag
   assert.ok(app.closed && !apps.active(id));
 });
 
+test('an app counts as running from the click to the end of its tree', async () => {
+  const d = await open();
+  d.declares('vite');
+  const id = d.conversation();
+  assert.equal(d.s.apps.running(), false);
+  const asked = d.start(id);
+  assert.equal(d.s.apps.running(), true, 'it is being read or started');
+  await asked;
+  assert.equal(d.s.apps.running(), false, 'the confirmation waits for the person and runs nothing');
+  await d.runs(id);
+  assert.equal(d.s.apps.running(), true);
+  await d.stopApp(id);
+  await settled();
+  assert.equal(d.s.apps.running(), false);
+});
+
 test('a project\'s removal and the close of Faber wait for the tree, and nothing starts after', async () => {
   const d = await open();
   d.declares('vite');

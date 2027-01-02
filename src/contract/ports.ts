@@ -324,6 +324,8 @@ export interface Sessions {
   dropDraft(): void;
   /** Work waits for that room: an install nobody asked for would cut it. */
   workWaits(): boolean;
+  /** A command, a task or a loose process an AI started still runs, also after its reply. Tool servers at rest do not count. */
+  leftRunning(): boolean;
   /** A session someone else opened: its processes count until they end, also once the returned call let it go. */
   owns(session: Pick<Session, 'tree'>): () => void;
   /** A turn it began by itself was wider than the person allows now, and was cut: it closes once that is over. */
@@ -1034,6 +1036,8 @@ export type CallAnswerer = (turn: TurnRef, call: CallEvent, answer: (ok: boolean
 export interface Apps {
   /** An app of this conversation, or one inside `copy`, may still run. */
   active(conversation: string, copy?: string): boolean;
+  /** One of any conversation may still run. */
+  running(): boolean;
   /** Ends the apps of a conversation, its copy or a project before its folder goes. Throws `reason.runApp.stopFailed`. */
   end(of: { readonly conversation: string; readonly copy?: string } | { readonly project: string } | 'all'): Promise<void>;
 }
@@ -1041,6 +1045,8 @@ export interface Apps {
 export interface Terminals {
   /** One is open in the folder of this conversation. */
   holds(conversation: string): boolean;
+  /** A program runs in one of them, or one is starting: closing Faber would cut it. One that only stands open does not count. */
+  working(): boolean;
   /** Ends the ones of a project's conversations. */
   endOf(project: string): void;
 }

@@ -255,6 +255,20 @@ test("the process its peers share does not keep an idle Codex thread, a writer o
   assert.equal(at.releases.length, 2);
 });
 
+test('what an AI left at work counts for an update, a shared process and tool servers at rest do not', async () => {
+  const at = await idleCodex();
+  const left = (active: readonly string[], more: object = {}): boolean => {
+    at.say({ type: 'writers', active, unknown: false, ...more } as never);
+    return at.services.sessions.leftRunning();
+  };
+  assert.equal(left([]), false);
+  assert.equal(left(['process-tree']), false, 'shared with its peers');
+  assert.equal(left(['process-tree:7']), true, 'a process it let loose');
+  assert.equal(left(['process-tree:7'], { onlyServers: true }), false);
+  assert.equal(left(['process-tree:7']), true);
+  assert.equal(left([]), false);
+});
+
 test('a Codex session that is to go closes beside the work of its peers, and not while something of its own runs', async () => {
   const ways: readonly ((at: Awaited<ReturnType<typeof idleCodex>>) => void)[] = [
     (at) => {

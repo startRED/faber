@@ -51,6 +51,20 @@ test('an install nobody asked for waits for the check of a goal, and for a conve
   gate.admit()();
 });
 
+test('an install nobody asked for waits for what runs in a terminal, for the app of a project and for a command an AI left', async () => {
+  const runs = { terminal: false, app: false, command: false };
+  const d = await desk({ world: { terminals: { holds: () => false, endOf: () => {}, working: () => runs.terminal }, apps: { active: () => false, end: async () => {}, running: () => runs.app } } });
+  Object.assign(d.s.sessions, { leftRunning: () => runs.command });
+  const gate = installGate(d.s, none);
+  for (const what of ['terminal', 'app', 'command'] as const) {
+    runs[what] = true;
+    assert.throws(() => gate.admit(), /activeOperations/, what);
+    gate.admitStopping()();
+    runs[what] = false;
+    gate.admit()();
+  }
+});
+
 test('the restart notes what it cuts, each goes on once, and Keep going is left to itself', async () => {
   const d = await desk();
   const gate = installGate(d.s, none);

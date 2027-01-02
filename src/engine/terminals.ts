@@ -217,6 +217,8 @@ export interface Pty {
   end(): void;
   /** Ends it and answers whether the whole tree is gone within `withinMs`. */
   finish(withinMs: number): Promise<boolean>;
+  /** A program runs inside the shell. Throws when the system does not say. */
+  busy(): boolean;
 }
 export interface Sink {
   data(bytes: Uint8Array): void;
@@ -256,6 +258,8 @@ export const nativeBackend = (s: Services): Backend => async (spec, sink) => {
     resize: (cols, rows) => pty.resize(cols, rows),
     end: () => pty.tree.terminate(),
     finish: (withinMs) => (finishing = pty.tree.finish(withinMs)),
+    // shortcut: work the shell does by itself (a PowerShell copy or loop) is no process of its own and is not seen; read the job's processor time when that matters.
+    busy: () => pty.tree.descendants().length > 0,
   };
 };
 
@@ -275,6 +279,8 @@ export interface Terminals {
   isOpen(conversation: string): boolean;
   /** Open, or being opened: its folder is in use either way. */
   holds(conversation: string): boolean;
+  /** A program runs in one, or one is being opened. */
+  working(): boolean;
   close(conversation: string): Promise<void>;
   end(conversation: string): void;
   endWhere(matches: (conversation: string) => boolean): void;
@@ -353,6 +359,14 @@ export const terminalRegistry = (s: Pick<Services, 'clock' | 'tell'>, backend: B
     session.attached = true;
     return { shell: session.shell, cwd: session.cwd, replay: session.ring.replay(), fresh: false };
   };
+  /** Unknown is never idle. */
+  const atWork = ({ pty }: Session): boolean => {
+    try {
+      return pty.busy();
+    } catch {
+      return true;
+    }
+  };
   const need = (conversation: string): Session => {
     const session = sessions.get(conversation);
     if (!session) throw new Fail('error.terminal.none');
@@ -401,6 +415,7 @@ export const terminalRegistry = (s: Pick<Services, 'clock' | 'tell'>, backend: B
     },
     isOpen: (conversation) => sessions.has(conversation),
     holds: (conversation) => sessions.has(conversation) || opening.has(conversation),
+    working: () => opening.size > 0 || [...sessions.values()].some(atWork),
     async close(conversation) {
       await opening.get(conversation)?.catch(() => {});
       const session = sessions.get(conversation);
@@ -478,7 +493,7 @@ export const terminals: LeafFactory<'terminals'> = (s) => {
   });
   return {
     // A project's removal ends the ones of its conversations, and the sweep of copies respects the folder one stands in.
-    gives: { terminals: { holds: registry.holds, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) } },
+    gives: { terminals: { holds: registry.holds, working: registry.working, endOf: (project) => registry.endWhere((conversation) => projectOf(conversation) === project) } },
     handlers: {
       async open_terminal({ id }) {
         const command = await resumeCommand(s, id);

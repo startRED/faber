@@ -69,7 +69,9 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
       // One that goes on by itself works between its turns too.
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length || c.keepGoing);
       const forMemory = s.sessions.workWaits();
-      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory || s.goals.goalRunning() || s.local.working() || s.copies.sweeping()) throw refused();
+      // What goes on after a reply, or without one: a command an AI left at work, a program in the person's terminal, their app.
+      const left = s.sessions.leftRunning() || s.terminals.working() || s.apps.running();
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory || left || s.goals.goalRunning() || s.local.working() || s.copies.sweeping()) throw refused();
       return close();
     },
     admitStopping() {

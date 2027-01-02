@@ -9,7 +9,7 @@ export const buildApps = (parts: RunAppParts = {}): LeafFactory<'apps'> => (s) =
   const listening: (() => void)[] = [];
   return {
     // A deletion, a project's removal and the sweep of copies end or respect the app that runs in the folder before they take it away.
-    gives: { apps: { active: (conversation, copy) => own?.active(conversation, copy) ?? false, end: async (of) => own?.end(of) } },
+    gives: { apps: { active: (conversation, copy) => own?.active(conversation, copy) ?? false, running: () => own?.running() ?? false, end: async (of) => own?.end(of) } },
     handlers: {
       run_app_start: ({ id }) => apps().start(id, null),
       run_app_confirm: ({ id, seen }) => {

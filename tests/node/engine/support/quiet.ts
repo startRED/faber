@@ -152,6 +152,7 @@ export const quietSessions: Omit<Sessions, 'live' | 'start' | 'retire'> = {
   returnDraft: () => false,
   dropDraft: () => {},
   workWaits: () => false,
+  leftRunning: () => false,
   owns: () => () => {},
   wider: () => {},
   serverGone: () => {},

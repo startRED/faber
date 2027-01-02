@@ -101,6 +101,8 @@ interface Held extends LiveSession {
   writing: boolean;
   /** All of that is the process Codex's threads share, which outlives any one of them. */
   peers: boolean;
+  /** Its driver sees only tool servers at rest. */
+  onlyServers: boolean;
   /** Its thread was opened so that the goal a Stop held does not go on by itself. */
   goalHeld: boolean;
   used: number;
@@ -491,6 +493,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       s.turns.heard(conversation, sid, { type: 'writers', active: event.active, unknown: event.unknown });
       const writing = event.unknown || event.active.length > 0;
       const peers = live.vendor === 'codex' && event.active.length === 1 && event.active[0] === SHARED_TREE;
+      live.onlyServers = event.onlyServers === true;
       if (writing === live.writing && peers === live.peers) return;
       Object.assign(live, { writing, peers });
       return rest(conversation);
@@ -802,7 +805,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       throw e;
     }
     process.session = session;
-    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(vendor === 'codex' && mode === 'prepare' && resume !== null ? { ahead: resume } : {}), ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, used: s.clock.steady(), sink, letGo };
+    const live: Held = { ...wanted, goalHeld: goalKept === 'checkStopped', sid, process, asked: pick.model, tuning, session, given, kit, computer: due || given.some(({ kind, name }) => kind === 'server' && name === SERVER), ...(launch.subagents ? { subagents: launch.subagents } : {}), prepared: mode !== 'turn', ...(vendor === 'codex' && mode === 'prepare' && resume !== null ? { ahead: resume } : {}), ...(files ? { files } : {}), ...(fork ? { fork: fork.session } : {}), ...(cut === undefined ? {} : { cuts: true }), retiring: false, resumed: resume !== null, untold: resume === null, ...(reset ? { reset } : {}), writing: false, peers: false, onlyServers: false, used: s.clock.steady(), sink, letGo };
     open.set(conversation, live);
     rested.delete(conversation);
     makeRoom(conversation);
@@ -949,6 +952,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     advertised,
     room: memory.room,
     workWaits: memory.waiting,
+    leftRunning: () => [...open].some(([id, held]) => (held.writing && !held.peers && !held.onlyServers) || background.work(id) !== null),
     owns: memory.owns,
   };
   const handlers: HandlersOf<'sessions'> = {

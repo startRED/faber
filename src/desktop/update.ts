@@ -1,7 +1,7 @@
 // Keeps an installed Faber on the latest release without the owner doing anything.
 //
 // Faber checks on opening and every six hours, or every five minutes with previews on, in the background (R551, R636). A downloaded update waits until the window is
-// closed to the tray or minimized and no work, setup install or unsent draft is active. The person can also choose "Update
+// closed to the tray or minimized and no work, terminal command, running app, setup install or unsent draft is active. The person can also choose "Update
 // ready, restart" (`restartNow`).
 //
 // The install is handed to the installer itself (installer/windows/faber.nsi), which waits until this process

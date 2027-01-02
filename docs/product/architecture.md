@@ -111,7 +111,8 @@ Native addon (native/ over winproc/): process jobs, process identity and program
 
 - **Faber itself** checks for signed updates in the background (R551). The sidebar can restart after a download.
   On Windows, idle installation waits until work has stopped and the window is hidden or minimized
-  (`src/desktop/update.ts`). The installer waits until Faber has ended, puts the new files in place whole or not at
+  (`src/desktop/update.ts`). Work includes a program in the person's terminal, an app started with Run and a command an AI
+  left running; a terminal that only stands open holds nothing (`src/engine/install_gate.ts`). The installer waits until Faber has ended, puts the new files in place whole or not at
   all, and reopens it. A failed install is shown in the sidebar with a retry. After a failure Faber keeps looking, so a
   fix replaces it.
 - **The CLIs.** Faber installs the newest release of Claude Code and Codex. Holding one back to a version GitHub tested

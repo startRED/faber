@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, fstatSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { nativeBackend } from '../../../src/engine/terminals.ts';
 import type { PtyOptions } from '../../../src/native/types.ts';
 import { openPty } from '../../../src/native/index.ts';
 import {
@@ -47,6 +48,21 @@ test('closing a terminal ends its shell and what the shell started', async (t) =
   pty.close();
   await eventually(() => !alive(pty.pid) && !alive(kid), 'the shell and its child end');
   await pty.exited;
+});
+
+test('a shell at its prompt has nothing inside it, and has while a program runs', async (t) => {
+  const at = { data: '', exit: false };
+  const pty = await nativeBackend({ native: { openPty } } as never)({ program: cmd, args: ['/d'], cwd: folder(t), cols: 80, rows: 24 }, {
+    held: false, exit: () => void (at.exit = true),
+    data: (bytes) => void ((at.data += Buffer.from(bytes)), Buffer.from(bytes).includes('\x1b[6n') && pty.write('\x1b[1;1R')),
+  });
+  atEnd(t, () => { pty.end(); });
+  await eventually(() => at.data.includes('>'), 'the prompt');
+  assert.equal(pty.busy(), false);
+  pty.write(`"${process.execPath}" -e "console.log('be' + 'gan'); setTimeout(() => {}, 1500)"\r`);
+  await eventually(() => at.data.includes('began'), 'the program');
+  assert.equal(pty.busy(), true);
+  await eventually(() => !pty.busy(), 'its end');
 });
 
 test('a terminal closed before anyone read it ends all the same', async (t) => {

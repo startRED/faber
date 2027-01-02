@@ -8,7 +8,7 @@ import type { AppEvent } from '../../../src/shared/screen.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const fake = () => {
-  const state = { written: [] as string[], sizes: [] as [number, number][], ended: 0, gone: true, sinks: [] as Sink[] };
+  const state = { written: [] as string[], sizes: [] as [number, number][], ended: 0, gone: true, busy: () => false, sinks: [] as Sink[] };
   const backend: Backend = async (spec, sink) => {
     state.sizes.push([spec.cols, spec.rows]);
     state.sinks.push(sink);
@@ -17,6 +17,7 @@ const fake = () => {
       resize: (cols, rows) => void state.sizes.push([cols, rows]),
       end: () => void (state.ended += 1),
       finish: async () => state.gone,
+      busy: () => state.busy(),
     };
   };
   const clock = testClock();
@@ -74,6 +75,22 @@ test('writes are bounded and need a terminal; close keeps what is not confirmed 
   await registry.close('b');
   await registry.close('b');
   assert.equal(registry.isOpen('b'), false);
+});
+
+test('a terminal is at work while a program runs in it, not while it only stands open', async () => {
+  const { state, registry } = fake();
+  assert.equal(registry.working(), false);
+  const opening = registry.open('a', spec, 'sh');
+  await Promise.resolve();
+  assert.equal(registry.working(), true, 'one that is starting');
+  await opening;
+  assert.equal(registry.working(), false, 'an idle one never holds an update');
+  state.busy = () => true;
+  assert.equal(registry.working(), true);
+  state.busy = () => assert.fail('the system does not say');
+  assert.equal(registry.working(), true, 'unknown is never idle');
+  state.sinks[0]!.exit(0);
+  assert.equal(registry.working(), false);
 });
 
 test('a shell that cannot start says so', async () => {

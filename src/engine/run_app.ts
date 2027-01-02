@@ -73,6 +73,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
   let runs: Run[] = [];
   let closing = false;
   const starts = keyedMutex();
+  let starting = 0;
   const mine = (id: string): Run | undefined => runs.findLast((run) => run.owner === id);
   const same = (a: string, b: string): boolean => pathWithin(a, b) && pathWithin(b, a);
 
@@ -164,7 +165,10 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
 
   return {
     // One start at a time, so two conversations of one folder never both find it free.
-    start: (id, seen) => starts.run('start', () => begin(id, seen)),
+    start(id, seen) {
+      starting += 1;
+      return starts.run('start', () => begin(id, seen)).finally(() => void (starting -= 1));
+    },
     status: (id) => mine(id)?.view() ?? { phase: 'idle' },
     output(id) {
       const run = mine(id);
@@ -172,6 +176,7 @@ export const runningApps = (s: Services, parts: RunAppParts = {}): RunningApps =
     },
     stop: (id) => runs.find((run) => run.owner === id && run.active())?.stop() ?? { phase: 'idle' },
     active: (id, copy) => runs.some((run) => run.active() && (run.owner === id || (copy !== undefined && pathWithin(run.folder, copy)))),
+    running: () => starting > 0 || runs.some((run) => run.active()),
     end,
   };
 };
