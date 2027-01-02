@@ -72,8 +72,9 @@ export const autoRun = (win: number, side: number) => fit(win - side - READING -
 
 /** The share of the work area that a page, a diff, a visual answer or a file opens at. */
 export const PANE_SHARE = 0.64;
-/** A quick question reads well at this width. */
-export const ASIDE_USUAL = 420;
+/** A side conversation opens at this share of the work area, inside these limits: a second chat, not a strip beside the first. */
+export const ASIDE_SHARE = 0.4;
+export const ASIDE: Limits = { min: 440, max: 640 };
 /** The stage keeps at least this much when a wide view opens; under it the sidebar folds away until the view closes. */
 export const STAGE_ROOMY = 560;
 /** Whether a kind reads best wide (a page, a diff, a visual answer, a file). */
@@ -81,7 +82,7 @@ export const isWide = (kind: Kind) => kind !== 'list' && kind !== 'aside';
 
 /** The width a kind opens at before anyone drags it, for a work area of `win` less `side` pixels. */
 export function paneUsual(kind: Kind, win: number, side: number): number {
-  if (kind === 'aside') return ASIDE_USUAL;
+  if (kind === 'aside') return fit((win - side) * ASIDE_SHARE, ASIDE);
   if (isWide(kind)) return Math.round((win - side) * PANE_SHARE);
   return autoRun(win, side);
 }

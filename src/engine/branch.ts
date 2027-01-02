@@ -83,6 +83,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const draft = {
     title: `↳ ${title}`,
     branchOf: { conversationId: source.id, messageId: req.messageId },
+    ...(source.sideOf === undefined ? {} : { sideOf: source.sideOf }),
     messages,
     ...(source.workingFolder === undefined ? {} : { workingFolder: source.workingFolder }),
     // The offer was made on the way to these messages; a copy, retry or edit does not get a second one.
@@ -100,8 +101,8 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
     s.conversations.create({ ...fields, id, area: source.area, ...(source.projectId === undefined ? {} : { projectId: source.projectId }), ...(copy ? { copy } : {}) });
   };
   try {
-    // A project's conversation gets a copy of its own, from the work of its source.
-    await (source.area === 'project' ? s.copies.branched(source.id, { id, title: req.text }, create) : create(null));
+    // A project's conversation gets a copy of its own, from the work of its source. One beside another stays in that one's folder.
+    await (source.area === 'project' && source.sideOf === undefined ? s.copies.branched(source.id, { id, title: req.text }, create) : create(null));
   } catch (e) {
     await undo();
     throw e;

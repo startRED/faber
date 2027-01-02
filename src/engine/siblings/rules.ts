@@ -29,7 +29,8 @@ export const sameProject = async (s: Services, by: string, id: string): Promise<
   const mine = (await s.conversations.open(by)).projectId ?? refuse('this conversation has no project');
   if (id === by) refuse('that id is this conversation');
   const target = await s.conversations.open(id).catch(() => undefined);
-  return target?.projectId === mine ? target : refuse('no conversation with that id is in this project');
+  // What the person says beside a conversation (R654) is between them and the AI there.
+  return target?.projectId === mine && target.sideOf === undefined ? target : refuse('no conversation with that id is in this project');
 };
 /** An agent never gets work done through a conversation that may do more than its own. */
 export const notLooser = (s: Services, by: string, id: string): void => {

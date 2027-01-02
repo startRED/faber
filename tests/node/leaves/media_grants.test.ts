@@ -109,6 +109,21 @@ test('a grant ends with its view, is its own each time, and neither a new view n
   assert.equal(await restarted.shows(await restarted.grant()), 'shown');
 });
 
+test('the conversation on the stage and the one beside it show their pictures at once, and each ends its own', async () => {
+  const media = world().open();
+  const [main, side] = [await media.enter(), await media.enter('side')];
+  const [one, two] = [await media.grant(), await media.grant('picture.png', 'side')];
+  assert.deepEqual([await media.shows(one), await media.shows(two)], ['shown', 'shown']);
+  await media.leave(side);
+  assert.deepEqual([await media.shows(one), await media.shows(two)], ['shown', 'error.media.closed']);
+  await media.leave(main);
+  assert.equal(await media.shows(one), 'error.media.closed');
+  // A screen that never says it left keeps only the latest ones.
+  for (const id of ['a', 'b', 'c', 'd', 'e']) await media.enter(id);
+  await assert.rejects(media.grant('picture.png', 'a'), { key: 'error.media.closed' });
+  assert.equal(await media.shows(await media.grant('picture.png', 'e')), 'shown');
+});
+
 test('a grant does not follow a folder that took the place of the one it was given in', async () => {
   const w = world();
   const media = w.open();

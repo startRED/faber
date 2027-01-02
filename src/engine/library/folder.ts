@@ -9,7 +9,8 @@ import { WINDOWS } from '../../store/permissions/path.ts';
 import type { Read } from '../../contract/state.ts';
 
 /** A missing project gives undefined, a refused copy gives null. */
-export const folderOf = async (s: Services, c: Pick<Read, 'id' | 'area' | 'projectId' | 'copy' | 'workingFolder'>): Promise<string | null | undefined> => {
+export const folderOf = async (s: Services, c: Pick<Read, 'id' | 'area' | 'projectId' | 'copy' | 'workingFolder' | 'sideOf'>): Promise<string | null | undefined> => {
+  if (c.sideOf !== undefined) return s.conversations.open(c.sideOf).then((main) => folderOf(s, main), () => undefined);
   if (c.area === 'chat') return c.workingFolder ?? join(s.chatDir, c.id);
   const project = s.store.projects.now().find((p) => p.id === c.projectId);
   return project && (c.copy ? s.copies.folder(c.id, c.copy) : project.path);

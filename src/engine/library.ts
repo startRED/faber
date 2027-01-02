@@ -86,7 +86,13 @@ export const library: LeafFactory<'library'> = (s) => {
         const rows = s.store.conversations.list().flatMap((row) => (row.projectId === projectId && row.results ? [[row.id, row.title, row.results] as const] : []));
         return project(rows);
       },
-      search_messages: ({ query, area }) => searching({ ready: true, hits: [] }, (signal) => s.store.search.query(query, area, signal)),
+      async search_messages({ query, area }, { outside }) {
+        const found = await searching({ ready: true, hits: [] }, (signal) => s.store.search.query(query, area, signal));
+        if (!outside) return found;
+        // What is said beside a conversation (R654) is for the person's own search.
+        const beside = new Set(s.conversations.listed().filter((row) => row.sideOf !== undefined).map((row) => row.id));
+        return { ...found, hits: found.hits.filter((hit) => !beside.has(hit.conversationId)) };
+      },
       async prompt_history({ requestId, cancel, conversationId, area, projectId }) {
         if (cancel === true) {
           reads.cancel(requestId);

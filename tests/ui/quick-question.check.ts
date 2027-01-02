@@ -56,79 +56,7 @@ check('side chat: a late failed request cannot restore a draft after its convers
   }
 });
 
-for (const entry of ['button', 'menu', 'send'] as const) {
-  check(`recap: ${entry} answers on the side of an idle conversation and leaves its thread alone`, async () => {
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-    const host = document.createElement('div');
-    document.body.append(host);
-    const before = { open: api.open, send: api.send, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, interrupt: api.interrupt, askAside: api.askAside, asides: api.asides, commands: api.commands };
-    const storage = localStorage.getItem('faber.place');
-    const c: Conversation = {
-      id: `recap-${entry}`, title: 'Parser', area: entry === 'menu' ? 'project' : 'chat', projectId: entry === 'menu' ? 'p1' : undefined,
-      createdAt: 1, updatedAt: 1, sessions: { claude: 's1' }, queued: [],
-      messages: [{ id: 'q', role: 'user', text: 'Refactor the parser', at: 0 },
-        { id: 'a', role: 'assistant', text: 'Parser refactored. Tests still open.', at: 1, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-5' }],
-    };
-    const initial = { conversations: [{ id: c.id, title: c.title, area: c.area, projectId: c.projectId, updatedAt: 1 }],
-      projects: [{ id: 'p1', name: 'Parser', path: '/parser' }], vendors: ['claude'],
-      settings: { setup: 'done', tutorialDone: true, language: entry === 'menu' ? 'pt-BR' : 'en', appearance: { base: 'sala' } },
-      running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test', look,
-    } as AppState;
-    const snapshot = JSON.stringify(c);
-    const asked: string[] = [];
-    let sent = 0;
-    let stopped = 0;
-    api.open = async () => c; api.state = async () => initial;
-    api.send = async () => { sent++; return c.id; };
-    api.interrupt = async () => { stopped++; };
-    api.warm = async () => {}; api.routeDraft = async () => {};
-    api.setClock = async () => {}; api.setShellTexts = async () => {};
-    api.asides = async () => []; api.commands = async () => [];
-    api.askAside = async (id, question) => { equal(id, c.id); asked.push(question); return `a-${entry}`; };
-    localStorage.setItem('faber.place', JSON.stringify({ area: c.area, projectId: c.projectId, id: c.id }));
-    let hear!: (event: AppEvent) => void;
-    applyLook(initial.look, host);
-    const dispose = render(() => createComponent(App, { initial, inbox: { take: (listener?: (event: AppEvent) => void) => { if (listener) hear = listener; } } }), host);
-    try {
-      await settle();
-      const field = host.querySelector<HTMLTextAreaElement>('.composer textarea')!;
-      if (entry === 'button') {
-        // The side conversation opens from its key and the command palette; the boards' topbar has no button for it.
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
-        await settle();
-        const box = host.querySelector<HTMLTextAreaElement>('#aside-box')!;
-        box.value = 'Why the parser?';
-        box.dispatchEvent(new InputEvent('input', { bubbles: true }));
-        host.querySelector<HTMLButtonElement>('.aside-recap')!.click();
-      } else {
-        field.value = '/recap'; field.setSelectionRange(6, 6);
-        field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-        if (entry === 'menu') {
-          await new Promise((resolve) => setTimeout(resolve, 180));
-          const option = host.querySelector<HTMLElement>('.mentions [role="option"]')!;
-          equal(option.querySelector('span')?.textContent, '/recap');
-          equal(option.querySelector('.mention-note')?.textContent, t('aside.recap'));
-          option.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
-        } else host.querySelector('form.composer')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      }
-      await settle();
-      deepEqual(asked, [t('aside.recapQuestion')], 'the fixed question follows the person’s language');
-      if (entry === 'button') equal(host.querySelector<HTMLTextAreaElement>('#aside-box')!.value, 'Why the parser?', 'a recap keeps the person’s own draft');
-      const aside: Aside = { id: `a-${entry}`, question: asked[0], answer: 'You asked for a refactor. The parser is done. Tests remain.', vendor: 'claude', state: 'done' };
-      hear({ type: 'asides', conversationId: c.id, asides: [aside] });
-      await settle();
-      equal(host.querySelector('.aside-answer')?.textContent?.trim(), aside.answer);
-      ok(![...host.querySelectorAll('article')].some((a) => a.textContent!.includes(aside.answer)), 'only the side panel holds the recap');
-      equal(field.value, '', 'nothing is inserted in the main box');
-      equal(sent, 0); equal(stopped, 0);
-      equal(JSON.stringify(c), snapshot, 'messages, queue and session are unchanged');
-    } finally {
-      dispose(); host.remove(); Object.assign(api, before);
-      if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
-    }
-  });
-}
-
+// A saved conversation has a side conversation instead (side-chat.check.ts): the quick question is what a temporary chat keeps.
 check('quick question: asked while the agent works, it leaves the turn, its queue and its session alone', async () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
   const host = document.createElement('div');
@@ -137,7 +65,7 @@ check('quick question: asked while the agent works, it leaves the turn, its queu
   const storage = localStorage.getItem('faber.place');
   const answer: Message = { id: 'answer', role: 'assistant', text: 'Refactoring the parser', at: 1, status: 'streaming', vendor: 'claude', model: 'claude-sonnet-5-5' };
   const c: Conversation = {
-    id: 'aside-app', title: 'Parser', area: 'chat', createdAt: 1, updatedAt: 1, sessions: { claude: 's1' },
+    id: 'aside-app', title: 'Parser', area: 'chat', temporary: true, createdAt: 1, updatedAt: 1, sessions: { claude: 's1' },
     messages: [{ id: 'question', role: 'user', text: 'Refactor the parser', at: 0 }, answer],
     queued: [{ id: 'q1', at: 2, text: 'Then add tests', choice: { vendor: 'claude' } }],
   };
@@ -207,7 +135,7 @@ check('quick question: before the agent has answered, the tab says when it can b
   document.body.append(host);
   const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, askAside: api.askAside, asides: api.asides };
   const storage = localStorage.getItem('faber.place');
-  const c: Conversation = { id: 'aside-empty', title: 'New', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }], queued: [] };
+  const c: Conversation = { id: 'aside-empty', title: 'New', area: 'chat', temporary: true, createdAt: 1, updatedAt: 1, sessions: {}, messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }], queued: [] };
   const initial = { conversations: [{ id: c.id, title: c.title, area: c.area, updatedAt: 1 }], projects: [], vendors: ['claude'],
     settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } }, running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test', look,
   } as AppState;
@@ -256,14 +184,14 @@ check('quick question: before the agent has answered, the tab says when it can b
   }
 });
 
-check('side chat: the kept thread comes back when it opens again, and a follow-up, Esc, Clear and the draft work', async () => {
+check('side chat: the kept thread comes back when it opens again, and a follow-up, Esc and Clear work', async () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
   const host = document.createElement('div');
   document.body.append(host);
   const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, askAside: api.askAside, stopAside: api.stopAside, asides: api.asides, clearAsides: api.clearAsides };
   const storage = localStorage.getItem('faber.place');
   const c: Conversation = {
-    id: 'side-kept', title: 'Parser', area: 'chat', createdAt: 1, updatedAt: 1, sessions: { claude: 's1' }, queued: [],
+    id: 'side-kept', title: 'Parser', area: 'chat', temporary: true, createdAt: 1, updatedAt: 1, sessions: { claude: 's1' }, queued: [],
     messages: [{ id: 'q', role: 'user', text: 'Refactor the parser', at: 0 }, { id: 'a', role: 'assistant', text: 'Done.', at: 1, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-5' }],
   };
   const initial = { conversations: [{ id: c.id, title: c.title, area: c.area, updatedAt: 1 }], projects: [], vendors: ['claude'],
@@ -302,7 +230,9 @@ check('side chat: the kept thread comes back when it opens again, and a follow-u
     equal(host.querySelector('[data-surface="aside"]'), null, 'closed');
     toggle();
     await settle();
-    equal(box().value, 'And the tests?', 'the draft is kept across closing');
+    equal(box().value, '', 'a temporary chat keeps no draft of it');
+    box().value = 'And the tests?';
+    box().dispatchEvent(new InputEvent('input', { bubbles: true }));
     box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     deepEqual(asked, ['And the tests?'], 'Enter asks');
@@ -339,7 +269,7 @@ check('side chat: the kept thread comes back when it opens again, and a follow-u
   }
 });
 
-const answeredBy = (vendor: Vendor): Conversation => ({ id: `small-${vendor}`, title: 'Small jobs', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, queued: [],
+const answeredBy = (vendor: Vendor): Conversation => ({ id: `small-${vendor}`, title: 'Small jobs', area: 'chat', temporary: true, createdAt: 1, updatedAt: 1, sessions: {}, queued: [],
   messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }, { id: 'a', role: 'assistant', text: 'Hello.', at: 1, status: 'done', vendor }] });
 
 check('quick question: without Claude or Codex, and in an Antigravity conversation, the panel says why and offers nothing', async () => {

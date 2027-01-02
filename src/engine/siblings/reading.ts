@@ -155,10 +155,12 @@ export const reading = (s: Services) => {
     const c = s.conversations.get(reader);
     return c?.temporary ? undefined : c?.projectId;
   };
+  /** What the person says beside a conversation (R654) is for no other agent. */
+  const hidden = (reader: string, c: Pick<Read, 'id' | 'sideOf'>): boolean => c.sideOf !== undefined && c.id !== reader;
   /** The one in memory, checked. Undefined when only its file can say. */
-  const inMemory = (id: string, project: string): Read | undefined => {
+  const inMemory = (reader: string, id: string, project: string): Read | undefined => {
     const c = s.conversations.get(id);
-    return c && (c.temporary || c.projectId !== project) ? refuse(OUTSIDE) : c;
+    return c && (c.temporary || c.projectId !== project || hidden(reader, c)) ? refuse(OUTSIDE) : c;
   };
   const openPage = (c: Read, start: number, limit: number): Page => ({ id: c.id, startedBy: c.startedBy, count: c.messages.length, messages: c.messages.slice(start, start + limit) });
   /**
@@ -167,16 +169,16 @@ export const reading = (s: Services) => {
    */
   const from = async <T>(reader: string, id: string, live: (c: Read) => T, saved: (project: string) => Promise<Found<T> | null>): Promise<T> => {
     const project = projectOf(reader) ?? refuse(NO_PROJECT);
-    const open = inMemory(id, project);
+    const open = inMemory(reader, id, project);
     if (open) return live(open);
     // The record is read after the rest: unchanged since then, both are of the same file.
     const found = await saved(project).catch(() => null);
     const head = found && (await files.head(id).catch(() => null));
     const current = found !== null && (await files.current(id, found.version));
     if (projectOf(reader) !== project) refuse(OUTSIDE);
-    const now = inMemory(id, project);
+    const now = inMemory(reader, id, project);
     if (now) return live(now);
-    if (!found || !head || head.temporary || head.projectId !== project) return refuse(OUTSIDE);
+    if (!found || !head || head.temporary || head.projectId !== project || hidden(reader, head)) return refuse(OUTSIDE);
     return current ? found.of(head) : refuse(CHANGED);
   };
   const page = (reader: string, id: string, start: number, limit: number): Promise<Page> =>
@@ -259,7 +261,7 @@ export const reading = (s: Services) => {
     const project = projectOf(reader) ?? refuse(NO_PROJECT);
     const all = s.conversations
       .listed()
-      .filter((row) => row.id !== reader && !row.archived && row.projectId === project)
+      .filter((row) => row.id !== reader && !row.archived && row.sideOf === undefined && row.projectId === project)
       .toSorted((a, b) => b.updatedAt - a.updatedAt || byCodePoint(a.id, b.id));
     const rows: words.Listed[] = [];
     let at = offset;

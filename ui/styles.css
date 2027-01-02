@@ -742,6 +742,26 @@ details.side-brief .you { margin: 0 12px 12px; }
 .side-empty { display: grid; gap: 14px; padding-bottom: 4px; color: var(--ink-2); }
 .side-chat .side-empty { align-self: end; }
 .side-empty p { margin: 0; max-width: 34ch; text-wrap: pretty; }
+/* The side conversation (R654): the stage's own thread and composer in the column, under one line that says which one it is. */
+.beside-talk { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.beside-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px 0; }
+.beside-bar .btn { height: var(--h-sm); gap: 6px; padding-inline: 8px; font-size: var(--fs-sm); color: var(--ink-2); }
+.beside-pick { min-width: 0; }
+.beside-pick .i { flex: none; }
+.beside-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beside-new { flex: none; margin-inline-start: auto; }
+.nudge.beside-tell { display: inline-flex; align-items: center; gap: 4px; }
+/* In the narrow column the line under an answer goes below its buttons before it breaks into pieces. */
+.beside-talk .ai .actions { flex-wrap: wrap; row-gap: 4px; }
+.beside-talk .ai .actions .foot { flex: 0 1 auto; white-space: nowrap; }
+.beside-work { flex: 1; container: beside-work / inline-size; }
+.beside-work.beside-work:has(> .thread > .col) { --thread-start: 20px; --reading-gutter: 18px; --col-w: 760px; }
+.beside-work.beside-work > .toend { position: static; translate: none; }
+.beside-start { display: grid; gap: 10px; align-content: end; min-height: 100%; }
+.beside-start h3 { margin: 0; font-size: var(--fs-lead); text-wrap: balance; }
+.beside-start p { margin: 0 0 6px; max-width: 52ch; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.55; text-wrap: pretty; }
+/* With nothing said yet, the words sit right over the box they are about. */
+.beside-work > .thread:has(.beside-start) > .col { min-height: 100%; align-content: end; }
 .chip.suggest { background: none; transition: color var(--dur-fast), background var(--dur-fast); }
 .chip.suggest:hover:not(:disabled) { color: var(--ink); background: var(--s2); }
 .chip.suggest:disabled { opacity: 0.45; }
@@ -3592,6 +3612,9 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
    stays for a screen reader and in the tooltip). The widths are what five and three names take in the longest language. */
 @container dock-head (max-width: 599px) {
   .dock-tabs:has(> :nth-child(4)) .dock-tab:not([aria-selected='true']) .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container dock-head (max-width: 719px) {
+  .dock-tabs:has(> :nth-child(6)) .dock-tab:not([aria-selected='true']) .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container dock-head (max-width: 399px) {
   .dock-tabs:has(> :nth-child(3)) .dock-tab:not([aria-selected='true']) .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

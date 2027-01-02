@@ -94,7 +94,7 @@ export function Palette(props: Props) {
       ...optional(props.onBrowser, { id: 'browser', label: t('site.browser'), icon: 'globe', keys: keysOf('browser') }),
       ...(props.onChanges ? optional(props.onChanges, { id: 'changes', label: t('changes.title'), icon: 'diff', keys: keysOf('changes') }) : ask('changes', props.onProjectChanges, t('palette.projectChanges'), 'diff')),
       ...(props.onTerminal ? optional(props.onTerminal, { id: 'terminal', label: t('palette.terminal'), icon: 'terminal' }) : ask('terminal', props.onProjectTerminal, t('palette.terminal'), 'terminal')),
-      ...optional(props.onAside, { id: 'aside', label: t('aside.title'), icon: 'chat', keys: keysOf('aside') }),
+      ...optional(props.onAside, { id: 'aside', label: t('beside.title'), icon: 'chats', keys: keysOf('aside') }),
       ...optional(props.onMap, { id: 'map', label: t('map.title'), icon: 'layers' }),
       ...optional(props.onKeepGoing, { id: 'keep-going', label: t(props.keepGoingOn ? 'palette.keepGoing.off' : 'palette.keepGoing.on'), icon: 'loop' }),
       ...optional(props.onModel, { id: 'model', label: t('palette.model'), icon: 'spark', keys: keysOf('model') }),

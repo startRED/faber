@@ -84,9 +84,12 @@ export function autoArchive(s: Services, readPr?: (repo: string, number: number)
 
   const plan = async (now: number, only?: string): Promise<Due[]> => {
     if (closed || !s.switches.automatic('archive')) return [];
-    const ids = only === undefined ? s.store.conversations.list().filter((row) => row.area === 'project' && !row.archived).map((row) => row.id) : [only];
+    const ids = only === undefined ? s.store.conversations.list().filter((row) => row.area === 'project' && row.sideOf === undefined && !row.archived).map((row) => row.id) : [only];
     const found: Due[] = [];
+    // Used beside is used: the person talks there about its work, in its folder.
+    const beside = new Set(s.store.conversations.list().filter((row) => row.sideOf !== undefined && now - row.updatedAt < IDLE_MS).map((row) => row.sideOf));
     for (const id of ids) {
+      if (beside.has(id)) continue;
       const c = await read(id);
       const why = c && due(c, now);
       if (c && why) found.push({ id, why, copy: c.copy?.root ? c.copy : undefined, mark: markOf(c) });

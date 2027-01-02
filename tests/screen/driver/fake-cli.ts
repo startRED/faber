@@ -27,7 +27,8 @@ const entriesOf = (file: string): Entry[] => load(path.resolve(file)) as Entry[]
 
 /** Replays the input lines. `strict` makes a mismatch a failure, as the setup replays do. */
 async function session(entries: Entry[], options: { models?: string; waits: boolean; connected: boolean; strict: boolean }): Promise<number> {
-  let replay = new Replay(entries);
+  // A recording named `*.any.jsonl` answers any words, as the comparator's `any` does.
+  let replay = new Replay(entries, recording!.endsWith('.any.jsonl'));
   let selected = !options.waits;
   let all = entries;
   // The app keeps what a CLI says to itself and ends it at will, so a failed scenario reads this instead: what came in,

@@ -42,6 +42,7 @@ import { personsMessage } from './computer.ts';
 import { partsOf } from './parts.ts';
 import { ownCli } from './pick_up.ts';
 import { retainedFailureTail } from './siblings/masking.ts';
+import { standsAlone, withMain } from './side.ts';
 import { stepRunsOn } from './helpers/subagents.ts';
 import { installHold } from './install_gate.ts';
 import { cacheHealth } from './cache_health.ts';
@@ -531,7 +532,10 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         if (current && sessionWasLost(current, pick.vendor, reply.id) && !forks(current, pick.vendor)) change(turn, (m) => void (m.note = 'note.historyResent'));
       }
       const words = withFiles(c, researchQuestion(asked.text) ?? asked.text, asked.attachments);
-      await dispatch({ conversation: id, reply: reply.id, pick, text: s.routing.noted(id, reply.id, words), images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
+      const noted = s.routing.noted(id, reply.id, words);
+      const text = c.sideOf === undefined || isCliCommand(pick.vendor, words) ? noted : await withMain(s, id, pick.vendor, noted);
+      if (!stands(turn)) return;
+      await dispatch({ conversation: id, reply: reply.id, pick, text, images: asked.images ?? [], byHand: !auto && personsMessage(s.conversations.get(id) as Read, reply.id) !== undefined });
     };
     // The reply never got a CLI: it ends with the error instead of staying at work for good.
     const failed = (e: unknown): void => void (stands(turn) && fail(turn, keyOf(e)));
@@ -682,7 +686,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const c = s.conversations.get(conversation);
     const since = replyOf(turn)?.at;
     if (c?.area !== 'chat' || since === undefined) return;
-    const own = c.workingFolder === undefined;
+    // Beside another one the folder is that one's, which may be at work in it: nothing is cleaned, and its files are not this reply's.
+    if (c.sideOf !== undefined && taken(c.sideOf)) return;
+    const own = c.workingFolder === undefined && c.sideOf === undefined;
     const look = async (): Promise<void> => {
       const folder = await s.conversations.folder(conversation);
       if (own) await cleanTmp(folder).catch(() => {});
@@ -1781,8 +1787,16 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const answer = kept === null ? keptAnswer(known) : kept;
     // A session picked up from a terminal is asked again with its own CLI.
     const req = ownCli(s, asking);
-    const area = known?.area ?? req.area;
-    const projectId = known ? known.projectId : (req.projectId ?? undefined);
+    // Beside another conversation (R654): where that one works, this one does too. It opens only from the screen.
+    if (known) standsAlone(s, known);
+    const beside = known ? known.sideOf : person && !outside ? (req.sideOf ?? undefined) : undefined;
+    // While the main one moves to a project nothing starts beside it, and nothing at all once it is being deleted.
+    if (beside !== undefined) await moves.get(beside);
+    if (beside !== undefined && s.conversations.leaving(beside)) throw new Fail('error.conversationGone');
+    const main = known || beside === undefined ? undefined : await s.conversations.open(beside);
+    if (main && (main.temporary || main.sideOf !== undefined)) throw new Fail('error.side.unavailable');
+    const area = (known ?? main)?.area ?? req.area;
+    const projectId = known || main ? (known ?? main)?.projectId : (req.projectId ?? undefined);
     if (area === 'project') {
       if (projectId === undefined) throw new Fail('error.projectGone');
       await s.projects.folder(projectId);
@@ -1797,11 +1811,11 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (known && waits()) roomInQueue(known);
     const access = level && { level, epoch: newEpoch(), revision: newEpoch() };
     // Its session may be starting since the person began to type.
-    const draft = known ? undefined : s.sessions.takeDraft(area);
+    const draft = known || main ? undefined : s.sessions.takeDraft(area);
     if (draft !== undefined && access) s.conversations.edit(draft, 'approvals', (c) => void (c.access = access));
     // The copy made while the person typed goes to their own words, never to what an agent starts.
-    const ahead = person && !known && area === 'project' && projectId !== undefined ? s.copies.take(projectId) : undefined;
-    const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(ahead !== undefined && { id: ahead }), ...(access && { access }) }).id;
+    const ahead = person && !known && !main && area === 'project' && projectId !== undefined ? s.copies.take(projectId) : undefined;
+    const id = known?.id ?? draft ?? s.conversations.create({ area, ...(projectId === undefined ? {} : { projectId }), ...(ahead !== undefined && { id: ahead }), ...(main && { sideOf: main.id }), ...(access && { access }) }).id;
     if (person) await others(id);
     // The files are on the disk before anything is said: from here to the turn nothing waits, so no other message comes between.
     const keep = async (): Promise<string[]> => (req.files.length === 0 ? [] : saveAttachments(s, id, req.files));

@@ -4,6 +4,7 @@ import type { Read } from '../../contract/state.ts';
 import type { RewindRunning } from '../../shared/projects.ts';
 import { committing } from '../commit.ts';
 import { unlessMissing } from '../not_ported.ts';
+import { homeOf } from '../side.ts';
 import { overlap } from './places.ts';
 
 interface Session {
@@ -90,8 +91,10 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
   };
 
   /** What the folder of a conversation is made from: when it moves, the folder is asked for again. */
-  const placeFrom = (c: Read): string =>
-    [c.area, c.projectId, c.projectId === undefined ? '' : unlessMissing(() => s.projects.get(c.projectId as string)?.path, ''), c.workingFolder, c.copy?.path, c.copy?.sub].join('\n');
+  const placeFrom = (own: Read): string => {
+    const c = homeOf(s, own);
+    return [c.area, c.projectId, c.projectId === undefined ? '' : unlessMissing(() => s.projects.get(c.projectId as string)?.path, ''), c.workingFolder, c.copy?.path, c.copy?.sub].join('\n');
+  };
   /** Undefined: it was not looked at yet. Null: it cannot be told. */
   const place = (id: string): string | null | undefined => {
     const c = s.conversations.get(id);
@@ -102,8 +105,9 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
   /** The same without a look at the disk: before the first look, the folder its record names. */
   const about = (id: string): string | null => {
     const found = place(id);
-    const c = s.conversations.get(id);
-    if (found !== undefined || !c) return found ?? null;
+    const own = s.conversations.get(id);
+    if (found !== undefined || !own) return found ?? null;
+    const c = homeOf(s, own);
     const project = c.projectId;
     return c.copy?.path ?? (project === undefined ? c.workingFolder : unlessMissing(() => s.projects.get(project)?.path, undefined)) ?? null;
   };

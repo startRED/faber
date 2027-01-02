@@ -56,6 +56,18 @@ test('a member whose command still runs reads and lists as working, and as waiti
   assert.match(await read(), /is waiting for the person/);
 });
 
+test('what the person says beside a conversation is in no list of another agent, and none can read it (R654)', async (t) => {
+  const desk = await open(t);
+  const { id: main } = await desk.working('project');
+  const { id: side } = await desk.working('project', { title: 'Beside', sideOf: main });
+  for (const by of [main, (await desk.working('project')).id]) {
+    assert.doesNotMatch((await calls(desk, by, { action: 'list' })).text, /Beside/);
+    assert.match((await calls(desk, by, { id: side })).text, /^Nothing to read|outside|not in this project|refus/i);
+    assert.doesNotMatch((await calls(desk, by, { id: side })).text, /Beside/);
+  }
+  assert.match((await calls(desk, side, { action: 'list' })).text, new RegExp(main), 'the one beside may look');
+});
+
 test('a lead can neither resume nor archive a member that waits for its command', async (t) => {
   const desk = await open(t);
   const by = resting(desk);

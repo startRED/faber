@@ -606,7 +606,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(research === undefined ? {} : { research }),
       browse: !local && fullTools && !s.tools.windowless,
       conversations: !local && project,
-      leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
+      leads: !local && project && record.startedBy === undefined && record.sideOf === undefined && record.goalFix === undefined,
       verify: fullTools,
       progress: !local && project,
       faber: !local,

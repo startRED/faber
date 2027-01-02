@@ -10,7 +10,7 @@ import type { AgentSummary, ChildOnStart, IndexedSummary, ReplyIndex } from '../
 import { pagePositions } from './transcript.ts';
 
 // Raise this whenever the meaning or shape of a saved row changes, independently of the app version.
-export const ROW_VERSION = 2;
+export const ROW_VERSION = 3;
 
 /** The sidebar row. Its done card is kept whole; whether it still shows is decided when listed. */
 export const summary = (c: Conversation): Summary => {
@@ -28,6 +28,7 @@ export const summary = (c: Conversation): Summary => {
     ...(c.archivedAt === undefined ? {} : { archived: true }),
     ...(c.pinnedAt === undefined ? {} : { pinnedAt: c.pinnedAt }),
     ...(c.startedBy === undefined ? {} : { startedBy: c.startedBy }),
+    ...(c.sideOf === undefined ? {} : { sideOf: c.sideOf }),
     ...(c.waitingOn ? { waitingOn: c.waitingOn } : {}),
     ...(child ? childFields(c) : {}),
     ...(c.ended ? { ended: c.ended } : {}),

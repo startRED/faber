@@ -1298,6 +1298,11 @@ export interface Conversation {
    * cannot start conversations of its own.
    */
   startedBy?: string;
+  /**
+   * The conversation this one sits beside (R654): the person talks here while the other works. It works in that one's folder, has no
+   * copy of its own, is shown in its column and never in the lists, and is deleted with it.
+   */
+  sideOf?: string;
   /** Requested catalog ids, checked against the live catalog and session permissions each time. */
   delegatedSkills?: string[];
   /** Its latest completion still needs a place in its parent's bounded inbox. */
@@ -1454,6 +1459,8 @@ export interface Summary {
   pinnedAt?: number;
   /** The conversation whose agent started this one: the sidebar shows it under that one. */
   startedBy?: string;
+  /** The conversation it sits beside: the lists leave it out, and that one's column shows it. */
+  sideOf?: string;
   waitingOn?: WaitingOn;
   /** Details for a conversation started by an agent. */
   childState?: 'working' | 'waiting' | 'stopped' | 'done' | 'failed';

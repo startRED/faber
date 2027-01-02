@@ -74,7 +74,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/visual-answers.md](design/visual-answers.md) | Reply pages, captured file versions, Mermaid, isolation and measured bounds |
 | [design/commit.md](design/commit.md) | Changes tab: tick files, compare "This request" with "Everything since", comment on a block, save a local commit |
 | [design/pr-tab.md](design/pr-tab.md) | PR tab: the followed pull request's checks, comments and description, a fix or reply as a request, and the person's gated merge |
-| [design/running.md](design/running.md) | The running column: rows, question cards, done cards, when it opens by itself |
+| [design/running.md](design/running.md), [side chat](design/side-chat.md) | The running column: rows, question cards, done cards, when it opens by itself |
 | [design/keep-going.md](design/keep-going.md) | Keep going: the chip, the quiet lines, the quota warning, the running row and the summary on coming back |
 | [design/search.md](design/search.md) | Sidebar message search, the command box (Ctrl+K) and find in a conversation (Ctrl+F) |
 | [design/helper-team.md](design/helper-team.md) | Helpers asking the lead, teammate notes, limits, saved records and the quiet message lines |
@@ -125,7 +125,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/week-test.md](dev/week-test.md) | The 12-request multi-day week test across layperson-direct, expert-direct and layperson-faber arms |
 | [research/aside-study.md](research/aside-study.md) | A static study of another app's browser and desk, and the build order the browser lane follows |
 | [research/harness-study-2026-11.md](research/harness-study-2026-11.md) | Before changing how the lead agent reviews, verifies, hands off or asks: what measured studies and user complaints say raises quality and cuts cost, and which figures are still unverified |
-| [research/harness-rivals-and-build-order-2026-11.md](research/harness-rivals-and-build-order-2026-11.md) | Before borrowing an idea from another harness: what each rival does best, its weakness, and the proposed build order (quality, then cost, then time) |
+| [research/harness-rivals-and-build-order-2026-11.md](research/harness-rivals-and-build-order-2026-11.md) | Before borrowing an idea from another harness: what each rival does best, its weakness, and the proposed build order |
 | [research/t3code-comparison.md](research/t3code-comparison.md) | Before changing how a conversation shows work, helpers or Faber's own acts: what T3 Code does cleaner, where Faber is ahead, what changed |
 | [dev/workflow.md](dev/workflow.md) | The lanes (how many, how big, how reviewed), lane claims, the task queue, a red base and the numbers given at landing |
 | [dev/found-bugs.md](dev/found-bugs.md) | A bug found along the way: where it is saved and how it holds the next release |

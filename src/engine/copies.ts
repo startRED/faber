@@ -169,7 +169,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
   const planOf = (id: string, reply: string): (Making & { step: boolean }) | null => {
     const c = s.conversations.get(id);
     const project = projectOf(c);
-    if (!c || !project) return null;
+    if (!c || !project || c.sideOf !== undefined) return null;
     const { copy } = c;
     if (copy) {
       if (made(copy) && isDir(copy.path)) return null;
@@ -264,7 +264,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     due: (id) => {
       const c = s.conversations.get(id);
       if (making.has(id) || !c) return making.has(id);
-      if (c.area !== 'project') return false;
+      if (c.area !== 'project' || c.sideOf !== undefined) return false;
       return c.copy ? !made(c.copy) : (c.messages.length === 0 || c.projectStartPending === true) && (projectOf(c)?.separateCopies ?? false);
     },
     async folder(id, copy = s.conversations.get(id)?.copy) {
@@ -274,6 +274,8 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       return (await folderJob(s, (pool) => pool.run('copyFolder', s.dataDir, roots, id, copy))) ?? null;
     },
     async ready(id, reply) {
+      const main = s.conversations.get(id)?.sideOf;
+      if (main !== undefined) return port.ready((await s.conversations.open(main)).id, '');
       const under = making.get(id);
       if (under) return under;
       const plan = planOf(id, reply);
@@ -288,6 +290,7 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     },
     guarded(id, permissions) {
       const c = s.conversations.get(id);
+      if (c?.sideOf !== undefined) return port.guarded(c.sideOf, permissions);
       if (!WINDOWS || c?.area !== 'project' || c.temporary || !guarded(permissions) || !c.copy) return null;
       const dataDir = storageNow(id);
       return dataDir === null ? null : { dataDir, conversation: id, copy: c.copy };

@@ -493,7 +493,7 @@ check('slash: the quick question comes first only where available and inserts wi
     setAvailable(true);
     await settle();
     deepEqual(shown(), ['/btw', '/recap', '/context', '$review']);
-    equal(rows()[0]!.querySelector('.mention-note')?.textContent, t('aside.title'));
+    equal(rows()[0]!.querySelector('.mention-note')?.textContent, t('beside.title'));
     equal(rows()[0]!.querySelector('.mention-vendor'), null, 'Faber owns the action');
     rows()[0]!.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true }));
     equal(field().value, '/', 'only the main button picks');

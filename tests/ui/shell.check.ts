@@ -9,7 +9,7 @@ import { attempt } from '../../ui/refused.ts';
 import { closeMenu } from '../../ui/contextmenu.ts';
 import { LANGUAGES, t, useLanguage, type Lang } from '../../ui/i18n.ts';
 import { store } from '../../ui/running.ts';
-import { ASIDE_USUAL, autoRun, dockable, fit, KINDS, limitsOf, PANE_SHARE, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
+import { ASIDE, autoRun, dockable, fit, KINDS, limitsOf, PANE_SHARE, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 // Arranging the shell by hand: the edges of the sidebar and the running column, focus mode (Ctrl+B) and a file over the window.
@@ -43,8 +43,8 @@ check('layout: a dragged width keeps the stage 440 px wide, and what storage hol
 check('layout: every kind of view has its own usual width, and the column docks by room', () => {
   equal(paneUsual('browser', 1920, 288), Math.round(PANE_SHARE * (1920 - 288)), 'a page opens at its share of the work area (board 5-15: 64%)');
   for (const kind of ['changes', 'visual', 'file'] as const) equal(paneUsual(kind, 1600, 288), paneUsual('browser', 1600, 288), kind + ' opens as wide as a page');
-  equal(paneUsual('aside', 1920, 288), ASIDE_USUAL);
-  equal(ASIDE_USUAL, 420);
+  equal(paneUsual('aside', 1920, 288), ASIDE.max, 'a side conversation has the room of a chat');
+  equal(paneUsual('aside', 1280, 288), ASIDE.min, 'and keeps it in a small window, where the stage still has more');
   equal(paneUsual('list', 1920, 288), 560, 'the running list keeps the room beside the reading column');
   equal(paneUsual('list', 1920, 288), autoRun(1920, 288));
   ok(paneUsual('browser', 1920, 288) > paneUsual('list', 1920, 288) + 300, 'the browser and the running list no longer share a width');

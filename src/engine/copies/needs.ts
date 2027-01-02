@@ -51,7 +51,7 @@ export const given = (s: Services): Partial<CopyNeeds> => ({
   },
   inUse: (conversation, folder) =>
     s.apps.active(conversation, folder) || s.terminals.holds(conversation) || (s.checks.verifier?.activeIn(folder) ?? false) ||
-    s.helpers.asking(conversation),
+    s.helpers.asking(conversation) || [...s.conversations.loaded()].some((c) => c.sideOf === conversation && (s.turns.busy(c.id) || s.sessions.live(c.id) !== undefined)),
   quiet: () => s.checks.verifier?.idle() ?? true,
   playing: async () => (await s.checks.verifier?.gameInFront()) ?? false,
 });

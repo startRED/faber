@@ -1226,7 +1226,7 @@ export function Composer(props: Props) {
               >
                 <Show when={!(m.command || m.aside || m.research)}><Icon name={m.dir ? 'folder' : 'sheet'} small /></Show>
                 <span>{m.path}</span>
-                <Show when={m.aside || m.research || m.command?.note}><span class="mention-note">{m.aside ? t(m.aside === 'recap' ? 'aside.recap' : 'aside.title') : m.research ? t('composer.research') : m.command!.note}</span></Show>
+                <Show when={m.aside || m.research || m.command?.note}><span class="mention-note">{m.aside ? t(m.aside === 'recap' ? 'aside.recap' : 'beside.title') : m.research ? t('composer.research') : m.command!.note}</span></Show>
                 <Show when={m.command && mixedCommands()}>
                   <span class="mention-vendor">{t('composer.commandAgent', { name: vendorName(m.command!.vendor) })}</span>
                 </Show>

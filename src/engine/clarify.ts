@@ -48,7 +48,7 @@ export const clarifyNote = (verdict: Exclude<ClarifyDecision, 'clear'>): string 
 export const clarifyWanted = (c: Read, text: string): boolean => {
   const said = trim(text);
   return (
-    c.area === 'project' && c.startedBy === undefined && c.branchOf === undefined && !c.temporary && c.messages.length === 2 && c.messages[0]?.wake === undefined &&
+    c.area === 'project' && c.startedBy === undefined && c.sideOf === undefined && c.branchOf === undefined && !c.temporary && c.messages.length === 2 && c.messages[0]?.wake === undefined &&
     !said.startsWith('/') && Array.from(said).length <= LONGEST && words(said).length >= 2
   );
 };
