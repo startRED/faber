@@ -303,4 +303,3 @@ export const savedWaits = (s: Services, t: Tools, room: Room, others: Others, wa
     },
   };
 };
-export type SavedWaits = ReturnType<typeof savedWaits>;

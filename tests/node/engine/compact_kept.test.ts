@@ -6,7 +6,7 @@ import { type EngineEvent, sessionFrom, type SessionOpen } from '../../../src/co
 import type { Services } from '../../../src/contract/ports.ts';
 import type { Compaction } from '../../../src/engine/compact.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { Vendor, WrapUp } from '../../../src/shared/model.ts';
+import type { Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { keyOf, openDesk, settled } from './support/desk.ts';
 

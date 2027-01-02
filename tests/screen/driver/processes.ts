@@ -1,4 +1,4 @@
-// The system's process list, for the audit and the memory and processor readings (testkit/src/proctree.rs). Faber's own addon
+// The system's process list, for the audit and the memory and processor readings. Faber's own addon
 // reads it in milliseconds; asking Windows through PowerShell took a second or more, three to five times in every scenario.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';

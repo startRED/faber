@@ -1,4 +1,4 @@
-// Where the parts of the shell are, and the checks that hold at every width (testkit/src/screen/shell.rs).
+// Where the parts of the shell are, and the checks that hold at every width.
 import { ensure, equal } from './helpers.ts';
 import { css, type Page } from './page.ts';
 

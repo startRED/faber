@@ -92,21 +92,6 @@ export function readBook(project: Project): WorkflowBook {
 }
 export const withBook = (project: Project, book: WorkflowBook): Project => ({ ...project, [KEY]: toWire(workflowBook, book) }) as Project;
 
-/** Adds the workflow, or puts it in the place of the one with its id under the next revision. */
-export function saveWorkflow(book: WorkflowBook, workflow: Workflow): void {
-  const { id, title, steps } = workflow;
-  if (id === '' || byteLength(id) > 64 || !said(title, 240) || !validSteps(steps)) throw new Fail('error.workflow.invalid');
-  const at = book.workflows.findIndex((old) => old.id === id);
-  const old = book.workflows[at];
-  if (old) {
-    if (old.revision >= Number.MAX_SAFE_INTEGER) throw new Fail('error.workflow.invalid');
-    book.workflows[at] = { ...workflow, revision: old.revision + 1 };
-    return;
-  }
-  if (book.workflows.length >= MAX_WORKFLOWS) throw new Fail('error.workflow.full');
-  book.workflows.push({ ...workflow, revision: 1 });
-}
-
 /** Adds a stable invocation key once; false when it was there. Active and interrupted records stay when retired history is
  * trimmed. */
 export function startRun(book: WorkflowBook, id: string, workflow: string): boolean {

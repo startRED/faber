@@ -13,7 +13,6 @@ import { standIns } from './support/modules.ts';
 const root = temporaryFolder('answer-streaming');
 let desks = 0;
 const deskOf = (options: Partial<DeskOptions> = {}) => openDesk({ folder: `${root}/${(desks += 1)}`, ...options });
-type Desk = Awaited<ReturnType<typeof deskOf>>;
 const working = async (area: 'chat' | 'project' = 'chat', options: Partial<DeskOptions> = {}) => {
   const d = await deskOf(options);
   const { id } = await d.working(area);

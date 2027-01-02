@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/review.rs: measured regressions from the UX review.
+// Measured regressions from the UX review.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx, Opened } from '../driver/app.ts';

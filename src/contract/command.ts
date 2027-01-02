@@ -1,5 +1,5 @@
 // The words a row of the command table is written with (commands.ts), and what callers are told about a command.
-import { type Codec, type Field, bool, f64, i64, list, oneOf, opt, req, str, u16, u32, u64, u8 } from '../shared/codec/codec.ts';
+import { type Codec, type Field, bool, f64, i64, list, oneOf, opt, req, str, u16, u32, u64 } from '../shared/codec/codec.ts';
 
 /**
  * What a command does, for callers that decide by it: the command line refuses `startsTurn` past a set depth of agents
@@ -42,7 +42,6 @@ const arg = <T>(codec: Codec<T>, type: string): Arg<T, false> => ({ codec, type,
 export const text = arg(str, 'String');
 export const flag = arg(bool, 'bool');
 export const count = arg(u64, 'usize');
-export const count8 = arg(u8, 'u8');
 export const count16 = arg(u16, 'u16');
 export const count32 = arg(u32, 'u32');
 export const count64 = arg(u64, 'u64');

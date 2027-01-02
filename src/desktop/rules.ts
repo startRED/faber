@@ -124,7 +124,7 @@ export function tokensOf(appearance: unknown): Record<string, string> {
 }
 
 /** The window's colour before its first paint: the `frame` of the saved look (its ground's, else its theme's), or of the
- * default one. The full rules of a look are the engine's (`host/src/look.rs`); a look it refuses only changes this first
+ * default one. The full rules of a look are the engine's (`src/host/look.ts`); a look it refuses only changes this first
  * colour. */
 export function frameColor(appearance: unknown): string {
   const looks: Tokens = { ...(themes.css.themes as Tokens), ...(themes.css.presets as Tokens) };

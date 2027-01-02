@@ -27,9 +27,6 @@ const mcpServers = (servers: readonly ServerLaunch[]): Json[] =>
     }));
 export const sessionNew = (id: number, cwd: string, servers: readonly ServerLaunch[]): Json =>
   request(id, 'session/new', { cwd, mcpServers: mcpServers(servers) });
-/** The conversation comes back, replayed first (which the reader does not show again). */
-export const sessionLoad = (id: number, sessionId: string, cwd: string, servers: readonly ServerLaunch[]): Json =>
-  request(id, 'session/load', { sessionId, cwd, mcpServers: mcpServers(servers) });
 /**
  * The conversation comes back without a replay, and an unknown id is an error (`session/load` would answer it with an empty
  * session under that id).

@@ -1,4 +1,4 @@
-// The tool servers a CLI says it has, as each driver reads them (engine-projects/src/mcp_servers.rs, `reported`).
+// The tool servers a CLI says it has, as each driver reads them (src/projects/mcp_servers.ts, `reported`).
 import { byteLength } from '../lib/text.ts';
 import type { Reported } from './contract.ts';
 import { at, str } from './json.ts';

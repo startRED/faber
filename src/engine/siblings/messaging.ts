@@ -149,4 +149,3 @@ export const messaging = (s: Services, report: (id: string) => void) => {
   };
   return { ask, stop, resume, archive, archiveItself, wait };
 };
-export type Messaging = ReturnType<typeof messaging>;

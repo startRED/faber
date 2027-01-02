@@ -729,10 +729,6 @@ export interface PluginPart {
 
 export type PluginPartKind = 'skill' | 'command' | 'agent' | 'server';
 
-export interface PluginDeliveryConfig {
-  developer_instructions: string;
-}
-
 export interface ReplacementPlan {
   item: ToolItem;
   plugin: PluginDefinition | null;

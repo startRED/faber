@@ -410,25 +410,6 @@ function cargoMessage(line: string): Json | undefined {
   }
 }
 
-/**
- * Cargo's output for the screen and the log: its compiler errors as `diagnostic` lines, each once, and the text a person
- * would have read, with every JSON message rendered and the build artifacts left out.
- */
-export function cargoOutput(stdout: string, stderr: string): { errors: string[]; text: string } {
-  const errors = new Set<string>();
-  let text = '';
-  for (const line of lines(stdout)) {
-    const message = cargoMessage(line);
-    if (message === undefined) text += `${line}\n`;
-    else if (message['reason'] === 'compiler-message') {
-      text += string(object(message['message'])['rendered']) ?? '';
-      const error = diagnostic(message['message']);
-      if (error !== undefined) errors.add(error);
-    }
-  }
-  return { errors: [...errors], text: text + stderr };
-}
-
 /** Compiler errors in Cargo's JSON messages, when the check asked for them. */
 function cargoJson(text: string, found: Found): boolean {
   const messages = lines(text).map(cargoMessage).filter((message) => message !== undefined);

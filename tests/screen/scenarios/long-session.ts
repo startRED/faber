@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/long_session.rs (R461): twelve big conversations opened in turn must not stay in memory.
+// Twelve big conversations opened in turn must not stay in memory.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Opened } from '../driver/app.ts';

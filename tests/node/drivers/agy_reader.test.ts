@@ -121,8 +121,6 @@ const rebuilt = ({ method, id, params: p, result }: Loose): readonly [string, un
       return p.clientCapabilities.elicitation ? [method, messages.initialize(id, p.clientInfo.version)] : undefined;
     case 'session/new':
       return Object.keys(p).every((name) => ['cwd', 'mcpServers'].includes(name)) ? [method, messages.sessionNew(id, p.cwd, servers())] : undefined;
-    case 'session/load':
-      return [method, messages.sessionLoad(id, p.sessionId, p.cwd, servers())];
     case 'session/resume':
       return [method, messages.sessionResume(id, p.sessionId, p.cwd, servers())];
     case 'session/set_model':
@@ -153,7 +151,7 @@ test('the builders write what the recorder wrote', () => {
       used.add(made[0]);
     }
   }
-  const all = ['initialize', 'session/new', 'session/load', 'session/set_model', 'session/set_config_option', 'session/set_mode', 'session/prompt', 'session/cancel', 'permission', 'elicitation'];
+  const all = ['initialize', 'session/new', 'session/set_model', 'session/set_config_option', 'session/set_mode', 'session/prompt', 'session/cancel', 'permission', 'elicitation'];
   assert.deepEqual(all.filter((builder) => !used.has(builder)), []);
 });
 

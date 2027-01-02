@@ -1,4 +1,3 @@
-// Ported from testkit/src/screen/{thread_order,thread_scroll,mcp_servers}.rs.
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';
 import { css, type Page } from '../driver/page.ts';

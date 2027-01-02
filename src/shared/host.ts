@@ -124,15 +124,6 @@ export interface ThemeFile {
   colors?: Record<string, string>;
 }
 
-/** What the panel shows of an extension, from its `manifest.json`. */
-export interface ExtensionManifest {
-  name: string;
-  version: string;
-}
-
-/** Why a site's sign-ins deserve a second look before they are brought over. */
-export type CookieSiteKind = 'money' | 'email' | 'signin';
-
 /** One thing that went wrong on the page, masked. */
 export interface PageError {
   /** The page's message, or for a request its address (path only on the page's own host), after its method when not GET. */

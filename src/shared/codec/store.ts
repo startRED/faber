@@ -1,7 +1,7 @@
 // How the shapes of ../store.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f32, f64, list, loose, map, nullable, numberMap, oneOf, opt, orNull, req, some, str, struct, tagged, tuple, u32, u64, u8, word } from './codec.ts';
 import type { UsagePartTotals, UsagePoint } from '../model.ts';
-import type { AdoptedFile, AdoptedKind, AgentSummary, Attachment, AutoLearned, AutoLearnedKind, AutoLearnedMark, ChatGroup, ChildOnStart, Cli, ConversationHeader, ConversationHeaders, EnvironmentView, ExportWords, FolderView, GlobalMemory, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference, GlobalPromotionCandidate, GroupFile, GroupMove, IndexedSummary, LearningKind, Ledger, LedgerDailySample, LedgerFolded, LedgerReading, LedgerWork, Lesson, LessonChecked, LessonRefusal, LessonSkill, LessonSort, LessonState, LessonWhy, ListFile, ListRow, LocalFit, LocalMeasured, LocalModel, LocalModels, ModelInstruction, LocalOffer, LocalPassed, LocalPc, LocalVersion, MemoryEdit, MemoryEntry, MemoryFile, MemoryList, MessageHeader, MessageHighlight, MessageHit, MessageSearch, ProjectBudget, Recents, RecentsView, RecordEarlier, RecordPart, RelocationRecord, RemoteFile, ReplyIndex, RulesRecord, SavedDownload, SavedEnvironment, StorageKinds, StorageUsage, TranscriptCallRecord, TranscriptEntry, TranscriptKind, TranscriptPage, UnixChatRecord, VendorLedger } from '../store.ts';
+import type { AdoptedFile, AdoptedKind, AgentSummary, Attachment, AutoLearned, AutoLearnedKind, AutoLearnedMark, ChatGroup, ChildOnStart, Cli, ConversationHeader, ConversationHeaders, EnvironmentView, ExportWords, FolderView, GlobalMemory, GlobalMemoryCategory, GlobalMemoryView, GlobalPreference, GlobalPromotionCandidate, GroupFile, GroupMove, IndexedSummary, LearningKind, Ledger, LedgerDailySample, LedgerFolded, LedgerReading, LedgerWork, Lesson, LessonChecked, LessonSort, LessonState, LessonWhy, ListFile, ListRow, LocalFit, LocalMeasured, LocalModel, LocalModels, ModelInstruction, LocalOffer, LocalPassed, LocalVersion, MemoryEdit, MemoryEntry, MemoryFile, MemoryList, MessageHighlight, MessageHit, MessageSearch, ProjectBudget, Recents, RecentsView, RecordEarlier, RecordPart, RemoteFile, ReplyIndex, RulesRecord, SavedDownload, SavedEnvironment, StorageKinds, StorageUsage, TranscriptCallRecord, TranscriptEntry, TranscriptKind, TranscriptPage, VendorLedger } from '../store.ts';
 import { area, role, runStateName, status, summary, toolUse, usageLearned, usagePartTotals, usagePoint, usageSpan, usageStretch, usageWeights, vendor } from './model.ts';
 
 /** One zero per hour of the week. */
@@ -82,13 +82,6 @@ export const conversationHeaders: Codec<ConversationHeaders> = struct<Conversati
   headers: req(list(conversationHeader)),
 });
 
-export const messageHeader: Codec<MessageHeader> = struct<MessageHeader>({
-  id: req(str),
-  role: req(role),
-  at: req(u64),
-  status: opt(status),
-});
-
 export const ledgerReading: Codec<LedgerReading> = struct<LedgerReading>({
   used: req(f64),
   resets_at: req(f64),
@@ -149,8 +142,6 @@ export const ledger: Codec<Ledger> = struct<Ledger>({
 
 export const lessonSort: Codec<LessonSort> = oneOf<LessonSort>('fact', 'way', 'taste');
 
-export const lessonRefusal: Codec<LessonRefusal> = oneOf<LessonRefusal>('shape', 'link', 'secret', 'credential', 'permission', 'skipsCheck', 'outside');
-
 export const lessonChecked: Codec<LessonChecked> = tagged<LessonChecked, 'kind'>('kind', {
   command: {
       value: req(str),
@@ -188,12 +179,6 @@ export const lesson: Codec<Lesson> = struct<Lesson>({
   wrote: some(list(str)),
 });
 
-export const lessonSkill: Codec<LessonSkill> = struct<LessonSkill>({
-  name: req(str),
-  description: req(str),
-  text: req(str),
-});
-
 export const remoteFile: Codec<RemoteFile> = struct<RemoteFile>({
   path: req(str),
   url: req(str),
@@ -214,12 +199,6 @@ export const localVersion: Codec<LocalVersion> = struct<LocalVersion>({
   size: req(u64),
   fit: req(localFit),
   best: req(bool),
-});
-
-export const localPc: Codec<LocalPc> = struct<LocalPc>({
-  memory: req(u64),
-  graphics: req(u64),
-  cuda: req(bool),
 });
 
 export const localMeasured: Codec<LocalMeasured> = struct<LocalMeasured>({
@@ -495,18 +474,6 @@ export const transcriptCallRecord: Codec<TranscriptCallRecord> = struct<Transcri
   message: req(str),
   tool: req(toolUse),
 });
-
-export const relocationRecord: Codec<RelocationRecord> = struct<RelocationRecord>({
-  version: req(u32),
-  data_parent: req(str),
-  workspace_parent: req(str),
-  workspace_leaf: req(str),
-  root: req(str),
-}, { strict: true });
-
-export const unixChatRecord: Codec<UnixChatRecord> = struct<UnixChatRecord>({
-  root: req(tuple(u64, u64)),
-}, { strict: true });
 
 export const attachment: Codec<Attachment> = struct<Attachment>({
   name: req(str),

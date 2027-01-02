@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/settings.rs: each choice is kept, and survives reopening.
+// Each choice is kept, and survives reopening.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

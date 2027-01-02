@@ -1,8 +1,8 @@
-// One action of the agent on the page in Faber's browser (R161 step 7), run by `pane/mod.rs` in a world of its own inside
+// One action of the agent on the page in Faber's browser (R161 step 7), run by `look.ts` in a world of its own inside
 // the page (the page's scripts cannot change what this one calls): the function after `export default`, called with the
 // request; the screen's checks import it as it is. It finds what to act on by the words a person sees, never by the page's
 // code, and does nothing on a page that asks for a login, a captcha or a payment: that is the person's turn. It answers
-// { ok, turn?, why?, seen? }, where `why` is a code `pane/mod.rs` turns into words and `seen` the words of the candidates.
+// { ok, turn?, why?, seen? }, where `why` is a code `look.ts` turns into words and `seen` the words of the candidates.
 export default (request) => {
   const norm = (text) => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const seen = (el) => {
@@ -512,7 +512,7 @@ export default (request) => {
     return hit ? { one: hit.el, role: hit.role } : { why: 'ref' };
   };
 
-  // The person points at something on the page to ask about it (pick mode, `pane/pick.rs`). A clear layer over the page, in
+  // The person points at something on the page to ask about it (pick mode, `pick.ts`). A clear layer over the page, in
   // the top layer under a closed shadow root, takes the pointer: hovering outlines what is under it, a click describes it and
   // never reaches the page, Esc ends it. Only the person's own input counts (`isTrusted`): a page that dispatches events at
   // the layer picks nothing. The layer lives in Faber's world between calls (`faberPick`); each `pick` waits up to `wait` ms

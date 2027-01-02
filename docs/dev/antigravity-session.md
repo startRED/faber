@@ -31,7 +31,7 @@ the legacy path sets `model` and `thought_level` separately. An empty model leav
 looks for `RESOURCE_EXHAUSTED` in an error answer. This is a guess exercised by a synthetic fixture because no real
 quota error was recorded; it marks the account out and the reply ends with `error.quotaOut`. The session cannot block access to a protected folder inside the working folder, inside its own temp
 folder, within an approved command's or MCP tool's reach, behind a junction changed after the request was judged, or
-named by a tool whose input carries no `file_path` (`PROTECTED_FOLDER_LIMIT`). See the [folder experiments](antigravity-folders.md).
+named by a tool whose input carries no `file_path`. See the [folder experiments](antigravity-folders.md).
 
 ## Tools
 

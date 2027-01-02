@@ -114,7 +114,7 @@ interface Props {
   projects: Project[];
   vendors: Vendor[];
   version: string;
-  /** The shell's view of the update (`update.rs`): a download or an install, one kept for a restart, or a failed install. */
+  /** The shell's view of the update (`src/desktop/update.ts`): a download or an install, one kept for a restart, or a failed install. */
   update?: UpdateStatus;
   onRestart?: () => void;
   runningCount?: number;

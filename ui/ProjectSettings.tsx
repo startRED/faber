@@ -373,7 +373,7 @@ function Body(props: { project: Project; starts?: Starts; onProof: (p: ProofView
   );
 }
 
-// What the engine accepts (engine-core/src/project_guard.rs): a higher number would be cut to these.
+// What the engine accepts (src/core/project_guard.ts): a higher number would be cut to these.
 const MAX_CONCURRENT = 16;
 const MAX_REVIEWS = 20;
 

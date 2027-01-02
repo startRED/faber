@@ -61,5 +61,3 @@ export class Clock<T> {
     this.shot = now;
   }
 }
-
-export type ReloadClocks = Map<string, Clock<null>>;

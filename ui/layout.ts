@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal, onCleanup } from 'solid-js';
+import { type Accessor, createSignal, onCleanup } from 'solid-js';
 
 // The window widths where the shell changes (docs/design/layout.md). ui/styles.css repeats the same two numbers in its
 // media queries, so the first paint is right before any script runs; a screen test checks both sides of each edge.
@@ -20,12 +20,6 @@ export function createWindowWidth(): Accessor<number> {
   window.addEventListener('resize', onResize);
   onCleanup(() => window.removeEventListener('resize', onResize));
   return px;
-}
-
-/** The width class of the window, kept up to date while the calling component lives. */
-export function createWidth(): Accessor<Width> {
-  const px = createWindowWidth();
-  return createMemo(() => widthClass(px()));
 }
 
 // What the person may drag (docs/design/layout.md). The sidebar and the running column keep these widths, in pixels, and the

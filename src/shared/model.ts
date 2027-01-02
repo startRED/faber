@@ -414,14 +414,14 @@ export interface ToolUse {
   /** The subagent that ran this tool: the id of the agent tool call that started it. None for the agent's own tools. */
   parent?: string;
   /**
-   * On a subagent's call while the reply runs: waiting for the person, or seeming stuck (`stuck.rs`). Never read back
+   * On a subagent's call while the reply runs: waiting for the person, or seeming stuck (`src/core/stuck.ts`). Never read back
    * from disk, so a sign can outlive neither its reply nor Faber.
    */
   sign?: StuckSign;
-  /** On a subagent's call once it ended: what it changed and checked (`facts.rs`). */
+  /** On a subagent's call once it ended: what it changed and checked (`src/core/facts.ts`). */
   facts?: ToolFacts;
   /**
-   * A command that runs the project's tests, lint or build (`nudge.rs`), marked when the call starts so the screen counts
+   * A command that runs the project's tests, lint or build (`src/core/nudge.ts`), marked when the call starts so the screen counts
    * the checks a reply ran without a second list of what a check is (R161 step 9).
    */
   check?: boolean;
@@ -471,7 +471,7 @@ export interface ToolUse {
    */
   at?: number;
   /**
-   * On an edit step: the lines it added and removed and the first of them (`change.rs`), so the screen counts them
+   * On an edit step: the lines it added and removed and the first of them (`src/core/change.ts`), so the screen counts them
    * without the whole input. Absent on other steps and on conversations recorded before it existed.
    */
   change?: Change;
@@ -646,7 +646,7 @@ export interface Message {
   review?: ReviewHistory;
   /** Catalog items chosen when this reply's CLI session started; unchanged while that session runs. */
   toolKit?: KitReport;
-  /** What Faber added for this reply beyond the person's own words, by name; each text is read on demand (`sent.rs`). */
+  /** What Faber added for this reply beyond the person's own words, by name; each text is read on demand (`src/engine/sent.ts`). */
   sent?: SentPart[];
   /** Successful git commit calls, recognised by the engine's command parser; ids refer to this reply's tools. */
   commits?: string[];
@@ -785,7 +785,7 @@ export interface Stall {
  */
 export type StallKind = 'quiet' | 'compacting' | 'repeat' | 'failing';
 
-/** Faber's checks of a reply (`engine/src/engine/verifying.rs`): running, passed, or what failed. */
+/** Faber's checks of a reply (`src/engine/verifying.ts`): running, passed, or what failed. */
 export interface Checks {
   state: ChecksState;
   /** How many checks passed or were unchanged since they passed. */
@@ -825,7 +825,7 @@ export interface Follow {
   held?: boolean;
   /**
    * The person took the conversation back after it was archived, or wrote to it while Faber read the end of the pull
-   * request: Faber does not put it away for this pull request (`engine/src/engine/auto_archive.rs`).
+   * request: Faber does not put it away for this pull request (`src/engine/auto_archive.ts`).
    */
   kept?: boolean;
   /** Why following ended early, as an i18n key. */
@@ -837,7 +837,7 @@ export interface Follow {
 /** - `stopped`: Ended by the person, by a problem, or after long quiet. */
 export type FollowState = 'pending' | 'failing' | 'conflict' | 'passing' | 'merged' | 'closed' | 'stopped';
 
-/** Why Faber sent a message by itself (`engine/src/engine/by_itself.rs`). */
+/** Why Faber sent a message by itself (`src/engine/waits.ts`). */
 export interface Wake {
   /**
    * An i18n key (`wake.keepGoing`, `wake.checksFailed`, `wake.conflict`, `wake.asked`, `wake.commandDone`, `wake.compacted`,
@@ -1109,7 +1109,7 @@ export interface ConclusionSummary {
   couldNotReach?: string;
   /**
    * What the agent leaves outside the request on purpose: what cannot be checked here (a screen reader, another device)
-   * and what nobody asked for (a commit, an extra mode). Unlike `not_done`, it never sends the agent on (`carry_on.rs`).
+   * and what nobody asked for (a commit, an extra mode). Unlike `not_done`, it never sends the agent on (`src/engine/carry_on.ts`).
    */
   leftOut?: string;
 }
@@ -1223,7 +1223,7 @@ export interface WaitingOn {
   pr?: WaitPr;
 }
 
-/** A pull request reading a wait started from (`engine/src/engine/pr_watch.rs`). */
+/** A pull request reading a wait started from (`src/engine/pr_watch.ts`). */
 export interface WaitPr {
   number: number;
   head?: string;
@@ -1304,7 +1304,7 @@ export interface Conversation {
   pendingParentReport?: boolean;
   /**
    * The replies in a row, latest last, that ended this piece without changing a file and without concluding it
-   * (`stronger.rs`); a reply that changes a file or concludes empties it.
+   * (`src/engine/stronger.ts`); a reply that changes a file or concludes empties it.
    */
   emptyEnds?: string[];
   /**
@@ -1314,7 +1314,7 @@ export interface Conversation {
   waitingOn?: WaitingOn;
   /**
    * The project whose standing goal this conversation fixes, or whose goal fix started it: such a conversation is held to the
-   * project's day of money (`engine/goals.rs`) for as long as it lives, whatever becomes of the goal's own pointer.
+   * project's day of money (`src/engine/goals.ts`) for as long as it lives, whatever becomes of the goal's own pointer.
    */
   goalFix?: string;
   /**
@@ -1338,26 +1338,26 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   queued?: QueuedTurn[];
-  /** "Keep going" is on (`engine/src/engine/keep_going.rs`). */
+  /** "Keep going" is on (`src/engine/keep_going.ts`). */
   keepGoing?: KeepGoing;
   /** The agent already offered the larger version of a request in this conversation (`offer_bigger`): once is the most. */
   biggerOffered?: boolean;
   /**
-   * When it was archived, by the person or by its own agent (`engine/src/engine/archive.rs`): it leaves the sidebar
+   * When it was archived, by the person or by its own agent (`src/engine/archive.ts`): it leaves the sidebar
    * until the person brings it back or writes to it.
    */
   archivedAt?: number;
   /** When the person pinned it to the top of its sidebar list. Archiving removes the pin. */
   pinnedAt?: number;
   /**
-   * Its last run ended and the person has not opened it since (`engine/src/engine/ended.rs`): the running column's done card
+   * Its last run ended and the person has not opened it since: the running column's done card
    * and the sidebar's dot read it.
    */
   ended?: Ended;
-  /** How full the context of the conversation's own agent is, as its CLI last said (`engine/src/engine/compact.rs`). */
+  /** How full the context of the conversation's own agent is, as its CLI last said (`src/engine/compact.ts`). */
   context?: ContextFill;
   /**
-   * The agent started its context fresh (`clear`, `engine/src/engine/compact.rs`): the id of the last message its old one
+   * The agent started its context fresh (`clear`, `src/engine/compact.ts`): the id of the last message its old one
    * held. No CLI is ever given what came before it again, also when another AI joins later (`context_messages`).
    */
   freshAfter?: string;
@@ -1637,7 +1637,7 @@ export interface Settings {
    * same AI, with a narrower instruction (off by default: the lead is told the step up and its quota cost, and decides).
    */
   strongerWhenStuck?: boolean;
-  /** What Faber no longer does by itself, by name (`automations.rs`). Absent: everything it can do is on. */
+  /** What Faber no longer does by itself, by name (`src/core/automations.ts`). Absent: everything it can do is on. */
   automationsOff?: string[];
   /**
    * A random token that every stricter mode replaces, in the same save that changes the mode. A remembered "Always allow"
@@ -1653,7 +1653,7 @@ export interface Settings {
   /**
    * Receive previews: update checks read the preview channel (the newest build) instead of the weekly stable one (off by
    * default). Turning it off never installs an older version: a running preview takes only the next stable line, never
-   * the stable of its own `X.Y.Z`, which may be built from an older preview (`src-tauri/src/update.rs`).
+   * the stable of its own `X.Y.Z`, which may be built from an older preview (`src/desktop/update.ts`).
    */
   previews?: boolean;
   /**
@@ -2084,7 +2084,7 @@ export interface Results {
 }
 
 /**
- * A conversation the watchdog found delivering nothing (`engine/src/engine/dry_run.rs`): kept with the conversation so it
+ * A conversation the watchdog found delivering nothing (`src/engine/dry_run.ts`): kept with the conversation so it
  * survives a restart, and cleared the moment a reply delivers.
  */
 export interface Stuck {
@@ -2349,24 +2349,4 @@ export interface UsageRow {
   /** None is a conversation in Chat. */
   projectId: string | null;
   usage: UsageTotals;
-}
-
-export interface UsagePartRow {
-  part: UsagePart;
-  calls: number;
-  apiValueUsd: number;
-  unmetered: number;
-  overhead: boolean;
-}
-
-export interface UsageReport {
-  start: number;
-  end: number;
-  total: UsageTotals;
-  rows: UsageRow[];
-  unreadableConversations: number;
-  /** Per-part cost ledger breakdown (R602: "every part pays its way"), sorted costliest first. */
-  parts?: UsagePartRow[];
-  /** API-equivalent USD added by Faber's own auxiliary parts (everything except `Main`). */
-  overheadUsd: number;
 }

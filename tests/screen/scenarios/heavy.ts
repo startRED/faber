@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: long threads, long replies, large changes and many commands stay within the budget.
+// Long threads, long replies, large changes and many commands stay within the budget.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

@@ -1,4 +1,4 @@
-// One scenario's world: its sandbox, the apps it launched, and the audit when it ends (testkit/src/app.rs).
+// One scenario's world: its sandbox, the apps it launched, and the audit when it ends.
 //
 // Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`) or a program (the Rust test build, the
 // reference while both exist).

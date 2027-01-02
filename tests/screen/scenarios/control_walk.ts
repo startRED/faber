@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/control_walk.rs: controls exercised through the real app, never through components.
+// Controls exercised through the real app, never through components.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';

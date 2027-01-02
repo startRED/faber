@@ -2,19 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  cargoOutput,
-  cargoTest,
-  diagnostic,
-  died,
-  type Failure,
-  failureSections,
-  located,
-  nothingFound,
-  parseCargoTests,
-  place,
-  read,
-  reportText,
-  withheld,
+  cargoTest, diagnostic, died, type Failure, failureSections, located, nothingFound, parseCargoTests, place, read,
+  reportText, withheld,
 } from '../../../src/projects/project/proof/output.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`../../fixtures/check-output/${name}`, import.meta.url), 'utf8');
@@ -248,16 +237,12 @@ test('a compiler error of Cargo JSON is one line with its place and the fix unde
   assert.equal(diagnostic({ level: 'error', message: 'linking failed', spans: [], children: [] }), 'error: linking failed');
 });
 
-test('Cargo JSON keeps each error once and drops artifacts', () => {
+test('Cargo JSON keeps each error once', () => {
   const error = JSON.stringify({ reason: 'compiler-message', message: message('error', 'mismatched types', []) });
   const warning = JSON.stringify({ reason: 'compiler-message', message: message('warning', 'unused', []) });
   const artifact = JSON.stringify({ reason: 'compiler-artifact', filenames: ['x.rlib'] });
   const printed = '{"reason":"mismatch","expected":1}';
   const stdout = `${artifact}\n${error}\n${warning}\n${error}\ntest a ... ok\n{not json\n${printed}\n`;
-  const out = cargoOutput(stdout, '   Compiling faber-engine\n');
-  assert.deepEqual(out.errors, ['engine/src/nudge.rs:126:23: error[E0308]: mismatched types (expected `u32`, found `&str`)']);
-  assert.ok(out.text.includes(`test a ... ok\n{not json\n${printed}\n   Compiling faber-engine`));
-  assert.ok(out.text.includes('warning: unused') && !out.text.includes('x.rlib'));
   const report = read(stdout, 101, '');
   assert.equal(report.failures.length, 1);
   assert.equal(report.failures[0]?.place, 'engine/src/nudge.rs:126:23');

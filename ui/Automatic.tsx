@@ -1,5 +1,5 @@
 // What Faber does by itself, each with a switch: the person turns off what they would rather ask for. The names are the
-// engine's (`engine-core/src/automations.rs`); only the ones turned off are saved.
+// engine's (`src/core/automations.ts`); only the ones turned off are saved.
 import { For } from 'solid-js';
 import { Group, Toggle } from './controls.tsx';
 import { t } from './i18n.ts';

@@ -1,4 +1,4 @@
-// Folders of chats: their instructions and bounded local copies of their knowledge files (groups.rs). Every change that
+// Folders of chats: their instructions and bounded local copies of their knowledge files. Every change that
 // touches files goes through one lock, and a file is removed only after the list that no longer names it is saved.
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -212,7 +212,7 @@ export function groupsPart(s: Services): { handlers: Pick<HandlersOf<'library'>,
 
 /**
  * What a chat of this group sends along: the paths of its text files, copied once under the chat's folder, and its pictures.
- * For the turn that sends (answer.rs); wired by the lane of turns.
+ * For the turn that sends (src/engine/answer.ts).
  */
 export async function groupFiles(dataDir: string, group: ChatGroup, cwd: string): Promise<{ paths: string[]; images: { mediaType: string; base64: string }[] }> {
   const paths: string[] = [];

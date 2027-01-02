@@ -25,7 +25,6 @@ import { searchNotes } from '../projects/memory_search.ts';
 import { NOTE_JOBS } from '../store/project_memory/jobs.ts';
 import { landing, landings } from '../store/permissions/names.ts';
 import { judgeRequest } from '../store/permissions/request.ts';
-import { savedUsage } from '../store/usage_history.ts';
 
 export const JOBS = {
   /** SHA-256 of a file, in hexadecimal. */
@@ -38,7 +37,6 @@ export const JOBS = {
    *  a codec wrote: its exact numbers do not survive the way across. */
   stringify: (value: unknown): string => JSON.stringify(value) ?? 'null',
   /** The usage counters of one saved conversation. */
-  savedUsage,
   /** The drives the saved conversations name copies on, for a storage choice that cannot be read. */
   copyRoots,
   checkedFolder,

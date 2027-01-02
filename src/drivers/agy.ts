@@ -9,5 +9,5 @@ export { BRIDGE_CLOSED } from './agy/driver.ts';
 export { type AgyWords, firstTurnText } from './agy/first_turn.ts';
 export { RETIRED, successor } from './agy/messages.ts';
 export { AcpReader } from './agy/reader.ts';
-export { type AgyOptions, PROTECTED_FOLDER_LIMIT, type Spawner, startAntigravity } from './agy/session.ts';
+export { type AgyOptions, type Spawner, startAntigravity } from './agy/session.ts';
 export { stdioMode, type StdioWorld } from './agy/stdio.ts';

@@ -58,21 +58,3 @@ export function QuotaCard(props: { id: string; m: Message; usage: VendorUsage[] 
     </div>
   </Show>;
 }
-
-export function PlanName(props: { u: VendorUsage }) {
-  const [plan, setPlan] = createSignal('');
-  const [error, setError] = createSignal<string>();
-  return <>
-    <p>{t('usage.plan', { plan: props.u.plan ?? t('usage.planUnknown') })}</p>
-    <Show when={props.u.askForPlan}>
-      <form class="plan-form" onSubmit={(e) => {
-        e.preventDefault();
-        void api.answerPlan(props.u.vendor, plan()).catch((e: unknown) => setError(fromEngine(String(e))));
-      }}>
-        <label>{t('usage.planAsk')}<input class="field" value={plan()} maxLength={40} onInput={(e) => setPlan(e.currentTarget.value)} /></label>
-        <button class="btn" disabled={!plan().trim()}>{t('usage.planSave')}</button>
-      </form>
-    </Show>
-    <Show when={error()}><p class="err">{error()}</p></Show>
-  </>;
-}

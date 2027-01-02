@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/draft_attachments.rs: unsent words and attachments survive real restarts.
+// Unsent words and attachments survive real restarts.
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';

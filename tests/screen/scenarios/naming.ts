@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: with Auto, the answer names its model at once and keeps the name.
+// With Auto, the answer names its model at once and keeps the name.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

@@ -1,5 +1,5 @@
 // Which sessions may hold the control of the computer, when its server answers, and when a session loses it. The server
-// answers only while a file of Faber's stands (engine-projects/src/computer-guard.py reads it before each step): it is there
+// answers only while a file of Faber's stands (src/projects/tools/runtime/computer-guard.py reads it before each step): it is there
 // for a turn the person asked for with their own message, and for no other. A step nobody told this file about leaves the
 // server refusing.
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

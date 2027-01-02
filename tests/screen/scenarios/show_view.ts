@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/show_view.rs: views the AI draws with `show_view`, at 1280 and 720 wide in the light and
+// Views the AI draws with `show_view`, at 1280 and 720 wide in the light and
 // the dark look. A real click on a button inside a view fills the message box and sends nothing.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

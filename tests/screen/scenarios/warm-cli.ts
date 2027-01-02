@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/project_drivers.rs. Its other three drove Rust test hosts: tests/node/native/project_drivers.test.ts.
+// Tests/node/native/project_drivers.test.ts.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';

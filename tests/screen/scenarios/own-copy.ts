@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a project conversation works in a copy of its own, and commits only what is ticked.
+// A project conversation works in a copy of its own, and commits only what is ticked.
 import { existsSync, statSync, statfsSync } from 'node:fs';
 import path from 'node:path';
 import { git, gitProject } from '../driver/git.ts';

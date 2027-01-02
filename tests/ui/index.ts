@@ -51,7 +51,6 @@ import './plumbing.check.ts';
 import './donecard.check.ts';
 import './foot.check.ts';
 import './waits.check.ts';
-import './livework.check.ts';
 import './checks.check.ts';
 import './changes.check.ts';
 import './commit.check.ts';

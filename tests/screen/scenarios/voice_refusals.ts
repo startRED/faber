@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/voice.rs: who may not hear the microphone or see the camera. The microphone is a WAV file
+// Who may not hear the microphone or see the camera. The microphone is a WAV file
 // (Chromium's own fake device), and the permission still goes through the app's rule: the switch that answers the prompt by
 // itself is not used.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';

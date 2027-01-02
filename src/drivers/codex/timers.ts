@@ -15,7 +15,7 @@ export const SHARED_SERVICE_STOPPED = 'reason.sharedServiceStopped';
 export const SERVICE_STARTUP_TIMEOUT = 'reason.codexStartupTimeout';
 const HEALTH_REPLY_ID = 'faber-shared-service-health';
 const TREE_POLL = 1000;
-// engine-core/src/stuck.rs: how long silence is ordinary.
+// src/core/stuck.ts: how long silence is ordinary.
 const QUIET = 600_000;
 const QUIET_COMMAND = 1_800_000;
 const QUIET_TOOL_SERVER = 900_000;

@@ -1,4 +1,4 @@
-// What the scenarios share (testkit/src/screen/mod.rs).
+// What the scenarios share.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

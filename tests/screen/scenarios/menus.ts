@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/menus.rs: the composer's menus.
+// The composer's menus.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ask, claudeChat, ensure, equal, eventually, invoke, QUESTION, type Scenario, selectModel, startSettings } from '../driver/helpers.ts';

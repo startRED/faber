@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/sentinel.rs `reading`: the conversation's column at every width, in two looks.
+// The conversation's column at every width, in two looks.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { claudeChat, ensure, invoke, pause, type Scenario, startSettings } from '../driver/helpers.ts';

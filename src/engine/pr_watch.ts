@@ -12,7 +12,7 @@ import { command } from '../core/nudge.ts';
 import { pickModel } from '../core/router.ts';
 import { cloned } from '../shared/codec/codec.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Follow, FollowState, Message, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
+import type { Follow, FollowState, ToolUse, Vendor, WaitPr, WaitingOn, Wake } from '../shared/model.ts';
 
 /** Reads one pull request: `owner/name` and its number. Throws `reason.*` keys. */
 export type PrReader = (repo: string, number: number) => Promise<Look>;

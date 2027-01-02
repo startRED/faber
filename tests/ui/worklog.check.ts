@@ -9,7 +9,7 @@ import { api, type AppEvent, type AppState, type Conversation, type Message, typ
 import { store } from '../../ui/running.ts';
 import { applyLook } from '../../ui/appearance.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
-import { changeOf, groupLabel, groupSteps, sourcesOf, stepLine, stepsSummary, testsPassed, toolLine, toolRow } from '../../ui/worklog.ts';
+import { changeOf, sourcesOf, stepsSummary, testsPassed, toolLine, toolRow } from '../../ui/worklog.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 import { sala } from './appearance.check.ts';
 
@@ -67,7 +67,6 @@ check('worklog: every Claude Code tool reads as what it does, in words', () => {
   const search = (id: string, name: string) => ({ id, name, input: { query: 'gas price' } });
   deepEqual(toolRow(search('5', 'mcp__finder__search_web_pages')), { label: t('tool.webSearch'), detail: 'gas price' }, 'a web search is one, whoever makes it');
   equal(toolRow(search('6', 'mcp__drive__search_files')).label, t('tool.mcp'), 'a search elsewhere is not');
-  equal(groupSteps([search('7', 'mcp__finder__search_web_pages'), search('8', 'WebSearch')]).length, 1, 'the two count together');
   // A helper started by a helper shows as a step inside the first one's row (R161), named by the words it was given.
   deepEqual(toolRow({ id: '5', name: 'Agent', input: { description: 'reader-a', prompt: 'Read a.txt' }, parent: 'x' }), { label: t('tool.agent'), detail: 'reader-a' });
   equal(toolRow({ id: '6', name: 'SomeNewTool', input: {} }).label, 'SomeNewTool', 'a tool Faber does not know keeps its name');
@@ -249,42 +248,6 @@ check('worklog: a step that runs long says for how long, and a quick one never d
     dispose();
     root.remove();
   }
-});
-
-// Steps of one kind in a row read as one phrase with a count, opening into the single steps (Watching the agent work, step 1).
-check('worklog: steps of one kind in a row group into one phrase, and a run that counts one thing stays as it is', () => {
-  useLanguage('en');
-  const edit = (id: string, file: string) => ({ id, name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'b' } });
-  const read = (id: string, file: string) => ({ id, name: 'Read', input: { file_path: file } });
-  const run = (id: string) => ({ id, name: 'Bash', input: { command: 'ls' } });
-  const label = (tools: Parameters<typeof groupSteps>[0]) => groupSteps(tools).map((g) => (g.kind ? groupLabel(g) : g.tools[0]!.id));
-  deepEqual(label([edit('a', 'a.rs'), edit('b', 'b.rs'), { id: 'w', name: 'Write', input: { file_path: 'c.rs', content: 'x' } }]), ['Changing 3 files'], 'a write joins the edits');
-  deepEqual(label([edit('a', 'a.rs'), edit('b', 'a.rs'), edit('c', 'a.rs')]), ['a', 'b', 'c'], 'three edits to one file are not three files');
-  deepEqual(label([edit('a', 'a.rs'), edit('b', 'a.rs'), edit('c', 'b.rs')]), ['Changing 2 files'], 'the steps stay three, the files are two');
-  deepEqual(label([read('a', 'a.rs'), read('b', 'b.rs'), run('x'), read('c', 'c.rs')]), ['Reading 2 files', 'x', 'c'], 'another kind between ends the run');
-  deepEqual(label([run('a'), run('b'), run('c')]), ['Running 3 commands'], 'commands count each run, even the same command');
-  deepEqual(
-    label([
-      { id: 'p', name: 'WebFetch', input: { url: 'https://a.dev' } },
-      { id: 'q', name: 'WebFetch', input: { url: 'https://b.dev' } },
-      { id: 's', name: 'Grep', input: { pattern: 'x' } },
-      { id: 't', name: 'Glob', input: { pattern: '*.rs' } },
-      { id: 'u', name: 'WebSearch', input: { query: 'x' } },
-      { id: 'v', name: 'WebSearch', input: { query: 'y' } },
-    ]),
-    ['Reading 2 pages', 'Searching 2 times', 'Searching the web 2 times'],
-  );
-  deepEqual(label([{ id: 'm1', name: 'mcp__github__get_issue', input: {} }, { id: 'm2', name: 'mcp__github__get_issue', input: {} }, { id: 'k1', name: 'Skill', input: { skill: 'x' } }]), ['m1', 'm2', 'k1'], 'a tool server or a skill is always its own step');
-  // Codex names its changes in one step, as a list or keyed by path.
-  deepEqual(label([{ id: 'f1', name: 'fileChange', input: [{ path: 'a.txt', diff: '' }, { path: 'b.txt', diff: '' }] }]), ['f1'], 'one step is no run');
-  deepEqual(label([{ id: 'f1', name: 'fileChange', input: [{ path: 'a.txt' }, { path: 'b.txt' }] }, { id: 'f2', name: 'fileChange', input: { 'c.txt': { add: { content: 'x' } } } }]), ['Changing 3 files']);
-  deepEqual(groupSteps([]), []);
-  // The living sentence follows: inside a run it counts so far and names the newest step, elsewhere it is the step's own line.
-  const reads = [read('a', 'a.rs'), read('b', 'b.rs'), read('c', 'c.rs')];
-  equal(stepLine(groupSteps(reads), reads[0]!), 'Reading · a.rs', 'the first is a single step');
-  equal(stepLine(groupSteps(reads), reads[2]!), 'Reading 3 files · c.rs');
-  equal(stepLine(groupSteps([run('x')]), run('x')), toolLine(run('x')));
-  equal(stepLine([], run('lost')), 'Finding files', 'a step no group holds reads on its own');
 });
 
 check('worklog: a fold summarizes steps, opens them, and stays open while they grow', () => {

@@ -6,7 +6,6 @@ import path from 'node:path';
 import { glyph, traySide, withBadge } from '../host/tray/badge.ts';
 import { type Brief, type Counts, createWatch, delivery, type Halted, haltedNotice, shellTexts, type Spoken, spoken, tooltip } from '../host/tray/decide.ts';
 import type { Settings } from '../shared/model.ts';
-import type { ShellTexts } from '../shared/host.ts';
 import { attention } from '../host/tray/front.ts';
 import { loadTexts, saveTexts } from '../host/tray/texts.ts';
 import { chimeWav } from './chime.ts';

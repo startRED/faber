@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/projects.rs: the real git, as Faber starts it, over a repository whose own settings name
+// The real git, as Faber starts it, over a repository whose own settings name
 // programs. No window: the throwaway repository is in the run's own folder, and nothing of the person's git reaches it.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/homes.rs: the two homes (the new conversation of Chat and the first screen of a project):
+// The two homes (the new conversation of Chat and the first screen of a project):
 // how they look, what moves while the person does nothing, and that nothing moves with reduced motion or while hidden.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

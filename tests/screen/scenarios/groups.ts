@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/chat_groups.rs: a folder of chats with its own words and files.
+// A folder of chats with its own words and files.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

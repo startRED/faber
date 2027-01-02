@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/setup.rs: the account cards of the first run, end to end: connecting an installed CLI,
+// The account cards of the first run, end to end: connecting an installed CLI,
 // installing one from a loopback release, going on with none, memory with the first run open, and that closing it leaves no
 // process or file behind.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';

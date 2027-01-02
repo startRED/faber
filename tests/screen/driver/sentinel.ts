@@ -1,4 +1,4 @@
-// The UX sentinel's judgement: numbers in, findings out (testkit/src/sentinel.rs, where each rule has its unit test). The
+// The UX sentinel's judgement: numbers in, findings out. The
 // probe (`probe.js`) and the scenarios only measure; every rule lives here.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

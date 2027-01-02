@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/visual_network.rs: a reply's images, styles, fonts, video and audio send nothing in any
+// A reply's images, styles, fonts, video and audio send nothing in any
 // Web search mode. The public address answers only through the test's interceptor, which notes whatever reaches it, and the
 // private one is a loopback server that notes every connection.
 import { mkdirSync, writeFileSync } from 'node:fs';

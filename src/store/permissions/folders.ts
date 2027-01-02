@@ -3,11 +3,10 @@ import { mkdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { NativeError, openMemoryDirectory, type MemoryDirectory } from '../../native/index.ts';
 import { removeFolder } from '../removal.ts';
-import { canonicalizeLater, linkStat, realOf, realOr } from './disk.ts';
+import { canonicalizeLater, linkStat, realOf } from './disk.ts';
 import { target } from './links.ts';
-import { WINDOWS, ancestors, join, parent } from './path.ts';
+import { WINDOWS, join } from './path.ts';
 import { administrativeShare, credentialFolder, environment, insideAny, normal, relocatedCredentials } from './places.ts';
-import { sameAscii } from './text.ts';
 
 const VERBATIM = '\\\\?\\';
 
@@ -18,28 +17,6 @@ export function workingRoot(root: string): string | null {
 }
 
 const variables = (names: readonly string[]): string[] => names.flatMap((name) => environment(name) ?? []);
-
-/** Broad personal/system roots are permitted only when the person keeps command approvals on. */
-export function unattendedRoot(root: string): string | null {
-  const path = workingRoot(root);
-  if (path === null) return null;
-  const home = environment(WINDOWS ? 'USERPROFILE' : 'HOME');
-  const system = variables(['SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'APPDATA', 'LOCALAPPDATA']);
-  if (WINDOWS && home !== null) system.push(join(home, 'AppData'));
-  return sensitiveRoot(path, home, system) ? null : path;
-}
-/** A drive, the person's own folder, or anything in the system's places. */
-export function sensitiveRoot(root: string, home: string | null, system: readonly string[]): boolean {
-  const short = (path: string): string => {
-    let at = 0;
-    while (path.startsWith(VERBATIM, at)) at += VERBATIM.length;
-    return path.slice(at);
-  };
-  const same = (a: string, b: string): boolean => (WINDOWS ? sameAscii(short(a), short(b)) : a === b);
-  if (parent(root) === null || (home !== null && same(root, realOr(home)))) return true;
-  const above = ancestors(root);
-  return system.map(realOr).some((dir) => above.some((folder) => same(folder, dir)));
-}
 
 /** A working folder Faber refuses with a calm message even in full access (R124): the Windows folder, Program Files, a
  * credential folder or any folder inside one, and any administrative share (`C$`) of any host. A drive root and the home

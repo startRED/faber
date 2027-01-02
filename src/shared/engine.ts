@@ -1,8 +1,7 @@
 // The shapes of what the engine answers and says. A value in memory is its JSON: an absent property is a field the file
 // leaves out, and reads as empty, false or none. How each is read and written is in codec/engine.ts.
-import type { Area, BackgroundCommand, BackgroundList, Choice, ContextFill, ContextPart, Effort, FileReceipt, Image, Message, PermissionMode, Plan, Project, QueuedTurn, QuotaReading, RunningItem, RunningList, Settings, Summary, UsagePartRow, UsageRow, UsageTotals, Vendor, VendorUsage } from './model.ts';
-import type { Attachment, ChatGroup, Lesson, LessonState, LocalModel, MappedNote } from './store.ts';
-import type { UncleanExit } from './projects.ts';
+import type { Area, BackgroundCommand, Choice, ContextFill, ContextPart, Effort, FileReceipt, Image, Message, PermissionMode, Plan, QueuedTurn, RunningItem, Settings, Vendor, VendorUsage } from './model.ts';
+import type { Attachment, Lesson, LessonState, LocalModel, MappedNote } from './store.ts';
 
 export type AccountStatus = 'signedIn' | 'signedOut' | 'unknown';
 
@@ -13,19 +12,6 @@ export interface HookPreview {
   command: string;
   length: number;
   unreadable: boolean;
-}
-
-export interface HookSettings {
-  hooks: Record<string, HookGroup[]>;
-}
-
-export interface HookGroup {
-  hooks: HookCommand[];
-}
-
-export interface HookCommand {
-  type: string;
-  command?: string | null;
 }
 
 export interface ModelInfo {
@@ -410,19 +396,6 @@ export interface TerminalOpened {
   fresh: boolean;
 }
 
-export interface UsageHistory {
-  start: number;
-  end: number;
-  total: UsageTotals;
-  rows: UsageRow[];
-  unreadableConversations: number;
-  /** Per-part cost ledger breakdown (R602: "every part pays its way"), sorted costliest first. */
-  parts?: UsagePartRow[];
-  /** API-equivalent USD added by Faber's own auxiliary parts (everything except `Main`). */
-  overheadUsd: number;
-  limits: VendorUsage[];
-}
-
 export type WaitCheck =
   | {
       state: 'obsolete';
@@ -608,28 +581,4 @@ export interface WarmRequest {
   area: Area;
   projectId?: string | null;
   choice: Choice;
-}
-
-export interface EngineState {
-  gitReason?: 'reason.git_missing';
-  background: BackgroundList;
-  conversations: Summary[];
-  projects: Project[];
-  groups: ChatGroup[];
-  vendors: Vendor[];
-  /** The models on this PC a conversation may pick; none while the program that drives them is missing. */
-  localModels?: LocalChoice[];
-  /** What the one that is loaded does now, for a window that opens after it said so. */
-  localStatus?: LocalStatus;
-  settings: Settings;
-  /** The running list as last emitted, with its revision. */
-  running: RunningList;
-  /**
-   * The latest reading of each vendor's quota windows, with the time each resets. The screen decides which count as
-   * expired; the engine reports what the CLIs said.
-   */
-  quotas: QuotaReading[];
-  usage: VendorUsage[];
-  /** The previous run ended unexpectedly: shown once as a calm home note until dismissed. */
-  uncleanExit?: UncleanExit;
 }

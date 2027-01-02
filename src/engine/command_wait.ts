@@ -154,4 +154,3 @@ export const commandWaits = (s: Services, t: Tools, others: Others) => {
     },
   };
 };
-export type CommandWaits = ReturnType<typeof commandWaits>;

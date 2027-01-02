@@ -4,7 +4,6 @@
 import { faberTrust } from '../core/model.ts';
 import { isRecord } from '../lib/json.ts';
 import type { CallAnswerer, OwnCard, Services } from '../contract/ports.ts';
-import type { EngineNews } from '../contract/news.ts';
 import type { TurnRef } from '../contract/state.ts';
 import type { Permissions } from '../contract/driver.ts';
 import { Fail } from '../shared/failure.ts';

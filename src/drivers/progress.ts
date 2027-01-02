@@ -40,10 +40,6 @@ export type ProgressTool = typeof PLAN_TOOL | typeof STATUS_TOOL | typeof WRAP_U
 export const PLAN = 'plan';
 export const STATUS = 'status';
 export const WRAP_UP = 'wrap_up';
-/** The tools as Claude Code names them: `mcp__<server>__<tool>`. */
-export const CLAUDE_PLAN = 'mcp__faber__plan';
-export const CLAUDE_STATUS = 'mcp__faber__status';
-export const CLAUDE_WRAP_UP = 'mcp__faber__wrap_up';
 
 /** The tools offered to new threads; legacy wrap_up calls are still accepted. */
 export const codexTools = (): Record<string, unknown>[] => mcpTools().map((tool) => ({ type: 'function', ...tool }));

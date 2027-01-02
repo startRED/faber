@@ -22,7 +22,7 @@ import type { AnswerChangePatch, AnswerChanges, RewindSavedConversation } from '
 import type { TranscriptEntry } from '../shared/store.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
-import type { BackgroundUpdate, CallEvent, CallType, Driver, EngineEvent, EventSink, Given, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, Subagents, ToolDelivery, Tuning } from './driver.ts';
+import type { BackgroundUpdate, CallEvent, CallType, Driver, EngineEvent, Given, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, Subagents, ToolDelivery, Tuning } from './driver.ts';
 import type { ScreenEventName, ScreenEvents, ShellCalls } from './events.ts';
 import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';

@@ -1,5 +1,5 @@
 // The page as a scenario sees it: elements found by role, label, text or CSS, and things a person does to them
-// (testkit/src/page.rs). The finding itself is locator.js, which runs inside the page.
+//. The finding itself is locator.js, which runs inside the page.
 import { readFileSync } from 'node:fs';
 import { Cdp, DEFAULT_WAIT } from './cdp.ts';
 

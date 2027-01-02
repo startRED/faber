@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/browser_pane.rs: the browser beside a conversation, with real input, the native page's own
+// The browser beside a conversation, with real input, the native page's own
 // bounds and captures of it.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

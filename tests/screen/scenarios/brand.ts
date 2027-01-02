@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: the lockup in the title bar, and Curioso only in a project's empty states.
+// The lockup in the title bar, and Curioso only in a project's empty states.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { claudeChat, ensure, equal, type Scenario, startSettings } from '../driver/helpers.ts';

@@ -22,8 +22,6 @@ import { linked } from './tool_inventory.ts';
 /** What the model reads to decide to load it: the only part that costs tokens on every turn where the CLI loads skills. */
 export const DESCRIPTION =
   'Use when the person asks how Faber itself works, such as its screens, settings, shortcuts, Chat, Projects, Catalog, Keep going, accounts and limits';
-/** The plugin's name and its one skill's, so Claude Code lists it as `faber-guide:guide`. The catalog's own plugin is `faber`. */
-export const SKILL_RULE = 'Skill(faber-guide:guide)';
 /** Original Faber instructions, lazily loaded alongside the guide; third-party catalog skills stay external. The media pair
  * covers any work with sound the way the frontend pair covers what is seen in a browser. */
 export const ORIGINAL_SKILLS: readonly string[] = [
@@ -64,8 +62,6 @@ export type Guide =
   | { readonly kind: 'off' }
   | { readonly kind: 'text'; readonly language: Language }
   | { readonly kind: 'index' | 'plugin'; readonly dir: string; readonly language: Language };
-/** An older Claude Code takes no plugin folder: it is pointed to the file instead. */
-export const withoutPlugin = (guide: Guide): Guide => (guide.kind === 'plugin' ? { ...guide, kind: 'index' } : guide);
 
 const texts = new Map<string, Promise<string>>();
 /** A text of this folder with plain line ends, read once. */
@@ -126,12 +122,6 @@ export async function note(guide: Guide): Promise<string | undefined> {
     ...own,
     `The screen is shown in ${NAMES[guide.language]}.`,
   ].join('\n');
-}
-/** What the person wrote, with the list that points to the guides taken off the front of a first input. Only that list, up to the
- * blank line after it: anything else before the words stays, so a test cannot pass on a wrong first input. */
-export function withoutNote(content: string): string {
-  const at = content.startsWith(NOTE) ? content.indexOf('\n\n') : -1;
-  return at < 0 ? content : content.slice(at + 2);
 }
 
 /** A folder that is missing, or a plain one (never a link) with only these names in it. */

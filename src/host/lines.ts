@@ -1,5 +1,5 @@
 // The engine with no window: one JSON request in each line of the standard input, and answers, events and what a shell would
-// be asked, one in each line of the output (channel/examples/reference.rs speaks the same). The input's end closes Faber.
+// be asked, one in each line of the output. The input's end closes Faber.
 import { COMMANDS } from '../contract/commands.ts';
 import type { ShellCalls } from '../contract/events.ts';
 import type { Shell } from '../contract/ports.ts';

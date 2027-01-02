@@ -80,12 +80,6 @@ export function triedRecently(text: string, version: string, now: number): boole
   return /^\d+$/.test(when) && Math.max(0, now - Number(when)) < TRIED_FOR;
 }
 
-export const wasTried = (dataDir: string, version: string): boolean => triedRecently(read(dataDir, TRIED) ?? '', version, nowSecs());
-
-/** Whether an install of `version` was ever begun. It waits to be installed again, so it did not work. */
-export const installFailed = (dataDir: string, version: string): boolean =>
-  (read(dataDir, TRIED) ?? '').split(' ')[0] === version || readFailed(dataDir)?.version === version;
-
 export function noteFailed(dataDir: string, version: string, reason: Reason): void {
   try { writeFileSync(path.join(dataDir, FAILED), JSON.stringify({ version, reason })); } catch { /* Said nowhere, stops nothing. */ }
 }
@@ -108,11 +102,6 @@ function parseFailed(text: string | null): Failed | null {
   } catch {
     return null;
   }
-}
-
-/** The failed install to tell the person about: none once the version that runs is that one or a later one. */
-export function failedInstall(dataDir: string, running: string): Failed | null {
-  return newerFailure(readFailed(dataDir), running);
 }
 
 function newerFailure(failed: Failed | null, running: string): Failed | null {

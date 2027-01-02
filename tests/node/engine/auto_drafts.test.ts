@@ -25,7 +25,6 @@ const type = async (d: RoutingDesk, id: string, text: string): Promise<void> => 
   await d.module.handlers.route_draft?.({ req: { conversationId: id, area: 'chat', choice: AUTO }, text } as never, CALL);
   await settle();
 };
-const texts = (d: RoutingDesk) => d.asked.map((one) => one.text);
 /** A chat whose first answer is done: its next message may be read while it is typed. */
 const chat = (d: RoutingDesk, id: string, more: Partial<Message> = {}): void => {
   d.sent(id, 'Why is the sky blue?', { area: 'chat' });

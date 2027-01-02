@@ -21,10 +21,6 @@ import { inside, keptOut, openFolder, readOnlyAllows, realPath } from './paths.t
 import { skip } from './skips.ts';
 import { FLAG, SECRET_VARIABLE } from './stdio.ts';
 
-/** What this driver cannot keep away from a protected folder, for the engine and the lead to read. */
-export const PROTECTED_FOLDER_LIMIT =
-  "Antigravity cannot keep out a protected folder within the working folder, within its own temp folder, within an approved command's or MCP tool's reach, behind a junction changed after the request was judged, or named by a tool whose input does not carry `file_path`.";
-
 /** Starts the unmodified CLI with these arguments, never through a shell. `env` changes what it inherits; null removes. */
 export type Spawner = (bin: string, args: readonly string[], cwd: string, env: EnvChanges) => Promise<DriverProcess>;
 

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/performance.rs: a reproducible synthetic workload, measured in the hidden app. No timing
+// A reproducible synthetic workload, measured in the hidden app. No timing
 // threshold: it establishes a baseline, within the memory budget.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';

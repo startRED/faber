@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { retryBusy } from '../../lib/files.ts';
 import { type Closable, lockFile, NativeError } from '../../native/index.ts';
 import { AnotherFaber, IN_USE } from '../budget.ts';
-import { fault, isFault } from '../fault.ts';
+import { isFault } from '../fault.ts';
 import { open, RECORD } from './relocation.ts';
 
 /** ERROR_SHARING_VIOLATION: another has it open in a way that leaves us out. */

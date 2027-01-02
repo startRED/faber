@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/settings.rs: every control of Settings is reached from the keyboard, with a ring you see.
+// Every control of Settings is reached from the keyboard, with a ring you see.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chatWithCli, resize } from '../driver/elements.ts';

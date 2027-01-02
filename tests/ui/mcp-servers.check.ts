@@ -41,11 +41,6 @@ async function panel(read: (id: string) => Promise<McpServerList[]>) {
   forgetCatalogView();
   const dispose = render(() => createComponent(Catalog, { projects, vendors: ['claude', 'codex'] }), root);
   await tick();
-  const button = (text: string) => {
-    const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === text);
-    ok(found, `button ${text}`);
-    return found;
-  };
   return {
     root,
     publish: () => listener?.({ type: 'catalog' }),

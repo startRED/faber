@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { sessionFrom, type Session } from '../../../src/contract/driver.ts';
 import { IDLE_RESUME_UNCONFIRMED } from '../../../src/drivers/codex.ts';
-import { Fail } from '../../../src/shared/failure.ts';
 import type { SendRequest } from '../../../src/shared/engine.ts';
 import type { Message, WrapUp } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';

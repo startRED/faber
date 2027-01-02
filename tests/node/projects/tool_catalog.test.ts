@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { archiveUrl, catalog, find, findResource, goalKits, home, parseCatalog, pluginCatalog } from '../../../src/projects/tools/catalog.ts';
+import { archiveUrl, catalog, find, goalKits, home, parseCatalog, pluginCatalog } from '../../../src/projects/tools/catalog.ts';
 import { USES } from '../../../src/projects/tools/kits/uses.ts';
 import { en } from '../../../ui/locales/en.ts';
 import { knownStack } from '../../../src/store/project_rules.ts';
@@ -103,6 +103,4 @@ test('the shipped plugin keeps its pins and gives one resource per part', () => 
   const [plugin] = pluginCatalog();
   assert.deepEqual([plugin!.id, plugin!.repo, plugin!.license, plugin!.path, plugin!.commit], ['frontend-design', 'anthropics/claude-plugins-official', 'Apache-2.0', 'plugins/frontend-design', '0fbfda5a91f4adc311daca25acc99132f40f0b6e']);
   assert.deepEqual(plugin!.parts.map(({ id, kind, path, server }) => [id, kind, path, server]), [['frontend-design', 'skill', 'skills/frontend-design', undefined]]);
-  assert.equal(findResource('frontend-design--frontend-design')?.path, 'plugins/frontend-design/source/skills/frontend-design');
-  assert.equal(findResource('frontend-design'), undefined);
 });

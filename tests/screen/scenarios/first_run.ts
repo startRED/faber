@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/first_run.rs: the one question of the first run, and what it saves.
+// The one question of the first run, and what it saves.
 import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { hold, holdFromStart } from '../driver/hold.ts';

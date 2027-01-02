@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: folders and files the person opens.
+// Folders and files the person opens.
 import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { css, role } from '../driver/page.ts';

@@ -5,13 +5,14 @@ import { AUTOMATIONS, automatic, cleanAutomations } from '../../../src/core/auto
 import { failureReason } from '../../../src/core/events.ts';
 import { factsOf, names } from '../../../src/core/facts.ts';
 import {
-  addWords, cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, contextMessages, conversationForScreen, DEFAULT_OUT_OF_REACH, endedCurrent, folderNow, holdQueue, inputHash,
-  keptDecisionMatches, keptDecisionOf, messageForScreen, NAME_LIMIT, newMessage, newProject, onlySkills, OUT_OF_REACH_LIMIT, ownAccess, planCovers, PROGRAM_NAME_LIMIT, queueWaits,
-  resumable, said, shownPlan, shownSettings, spentCents, tuningOf, withFolderNow, withoutFolderNow, WORDS_LIMIT,
+  addWords, cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, contextMessages, DEFAULT_OUT_OF_REACH,
+  endedCurrent, folderNow, holdQueue, inputHash, keptDecisionMatches, keptDecisionOf, NAME_LIMIT, newMessage,
+  onlySkills, OUT_OF_REACH_LIMIT, ownAccess, planCovers, PROGRAM_NAME_LIMIT, queueWaits, resumable, said, shownPlan,
+  shownSettings, spentCents, tuningOf, withoutFolderNow, WORDS_LIMIT,
 } from '../../../src/core/model.ts';
-import { addCall, apiPrice, cacheShare, freshPrice, mergeTotals, newPartTotals, settle, worthLogging } from '../../../src/core/usage.ts';
+import { addCall, apiPrice, cacheShare, freshPrice, newPartTotals, settle, worthLogging } from '../../../src/core/usage.ts';
 import { decode, encode, toWire } from '../../../src/shared/codec/json.ts';
-import { conversation, project, settings } from '../../../src/shared/codec/model.ts';
+import { project, settings } from '../../../src/shared/codec/model.ts';
 import { json } from '../../../src/shared/codec/codec.ts';
 import type { Conversation, ToolUse } from '../../../src/shared/model.ts';
 
@@ -55,16 +56,6 @@ test('one entry over the limit is cut at its last paragraph or sentence, or not 
   assert.deepEqual([c.words, c.wordsCut], [undefined, true]);
 });
 
-test('the screen is told how much a subagent wrote, never what, and the record keeps it', () => {
-  const call = { ...agent(), exitCode: 1, failure_tail: 'secret' };
-  addWords(call, 0, 'héllo wörld');
-  const message = { ...newMessage('m', 'assistant', '', 0), tools: [call, agent()] };
-  const [first, second] = messageForScreen(message).tools ?? [];
-  assert.deepEqual([first?.wordsChars, first?.words, first?.exitCode, first?.failure_tail], [11, undefined, undefined, undefined]);
-  assert.equal(second?.wordsChars, undefined);
-  assert.equal(call.words?.length, 1);
-});
-
 test('a reply is read with its closing words', () => {
   assert.equal(said({ ...newMessage('m', 'assistant', 'Text', 0), wrapUp: { recap: 'Done.', ask: 'Ship it?', actions: ['Yes', 'No'] } as never }), 'Text\n\nDone.\nShip it? (Yes / No)');
 });
@@ -91,7 +82,6 @@ test('small questions of a conversation', () => {
   const plan = { steps: [], contract: { size: 'normal', extends: 'x', proof: 'p' } } as never;
   assert.deepEqual([planCovers(plan, 'normal'), planCovers(plan, 'risky'), planCovers({ steps: [] } as never, 'small')], [true, false, true]);
   assert.deepEqual(shownPlan(talk({ plan: { steps: [], estimate: { cents: 1 } }, estimate: { cents: 2 } } as never)), { steps: [], estimate: { cents: 2 } });
-  assert.equal('sessionStartCards' in conversationForScreen(talk({ sessionStartCards: {} } as never)), false);
 });
 
 test('the screen is sent every switch and the file keeps only what the person changed', () => {
@@ -120,9 +110,9 @@ test('a name is trimmed, without control characters, and cut by characters', () 
 });
 
 test('what is read of a folder travels with the project and is never stored', () => {
-  const p = newProject('p', 'n', 'x');
+  const p = { id: 'p', name: 'n', path: 'x', separateCopies: true };
   assert.deepEqual(folderNow(p), { state: 'present', repository: false });
-  const seen = withFolderNow(p, { state: 'missing', repository: true });
+  const seen = { ...p, state: 'missing', repository: true } as const;
   assert.deepEqual(folderNow(decode(project, encode(project, seen))), { state: 'missing', repository: true });
   assert.deepEqual(withoutFolderNow(seen), p);
 });
@@ -206,15 +196,9 @@ test('a call of unknown cost is counted and marked', () => {
   const sum = newPartTotals();
   addCall(sum, 1, false);
   addCall(sum, null, false);
-  mergeTotals(sum, { calls: 2, apiValueUsd: Number.NaN, unmetered: 1 });
-  assert.deepEqual(sum, { calls: 4, apiValueUsd: 1, unmetered: 2 });
+  assert.deepEqual(sum, { calls: 2, apiValueUsd: 1, unmetered: 1 });
 });
 
 test('the subtype says why when the terminal reason is unknown, and nothing known is generic', () => {
   assert.deepEqual([failureReason('future_word', 'error_max_turns'), failureReason('completed', 'success'), failureReason(undefined, 'api_error'), failureReason()], ['reason.turnLimit', 'reason.failed', 'reason.failed', 'reason.other']);
-});
-
-test('a conversation from the disk crosses to the screen whole', () => {
-  const read = decode(conversation, '{"id":"c","area":"chat","title":"T","createdAt":2,"updatedAt":3,"messages":[{"id":"m","role":"assistant","text":"Hi","at":5,"status":"done"}]}');
-  assert.equal(conversationForScreen(read).messages[0]?.text, 'Hi');
 });

@@ -5,7 +5,7 @@ import { everyWhileShown } from './idle.ts';
 import { localFace, localSpeed, localStateLine, localStatus } from './local-model.ts';
 import { TopMeter } from './TopMeter.tsx';
 
-/** Between two looks at the PC. Each takes half a second of its own (`engine/src/engine/local/usage.rs`). */
+/** Between two looks at the PC. Each takes half a second of its own (`src/engine/local/usage.ts`). */
 const EVERY = 2000;
 
 /** How fast the loaded model reads and writes, and how much of this PC it uses now. The PC is only looked at while this is on a

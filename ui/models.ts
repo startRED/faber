@@ -15,7 +15,7 @@ const VENDOR_NAME = { claude: 'Claude', codex: 'Codex' };
 const ANTIGRAVITY_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon'] as const;
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 
-// What every model scored, from the engine's table (`route.rs`). Claude Code has no model list, so its aliases are fixed, and the
+// What every model scored, from the engine's table (`src/core/route.ts`). Claude Code has no model list, so its aliases are fixed, and the
 // engine runs an alias as the version this table names; ChatGPT's list comes from the account.
 const [profiles, setProfiles] = createSignal<readonly ModelProfile[]>([]);
 export const noteProfiles = (list: readonly ModelProfile[] = []) => void setProfiles(list);

@@ -6,7 +6,7 @@ import { t } from './i18n.ts';
 import { filesOf } from './worklog.ts';
 
 // The project as a short list of rooms (task 206): its screens and major parts, read from the project map
-// (`engine/src/engine/rooms.rs`), in the right column beside the work. The room the answer on screen changes lights up;
+// (`src/engine/rooms.ts`), in the right column beside the work. The room the answer on screen changes lights up;
 // opening one shows its recent changes and newest before and after picture, a way back to the answer that last changed it
 // and a question about it for the composer. No graph: a list a person reads at a glance.
 

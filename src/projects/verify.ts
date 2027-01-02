@@ -26,7 +26,6 @@ import { asText, field } from '../lib/json.ts';
 import { trim } from '../lib/text.ts';
 import type { VerifyCheck, VerifyLevel, VerifyOutcome } from '../shared/projects.ts';
 import { join, parent } from '../store/permissions/path.ts';
-import { stat } from 'node:fs/promises';
 import { pathWithin } from './project/git.ts';
 
 export { TOOL } from '../core/nudge.ts';

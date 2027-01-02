@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/streaming.rs: a long reply streaming into a 320-message conversation.
+// A long reply streaming into a 320-message conversation.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ask, ensure, pause, type Scenario, selectModel, setSize, startSettings } from '../driver/helpers.ts';

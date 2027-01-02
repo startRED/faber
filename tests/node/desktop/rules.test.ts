@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { COMMANDS } from '../../../src/contract/commands.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';

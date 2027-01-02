@@ -13,8 +13,6 @@ test-results/
 target/
 # Cargo writes one for `winproc/` when it is checked by itself; the addon that ships has its own in `native/`.
 /Cargo.lock
-src-tauri/gen/
-.ade/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
@@ -32,8 +30,6 @@ src-tauri/gen/
 
 # The direction check's report and proposed tasks: local drafts until someone picks one (docs/dev/workflow.md#direction-check).
 /docs/tasks/proposed/
-
-/src-tauri/binaries/
 
 # scripts/dist.mjs: the packaged app and its Windows installer.
 /dist-installer/

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/local_media.rs: a local video plays and seeks, the screen gets typed refusals, and
+// A local video plays and seeks, the screen gets typed refusals, and
 // releasing it ends the source and the grant, also across a restart.
 import { copyFileSync, linkSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

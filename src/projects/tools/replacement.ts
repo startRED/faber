@@ -11,7 +11,7 @@ import type { Sources } from './download.ts';
 import { temporaryCopy } from './kits/files.ts';
 import { checkRoot, sourceRoot } from './location.ts';
 import { isPin, validId } from './names.ts';
-import { discard, move, mustBePlain } from './plain.ts';
+import { move, mustBePlain } from './plain.ts';
 import { fingerprint, receiptBounds } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
 import { disabledCopy, folderOf, itemOf, ledger, ownBytes, pluginOf, removedCopy, savedLedger, shelfOf, type Stock, strictText, taken, writeLedger } from './stock.ts';

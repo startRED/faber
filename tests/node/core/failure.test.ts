@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at } from '../../../src/core/at.ts';
 import * as f from '../../../src/core/failure.ts';
 
 test('retry delays are bounded and other failures do not retry', () => {

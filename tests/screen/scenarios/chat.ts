@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a recorded answer, streamed by the fake CLI.
+// A recorded answer, streamed by the fake CLI.
 import { css } from '../driver/page.ts';
 import { ask, claudeChat, ensure, invoke, QUESTION, type Scenario, startSettings } from '../driver/helpers.ts';
 

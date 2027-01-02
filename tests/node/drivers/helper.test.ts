@@ -144,15 +144,6 @@ test('the subagents of an Opus read on Haiku and build below it, and Codex has o
   assert.equal(helper.subagents(null, 'codex', only('claude'), neutral, false), null);
 });
 
-test('a subagent starts on the model its call names, else on its role s', () => {
-  const team = { read: { model: 'claude-haiku-5-5', effort: 'low' }, build: { model: 'claude-sonnet-5-6', effort: 'low' } } as const;
-  assert.deepEqual(helper.ofCall(team, { subagent_type: 'Explore' }), team.read);
-  assert.deepEqual(helper.ofCall(team, { agent_type: 'explorer' }), team.read);
-  for (const input of [{ subagent_type: 'general-purpose' }, { model: 'inherit' }, {}]) assert.deepEqual(helper.ofCall(team, input), team.build);
-  assert.deepEqual(helper.ofCall(team, { model: 'opus' }), { model: 'opus' });
-  assert.equal(helper.ofCall(team, { subagent_type: 'my-reviewer' }), null, "a person's own agent may name its model");
-});
-
 test('a model on this PC names only an AI the person named', () => {
   const properties = helper.localTool().inputSchema.properties;
   for (const name of properties.model.enum) {

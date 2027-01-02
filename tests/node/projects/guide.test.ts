@@ -1,11 +1,12 @@
 // Faber's own guide answers "how do I..." about Faber, so it may not drift from the screen: every screen word it names is
 // checked against the five languages, every setting and shortcut of the product map is in it, and it holds nothing private.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  askedLanguages, DESCRIPTION, guideText, type Language, note, ORIGINAL_SKILLS, originalSkill, plugin, resolveLanguage, skillBody, skillFile, systemLanguages, textFor, withoutNote, withoutPlugin, WORK_SKILLS,
+  askedLanguages, DESCRIPTION, guideText, type Language, note, ORIGINAL_SKILLS, originalSkill, plugin, resolveLanguage,
+  skillBody, skillFile, systemLanguages, textFor, WORK_SKILLS,
 } from '../../../src/projects/guide.ts';
 import { frontValue, standaloneSkill } from '../../../src/projects/project_skills/front.ts';
 import { FABER_GUIDES_TARGET, listingCost } from '../../../src/projects/project_skills.ts';
@@ -145,14 +146,11 @@ test('a session is told of the guide once, by a list, by the text or by the plug
   assert.ok(line.startsWith("Faber's own guide: ") && line.endsWith('The screen is shown in French.') && !line.includes('\n\n'));
   assert.ok(Buffer.byteLength(line) < 2_400, `the list has ${Buffer.byteLength(line)} bytes`);
   for (const name of ORIGINAL_SKILLS) assert.ok(line.includes(`\n- ${name}/SKILL.md: ${frontValue(await originalSkill(name), 'description')}\n`), name);
-  assert.equal(withoutNote(`${line}\n\nhello\n\nyou`), 'hello\n\nyou');
-  assert.equal(withoutNote('hello\n\nyou'), 'hello\n\nyou');
   const text = (await note({ kind: 'text', language: 'fr' }))!;
   for (const name of WORK_SKILLS) assert.ok(line.includes(`${name}/SKILL.md`) && text.includes((await skillBody(name)).replaceAll('\n', ' ')), name);
   assert.ok(text.startsWith('Faber guide.') && text.includes('Roblox fallback'));
   assert.equal(await note({ kind: 'plugin', ...at }), undefined);
   assert.equal(await note({ kind: 'off' }), undefined);
-  assert.deepEqual(withoutPlugin({ kind: 'plugin', ...at }), { kind: 'index', ...at });
 });
 
 test('the list the desktop was told wins over the regional format', () => {

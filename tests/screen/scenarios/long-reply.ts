@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: long threads, long replies, large changes and many commands stay within the budget.
+// Long threads, long replies, large changes and many commands stay within the budget.
 import { ask, claudeChat, ensure, equal, pause, QUESTION, type Scenario, startSettings } from '../driver/helpers.ts';
 import { longRecording } from './opening.ts';
 

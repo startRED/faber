@@ -1,7 +1,7 @@
 {
   "description": "Synthetic replay of the existing parsers, not a recording or proof of new engine code. The UI checks exercise task 019 behavior.",
   "provenance": {
-    "recorded": "No event in this file is a fresh recording. Protocol shapes for background shell starts/ends and native helper launches/results are referenced from tests/fixtures/claude-background.jsonl and tests/fixtures/claude/background.jsonl.",
+    "recorded": "No event in this file is a fresh recording. Protocol shapes for background shell starts/ends and native helper launches/results are referenced from tests/fixtures/claude/background.jsonl.",
     "madeUp": "Every event value, id, description, output, pull request, head and timestamp in this fixture is made up for deterministic replay. Monitor tool_use/tool_result events are made up; the recorded init tool inventory lists Monitor but contains no invocation.",
     "monitorTiming": "Monitor result timing is unverified: a real tool result may acknowledge launch instead of completion. These events prove only that the generic parser preserves the supplied call/result, not that a real monitor has finished. With no report the screen stays neutral."
   },

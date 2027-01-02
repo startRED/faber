@@ -1,4 +1,4 @@
-// The word lists of `simple.ts`, generated once from engine-core/src/route/simple.rs.
+// The word lists of `simple.ts`.
 
 export const EDIT = {
   VERBS: "change make set turn replace muda mude mudar troca troque trocar altera altere alterar deixa deixe coloca coloque substitui substitua cambia cambie cambiar pon haz deja reemplaza sustituye changez changer mets mettez remplace remplacez andere mach mache setze ersetze",

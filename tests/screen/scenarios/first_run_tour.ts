@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/first_run.rs: the first run's one screen, the tutorial that follows, and what stays out
+// The first run's one screen, the tutorial that follows, and what stays out
 // of the way once it is over.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -258,8 +258,3 @@ export async function checkPlugin(definition: PluginDefinition, folder: string):
     await checkPackage(part.server!, join(packages, part.id));
   }
 }
-/** Checks the whole installed plugin again, before a session gets any part of it. `root` is the store that keeps it. */
-export async function verifyDefinition(root: string, definition: PluginDefinition): Promise<boolean> {
-  if (!(await folderAt(root)) || !(await folderAt(join(root, 'plugins')))) return false;
-  return checkPlugin(definition, join(root, 'plugins', definition.id)).then(() => true, () => false);
-}

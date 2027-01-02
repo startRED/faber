@@ -10,7 +10,7 @@ import { failedView, type FileRef, literal, parse, view, viewAt } from '../proje
 import { plainSize, read, readable } from '../projects/changes/files.ts';
 import { opensOutside } from '../shared/opens.ts';
 import { Fail } from '../shared/failure.ts';
-import type { Conversation, Project } from '../shared/model.ts';
+import type { Conversation } from '../shared/model.ts';
 import { checked, elsewhereChecked, folderJob, folderOf, onMap, shownFolder } from './library/folder.ts';
 import { mediaOf } from './media.ts';
 import { openFolders } from './projects.ts';

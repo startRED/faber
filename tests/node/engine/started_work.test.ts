@@ -20,7 +20,6 @@ import { quietWaits } from './support/quiet.ts';
 const root = temporaryFolder('started-work');
 let desks = 0;
 const folder = (): string => join(root, String((desks += 1)));
-const HOUR = 3600;
 const nothing = { code: 1, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false };
 type World = Desk & { readonly routing: Routing; readonly asked: SideQuestion[]; readonly answer: (said: string | null) => void };
 

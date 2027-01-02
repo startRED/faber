@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import { allows, checkedInput, commandArgv, faberCommand } from '../../../src/store/permissions/commands.ts';
-import { checkedFolder, cleanTmp, forbiddenFolder, launched, prepareTmp, sensitiveRoot, workingRoot } from '../../../src/store/permissions/folders.ts';
+import { checkedFolder, cleanTmp, forbiddenFolder, launched, prepareTmp, workingRoot } from '../../../src/store/permissions/folders.ts';
 import { entryTarget, hostWriteAllowed, localLinks, target } from '../../../src/store/permissions/links.ts';
 import { exists } from '../../../src/store/permissions/disk.ts';
 import { folder, halfName, link, make, put, stores, windows } from './permissions_support.ts';
@@ -226,16 +226,9 @@ test('Faber\'s own command starts only the program it ships', () => {
   for (const command of ['other asks', 'faber asks; other', '', './faber x']) assert.equal(faberCommand({ command }, 'x'), null, command);
 });
 
-test('the home folder, a drive and the system are not for unattended work', windows, (t) => {
+test('a working folder is an existing one, by its real name', windows, (t) => {
   stores(t);
   const dir = folder(t);
-  const home = make(dir, 'home');
-  const system = ['Windows', 'Program Files', 'AppData'].map((name) => make(dir, name));
-  const root = (at: string): string => workingRoot(at) ?? assert.fail(at);
-  assert.ok(sensitiveRoot(root(home), home, system) && sensitiveRoot(root(home).toUpperCase(), home, system));
-  for (const at of system) assert.ok(sensitiveRoot(root(make(at, 'nested')), home, system));
-  assert.ok(sensitiveRoot(path.parse(dir).root, home, system));
-  assert.ok(!sensitiveRoot(path.join(dir, 'Windows-other'), home, system) && !sensitiveRoot(path.join(home, 'project'), home, system));
   assert.equal(workingRoot(path.join(dir, 'gone', '..', 'x')), null);
   assert.equal(workingRoot(dir), dir);
 });

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/sentinel.rs: panels in motion, the composer and the end of the thread, garbled text and
+// Panels in motion, the composer and the end of the thread, garbled text and
 // the composition of the main screens. Every detector also meets a planted defect in the live page, and must find it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

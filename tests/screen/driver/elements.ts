@@ -1,4 +1,4 @@
-// What a few scenarios ask of the page and of the data folder beyond page.ts (testkit/src/page.rs, screen/*.rs).
+// What a few scenarios ask of the page and of the data folder beyond page.ts.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from './app.ts';

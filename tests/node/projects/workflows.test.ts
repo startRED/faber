@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claim, complete, newBook, newRun, readBook, recover, resume, saveWorkflow, startRun, stop, withBook, type Workflow } from '../../../src/projects/project/workflows.ts';
+import { claim, complete, newBook, newRun, readBook, recover, resume, startRun, stop, withBook, type Workflow } from '../../../src/projects/project/workflows.ts';
 import type { Project } from '../../../src/shared/model.ts';
 
 const plan = (): Workflow => ({
@@ -38,13 +38,8 @@ test('a check interrupted by a restart requires a new explicit attempt', () => {
   assert.equal(resume(run), false);
 });
 
-test('saving raises the revision, a run starts once, and a book that cannot be read is never replaced', () => {
-  const book = newBook();
-  saveWorkflow(book, { ...plan(), revision: 9 });
-  assert.equal(book.workflows[0]?.revision, 1);
-  saveWorkflow(book, plan());
-  assert.equal(book.workflows[0]?.revision, 2);
-  assert.throws(() => saveWorkflow(book, { ...plan(), steps: [] }), { message: 'error.workflow.invalid' });
+test('a run starts once, and a book that cannot be read is never replaced', () => {
+  const book = { ...newBook(), workflows: [plan()] };
   assert.ok(startRun(book, 'r', 'weekly'));
   assert.equal(startRun(book, 'r', 'weekly'), false);
   assert.throws(() => startRun(book, 's', 'other'), { message: 'error.workflow.unknown' });

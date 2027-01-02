@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/approve_plan.rs: a plan waits for approval, and only then does the work start.
+// A plan waits for approval, and only then does the work start.
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

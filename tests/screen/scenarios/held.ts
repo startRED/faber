@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a permission button must not move under a held click.
+// A permission button must not move under a held click.
 import { askTwoWrites, twoWrites } from '../driver/cards.ts';
 import type { Ctx } from '../driver/app.ts';
 import { equal, pause, type Scenario, setSize, startSettings, systemMotion } from '../driver/helpers.ts';

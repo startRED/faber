@@ -383,7 +383,7 @@ function checkWords(all: readonly string[], depth: number, proven: boolean): boo
   return CHECKS.some((phrase) => phrase.every((w, i) => spoken[i] === w));
 }
 
-/** True when some command of the line is a check or a build: something that ends (`command_wait.rs`). */
+/** True when some command of the line is a check or a build: something that ends (`src/engine/command_wait.ts`). */
 export function endsByItself(line: string): boolean {
   return isCheckLine(line, 0);
 }
@@ -455,13 +455,6 @@ export function nativePowershell(tool: Called): string | null {
 export function isCheck(tool: Called): boolean {
   const line = command(tool);
   return line !== null && isCheckLine(line, 0);
-}
-
-/** True when the call's clean exit proves a check passed: a check among the commands `provenSegments` keeps. */
-export function provesCheck(tool: Called & { output?: string }): boolean {
-  const line = command(tool);
-  if (line === null) return false;
-  return provenSegments(line, tool.output ?? null)?.some((words) => runsProvenCheck(words, 0)) ?? false;
 }
 
 /** Where Claude Code writes the plan its card shows. Its own place, in `~/.claude`, is closed to it with the sign-ins there. */

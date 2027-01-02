@@ -265,7 +265,5 @@ test('receipts and file tools are read from each shape', () => {
   assert.deepEqual(n.edited({ name: 'Write', input: { file_path: around } }), [around], 'a path that only passes by there counts');
   assert.ok(n.isSource('A.RS'));
   assert.equal(n.isSource('a.\u212At'), false, 'only ASCII case is ignored');
-  assert.ok(n.provesCheck({ name: 'Bash', input: { command: 'cd x && npm test' } }));
-  assert.equal(n.provesCheck({ name: 'Bash', input: { command: 'bash -lc "npm test | tail"' } }), false);
   assert.equal(n.isCheck({ name: 'Read', input: { command: 'npm test' } }), false);
 });

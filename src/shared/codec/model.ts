@@ -1,6 +1,6 @@
 // How the shapes of ../model.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, external, fixed, f32, f64, i32, i64, json, jsonMap, list, loose, map, nullable, oneOf, opt, orNull, reading, req, set, some, str, struct, tagged, tuple, u32, u64, u8, unread, word } from './codec.ts';
-import type { Access, ActChange, ActKind, Actor, ActorRole, AdvertisedCommand, AgentCommand, AppRef, Area, AutoAnswer, Away, BackgroundCommand, BackgroundList, BackgroundState, BackgroundWait, BatchAccess, BatchItem, BatchMode, BatchPreflight, BatchProof, BlockerKind, BranchOf, BrowserExtension, Change, ChangedLine, ChartItem, Checks, ChecksState, ChildWords, Choice, ClarifyDecision, CliSession, ConclusionSummary, ContextFill, ContextPart, Conversation, ConversationResults, CostBase, Delivered, Dictation, Dry, Effort, EndKind, Ended, Estimate, Experience, FaberAct, FailedCheck, FileInfo, FileReceipt, FolderState, Follow, FollowState, FollowUpTask, GuardFact, HelperTeam, Image, KeepGoing, KeepProgress, KeepWait, KitReport, LessonNote, LessonNoteState, LookOffer, MemberState, Message, ModelProfile, NativeFork, NativeGoalIntent, NativePoint, NativeRewind, Nudge, NumberItem, Outcome, OwnServer, OwnServerView, PaceNote, Parked, Part, PartState, Permission, PermissionMode, Pick, PieceData, Plan, PlanBatch, PlanContract, PlanCount, PlanPart, PlanSize, PlanStep, PreflightEnv, Present, ProcessId, Profile, Project, ProjectLimits, ProjectResultsView, ProjectStart, Proof, QuestionState, QueuedTurn, QuotaReading, ReasoningSummary, Recovery, ReplyState, ReplyStyle, Requirement, Results, ResultsCost, ReviewDepth, ReviewFinding, ReviewHistory, ReviewRound, ReviewRow, ReviewVerdict, RewindCoverage, RewindCursor, RewindPoint, Role, RunState, RunStateName, RunningItem, RunningList, RunsOn, SavedValue, SentPart, SentinelChecks, SentinelFailed, SentinelTool, Settings, Setup, SharedBlocker, SiteTab, SiteTabs, Stall, StallDiagnosis, StallDiagnosisKind, StallKind, Status, StepState, StepWorker, Stuck, StuckSign, Summary, TeamKind, TeamMessage, TeamState, TextItem, ThinkingMark, Told, ToolBreak, ToolDetail, ToolFacts, ToolUse, TranscriptPages, UnblockedBy, UsageLearned, UsagePart, UsagePartRow, UsagePartTotals, UsagePoint, UsageReport, UsageRow, UsageSpan, UsageStretch, UsageTotals, UsageWeights, UsageWindow, Vendor, VendorCost, VendorUsage, VerifyChecks, VersionAt, Versions, VisualFile, VisualKind, VisualPiece, WaitPr, WaitRestart, WaitingOn, Wake, WebSearch, WindowUsage, WorkCopy, WorkRisk, WorkSize, WrapUp } from '../model.ts';
+import type { Access, ActChange, ActKind, Actor, ActorRole, AgentCommand, AppRef, Area, AutoAnswer, Away, BackgroundCommand, BackgroundList, BackgroundState, BackgroundWait, BatchAccess, BranchOf, BrowserExtension, Change, ChangedLine, ChartItem, Checks, ChecksState, ChildWords, Choice, CliSession, ConclusionSummary, ContextFill, Conversation, ConversationResults, CostBase, Delivered, Dictation, Dry, Effort, EndKind, Ended, Estimate, Experience, FaberAct, FailedCheck, FileInfo, FileReceipt, FolderState, Follow, FollowState, FollowUpTask, GuardFact, HelperTeam, Image, KeepGoing, KeepProgress, KeepWait, KitReport, LessonNote, LessonNoteState, LookOffer, MemberState, Message, ModelProfile, NativeFork, NativeGoalIntent, NativePoint, NativeRewind, Nudge, NumberItem, Outcome, OwnServer, OwnServerView, PaceNote, Parked, Part, PartState, Permission, PermissionMode, Pick, PieceData, Plan, PlanBatch, PlanContract, PlanCount, PlanPart, PlanSize, PlanStep, Present, ProcessId, Profile, Project, ProjectLimits, ProjectResultsView, ProjectStart, Proof, QuestionState, QueuedTurn, QuotaReading, ReasoningSummary, Recovery, ReplyState, ReplyStyle, Requirement, Results, ResultsCost, ReviewFinding, ReviewHistory, ReviewRound, RewindCoverage, RewindCursor, RewindPoint, Role, RunState, RunStateName, RunningItem, RunningList, RunsOn, SavedValue, SentPart, SentinelChecks, SentinelFailed, SentinelTool, Settings, Setup, SiteTab, SiteTabs, Stall, StallDiagnosis, StallDiagnosisKind, StallKind, Status, StepState, StepWorker, Stuck, StuckSign, Summary, TeamKind, TeamMessage, TeamState, TextItem, ThinkingMark, Told, ToolBreak, ToolDetail, ToolFacts, ToolUse, TranscriptPages, UnblockedBy, UsageLearned, UsagePartTotals, UsagePoint, UsageSpan, UsageStretch, UsageWeights, Vendor, VendorCost, VendorUsage, VerifyChecks, VersionAt, Versions, VisualFile, VisualKind, VisualPiece, WaitPr, WaitRestart, WaitingOn, Wake, WebSearch, WindowUsage, WorkCopy, WrapUp } from '../model.ts';
 import type { Appearance } from '../host.ts';
 import type { PieceValue } from '../pieces.ts';
 import { keptDecision } from './kept.ts';
@@ -63,53 +63,6 @@ export const planBatch: Codec<PlanBatch> = struct<PlanBatch>({
   integratedCheck: req(str),
   items: req((map(batchAccess) as Codec<Record<string, BatchAccess>>)),
   changedAfter: def((map(u64) as Codec<Record<string, number>>), () => ({})),
-});
-
-export const batchItem: Codec<BatchItem> = struct<BatchItem>({
-  id: req(str),
-  title: req(str),
-  requiredTools: req(list(str)),
-  requiredAccounts: req(list(str)),
-  dependsOn: req(list(str)),
-  repeatedPattern: req(bool),
-  failureCostHigh: req(bool),
-});
-
-export const preflightEnv: Codec<PreflightEnv> = struct<PreflightEnv>({
-  folderPresent: req(bool),
-  availableTools: req(set(str)),
-  availableAccounts: req(set(str)),
-});
-
-export const blockerKind: Codec<BlockerKind> = oneOf<BlockerKind>('folder', 'tool', 'account', 'dependency');
-
-export const sharedBlocker: Codec<SharedBlocker> = struct<SharedBlocker>({
-  kind: req(blockerKind),
-  prerequisite: nullable(str),
-  itemIds: req(list(str)),
-});
-
-export const batchPreflight: Codec<BatchPreflight> = struct<BatchPreflight>({
-  ready: req(list(batchItem)),
-  blocked: req(list(str)),
-  sharedBlockers: req(list(sharedBlocker)),
-});
-
-export const batchMode: Codec<BatchMode> = external<BatchMode>(['serial', 'parallel'], {
-  pilotFirst: struct<{
-      pilotId: string;
-      restIds: string[];
-  }>({
-      pilotId: req(str),
-      restIds: req(list(str)),
-  }) as Codec<unknown>,
-});
-
-export const batchProof: Codec<BatchProof> = struct<BatchProof>({
-  pieceProofs: req((map(bool) as Codec<Record<string, boolean>>)),
-  integratedPassed: req(bool),
-  integratedStale: req(bool),
-  integratedRan: req(bool),
 });
 
 export const unblockedBy: Codec<UnblockedBy> = oneOf<UnblockedBy>('person', 'engine', 'quota', 'childWork');
@@ -249,12 +202,6 @@ export const cliSession: Codec<CliSession> = struct<CliSession>({
   title: req(str),
   model: opt(str),
   updatedAt: req(u64),
-});
-
-export const advertisedCommand: Codec<AdvertisedCommand> = struct<AdvertisedCommand>({
-  name: req(str),
-  skill: req(bool),
-  note: nullable(str),
 });
 
 export const agentCommand: Codec<AgentCommand> = struct<AgentCommand>({
@@ -1010,11 +957,6 @@ export const conversation: Codec<Conversation> = struct<Conversation>({
   nativeFork: opt(nativeFork),
 });
 
-export const contextPart: Codec<ContextPart> = struct<ContextPart>({
-  key: req(str),
-  tokens: req(u64),
-});
-
 export const projectLimits: Codec<ProjectLimits> = struct<ProjectLimits>({
   maxConcurrent: opt(u32),
   proposeBeforeStart: some(bool),
@@ -1339,24 +1281,6 @@ export const projectResultsView: Codec<ProjectResultsView> = struct<ProjectResul
   conversations: req(list(conversationResults)),
 });
 
-export const reviewDepth: Codec<ReviewDepth> = oneOf<ReviewDepth>('none', 'single', 'crossMaker');
-
-export const reviewRow: Codec<ReviewRow> = struct<ReviewRow>({
-  line: req(u32),
-  file: req(str),
-  at: nullable(u32),
-  what: req(str),
-  should: req(str),
-  evidence: some(str),
-  severity: opt(word<'P0' | 'P1' | 'P2' | 'P3'>()),
-  visible: some(bool),
-});
-
-export const reviewVerdict: Codec<ReviewVerdict> = struct<ReviewVerdict>({
-  lines: req(tuple(u32, u32, u32, u32, u32)),
-  rows: req(list(reviewRow)),
-});
-
 export const modelProfile: Codec<ModelProfile> = struct<ModelProfile>({
   vendor: req(vendor),
   model: req(str),
@@ -1365,14 +1289,6 @@ export const modelProfile: Codec<ModelProfile> = struct<ModelProfile>({
   agent: req(u8),
   secs: req(f32),
   cost: req(f32),
-});
-
-export const workSize: Codec<WorkSize> = oneOf<WorkSize>('small', 'medium', 'large');
-
-export const workRisk: Codec<WorkRisk> = oneOf<WorkRisk>('low', 'medium', 'high');
-
-export const clarifyDecision: Codec<ClarifyDecision> = external<ClarifyDecision>(['clear', 'directions'], {
-  ask: str as Codec<unknown>,
 });
 
 export const sentinelFailed: Codec<SentinelFailed> = struct<SentinelFailed>({
@@ -1428,49 +1344,8 @@ export const vendorUsage: Codec<VendorUsage> = struct<VendorUsage>({
   windows: req(list(windowUsage)),
 });
 
-export const usagePart: Codec<UsagePart> = oneOf<UsagePart>('main', 'router', 'clarify', 'title', 'plan', 'compact', 'review', 'helper', 'secondOpinion', 'aside', 'creativeJudge', 'recovery', 'lesson', 'watcher');
-
 export const usagePartTotals: Codec<UsagePartTotals> = struct<UsagePartTotals>({
   calls: def(u64, () => 0),
   apiValueUsd: def(f64, () => 0),
   unmetered: def(u32, () => 0),
-});
-
-export const usageWindow: Codec<UsageWindow> = oneOf<UsageWindow>('24h', '7d', '30d', '90d');
-
-export const usageTotals: Codec<UsageTotals> = struct<UsageTotals>({
-  replies: req(u64),
-  inputTokens: req(u64),
-  outputTokens: req(u64),
-  cacheReadTokens: req(u64),
-  cacheWriteTokens: req(u64),
-  apiValueUsd: req(f64),
-  unpricedReplies: req(u64),
-  partialReplies: req(u64),
-  mixedReplies: req(u64),
-  cacheHitShare: nullable(f64),
-});
-
-export const usageRow: Codec<UsageRow> = struct<UsageRow>({
-  vendor: nullable(vendor),
-  projectId: nullable(str),
-  usage: req(usageTotals),
-});
-
-export const usagePartRow: Codec<UsagePartRow> = struct<UsagePartRow>({
-  part: req(usagePart),
-  calls: req(u64),
-  apiValueUsd: req(f64),
-  unmetered: req(u32),
-  overhead: req(bool),
-});
-
-export const usageReport: Codec<UsageReport> = struct<UsageReport>({
-  start: req(u64),
-  end: req(u64),
-  total: req(usageTotals),
-  rows: req(list(usageRow)),
-  unreadableConversations: req(u64),
-  parts: some(list(usagePartRow)),
-  overheadUsd: req(f64),
 });

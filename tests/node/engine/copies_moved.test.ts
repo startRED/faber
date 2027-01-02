@@ -1,23 +1,19 @@
 // A chat moved to a project gets its copy by the project's rule of the moment its first turn there runs.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { copies, copiesWith } from '../../../src/engine/copies.ts';
+import { copiesWith } from '../../../src/engine/copies.ts';
 import type { CopyNeeds } from '../../../src/engine/copies/needs.ts';
 import type { Copies } from '../../../src/contract/ports.ts';
 import type { LiveConversation } from '../../../src/contract/state.ts';
-import { home } from '../../../src/projects/project/copy.ts';
-import { Fail } from '../../../src/shared/failure.ts';
 import type { WorkCopy } from '../../../src/shared/model.ts';
-import { WINDOWS } from '../../../src/store/permissions/path.ts';
-import { HEAD, type Repo, repository } from '../projects/repo.ts';
+import { type Repo, repository } from '../projects/repo.ts';
 import { temporaryFolder } from '../temp.ts';
-import { type World, conversation, message, rest, world } from './git_support.ts';
+import { type World, conversation, message, world } from './git_support.ts';
 
 // Its real name: a copy is never made or removed through a link.
 const base = realpathSync.native(temporaryFolder('copies-moved'));
-const failsWith = (key: string) => (e: unknown): boolean => e instanceof Fail && e.key === key;
 interface Setup extends World {
   readonly data: string;
   readonly root: string;
@@ -55,16 +51,6 @@ const setup = (needs: Partial<CopyNeeds> = {}): Setup => {
       return copy;
     },
   };
-};
-/** A conversation whose reply ended, with its copy. */
-const idle = async (s: Setup, id: string, more?: Partial<LiveConversation>): Promise<WorkCopy> => {
-  const copy = await s.sent(id, more);
-  rest(s.records.get(id) ?? assert.fail());
-  return copy;
-};
-const adds = (s: Setup): string[] => s.git.said().filter((line) => line.startsWith('worktree add'));
-const until = async (what: () => boolean): Promise<void> => {
-  while (!what()) await new Promise((done) => setTimeout(done, 2));
 };
 
 // ---- The first message ----

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/wait_restart.rs: a saved wait expires with the app closed and resumes only after the account
+// A saved wait expires with the app closed and resumes only after the account
 // is confirmed.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';

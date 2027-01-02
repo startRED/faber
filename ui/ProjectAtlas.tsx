@@ -186,7 +186,6 @@ export function ProjectAtlas(props: {
   });
   const way = createMemo(() => (tree() ? wayTo(tree()!, place()!.at) : []));
   const partName = (part: Part) => (part.at === '' ? props.name : part.name);
-  const nameAt = (at: string) => { const all = tree(); const part = all && partAt(all, at); return part ? partName(part) : last(at); };
   const notes = createMemo(() => (atlas()?.notes ?? []).filter((note) => note.path !== INDEX));
   const usedBy = createMemo(() => {
     const out = files().map((): number[] => []);

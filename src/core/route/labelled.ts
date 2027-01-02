@@ -1,5 +1,5 @@
 // Requests with a person's reading of each, for checking what Auto makes of them: the router (by hand, with real calls) and
-// the reading Faber does alone (`simple`, in every test run). Generated once from engine-core/src/route/labelled.rs.
+// the reading Faber does alone (`simple`, in every test run).
 
 /** (request, kind, difficulty, check, scope). */
 export type Labelled = readonly [string, string, string, string, string];

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: the name, the language and the look a person chose.
+// The name, the language and the look a person chose.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { css, label } from '../driver/page.ts';

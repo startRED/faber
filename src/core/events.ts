@@ -1,5 +1,5 @@
 // Why a turn did not end well, from the CLI's own ending word.
-// (Rust: engine-core/src/events.rs. The events themselves are in src/contract/driver.ts.)
+// (The events themselves are in src/contract/driver.ts.)
 import { takeChars as take } from '../lib/text.ts';
 
 export type Reason = `reason.${string}`;

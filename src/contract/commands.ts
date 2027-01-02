@@ -24,7 +24,7 @@ import {
 } from '../shared/codec/engine.ts';
 import {
   appState, checkResult, conversationRead, conversationRow, dictationPiece, dictationStarted, dictationStatus, look,
-  openHit, placePlan, placeStatus, preparedReplacement, problemReport, removedSkill, savedSettings, skillDraft, skillEdit, skillMode, skillProposal, skillReading, storageChoice, storageChoiceSaved, storageMove, themeFile,
+  openHit, placePlan, placeStatus, preparedReplacement, problemReport, removedSkill, savedSettings, skillDraft, skillEdit, skillMode, skillProposal, skillReading, storageChoice, storageMove, themeFile,
   toolKit, toolRow,
 } from '../shared/codec/host.ts';
 import type { AnswerPage } from '../shared/engine.ts';
@@ -943,7 +943,7 @@ export const COMMANDS = {
   },
   show_project: {
     module: 'shell', kind: 'read', reach: 'ask',
-    about: "Shows a project's folder in the file manager. The saved path is checked first (folder.rs), and the folder is only revealed, never opened: if something else took its place, the file manager selects it and starts nothing.",
+    about: "Shows a project's folder in the file manager. The saved path is checked first, and the folder is only revealed, never opened: if something else took its place, the file manager selects it and starts nothing.",
     args: { id: text },
     result: nothing,
   },

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/agent_history.rs: Send reaches the helper's own session, and Continue keeps the draft.
+// Send reaches the helper's own session, and Continue keeps the draft.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

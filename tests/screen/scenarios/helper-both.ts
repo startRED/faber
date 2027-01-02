@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/helper_both.rs: a helper of the other vendor works, hears the person and reports, and the
+// A helper of the other vendor works, hears the person and reports, and the
 // reply's cost includes it. Only recorded CLI traffic.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

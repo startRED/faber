@@ -13,7 +13,7 @@ import { groupChats } from '../../ui/sidebar.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
-import { type Box, placeCard, placeStep, tourFor } from '../../ui/tour.ts';
+import { type Box, placeStep, tourFor } from '../../ui/tour.ts';
 import { atSize } from './at-size.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 import { settle } from './door.ts';

@@ -17,7 +17,7 @@ const WITHIN_MS = 20_000;
 
 /**
  * The first message of a picked-up session goes on with that session's CLI: Auto would start the other one, which knows
- * nothing of it. For the turn that sends (answer.rs); wired by the lane of turns.
+ * nothing of it. For the turn that sends (src/engine/answer.ts).
  */
 export function ownCli(s: Services, request: SendRequest): SendRequest {
   const { conversationId, choice } = request;

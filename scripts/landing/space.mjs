@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-/** The build budget the sweep keeps to (R463, `testkit/src/sweep.rs`). */
+/** The build budget the sweep keeps to (R463, `src/engine/copies/sweep.ts`). */
 export const CAP = 24 * 1024 ** 3;
 /** A worktree whose work is on the base, clean and untouched this long would go. */
 export const OLD = 7 * DAY;

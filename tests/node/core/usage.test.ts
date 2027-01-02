@@ -58,9 +58,5 @@ test('part totals count calls once and keep unmetered apart', () => {
   u.addCall(t, null, false);
   u.settleLateCost(t, 0.25);
   u.settleLateCost(t, -1);
-  u.mergeTotals(t, { calls: 2, apiValueUsd: 1, unmetered: 1 });
-  assert.deepEqual(t, { calls: 4, apiValueUsd: 1.75, unmetered: 2 });
-  assert.equal(u.usagePartFromKey('secondOpinion'), 'secondOpinion');
-  assert.equal(u.usagePartFromKey('nope'), null);
-  assert.ok(!u.isOverhead('main') && u.isOverhead('lesson'));
+  assert.deepEqual(t, { calls: 2, apiValueUsd: 0.75, unmetered: 1 });
 });

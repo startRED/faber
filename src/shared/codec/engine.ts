@@ -1,9 +1,8 @@
 // How the shapes of ../engine.ts are read and written, as serde did it. Order matters: it is the order of the file.
-import { type Codec, bool, def, f32, f64, i32, json, list, map, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, u32, u64, word } from './codec.ts';
-import type { AccountStatus, AnswerPage, Aside, AtlasFile, AtlasForeign, AtlasNote, AtlasWork, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, EngineEvent, EngineState, HookCommand, HookGroup, HookPreview, HookSettings, InstructionFile, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, PicturePair, ProjectAtlas, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, UsageHistory, WaitCheck, WarmRequest } from '../engine.ts';
-import { area, backgroundCommand, backgroundList, choice, contextFill, contextPart, effort, fileReceipt, image, message, permissionMode, plan, project, queuedTurn, quotaReading, runningItem, runningList, settings, summary, usagePartRow, usageRow, usageTotals, vendor, vendorUsage } from './model.ts';
-import { attachment, chatGroup, lesson, lessonState, localModel } from './store.ts';
-import { uncleanExit } from './projects.ts';
+import { type Codec, bool, def, f32, json, list, map, nullable, oneOf, opt, req, some, str, struct, tagged, tuple, u32, u64, word } from './codec.ts';
+import type { AccountStatus, AnswerPage, Aside, AtlasFile, AtlasForeign, AtlasNote, AtlasWork, BranchRequest, ChangedBy, Delivery, DownloadAction, DownloadState, HookPreview, InstructionFile, LessonChange, LessonList, LessonOutcome, LessonResult, LocalAbout, LocalAdded, LocalCardUse, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus, LocalTested, LocalUse, McpAppCall, McpAppView, ModelInfo, OwnEngine, ProjectAtlas, Room, RoomPicture, RunAppOutput, RunAppView, SendRequest, SitePicture, TerminalOpened, WaitCheck, WarmRequest } from '../engine.ts';
+import { area, choice, effort, fileReceipt, image, vendor } from './model.ts';
+import { attachment, lesson, lessonState, localModel } from './store.ts';
 
 export const accountStatus: Codec<AccountStatus> = oneOf<AccountStatus>('signedIn', 'signedOut', 'unknown');
 
@@ -13,19 +12,6 @@ export const hookPreview: Codec<HookPreview> = struct<HookPreview>({
   command: req(str),
   length: req(u64),
   unreadable: req(bool),
-});
-
-export const hookCommand: Codec<HookCommand> = struct<HookCommand>({
-  type: req(str),
-  command: opt(str),
-});
-
-export const hookGroup: Codec<HookGroup> = struct<HookGroup>({
-  hooks: def(list(hookCommand), () => []),
-});
-
-export const hookSettings: Codec<HookSettings> = struct<HookSettings>({
-  hooks: def((map(list(hookGroup)) as Codec<Record<string, HookGroup[]>>), () => ({})),
 });
 
 export const modelInfo: Codec<ModelInfo> = struct<ModelInfo>({
@@ -190,12 +176,6 @@ export const localAdded: Codec<LocalAdded> = struct<LocalAdded>({
   imported: req(bool),
 });
 
-export const picturePair: Codec<PicturePair> = struct<PicturePair>({
-  page: nullable(str),
-  before: nullable(str),
-  after: nullable(str),
-});
-
 export const answerPage: Codec<AnswerPage> = struct<AnswerPage>({
   page: req(u64),
   before: nullable(str),
@@ -286,17 +266,6 @@ export const terminalOpened: Codec<TerminalOpened> = struct<TerminalOpened>({
   fresh: req(bool),
 });
 
-export const usageHistory: Codec<UsageHistory> = struct<UsageHistory>({
-  start: req(u64),
-  end: req(u64),
-  total: req(usageTotals),
-  rows: req(list(usageRow)),
-  unreadableConversations: req(u64),
-  parts: some(list(usagePartRow)),
-  overheadUsd: req(f64),
-  limits: req(list(vendorUsage)),
-});
-
 export const waitCheck: Codec<WaitCheck> = tagged<WaitCheck, 'state'>('state', {
   obsolete: {
   },
@@ -316,93 +285,6 @@ export const waitCheck: Codec<WaitCheck> = tagged<WaitCheck, 'state'>('state', {
   },
   blocked: {
       reason: req(str),
-  },
-});
-
-export const engineEvent: Codec<EngineEvent> = tagged<EngineEvent, 'type'>('type', {
-  terminal: {
-      conversationId: req(str),
-      data: req(str),
-  },
-  terminalExit: {
-      conversationId: req(str),
-      code: nullable(i32),
-  },
-  background: {
-      revision: req(u64),
-      items: req(list(backgroundCommand)),
-  },
-  commands: {
-      conversationId: req(str),
-      vendor: req(vendor),
-  },
-  message: {
-      conversationId: req(str),
-      message: req(message),
-  },
-  queue: {
-      conversationId: req(str),
-      queued: req(list(queuedTurn)),
-  },
-  quota: {
-      vendor: req(vendor),
-      window: req(str),
-      used: req(f64),
-      resetsAt: req(f64),
-  },
-  usage: {
-      vendors: req(list(vendorUsage)),
-  },
-  running: {
-      revision: req(u64),
-      items: req(list(runningItem)),
-  },
-  list: {
-  },
-  catalog: {
-  },
-  plan: {
-      conversationId: req(str),
-      plan: nullable(plan),
-  },
-  sitePictures: {
-      conversationId: req(str),
-  },
-  access: {
-      conversationId: req(str),
-      level: req(permissionMode),
-      own: req(bool),
-      always: req(list(str)),
-  },
-  localModel: {
-      status: req(localStatus),
-  },
-  localDownload: {
-      download: req(localDownload),
-  },
-  settings: {
-      settings: req(settings),
-  },
-  context: {
-      conversationId: req(str),
-      context: nullable(contextFill),
-  },
-  contextParts: {
-      conversationId: req(str),
-      parts: req(list(contextPart)),
-  },
-  halted: {
-      conversationId: req(str),
-      title: req(str),
-      why: req(str),
-      vendor: nullable(vendor),
-  },
-  asides: {
-      conversationId: req(str),
-      asides: req(list(aside)),
-  },
-  saveFailed: {
-      key: req(str),
   },
 });
 
@@ -428,20 +310,4 @@ export const warmRequest: Codec<WarmRequest> = struct<WarmRequest>({
   area: req(area),
   projectId: opt(str),
   choice: req(choice),
-});
-
-export const engineState: Codec<EngineState> = struct<EngineState>({
-  gitReason: opt(word<'reason.git_missing'>()),
-  background: req(backgroundList),
-  conversations: req(list(summary)),
-  projects: req(list(project)),
-  groups: req(list(chatGroup)),
-  vendors: req(list(vendor)),
-  localModels: some(list(localChoice)),
-  localStatus: opt(localStatus),
-  settings: req(settings),
-  running: req(runningList),
-  quotas: req(list(quotaReading)),
-  usage: req(list(vendorUsage)),
-  uncleanExit: opt(uncleanExit),
 });

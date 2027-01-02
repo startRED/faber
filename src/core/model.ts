@@ -1,6 +1,6 @@
 // The rules that belong to the records of src/shared/model.ts: limits, defaults and the small questions everyone asks of them.
-// (Rust: the methods and constants of engine-core/src/model.rs. Ids and epochs are in src/lib/ids.ts, how a turn stands in
-// conversation_state.ts, the flags of a CLI in src/drivers/claude/launch.ts.)
+// Ids and epochs are in src/lib/ids.ts, how a turn stands in conversation_state.ts, the flags of a CLI in
+// src/drivers/claude/launch.ts.
 import { createHash } from 'node:crypto';
 import type { Permissions, Tuning } from '../contract/driver.ts';
 import { newEpoch, revision } from '../lib/ids.ts';
@@ -11,7 +11,6 @@ import type { KeptDecision } from '../shared/kept.ts';
 import type { Access, Conversation, Dictation, Ended, FolderState, Follow, Message, PermissionMode, Plan, PlanCount, PlanSize, Project, QueuedTurn, Role, Settings, ToolUse, Vendor, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
 import { committed } from './follow.ts';
 import { command } from './nudge.ts';
-import { replyChecks } from './proof.ts';
 
 const CONTROL = /\p{Cc}/gu;
 const clean = (text: string): string => text.replace(CONTROL, '');
@@ -87,25 +86,9 @@ export const foundCommits = (message: Message): string[] =>
     })
     .map((tool) => tool.id);
 
-/** A tool call without what the screen loads apart (a subagent's words) or never sees. */
-function toolForScreen(tool: ToolUse): ToolUse {
-  const { verify_checks: _checks, failure_tail: _tail, exitCode: _exit, words: own, ...shown } = tool;
-  if (own?.length) shown.wordsChars = own.reduce((sum, w) => sum + charCount(w.text), 0);
-  return shown;
-}
-/** The copy of a message the screen is sent. The message itself does not change. */
-export function messageForScreen(message: Message): Message {
-  const { visualFiles, ...shown } = message;
-  if (visualFiles?.length) shown.visualFileCount = visualFiles.length;
-  else delete shown.visualFileCount;
-  if (message.status !== 'streaming' || message.finishedAt !== undefined) shown.replyChecks = replyChecks(message);
-  if (message.tools) shown.tools = message.tools.map(toolForScreen);
-  return shown;
-}
 
 // ---- Wakes and the queue ----
 
-export const wakeOf = (why: string): Wake => ({ why });
 /** Whether the message or queued item `own` (its id) carrying this wake delivered the report `id`. */
 export const wakeCarries = (own: string, wake: Wake | undefined, id: string): boolean => own === id || (wake?.ids?.includes(id) ?? false);
 /** Holds the person's waiting messages: none of them goes until the person sends it. False when there was none to hold. */
@@ -132,8 +115,6 @@ export const partsChanged = (plan: Pick<Plan, 'parts' | 'partsAt'>): number => M
 
 /** Whether Faber still looks at the pull request. */
 export const followOpen = (state: Follow['state']): boolean => state === 'pending' || state === 'failing' || state === 'conflict';
-/** Whether a timer still reads it: a green one too, until it is merged or closed, since a queue run may turn it red. */
-export const followWatched = (state: Follow['state']): boolean => followOpen(state) || state === 'passing';
 
 // ---- Conversations ----
 
@@ -153,17 +134,11 @@ export const spentCents = (c: Conversation): number => Math.max(0, Math.round((c
 export const resumable = (c: Conversation, vendor: Vendor): string | null => (c.temporary ? null : (c.sessions?.[vendor] ?? c.tentative?.[vendor] ?? null));
 /** The messages the agent's context holds: those after its last `clear`, or all when the message it names is gone. */
 export const contextMessages = (c: Conversation): readonly Message[] => c.messages.slice(c.freshAfter === undefined ? 0 : c.messages.findIndex((m) => m.id === c.freshAfter) + 1);
-export function conversationForScreen(c: Conversation): Conversation {
-  const { sessionStartCards: _cards, codexGoalIntent: _intent, plan: _plan, ...shown } = c;
-  const plan = shownPlan(c);
-  return { ...shown, messages: c.messages.map(messageForScreen), ...(plan ? { plan } : {}) };
-}
 /** Whether the card of an ended turn still shows: a failure for a day, the rest for a week. */
 export const endedCurrent = (ended: Ended, now: number): boolean => now - ended.at < (ended.kind === 'failed' ? 1 : 7) * 86_400_000;
 
 // ---- Projects ----
 
-export const newProject = (id: string, name: string, path: string): Project => ({ id, name, path, separateCopies: true });
 /** What was read of a project's folder travels with it to the screen and is never stored. */
 export interface FolderNow {
   readonly state: FolderState;
@@ -175,7 +150,6 @@ export function folderNow(project: Project): FolderNow {
   const state = field(project, 'state');
   return { state: FOLDER_STATES.includes(state) ? (state as FolderState) : 'present', repository: field(project, 'repository') === true };
 }
-export const withFolderNow = (project: Project, now: FolderNow): Project => ({ ...project, ...now });
 export function withoutFolderNow(project: Project): Project {
   const { state: _state, repository: _repository, ...stored } = project as Project & Partial<FolderNow>;
   return stored;

@@ -1,4 +1,4 @@
-// Starts the app without waiting for a window, for a start that opens none or gives up (testkit/src/app.rs `spawn`).
+// Starts the app without waiting for a window, for a start that opens none or gives up.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';

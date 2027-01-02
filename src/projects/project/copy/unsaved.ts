@@ -6,7 +6,7 @@ import { missing } from '../../../lib/files.ts';
 import { equalsIgnoringAsciiCase, lines } from '../../../lib/text.ts';
 import { exists } from '../../../store/permissions/disk.ts';
 import { join } from '../../../store/permissions/path.ts';
-import { ask, sameFolder, validOid, type Executor } from '../git.ts';
+import { ask, sameFolder, type Executor } from '../git.ts';
 import { isLeaving } from './leaving.ts';
 
 /** The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down. */

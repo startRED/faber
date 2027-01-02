@@ -35,12 +35,6 @@ export type ScreenMessage = { id: number; ok: unknown } | { id: number; err: unk
 
 // ---- The desktop's main process ----
 
-/** One call between two processes: what it takes (null for nothing) and what it answers. */
-export interface CallShape {
-  args: unknown;
-  answer: unknown;
-}
-
 /** How the engine's process is started: the first message on its parent port. */
 export interface EngineStart {
   k: 'start';

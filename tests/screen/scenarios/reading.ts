@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/reading.rs: a real process restart keeps an old reading point; no AI is launched.
+// A real process restart keeps an old reading point; no AI is launched.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

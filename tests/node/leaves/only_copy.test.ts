@@ -1,6 +1,6 @@
 // The only good copy of a tool is never deleted: a fault the first engine has too, fixed here.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { moveStatus, realMover } from '../../../src/host/storage_choice/storage_move.ts';

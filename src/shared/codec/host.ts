@@ -1,6 +1,6 @@
 // How the shapes of ../host.ts are read and written, as serde did it. Order matters: it is the order of the file.
 import { type Codec, bool, def, f64, i32, json, list, loose, map, nullable, oneOf, opt, orNull, pathSet, req, some, str, struct, u64, word } from './codec.ts';
-import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, CookieSiteKind, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, ExtensionManifest, InstallOrigin, Look, LookCheck, Motion, OpenHit, OwnSkillRow, OwnSkillVersion, PageError, PlacePlan, PlaceStatus, PluginPartRow, Plural, PreparedReplacement, ProblemReport, RemovedSkill, SavedSettings, SetupProgressEvent, ShellTexts, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveProgress, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
+import type { AgentAsk, AppState, Appearance, AskState, CheckResult, ConversationRead, ConversationRow, DictationKit, DictationModel, DictationPiece, DictationStarted, DictationStatus, Effects, InstallOrigin, Look, LookCheck, Motion, OpenHit, OwnSkillRow, OwnSkillVersion, PageError, PlacePlan, PlaceStatus, PluginPartRow, Plural, PreparedReplacement, ProblemReport, RemovedSkill, SavedSettings, ShellTexts, SkillDraft, SkillEdit, SkillMode, SkillProposal, SkillReading, StorageChoice, StorageChoiceSaved, StorageMove, StorageMoveRequest, ThemeFile, ToolKit, ToolRow, ViewConclusion, ViewMessage, ViewStep, ViewWaitingOn } from '../host.ts';
 import { area, backgroundList, choice, modelProfile, project, quotaReading, role, runningList, settings, status, summary, toolBreak, vendor, vendorUsage } from './model.ts';
 import { chatGroup } from './store.ts';
 import { pluginPartKind, replacementPlan, storageMoveOutcome, toolRuntime, toolTier, uncleanExit } from './projects.ts';
@@ -107,13 +107,6 @@ export const themeFile: Codec<ThemeFile> = struct<ThemeFile>({
   colors: some((map(str) as Codec<Record<string, string>>)),
 });
 
-export const extensionManifest: Codec<ExtensionManifest> = struct<ExtensionManifest>({
-  name: req(str),
-  version: req(str),
-});
-
-export const cookieSiteKind: Codec<CookieSiteKind> = oneOf<CookieSiteKind>('money', 'email', 'signin');
-
 export const pageError: Codec<PageError> = struct<PageError>({
   text: req(str),
   at: req(str),
@@ -132,14 +125,6 @@ export const checkResult: Codec<CheckResult> = struct<CheckResult>({
   account: req(accountStatus),
   canInstall: req(bool),
   broken: some(list(toolBreak)),
-});
-
-export const setupProgressEvent: Codec<SetupProgressEvent> = struct<SetupProgressEvent>({
-  type: req(word<'setup'>()),
-  vendor: req(vendor),
-  step: req(str),
-  error: opt(str),
-  detail: opt(str),
 });
 
 export const storageMoveRequest: Codec<StorageMoveRequest> = struct<StorageMoveRequest>({
@@ -170,14 +155,6 @@ export const placePlan: Codec<PlacePlan> = struct<PlacePlan>({
   bytes: req(u64),
   free: req(u64),
   enough: req(bool),
-});
-
-export const storageMoveProgress: Codec<StorageMoveProgress> = struct<StorageMoveProgress>({
-  number: req(u64),
-  total: req(u64),
-  copied: req(u64),
-  bytes: req(u64),
-  done: req(bool),
 });
 
 export const storageChoiceSaved: Codec<StorageChoiceSaved> = struct<StorageChoiceSaved>({

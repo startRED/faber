@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs and app.rs: what the person has written and was reading stays put.
+// What the person has written and was reading stays put.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/killed.rs: a hard kill preserves the saved reply, and Continue resumes its native session.
+// A hard kill preserves the saved reply, and Continue resumes its native session.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

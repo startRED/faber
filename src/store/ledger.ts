@@ -6,7 +6,7 @@ import {
   ENOUGH, type Learned, type Outside, type Point, type Span, add as learn, jumped, outside as outsideOf, sameModelsChanged, shape as shapeOf, stretches,
   weights as weightsOf,
 } from '../core/learn.ts';
-import { USAGE_PARTS, addCall, mergeTotals, newPartTotals, settleLateCost } from '../core/usage.ts';
+import { addCall, newPartTotals, settleLateCost } from '../core/usage.ts';
 import { byteOrder } from '../shared/codec/codec.ts';
 import { ledger as ledgerCodec, vendorLedger } from '../shared/codec/store.ts';
 import type { UsagePart, UsagePartTotals, Vendor } from '../shared/model.ts';
@@ -428,15 +428,4 @@ function forget(v: VendorLedger, day: number): void {
     retain(table, (_, d) => Number(d) >= day - 30);
     lastDays(table);
   }
-}
-
-/** Per-part totals across the local days from `start` to `end`, both included. */
-export function partTotals({ saved: v }: Account, start: number, end: number): Partial<Record<UsagePart, UsagePartTotals>> {
-  const out: Partial<Record<UsagePart, UsagePartTotals>> = {};
-  for (const [day, parts] of Object.entries(v.part_spend)) {
-    if (Number(day) < start || Number(day) > end) continue;
-    // A part a newer Faber named is kept in the file and counted by none of ours.
-    for (const part of USAGE_PARTS) if (parts[part]) mergeTotals((out[part] ??= newPartTotals()), parts[part]);
-  }
-  return out;
 }

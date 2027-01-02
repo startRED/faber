@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/menus.rs (R123): the browser's own menu never shows, and Faber's short menus open where
+// The browser's own menu never shows, and Faber's short menus open where
 // they help.
 import { ask, claudeChat, ensure, equal, pause, QUESTION, type Scenario, startSettings } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';

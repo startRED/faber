@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs: how the running column opens for a question, closes and stays closed.
+// How the running column opens for a question, closes and stays closed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

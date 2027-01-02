@@ -9,7 +9,6 @@ import { systemTimers, type Timers } from '../runner.ts';
 import type { RelayReply } from './calls.ts';
 import { LOCALHOST } from './stdio.ts';
 
-export const SECRET_LENGTH = 64;
 const MAX_REQUEST = 1024 * 1024;
 const MAX_UNSENT = 32;
 const MAX_HANDSHAKES = 512;

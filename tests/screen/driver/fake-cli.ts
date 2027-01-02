@@ -1,5 +1,5 @@
-// Stands in for an AI CLI in a screen scenario: the rules of testkit/src/fake.rs, in Node, so a run needs no Rust program.
-// The replay itself is the comparator's (scripts/compare/fake-cli.mjs), which has the same rules as testkit/src/replay.rs.
+// Stands in for an AI CLI in a screen scenario: it replays a recording, in Node.
+// The replay itself is the comparator's (scripts/compare/fake-cli.mjs), which has the same rules as tests/screen/driver/replay.ts.
 //
 //   node fake-cli.ts [--faber-recording <file>] <the CLI's own arguments>
 //

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a setting the disk refuses to keep.
+// A setting the disk refuses to keep.
 import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { css } from '../driver/page.ts';

@@ -4,7 +4,7 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkAliases, expand, itemOf, partSource, validateDefinition } from '../../../src/projects/tools/plugins.ts';
-import { checkPlugin, extractPlugin, verifyDefinition } from '../../../src/projects/tools/plugins/check.ts';
+import { checkPlugin, extractPlugin } from '../../../src/projects/tools/plugins/check.ts';
 import type { PluginDefinition } from '../../../src/shared/projects.ts';
 import { temporaryFolder } from '../temp.ts';
 import { AGENT, type Files, plugin, PLUGIN, type PluginFixture, pluginWith } from './support/tool_files.ts';
@@ -19,10 +19,10 @@ const made = async (files: Files, metadata?: string): Promise<string> => unpacke
 test('a plugin of every kind of part unpacks, and any change of a file is seen', async () => {
   const fixture = await plugin(dir);
   const root = await unpacked(fixture);
-  assert.ok(await verifyDefinition(root, fixture.definition));
+  await checkPlugin(fixture.definition, join(root, 'plugins/fixture'));
   const extra = join(root, 'plugins/fixture/source/new-reference.md');
   writeFileSync(extra, 'An unpinned extra instruction');
-  assert.equal(await verifyDefinition(root, fixture.definition), false);
+  await assert.rejects(checkPlugin(fixture.definition, join(root, 'plugins/fixture')));
   const other = await unpacked(fixture);
   writeFileSync(join(other, 'plugins/fixture/servers/server/run.js'), 'changed');
   await assert.rejects(checkPlugin(fixture.definition, join(other, 'plugins/fixture')), /server package does not match/);

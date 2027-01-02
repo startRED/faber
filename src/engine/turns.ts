@@ -3,7 +3,6 @@
 // One small object for each turn under way, in `open`. Whoever comes back from an `await` asks `stands` first: a turn that
 // was stopped or replaced meanwhile gets nothing more. The rules themselves are in turns/: the queue (queue.ts), the reply's
 // content (reply.ts), the running list (running.ts) and what goes to the screen (screen.ts).
-import { join } from 'node:path';
 import { route as routeAct, wake as wakeAct } from '../core/act.ts';
 import { planLimit } from '../core/failure.ts';
 import { of as lookOf } from '../core/look.ts';

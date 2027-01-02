@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/startup_refusal.rs: a start Faber refuses because of its folders ends by itself, says
+// A start Faber refuses because of its folders ends by itself, says
 // which folder and why, and changes nothing of the person's. The window of the refusal never opens in a hidden run.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

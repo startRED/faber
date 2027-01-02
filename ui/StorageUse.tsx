@@ -51,7 +51,7 @@ export function StorageLocation(props: { only?: boolean }) {
 }
 
 // Moving the tools already installed in the main data folder to the chosen one. The move itself runs when Faber starts
-// again, before anything can use a tool (host/src/storage_choice/storage_move.rs); here the person asks for it, cancels a
+// again, before anything can use a tool (src/host/storage_choice/storage_move.ts); here the person asks for it, cancels a
 // move that waits, reads how the last one ended and removes the originals it kept. Nothing here deletes without a second
 // click.
 function ToolMove(props: { choice: () => StorageChoice | undefined }) {

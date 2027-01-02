@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: what the idle app costs, read from the system's process list.
+// What the idle app costs, read from the system's process list.
 import { css } from '../driver/page.ts';
 import type { Ctx, Opened } from '../driver/app.ts';
 import { claudeChat, ensure, equal, focus, openAppearance, pause, pickLook, type Scenario, startSettings, systemMotion } from '../driver/helpers.ts';

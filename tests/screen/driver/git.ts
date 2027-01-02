@@ -1,4 +1,4 @@
-// A real git repository for the scenarios that need one (testkit/src/screen/projects_ui.rs and projects.rs).
+// A real git repository for the scenarios that need one.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -3,7 +3,7 @@
 import type { Helper, Permissions, ServerLaunch, Subagents, Tuning } from '../contract.ts';
 import type { Json } from '../json.ts';
 
-/** engine-store/src/permissions.rs */
+/** src/store/permissions.ts */
 export interface AccessRules {
   /** The thread's `config` for Faber's own sandbox: no network, only `root` writable (or nothing). It reads the folder first. */
   sandboxConfig(root: string, writable: boolean): Json | Promise<Json>;
@@ -16,7 +16,7 @@ export interface AccessRules {
   deniesDataWrite(mode: Permissions, tool: string, input: unknown, cwd: string | undefined, copy?: readonly string[]): Promise<boolean> | boolean;
 }
 
-/** engine-drivers/src/persona.rs, and `HELPERS` of helper.rs */
+/** src/drivers/persona.ts, and `HELPERS` of src/drivers/helper.ts */
 export interface WordRules {
   personaWith(input: { readonly name?: string; readonly tuning: Tuning; readonly research?: 'plan' | 'report' }, draws: boolean, own?: string): string;
   projectDetails(tuning: Tuning, verify: boolean, helper: boolean): string;
@@ -57,7 +57,7 @@ export interface LaunchRules {
   /** The last resort for a caller that chose no model and knows no account. */
   defaultModel(): string;
   readonly EFFORT: string;
-  /** The folders whose `.codex` a thread in `folder` would load, as Codex names them (engine-projects/src/project_settings.rs). */
+  /** The folders whose `.codex` a thread in `folder` would load, as Codex names them (src/projects/project_settings.ts). */
   codexFolders(folder: string): readonly string[] | Promise<readonly string[]>;
 }
 

@@ -71,7 +71,7 @@ export type {
   UpdateStatus,
 } from '../src/shared/screen.ts';
 
-/** The level a model starts at; the engine keeps the same default (`Effort` in engine-core/src/router.rs). */
+/** The level a model starts at; the engine keeps the same default (`Effort` in src/core/route.ts). */
 export const DEFAULT_EFFORT: Effort = 'medium';
 
 /** What the agent must fix (engine `Row::blocks`): what a person would notice, and P0 or P1 problems; a row with no severity blocks. */
@@ -80,7 +80,7 @@ export const findingBlocks = (f: ReviewFinding): boolean => !!f.visible || !f.se
 export type VisualVersion = Omit<StoredVersion, 'kind'> & { kind: StoredVersion['kind'] | 'view'; call?: ToolUse };
 export type VisualAnswer = Omit<StoredAnswer, 'versions'> & { versions: VisualVersion[] };
 
-// The shapes the look engine sends and takes (src-tauri/src/look.rs). The screen never computes a colour.
+// The shapes the look engine sends and takes (src/host/look.ts). The screen never computes a colour.
 /** What a deleted conversation's copy would take with it: `files` names a few, when there are any, and `changes` says that
  *  work on the project goes too, not only files git ignores. */
 export interface Unsaved {
@@ -115,7 +115,7 @@ export const STOPS = ['done', 'silent', 'asked', 'failed', 'cap', 'pace', 'quota
 // Names this load of the screen to the shell's browser pane: a request of any other load (a screen that went away) is ignored.
 const LOAD = crypto.getRandomValues(new Uint32Array(1))[0];
 
-// Typed calls into the engine (the commands registered in src-tauri/src/main.rs and src-tauri/src/setup.rs).
+// Typed calls into the engine (the commands of src/contract/commands.ts).
 /** `text` null deletes the entry. */
 export type MemoryEdit = Omit<SentEdit, 'text'> & { text: string | null };
 
@@ -314,7 +314,7 @@ export const api = {
   siteOpen: (id: string, url: string) => invoke<boolean>('site_open', { id, url }),
   /** Back, forward or reload in Faber's browser, on that conversation's page only. */
   siteStep: (id: string, step: 'back' | 'forward' | 'reload') => invoke<boolean>('site_step', { id, step }),
-  /** A conversation's tabs in Faber's browser, kept in its file (`engine-core/src/browser/tabs.rs`); null when it never had a page. */
+  /** A conversation's tabs in Faber's browser, kept in its file (`src/core/browser/tabs.ts`); null when it never had a page. */
   siteTabs: (id: string) => invoke<SiteTabs | null>('site_tabs', { id }),
   siteTab: (id: string, step: SiteTabStep, tab?: string) => invoke<{ tabs: SiteTabs; tab: string | null } | null>('site_tab', { id, step, tab: tab ?? null }),
   siteGo: (id: string, url: string) => invoke<boolean>('site_go', { id, url }),

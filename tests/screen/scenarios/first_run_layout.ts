@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/first_run.rs: the tutorial card inside the window, and the grouped pages of Settings.
+// The tutorial card inside the window, and the grouped pages of Settings.
 import { BASE, resize } from '../driver/elements.ts';
 import { claudeChat, equal, pause, type Scenario, seedProject, startSettings, systemMotion } from '../driver/helpers.ts';
 import { css } from '../driver/page.ts';

@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/ux_audit.rs, and the Catalog journey of settings.rs: the walkthrough launch, the Catalog
+// The walkthrough launch, the Catalog
 // from the keyboard and links opened from the app.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

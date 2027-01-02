@@ -1,5 +1,5 @@
 // The UX sentinel's probe: injected into the page of a hidden test build over the DevTools port (like locator.js). It
-// only measures and returns numbers; every judgement is made in testkit/src/sentinel.rs, where it is unit tested.
+// only measures and returns numbers; every judgement is made in tests/screen/driver/sentinel.ts, where it is unit tested.
 (() => {
   if (window.__sx) return;
 

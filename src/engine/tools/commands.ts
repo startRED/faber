@@ -1,4 +1,4 @@
-// The Catalog screen (host/src/tools.rs): what ships, what is installed, and installing, switching or removing one by the
+// The Catalog screen: what ships, what is installed, and installing, switching or removing one by the
 // person's own hand. The agent's way to the same installer is `toolbox.ts`.
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';

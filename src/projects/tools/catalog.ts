@@ -70,7 +70,6 @@ export const find = (id: string): ToolItem | undefined => catalog().find((item) 
 let expanded: readonly ToolItem[] | undefined;
 /** The catalog with each plugin taken apart into its skills and servers. */
 export const resources = (): readonly ToolItem[] => (expanded ??= expand(catalog(), pluginCatalog()));
-export const findResource = (id: string): ToolItem | undefined => resources().find((item) => item.id === id);
 
 /** The path of an item's archive on its host. */
 export function archivePath({ server, repo, commit }: ToolItem): string {

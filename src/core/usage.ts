@@ -3,9 +3,7 @@
 // Claude Code's total is cumulative for the conversation, even across a resume, while its token counts are for the turn. The
 // engine keeps the last total it trusted and a turn costs the difference.
 import type { EngineEvent } from '../contract/driver.ts';
-import type { CostBase, UsagePart, UsagePartTotals } from '../shared/model.ts';
-
-export const RATE_DATE = '2026-10-12';
+import type { CostBase, UsagePartTotals } from '../shared/model.ts';
 
 export interface Settled {
   readonly cost: number | null;
@@ -89,12 +87,6 @@ export function freshPrice(event: EngineEvent, model: string): { cost: number | 
   return { cost, incomplete: cost === null || ((native === null || tokensOnly) && event.incomplete) };
 }
 
-/** What a call was for, in the order Rust declares them. Every one but `main` is work Faber added on top of the person's turn. */
-export const USAGE_PARTS: readonly UsagePart[] = [
-  'main', 'router', 'clarify', 'title', 'plan', 'compact', 'review', 'helper', 'secondOpinion', 'aside', 'creativeJudge', 'recovery', 'lesson', 'watcher',
-];
-export const isOverhead = (part: UsagePart): boolean => part !== 'main';
-
 export const newPartTotals = (): UsagePartTotals => ({ calls: 0, apiValueUsd: 0, unmetered: 0 });
 const more = (sum: number, cost: number): number => Math.min(sum + cost, Number.MAX_VALUE);
 /** One more call. A cost nobody knows counts as unmetered. */
@@ -107,10 +99,3 @@ export function addCall(to: UsagePartTotals, cost: number | null, incomplete: bo
 export function settleLateCost(to: UsagePartTotals, cost: number | null): void {
   if (isCost(cost)) to.apiValueUsd = more(to.apiValueUsd, cost);
 }
-export function mergeTotals(to: UsagePartTotals, other: UsagePartTotals): void {
-  to.calls += other.calls;
-  settleLateCost(to, other.apiValueUsd);
-  to.unmetered += other.unmetered;
-}
-/** The part a saved key names; nothing for one a newer Faber wrote. */
-export const usagePartFromKey = (key: string): UsagePart | null => USAGE_PARTS.find((part) => part === key) ?? null;

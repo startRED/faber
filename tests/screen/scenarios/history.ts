@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/agent_history.rs: kept helper history, from synthetic fixtures; no model request.
+// Kept helper history, from synthetic fixtures; no model request.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx, Opened } from '../driver/app.ts';

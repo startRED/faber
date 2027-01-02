@@ -329,7 +329,7 @@ test('new tools omit wrap_up but legacy calls are recognized', () => {
   for (const tools of [p.codexTools(), p.mcpTools()]) assert.deepEqual(tools.map((tool) => tool.name), ['plan', 'status']);
   assert.equal(p.codexTools()[0]?.type, 'function');
   assert.equal(p.toolOf(p.WRAP_UP), p.WRAP_UP_TOOL);
-  assert.equal(p.claudeTool(p.CLAUDE_WRAP_UP), p.WRAP_UP_TOOL);
+  assert.equal(p.claudeTool('mcp__faber__wrap_up'), p.WRAP_UP_TOOL);
   assert.deepEqual([p.toolOf('other'), p.claudeTool('plan'), p.claudeTool('mcp__faber__other')], [undefined, undefined, undefined]);
 });
 

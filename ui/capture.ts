@@ -1,6 +1,6 @@
 // The microphone, in the screen's own webview: getUserMedia and an AudioWorklet that gives 16 kHz mono 16-bit samples. Never
 // MediaRecorder (its format depends on the web view and it returned nothing on WebKitGTK) and never the Web Speech API (it
-// sends audio to a vendor). Which pages may use the microphone at all is decided in Rust (src-tauri/src/microphone.rs).
+// sends audio to a vendor). Which pages may use the microphone at all is decided in Rust (src/desktop/microphone.ts).
 
 /** Why the microphone could not be used, in the words the screen has a text for. */
 export type CaptureProblem = 'blocked' | 'noDevice' | 'busy' | 'failed';

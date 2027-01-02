@@ -278,15 +278,6 @@ const GROUPED: Record<string, GroupKind> = {
   Bash: 'command', PowerShell: 'command', commandExecution: 'command',
 };
 
-/** The kind a step counts under; one that opened a skill stands by itself, under the skill's name. */
-const groupOf = (tool: ToolUse): GroupKind | undefined => (skillsNamed(tool).length ? undefined : GROUPED[nameOf(tool)]);
-
-/** One step, or two or more of one kind in a row (`kind` and `n`, how many things the phrase counts). */
-export interface StepGroup {
-  tools: ToolUse[];
-  kind?: GroupKind;
-  n: number;
-}
 
 /** The files a step names: Claude Code's `file_path`, Codex's list of changes or its changes keyed by path. */
 export function filesOf(tool: ToolUse): string[] {
@@ -301,39 +292,6 @@ export function filesOf(tool: ToolUse): string[] {
 function countOf(kind: GroupKind, tools: ToolUse[]): number {
   if (kind !== 'change' && kind !== 'read') return tools.length;
   return new Set(tools.flatMap((tool) => { const files = filesOf(tool); return files.length ? files : [`#${tool.id}`]; })).size;
-}
-
-const groupPhrase = (kind: GroupKind, n: number) => t(`tool.group.${kind}`, { n });
-
-/** The steps in order, a run of one kind that touches at least two things as one group. A run that counts only one thing
- * (three edits to one file) stays as the single steps. */
-export function groupSteps(tools: ToolUse[]): StepGroup[] {
-  const runs: ToolUse[][] = [];
-  for (const tool of tools) {
-    const last = runs.at(-1);
-    const kind = groupOf(tool);
-    if (kind && last && groupOf(last[0]!) === kind) last.push(tool);
-    else runs.push([tool]);
-  }
-  return runs.flatMap((run) => {
-    const kind = groupOf(run[0]!);
-    const n = kind ? countOf(kind, run) : 0;
-    return kind && run.length > 1 && n >= 2 ? [{ tools: run, kind, n }] : run.map((tool) => ({ tools: [tool], n: 1 }));
-  });
-}
-
-/** What a group is called: its phrase with the count. */
-export const groupLabel = (group: StepGroup): string => (group.kind ? groupPhrase(group.kind, group.n) : '');
-
-/** The living sentence for a step: inside a group it reads the group so far and then the step ("Reading 3 files · a.ts"), so
- * a burst of reads does not flash by file name; anywhere else it is the step's own line. */
-export function stepLine(groups: StepGroup[], tool: ToolUse, folder?: string): string {
-  const group = groups.find((g) => g.kind && g.tools.some((s) => s.id === tool.id));
-  if (!group) return toolLine(tool, folder);
-  const n = countOf(group.kind!, group.tools.slice(0, group.tools.findIndex((s) => s.id === tool.id) + 1));
-  if (n < 2) return toolLine(tool, folder);
-  const { detail } = toolRow(tool, false, folder);
-  return detail ? `${groupPhrase(group.kind!, n)} · ${middle(detail)}` : groupPhrase(group.kind!, n);
 }
 
 /** A piece of work the agent handed on: a subagent of its own CLI (`Agent`, `Task`), or a helper from the other AI (`Helper`,

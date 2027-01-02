@@ -1,7 +1,7 @@
 // Who may be writing in a folder, and what waits for them: a restore, a move to a project, a line handed to a turn.
 import type { RewindMode } from '../../../src/shared/projects.ts';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import type { Changes, ModuleFactory } from '../../../src/contract/ports.ts';
@@ -10,7 +10,7 @@ import type { HistoryCalls } from '../../../src/engine/rewind/calls.ts';
 import { type HistoryThread, type OpenHistory, openHistory } from '../../../src/engine/rewind/history.ts';
 import { newId } from '../../../src/lib/ids.ts';
 import { Listing, newFolder } from '../projects/rewind/support.ts';
-import { type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { type Desk, type DeskOptions, keyOf, openDesk, until } from './support/desk.ts';
 import { overlap } from '../../../src/engine/rewind/places.ts';
 import { writersOf } from '../../../src/engine/rewind/writers.ts';
 import type { RewindPoint } from '../../../src/shared/model.ts';
@@ -69,13 +69,6 @@ const bench = async (options: Partial<DeskOptions> & { readonly open?: OpenHisto
     },
   });
   return made;
-};
-/** The conversation's session, once its CLI has started. */
-const sidOf = (desk: Bench, id: string): number => {
-  const live = desk.live.get(id);
-  assert.ok(live);
-  desk.live.set(id, { ...live, model: 'model' });
-  return live.sid;
 };
 /** `writersOf` over conversations in memory only. */
 const writers = (loaded: readonly string[]) => {

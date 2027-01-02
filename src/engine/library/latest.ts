@@ -1,4 +1,4 @@
-// The reads the screen fires faster than they finish (host/src/queues.rs): one scan runs and only the newest waits, and a
+// The reads the screen fires faster than they finish: one scan runs and only the newest waits, and a
 // prompt history read can be cancelled before or after it starts.
 
 /** `empty` answers the calls that a newer one replaced. `stop`: a newer call also tells the one that runs to give up. */

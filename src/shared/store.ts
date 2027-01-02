@@ -84,13 +84,6 @@ export interface ConversationHeader {
   status?: Status;
 }
 
-export interface MessageHeader {
-  id: string;
-  role: Role;
-  at: number;
-  status?: Status;
-}
-
 export interface LedgerReading {
   used: number;
   resets_at: number;
@@ -657,18 +650,6 @@ export interface TranscriptPage {
 export interface TranscriptCallRecord {
   message: string;
   tool: ToolUse;
-}
-
-export interface RelocationRecord {
-  version: number;
-  data_parent: string;
-  workspace_parent: string;
-  workspace_leaf: string;
-  root: string;
-}
-
-export interface UnixChatRecord {
-  root: [number, number];
 }
 
 /** A file the user attached, as it comes from the screen. */

@@ -1,4 +1,4 @@
-// What every process Faber starts for an AI or a check is given, and what is kept of its output (engine-core/src/proc.rs).
+// What every process Faber starts for an AI or a check is given, and what is kept of its output.
 // Only the rules: `src/native` starts processes and owns their trees, `src/drivers/process.ts` is the line stream a driver
 // reads, and `src/drivers/turn_watch.ts` follows an interrupted turn.
 
@@ -46,24 +46,7 @@ export function markedEnv({ budget, identity, changes }: ChildEnv = {}): EnvChan
   return { ...env, ...changes };
 }
 
-const STDERR_KEPT = 2000;
 const OUTPUT_KEPT = 4096;
-
-/** The end of what a CLI wrote to stderr: at most 2000 bytes, never starting inside a character. */
-export class StderrTail {
-  #bytes: Buffer = Buffer.alloc(0);
-
-  /** One chunk as it was read; bytes that are not UTF-8 become replacement characters. */
-  push(chunk: Uint8Array): void {
-    this.#bytes = Buffer.concat([this.#bytes, Buffer.from(Buffer.from(chunk).toString('utf8'))]);
-    let cut = Math.max(0, this.#bytes.length - STDERR_KEPT);
-    while (cut < this.#bytes.length && ((this.#bytes[cut] as number) & 0xc0) === 0x80) cut += 1;
-    if (cut > 0) this.#bytes = Buffer.from(this.#bytes.subarray(cut));
-  }
-  get text(): string {
-    return this.#bytes.toString('utf8');
-  }
-}
 
 /** The last 4096 bytes of one of a command's pipes, decoded once, when it ends. */
 export class OutputTail {

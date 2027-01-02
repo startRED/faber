@@ -10,7 +10,6 @@ import { appendBounded, type Disk, readJson, realDisk, replaceFile, replaceForei
 import { newEpoch, newId, revision, validId } from '../../src/lib/ids.ts';
 import { lineCutter, parseLine } from '../../src/lib/jsonl.ts';
 import { keyedMutex } from '../../src/lib/mutex.ts';
-import { boundedQueue, Lagged } from '../../src/lib/queue.ts';
 import * as text from '../../src/lib/text.ts';
 import { workers } from '../../src/lib/workers.ts';
 import { settings } from '../../src/shared/codec/model.ts';
@@ -255,15 +254,6 @@ test('a save that failed is tried again, and shutdown hears of it', async () => 
   fails = false;
   await saves.flushAll();
   assert.equal(saves.pending('c'), false);
-});
-
-test('a slow reader is told how much it missed', async () => {
-  const queue = boundedQueue<number>(2);
-  for (const n of [1, 2, 3, 4]) queue.push(n);
-  queue.close();
-  const seen: unknown[] = [];
-  for await (const item of queue) seen.push(item instanceof Lagged ? `missed ${item.missed}` : item);
-  assert.deepEqual(seen, ['missed 2', 3, 4]);
 });
 
 test('a listener that throws does not stop the others', () => {

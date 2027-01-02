@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs: conversations, projects and the first screen.
+// Conversations, projects and the first screen.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

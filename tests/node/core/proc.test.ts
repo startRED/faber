@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { delimiter, dirname, resolve } from 'node:path';
 import { test } from 'node:test';
-import { AGENT_MARK, cliBinary, commandResult, markedEnv, OutputTail, setCli, StderrTail } from '../../../src/core/proc.ts';
+import { AGENT_MARK, cliBinary, commandResult, markedEnv, OutputTail, setCli } from '../../../src/core/proc.ts';
 import { CLAUDE_SESSION_VARS } from '../../../src/core/signals.ts';
 
 test('every CLI is marked as an AI and loses the marks of the session that opened Faber', () => {
@@ -36,13 +36,6 @@ test('every child finds the shipped command line, first in PATH, only after it i
 test('one start can change anything', () => {
   const env = markedEnv({ budget: { CARGO_MAKEFLAGS: '-j' }, changes: { GONE: null, TEMP: 't', [AGENT_MARK]: null } });
   assert.deepEqual([env['CARGO_MAKEFLAGS'], env['GONE'], env['TEMP'], env[AGENT_MARK]], ['-j', null, 't', null]);
-});
-
-test('the tail of stderr is at most 2000 bytes and never starts inside a character', () => {
-  const tail = new StderrTail();
-  tail.push(Buffer.from('é'.repeat(1500)));
-  tail.push(Buffer.from('!'));
-  assert.equal(tail.text, `${'é'.repeat(999)}!`);
 });
 
 test('a command keeps the last 4096 bytes of a pipe, a character split across chunks included', () => {

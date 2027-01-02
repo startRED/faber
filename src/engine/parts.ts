@@ -1,4 +1,4 @@
-// What a CLI sent besides words (parts.rs). The pictures of a tool's result go to files of the conversation's folder, named by
+// What a CLI sent besides words. The pictures of a tool's result go to files of the conversation's folder, named by
 // their content, so the record holds only where they are; the screen asks for one when it draws it. An event Faber has no
 // name for goes to a bounded log beside the conversation and shows as a plain step.
 import { createHash } from 'node:crypto';

@@ -72,7 +72,6 @@ const agent = async (permissions: Permissions = 'ask', { settings, area = 'proje
     },
   };
 };
-type Agent = Awaited<ReturnType<typeof agent>>;
 
 const OFFER = { question: 'How far should this go?', asked: 'Only the button.', bigger: 'The whole page.' };
 const LARGER = 'The person wants the larger version: The whole page.. Do that.';

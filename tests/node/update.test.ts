@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -185,13 +185,13 @@ test('a tried version waits a day, and a failed one is told until it or a later 
   assert.ok(!notes.triedRecently('2.1.0 1000', '2.1.1', 1001));
   assert.ok(!notes.triedRecently('2.1.0', '2.1.0', 0));
   notes.noteTried(at, '2.1.0');
-  assert.ok(notes.wasTried(at, '2.1.0') && notes.installFailed(at, '2.1.0') && !notes.installFailed(at, '2.1.1'));
+  const tried = path.join(at, 'update-tried');
+  assert.equal(readFileSync(tried, 'utf8').split(' ')[0], '2.1.0');
   notes.forgetTried(at);
-  assert.ok(!notes.wasTried(at, '2.1.0'));
+  assert.ok(!existsSync(tried));
   notes.noteFailed(at, '2.1.0', 'space');
   assert.equal(readFileSync(path.join(at, 'update-failed'), 'utf8'), '{"version":"2.1.0","reason":"space"}', '2.0 reads this shape');
-  assert.deepEqual(notes.failedInstall(at, '2.0.0'), { version: '2.1.0', reason: 'space' });
-  assert.equal(notes.failedInstall(at, '2.1.0'), null);
+  assert.deepEqual(notes.readFailed(at), { version: '2.1.0', reason: 'space' });
   writeFileSync(path.join(at, 'update-failed'), '{"version":"2.1.0","reason":"later-word"}');
   assert.equal(notes.readFailed(at)?.reason, 'other');
   notes.forgetFailed(at);

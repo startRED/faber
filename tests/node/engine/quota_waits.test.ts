@@ -56,15 +56,6 @@ const out = ({ routing }: World, vendor: 'claude' | 'codex', at: number): void =
   routing.quota(vendor, { window: 'five_hour', used: 1, resetsAt: at });
   routing.signals(vendor, { reach: { out: at } });
 };
-const back = async (d: World, ms: number): Promise<void> => {
-  for (const vendor of ['claude', 'codex'] as const) d.routing.signals(vendor, { reach: 'clear' });
-  d.clock.tick(ms);
-  await settled();
-};
-const send = async (d: World, id: string, text: string): Promise<void> => {
-  await d.s.turns.send({ conversationId: id, area: 'chat', text, images: [], files: [], choice: { vendor: 'claude', model: 'claude-sonnet-5-6' } } as never);
-  await settled();
-};
 const texts = (d: World): string[] => d.commands.flatMap(({ command }) => (command.kind === 'send' ? [command.turn.text] : []));
 const chat = (d: World, more: Partial<Conversation> = {}): string => d.s.conversations.create({ area: 'chat', choice: { vendor: 'claude' }, ...more }).id;
 const asks = async (d: World, id: string, choice: object): Promise<void> => {

@@ -1,5 +1,5 @@
 // Stands in for the AI CLIs of both engines: replays a recording of tests/fixtures and writes down how it was started and
-// what it was sent, which the comparator compares too. The same rules as the Rust fake (testkit/src/fake.rs, replay.rs),
+// what it was sent, which the comparator compares too. The same rules as the Rust fake,
 // in Node so a run needs no Rust program.
 //
 // With no recording named it answers any words with `<vendor>/chat.jsonl`; a small job (a title, a commit message) always

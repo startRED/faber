@@ -90,7 +90,7 @@ for (const scenario of chosen) {
   const started = Date.now();
   let { error, notes } = await attempt(scenario);
   // A motion sentinel whose sampling lost frames measured nothing, so it runs again. After three times it is set aside, as
-  // the Rust suite did after two (testkit/src/screen/mod.rs), but only for a pause a slow PC explains: a longer one fails.
+  // the Rust suite did after two, but only for a pause a slow PC explains: a longer one fails.
   const lost: string[] = [];
   while (lost.length < 2 && scenario.name.startsWith('sentinel:') && error.startsWith('infrastructure:')) {
     lost.push(error);

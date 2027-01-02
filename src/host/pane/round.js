@@ -1,6 +1,6 @@
 // The page in Faber's browser sits in a rounded card of the screen, but the pane is a native rectangle: this draws its four
 // corners over the page, smooth, in the colour of the card around it, and gives the page's scrollbars the screen's thin
-// rounded thumb with no arrows. It runs in a world of Faber's own on every document (`round` in mod.rs), so the page's
+// rounded thumb with no arrows. It runs in a world of Faber's own on every document, so the page's
 // scripts never see it; the corners take no clicks, no focus and no words. __ID__, __R__ and __C__ are what the shell
 // writes in: the element's random name (hex), the radius in pixels and the colour as "r, g, b", numbers only.
 (() => {

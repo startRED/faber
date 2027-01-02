@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/settings.rs: a look is a draft until "Use this look", and the account cards come and go
+// A look is a draft until "Use this look", and the account cards come and go
 // without losing it.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

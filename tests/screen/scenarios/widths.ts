@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs: the layout follows the window's width, also with larger text.
+// The layout follows the window's width, also with larger text.
 import { ask, claudeChat, ensure, equal, pause, QUESTION, type Scenario, setSize, startSettings } from '../driver/helpers.ts';
 import { css } from '../driver/page.ts';
 import { checkShell, closeColumn, DOCKS_FROM, runButton, shell } from '../driver/shell-view.ts';

@@ -193,4 +193,3 @@ export const silenceWatch = (s: Services, hooks: TurnHooks, quietChanged: (conve
     },
   };
 };
-export type SilenceWatch = ReturnType<typeof silenceWatch>;

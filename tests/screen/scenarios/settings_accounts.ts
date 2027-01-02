@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/settings.rs: what Settings says about the accounts and the usage limits.
+// What Settings says about the accounts and the usage limits.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chatWithCli, chatWithFutureResets, OPEN_ACCOUNTS, openSection, openSettings, QUOTA_SHOWN, resize } from '../driver/elements.ts';

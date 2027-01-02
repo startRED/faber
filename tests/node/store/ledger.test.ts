@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { gate } from '../../../src/core/budget.ts';
-import { partRows } from '../../../src/core/usage_history.ts';
 import { realDisk } from '../../../src/lib/files.ts';
 import { keyedMutex } from '../../../src/lib/mutex.ts';
 import { ledgerFile } from '../../../src/store/budget.ts';
 import { load, recoverUnbounded, startUnbounded } from '../../../src/store/project_budget.ts';
 import {
-  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, sanitizeLedger, newAccount, newBooks, newLedger, of, outside, partTotals, planDetected,
-  planFailed, planMissing, planOk, primary, record, relearning, sanitize, sanitizeVendor, settleLatePart, shape, snap, span, spendDays, spendPart, spendSaved, uncounted, worked,
+  type Account, PLAN_FRESH, RELEARN, askForPlan, canonicalReset, counting, learnWeights, sanitizeLedger, newAccount,
+  newBooks, newLedger, of, outside, planDetected, planFailed, planMissing, planOk, primary, record, relearning,
+  sanitize, sanitizeVendor, settleLatePart, shape, snap, span, spendDays, spendPart, spendSaved, uncounted, worked,
 } from '../../../src/store/ledger.ts';
 import { decode, encode } from '../../../src/shared/codec/json.ts';
 import { ledger as ledgerCodec, vendorLedger } from '../../../src/shared/codec/store.ts';
@@ -287,13 +287,9 @@ test('spending by part tells what Faber added, and forgets after thirty-one days
   spendPart(l, 'review', 0.25, false, at(100), 0);
   spendPart(l, 'title', null, true, at(100), 0);
   assert.ok(!(60 in l.saved.part_spend));
-  const [rows, overhead] = partRows(partTotals(l, 70, 100));
-  assert.deepEqual([rows[0]?.part, rows[0]?.overhead], ['main', false]);
-  near(overhead, 0.28);
-  assert.equal(rows.find((r) => r.part === 'title')?.unmetered, 1);
-  assert.deepEqual(partTotals(l, 105, 100), {}, 'a range that ends before it starts is empty');
+  assert.deepEqual(Object.keys(l.saved.part_spend[100] ?? {}).sort(), ['main', 'review', 'router', 'title']);
   settleLatePart(l, 'title', 0.5, at(100), 0);
-  assert.deepEqual(partTotals(l, 100, 100).title, { calls: 1, apiValueUsd: 0.5, unmetered: 1 });
+  assert.deepEqual(l.saved.part_spend[100]?.title, { calls: 1, apiValueUsd: 0.5, unmetered: 1 });
 
   const legacy = decode(vendorLedger, '{"own_spend":{"100":1.0}}');
   assert.deepEqual(legacy.part_spend, {});

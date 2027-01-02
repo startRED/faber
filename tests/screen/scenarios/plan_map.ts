@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/plan_map.rs: long one-word area titles stay whole at 1280 and 720 wide in the light and
+// Long one-word area titles stay whole at 1280 and 720 wide in the light and
 // the dark look, a working part keeps its green edge, and the folded step line follows the map.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

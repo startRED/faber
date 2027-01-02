@@ -32,7 +32,7 @@ export interface SiteStep {
   looks?: SiteLook[];
 }
 
-/** The page at one screen size, in a check at several (`engine-core/src/browser.rs`, `looks_text`). */
+/** The page at one screen size, in a check at several (`src/core/browser.ts`, `looks_text`). */
 export interface SiteLook {
   /** The picture's call id: the call's own with the size's place after it. */
   picture: string;
@@ -164,7 +164,7 @@ type Screen = 'pc' | 'mac' | 'tablet' | 'phone';
 /** The screen sizes the pane can draw its pages at (the agent's own list) and the one in use; none is the pane's own. */
 type Sizes = { now: string | null; sizes: { name: string; screen: Screen; width: number; height: number }[] };
 
-/** What on a page only the person does (`engine-core/src/browser.rs`, `Turn`), and the words the card says it with. */
+/** What on a page only the person does (`src/core/browser.ts`, `Turn`), and the words the card says it with. */
 const TURNS = { 'a login': 'site.turn.login', 'a captcha': 'site.turn.captcha', 'a payment': 'site.turn.payment' } as const;
 export type SiteTurn = (typeof TURNS)[keyof typeof TURNS];
 
@@ -338,7 +338,7 @@ const STEPS = [
 ] as const;
 
 /** What the person typed in the address field, as an address the browser loads: a bare name gets https. The shell still
- * refuses anything but a web page (`allowed` in src-tauri/src/pane/mod.rs). */
+ * refuses anything but a web page (`allowed` in src/desktop/pane/policy.ts). */
 export function addressOf(typed: string): string | undefined {
   const text = typed.trim();
   if (!text || /\s/.test(text)) return undefined;
@@ -774,7 +774,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
     }
   };
 
-  // The conversation's tabs (`engine-core/src/browser/tabs.rs`), read again whenever the engine changes them.
+  // The conversation's tabs (`src/core/browser/tabs.ts`), read again whenever the engine changes them.
   const conversation = () => props.site.conversationId;
   const [tabs, setTabs] = createSignal<SiteTabs | null>(null);
   const readTabs = () => void api.siteTabs(conversation()).then(setTabs, () => {});

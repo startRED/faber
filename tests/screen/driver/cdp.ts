@@ -1,4 +1,4 @@
-// One DevTools connection to the app's screen, over FABER_CDP_PORT (testkit/src/cdp.rs).
+// One DevTools connection to the app's screen, over FABER_CDP_PORT.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';

@@ -1,9 +1,6 @@
 // JSON lines: what the CLIs speak on their pipes and what logs are made of.
 import { StringDecoder } from 'node:string_decoder';
 
-/** One value as a line, ready to write. JSON never holds a bare line break, so one line is one value. */
-export const jsonLine = (value: unknown): string => `${JSON.stringify(value)}\n`;
-
 /**
  * Cuts a stream of bytes into lines, whatever the pieces it came in, without breaking a character. A line past `max` bytes
  * is dropped whole and `tooLong` hears it once: no program can fill the memory with a line that never ends.

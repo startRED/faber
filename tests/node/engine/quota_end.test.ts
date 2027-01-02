@@ -93,7 +93,7 @@ for (const [how, end] of Object.entries({
 }
 
 test('a reply that was stopped while Faber looks for an AI with room stays stopped', async () => {
-  const { d, id, first, other } = await working();
+  const { d, id, first } = await working();
   const reply = d.lastOf(id).id;
   const stop = (): void => void d.s.conversations.message(id, reply, (m) => void (m.status = 'stopped'));
   d.out(first, NOW + HOUR);

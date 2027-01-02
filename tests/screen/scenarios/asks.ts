@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: what a button asks the AI on the person's behalf (a review, a recap).
+// What a button asks the AI on the person's behalf (a review, a recap).
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -1,5 +1,5 @@
 // Holds every request the screen lets out to an address, notes it and answers it as the test says, or fails it: a second
-// DevTools session, since the first one hears no events (testkit/src/cdp.rs `serve_https_fixture`). Frames drawn in a
+// DevTools session, since the first one hears no events. Frames drawn in a
 // process of their own are attached too.
 export type Reply = { status: number; headers: Record<string, string>; body: string; delayMs?: number };
 export type Intercepted = { requests: string[]; problems: string[]; close: () => void };

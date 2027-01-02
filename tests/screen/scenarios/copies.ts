@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a project conversation works in a copy of its own, and commits only what is ticked.
+// A project conversation works in a copy of its own, and commits only what is ticked.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';

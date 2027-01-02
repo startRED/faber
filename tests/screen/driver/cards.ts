@@ -1,4 +1,4 @@
-// The two-writes conversation whose permission cards several scenarios wait on (testkit/src/screen/shell.rs).
+// The two-writes conversation whose permission cards several scenarios wait on.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from './app.ts';

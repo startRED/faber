@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: a creative comparison's private drafts stay out of the work log.
+// A creative comparison's private drafts stay out of the work log.
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

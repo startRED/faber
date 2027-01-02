@@ -15,7 +15,9 @@ const GONE = [
   // Its crates, and the launcher that compiled them.
   'scripts/cargo\\.mjs', '-p faber-(core|store|projects|drivers|engine|host|channel|testkit|builds)([^a-z]|$)',
 ];
-/** The lines of package.json, scripts/ and .github/ that name what left, as `file:line:text`. Tests may name it, to refuse it. */
+/** Its source folders: a comment that points into one sends its reader after a file that is gone. */
+const GONE_FOLDERS = ['(^|[^a-z/-])(engine(-(core|store|projects|drivers))?|host|channel|testkit|src-tauri)/src/'];
+/** The lines of package.json, scripts/, .github/ and the code that name what left, as `file:line:text`. Tests may name it, to refuse it. */
 export function named(root) {
   const search = (patterns, paths) => {
     try {
@@ -26,7 +28,7 @@ export function named(root) {
     }
   };
   const out = [':(exclude)scripts/checks/retire-check.mjs', ':(exclude)scripts/*.test.mjs'];
-  return [...search(GONE, ['package.json', 'scripts', '.github', ...out]), ...search(['cargo'], ['package.json'])];
+  return [...search(GONE, ['package.json', 'scripts', '.github', ...out]), ...search(['cargo'], ['package.json']), ...search(GONE_FOLDERS, ['src/*.ts', 'src/*.js', 'ui', 'tests/screen', ':(exclude)src/core/route/labelled.ts'])];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

@@ -1,4 +1,4 @@
-// The loopback release host of the setup scenarios (testkit/src/server.rs): the release description and one zipped program.
+// The loopback release host of the setup scenarios: the release description and one zipped program.
 // The program is a small launcher, compiled here, that runs the fake CLI as the Rust one served a copy of fake-cli.exe.
 // Anything else asked for is written down as unexpected.
 import { execFileSync } from 'node:child_process';

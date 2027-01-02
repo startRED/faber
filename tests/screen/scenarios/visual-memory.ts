@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: visual answers keep no frame once closed, and give their memory back.
+// Visual answers keep no frame once closed, and give their memory back.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx, Opened } from '../driver/app.ts';

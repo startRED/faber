@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/terminal.rs: the Terminal tab with a real shell. It starts in the project's folder,
+// The Terminal tab with a real shell. It starts in the project's folder,
 // answers a typed command, survives leaving the tab, and closing it leaves no process of its tree behind. The sum is
 // computed by the shell, so the typed line never holds the answer read back from the emulator. No CLI runs.
 import type { Ctx, Opened } from '../driver/app.ts';

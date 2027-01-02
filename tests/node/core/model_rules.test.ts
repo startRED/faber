@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as m from '../../../src/core/model.ts';
 import { revision, validId } from '../../../src/lib/ids.ts';
-import type { Conversation, Message, ToolUse } from '../../../src/shared/model.ts';
+import type { Conversation, ToolUse } from '../../../src/shared/model.ts';
 
 const call = (): ToolUse => ({ id: 'a', name: 'Agent', input: {} });
 const chars = (t: ToolUse) => (t.words ?? []).reduce((sum, w) => sum + [...w.text].length, 0);
@@ -54,15 +54,6 @@ test('one entry over the limit is cut at its last paragraph or sentence', () => 
   const solid = call();
   m.addWords(solid, 0, 'x'.repeat(m.WORDS_LIMIT + 1));
   assert.deepEqual([solid.words, solid.wordsCut], [undefined, true]);
-});
-
-test("the screen's copy holds how much a subagent wrote and not what", () => {
-  const a = call();
-  m.addWords(a, 0, 'héllo wörld');
-  const message: Message = { ...m.newMessage('m', 'assistant', '', 0), tools: [a, call()] };
-  const shown = m.messageForScreen(message);
-  assert.deepEqual([shown.tools?.[0]?.words, shown.tools?.[0]?.wordsChars, shown.tools?.[1]?.wordsChars], [undefined, 11, undefined]);
-  assert.equal(message.tools?.[0]?.words?.length, 1, 'the stored message keeps them');
 });
 
 test('a cleared context holds only the messages after it', () => {

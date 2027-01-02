@@ -1,4 +1,4 @@
-// A loopback site for the browser pane, and the way to it (testkit/src/screen/browser_pane.rs `Fixture`, `open_browser_with`).
+// A loopback site for the browser pane, and the way to it.
 import { createServer } from 'node:http';
 import type { Ctx, Opened } from './app.ts';
 import { invoke, seedConversation, seedProject, startSettings } from './helpers.ts';

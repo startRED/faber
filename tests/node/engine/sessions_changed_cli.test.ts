@@ -6,7 +6,6 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
-import type { Conversation } from '../../../src/shared/model.ts';
 import { quietChanges, quietWaits } from './support/quiet.ts';
 
 const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' | 'codex' = 'claude', command = 'c') => {

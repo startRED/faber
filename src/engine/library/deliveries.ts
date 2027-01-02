@@ -1,4 +1,4 @@
-// The recorded outputs of one request of the person, each checked against the file as it is now (deliveries.rs).
+// The recorded outputs of one request of the person, each checked against the file as it is now.
 import { localOutputLinks } from '../../core/results.ts';
 import { edited } from '../../core/nudge.ts';
 import { fileReceipt, hasUnsettledChecks } from '../../core/proof.ts';

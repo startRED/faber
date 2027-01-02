@@ -48,7 +48,6 @@ const TOOL = {
   input_schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
 };
 
-export type LocalTrial = ReturnType<typeof localTrial>;
 export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models: LocalList, server: LocalServer) => {
   let current: Trial | undefined;
   const standing = (trial: Trial): void => {

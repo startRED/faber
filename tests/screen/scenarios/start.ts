@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: what a person sees when the app opens.
+// What a person sees when the app opens.
 import { css } from '../driver/page.ts';
 import { claudeChat, ensure, equal, noCli, type Scenario, startSettings } from '../driver/helpers.ts';
 

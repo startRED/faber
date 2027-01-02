@@ -1,8 +1,8 @@
-// Ported from testkit/src/screen/reply_media.rs: media in a reply play, release once scrolled away or left, and stay within
+// Media in a reply play, release once scrolled away or left, and stay within
 // the memory budget, measured against a control of the same height with no media.
 import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Ctx, fixtures, type Opened } from '../driver/app.ts';
+import { type Ctx, fixtures } from '../driver/app.ts';
 import { resize } from '../driver/elements.ts';
 import { claudeChat, ensure, equal, eventually, noCli, pause, startSettings, type Scenario } from '../driver/helpers.ts';
 import { css, type Page } from '../driver/page.ts';

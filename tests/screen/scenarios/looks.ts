@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: the six looks fit, stay readable, are kept, and stay within the memory budget.
+// The six looks fit, stay readable, are kept, and stay within the memory budget.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx, Opened } from '../driver/app.ts';

@@ -1,4 +1,4 @@
-// The setup guide (host/src/setup.rs): whether a CLI is there and signed in, installing it from its maker, and opening the
+// The setup guide: whether a CLI is there and signed in, installing it from its maker, and opening the
 // CLI's own sign-in for the person. Faber never sees what they type there, and runs the program unmodified.
 import { homedir } from 'node:os';
 import { join } from 'node:path';

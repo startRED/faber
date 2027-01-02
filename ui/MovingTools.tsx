@@ -2,7 +2,7 @@ import type { StorageMoveProgress } from './api.ts';
 import { bytes, t } from './i18n.ts';
 
 /**
- * A tool move runs while Faber starts, before its host answers anything (host/src/storage_choice/storage_move.rs), so the
+ * A tool move runs while Faber starts, before its host answers anything (src/host/storage_choice/storage_move.ts), so the
  * screen has only its first frame. This line sits over that frame and says what is moving until the move is done.
  */
 export function MovingTools(props: { progress: StorageMoveProgress }) {

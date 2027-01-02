@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/permissions.rs: what the person allows, and what the thread says about it.
+// What the person allows, and what the thread says about it.
 import { css, type Page } from '../driver/page.ts';
 import { ask, equal, type Scenario, selectModel, startSettings, TWO_WRITES } from '../driver/helpers.ts';
 import path from 'node:path';

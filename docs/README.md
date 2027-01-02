@@ -32,6 +32,7 @@ same commit or name it in the commit body.
 ## History
 
 [history/](history/) is never a source for how Faber works today: dated specs, plans, research and reports, and the decisions no longer in
-force ([history/decisions.md](history/decisions.md)). A search skips it (`.ignore`); name the path to read it. A new spec or plan goes to
+force ([history/decisions.md](history/decisions.md)). Only what a page or a task still cites stays there; the other 208 files left on
+2027-01-02 and are read with `git show a6aa5dd95:docs/history/<path>`. A search skips it (`.ignore`); name the path to read it. A new spec or plan goes to
 `superpowers/specs` or `superpowers/plans` with the date in its name and a `Status:` line at the top. Once it ships or is dropped it moves
 to `history/` with `git mv`, its behaviour already in the page it belongs to.

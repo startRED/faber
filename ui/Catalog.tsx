@@ -3,7 +3,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { Dynamic } from 'solid-js/web';
 import { api, failureOf, type OpenHit, type OwnServerDraft, type Project, type RemovedSkill, type SkillDraft, type SkillMode, type ToolKit, type ToolRow, type Vendor } from './api.ts';
 import { Toggle } from './controls.tsx';
-import { Icon, type GlyphName } from './Glyphs.tsx';
+import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { catalogName, failureText, fromEngine, lang, nameOwnSkills, t } from './i18n.ts';
 import { about, computer, ComputerCard, credit, glyph, glyphs, hasCopy, hasMode, isSkill, job, lineOf, shortOf, megabytes, mine, MODES, modeOf, ModeSelect, needsChrome, needsNode, needsPerson, needsUv, NODE, outdated, plugin, PluginLimits, removedCopy, retired, RuntimeInfo, stuck, subjectName, SUBJECTS, unavailable, words, written } from './catalog-rows.tsx';

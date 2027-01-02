@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs: a subagent is one step in its reply, and opens in a column that cuts nothing.
+// A subagent is one step in its reply, and opens in a column that cuts nothing.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from '../driver/app.ts';

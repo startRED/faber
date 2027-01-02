@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/app.rs: what a person does with a conversation once it has an answer.
+// What a person does with a conversation once it has an answer.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';

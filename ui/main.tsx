@@ -43,7 +43,7 @@ if (import.meta.env.MODE === 'test') {
 // a newer event. Every other event waits in the inbox until the app is drawn and takes them in order, so the end of a
 // turn that lands before then still reaches the conversation.
 const inbox = createInbox<AppEvent>();
-// A tool move the person asked for runs while the host starts (host/src/storage_choice/storage_move.rs): its progress comes
+// A tool move the person asked for runs while the host starts (src/host/storage_choice/storage_move.ts): its progress comes
 // before the snapshot can.
 const [moving, setMoving] = createSignal<StorageMoveProgress>();
 type StorageMoveEvent = { type: 'storageMove'; progress: StorageMoveProgress };

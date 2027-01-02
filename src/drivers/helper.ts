@@ -279,17 +279,6 @@ export const subagents = (lead: Profile | null, vendor: Vendor, candidates: read
   const read = vendor === 'codex' ? { ...build } : pick('read', 'easy');
   return read && { read, build };
 };
-/**
- * What a subagent's call starts on: the model the call names, else its role's. A person's own agent may name a model in its
- * definition, which Faber does not read, so its call claims none.
- */
-export const ofCall = ({ read, build }: Subagents, input: unknown): RunsOn | null => {
-  const model = asText(field(input, 'model'));
-  if (model !== null && model !== '' && model !== 'inherit') return { model };
-  const kind = (asText(field(input, 'subagent_type')) ?? asText(field(input, 'agent_type')) ?? '').toLowerCase();
-  if (kind === 'explore' || kind === 'explorer') return { ...read };
-  return ['', 'general-purpose', 'default', 'worker'].includes(kind) ? { ...build } : null;
-};
 
 /**
  * Whether a helper of this vendor may run with these permissions. Antigravity helps only by reading: it writes inside its

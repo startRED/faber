@@ -4,7 +4,7 @@ import { ReplyMediaContext } from './Media.tsx';
 import { t } from './i18n.ts';
 import { openViewer } from './Viewer.tsx';
 
-// The pages of the person's app before and after a project answer, as Faber pictured them (`engine/src/engine/pictures.rs`):
+// The pages of the person's app before and after a project answer, as Faber pictured them (`src/engine/pictures.ts`):
 // one quiet row of small thumbnails under the answer, before then after for each page, that opens the picture viewer.
 // Nothing shows for an answer with no page pictured on both sides.
 

@@ -1,5 +1,5 @@
 // The folders every launched app lives in, the environment it gets and the check that nothing outside was written
-// (testkit/src/sandbox.rs).
+//.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';

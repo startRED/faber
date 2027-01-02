@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/shell.rs: what fills the context, and compacting it now.
+// What fills the context, and compacting it now.
 import path from 'node:path';
 import { fixtures } from '../driver/app.ts';
 import { css } from '../driver/page.ts';

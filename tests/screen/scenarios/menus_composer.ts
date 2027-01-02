@@ -1,4 +1,4 @@
-// Ported from testkit/src/screen/menus.rs: the composer's model, access and completion menus.
+// The composer's model, access and completion menus.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from '../driver/app.ts';

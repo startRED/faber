@@ -72,7 +72,6 @@ interface Running {
 /** Says how far a download is. */
 type Tell = (done: number, state: DownloadState) => void;
 
-export type LocalFetches = ReturnType<typeof localFetches>;
 export const localFetches = (s: Services, parts: FetchParts, list: LocalList) => {
   /** The ones to bring, in order. After a restart all of them wait for the person. */
   let wanted: string[] = [];
